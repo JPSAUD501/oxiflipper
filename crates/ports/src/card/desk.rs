@@ -7,7 +7,10 @@ use core::pin::pin;
 use core::str;
 use core::task::{Context, Poll};
 
-use oxiflipper_storage::{Blocks, Entry, Error, File, Info, Place, Save, Stamp, Storage};
+use oxiflipper_storage::{
+    Blocks, Entry, Error, File, Info, Place, Stamp, Storage,
+    plain::{Save, Volume},
+};
 
 use crate::{Answer, Ask, Card, Clock, Listed, Path, WakerSlot};
 
@@ -209,7 +212,7 @@ impl<'s> DeskOf<'s> {
             drop((paper, bytes));
             return self.save(storage, sheet, str::from_utf8(&path[..length])).await;
         }
-        let answer = self.unless_given_up(|| paper.answer(&mut bytes, storage)).await;
+        let answer = self.unless_given_up(|| storage.run(|storage| paper.answer(&mut bytes, storage))).await;
         drop((paper, bytes));
         match answer {
             Some(Err(Error::Unfinished)) => self.ask_again(),
@@ -254,7 +257,7 @@ impl<'s> DeskOf<'s> {
                     }
                 }
                 _ => {
-                    let answer = self.unless_given_up(|| paper.add_to(&mut bytes, &mut save)).await;
+                    let answer = self.unless_given_up(|| save.run(|save| paper.add_to(&mut bytes, save))).await;
                     drop((paper, bytes));
                     answer
                 }
@@ -410,56 +413,54 @@ impl Paper<'_> {
         }
     }
 
-    async fn answer<B: Blocks>(&mut self, bytes: &mut [u8; ROOM], storage: &mut Storage<B>) -> Result<Answer, Error> {
+    fn answer<B: Blocks>(&mut self, bytes: &mut [u8; ROOM], storage: &mut Volume<B>) -> Result<Answer, Error> {
         let [first, second] = self.paths;
         let (path, rest) = bytes.split_at_mut(first);
         let path = str::from_utf8(path).map_err(|_| Error::BadName)?;
         match &mut self.wish {
-            Wish::Open => return storage.open(path).await.map(Answer::File),
-            Wish::Create => return storage.create(path).await.map(Answer::File),
-            Wish::Stat => return storage.stat(path).await.map(Answer::Info),
+            Wish::Open => return storage.open(path).map(Answer::File),
+            Wish::Create => return storage.create(path).map(Answer::File),
+            Wish::Stat => return storage.stat(path).map(Answer::Info),
             Wish::List(from) => {
                 // Up to here a name can still be a part of a path.
                 let most = Path::LONGEST.saturating_sub(first + usize::from(first > 0));
                 let mut end = 0;
-                let next = storage
-                    .list(path, *from, &mut |entry| match pack(&entry, most, &mut rest[end..]) {
-                        Some(length) => {
-                            end += length;
-                            ControlFlow::Continue(())
-                        }
-                        None => ControlFlow::Break(()),
-                    })
-                    .await?;
+                let next = storage.list(path, *from, &mut |entry| match pack(&entry, most, &mut rest[end..]) {
+                    Some(length) => {
+                        end += length;
+                        ControlFlow::Continue(())
+                    }
+                    None => ControlFlow::Break(()),
+                })?;
                 self.length = first + end;
                 return Ok(Answer::Next(next));
             }
             Wish::Read { file, at } => {
-                return storage.read(file, *at, &mut rest[..self.length]).await.map(Answer::Count);
+                return storage.read(file, *at, &mut rest[..self.length]).map(Answer::Count);
             }
             Wish::Write { file, at } => {
                 let mut bytes = &rest[..self.length];
                 let mut at = *at;
                 while !bytes.is_empty() {
-                    let count = storage.write(file, at, bytes).await?;
+                    let count = storage.write(file, at, bytes)?;
                     at += count as u64;
                     bytes = &bytes[count..];
                 }
             }
-            Wish::Shorten { file, size } => storage.shorten(file, *size).await?,
-            Wish::Lengthen { file, size } => _ = storage.lengthen(file, *size).await?,
-            Wish::MakeFolder => storage.make_folder(path).await?,
-            Wish::Delete => storage.delete(path).await?,
+            Wish::Shorten { file, size } => storage.shorten(file, *size)?,
+            Wish::Lengthen { file, size } => _ = storage.lengthen(file, *size)?,
+            Wish::MakeFolder => storage.make_folder(path)?,
+            Wish::Delete => storage.delete(path)?,
             wish @ (Wish::Rename | Wish::Replace) => {
                 let to = str::from_utf8(&rest[..second]).map_err(|_| Error::BadName)?;
                 match wish {
-                    Wish::Rename => storage.rename(path, to).await?,
-                    _ => storage.replace(path, to).await?,
+                    Wish::Rename => storage.rename(path, to)?,
+                    _ => storage.replace(path, to)?,
                 }
             }
-            Wish::Mount => return storage.mount().await.map(Answer::System),
-            Wish::Unmount => storage.unmount().await?,
-            Wish::Space => return storage.space().await.map(Answer::Space),
+            Wish::Mount => return storage.mount().map(Answer::System),
+            Wish::Unmount => storage.unmount()?,
+            Wish::Space => return storage.space().map(Answer::Space),
             // They go on with a file that was given up, except the first, which does not come here.
             Wish::Save | Wish::Append | Wish::Copy { .. } | Wish::Keep | Wish::Finish | Wish::Nothing => {
                 return Err(Error::Changed);
@@ -468,21 +469,21 @@ impl Paper<'_> {
         Ok(Answer::Done)
     }
 
-    async fn add_to<B: Blocks>(&mut self, bytes: &mut [u8; ROOM], save: &mut Save<'_, B>) -> Result<Answer, Error> {
+    fn add_to<B: Blocks>(&mut self, bytes: &mut [u8; ROOM], save: &mut Save<'_, B>) -> Result<Answer, Error> {
         match &mut self.wish {
-            Wish::Append => save.write(&bytes[..self.length]).await?,
+            Wish::Append => save.write(&bytes[..self.length])?,
             Wish::Read { file, at } => {
-                return save.read(file, *at, &mut bytes[..self.length]).await.map(Answer::Count);
+                return save.read(file, *at, &mut bytes[..self.length]).map(Answer::Count);
             }
             Wish::Copy { file, range } => {
                 while range.start < range.end {
                     let room = usize::try_from(range.end - range.start).unwrap_or(ROOM).min(ROOM);
-                    let count = save.read(file, range.start, &mut bytes[..room]).await?;
+                    let count = save.read(file, range.start, &mut bytes[..room])?;
                     if count == 0 {
                         // The file is shorter than when somebody looked at what to copy from it.
                         return Err(Error::Changed);
                     }
-                    save.write(&bytes[..count]).await?;
+                    save.write(&bytes[..count])?;
                     range.start += count as u64;
                 }
             }

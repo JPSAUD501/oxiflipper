@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+#![cfg(any(not(feature = "code"), feature = "rfid"))]
+
 use oxiflipper_area_rfid::Ports;
+pub use oxiflipper_area_rfid::{self as rfid, Rfid};
 use oxiflipper_ports::{Clock, Coil, Files, Random};
 use oxiflipper_ui::Permit;
 

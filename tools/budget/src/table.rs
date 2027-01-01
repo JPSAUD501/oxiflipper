@@ -35,6 +35,12 @@ pub fn write(now: &Measure, before: Option<&Measure>) -> String {
         deep("on either, the interrupts", image.stack.interrupts, old.map(|old| old.stack.interrupts)),
         deep("or the part of the start without them", image.stack.alone, old.map(|old| old.stack.alone)),
         deep("on that, a panic", image.stack.panic, old.map(|old| old.stack.panic)),
+        limited(
+            "Stack of the card, with the interrupts",
+            depth(image.card.0, old.map(|old| old.card.0)),
+            image.card.0.bytes,
+            image.card.1,
+        ),
         row(["Largest future", &cell(image.future, old.map(|old| old.future)), "", ""]),
         limited("Places in the source", cell(places, old.map(|old| old.places.len() as u64)), places, PLACES),
         String::new(),
@@ -113,11 +119,16 @@ fn thing(one: &Thing) -> String {
 pub fn ways(ways: &Ways) -> String {
     let mut lines = Vec::new();
     if let Some(room) = ways.room.map(number) {
-        let all = match ways.stack {
+        lines.push(match ways.stack {
             Some(stack) => format!("The stack takes {} bytes of {room}.", depth(stack, None)),
             None => format!("There are {room} bytes for the stack."),
-        };
-        lines.extend([all, String::new()]);
+        });
+    }
+    if let Some((card, most)) = ways.card {
+        lines.push(format!("The one of the card takes {} bytes of {}.", depth(card, None), number(most)));
+    }
+    if !lines.is_empty() {
+        lines.push(String::new());
     }
     for (title, ways) in &ways.groups {
         lines.extend([format!("## {title}"), String::new()]);

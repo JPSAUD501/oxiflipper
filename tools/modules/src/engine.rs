@@ -38,7 +38,7 @@ impl Workspace {
                 Ok(Program::read(&fs::read(folder.join(&name))?, &[base]).map_err(|why| format!("{name}: {why}"))?)
             };
             let (program, other) = (read(&here, 0)?, read(&elsewhere, ELSEWHERE)?);
-            linked.push(Linked { path: here.join(&name), name, program, other });
+            linked.push(Linked { path: here.join(&name), name, library: None, program, other });
         }
         let library = PARTS.iter().map(|(name, code)| {
             let part = Part { name: format!("{name}{END}"), image: code.len(), ..Part::default() };

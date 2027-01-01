@@ -124,7 +124,7 @@ impl<A: Apps> Commands for AppCommands<A> {
 
     const LIST: &'static List = &LIST;
 
-    fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
+    async fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
         Ok(match arguments.word() {
             Some("list") => Run::List { number: 0, shelf: None },
             Some("open") => {

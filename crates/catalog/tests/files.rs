@@ -19,8 +19,8 @@ use oxiflipper_area_files::{self as area, Found as Fact, Worker};
 use oxiflipper_area_scripts::{Found as OfScript, Uses, Work as InScripts};
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Line, Text, Turn};
-use oxiflipper_ports::{Desk, ImageSlot, Slot, mods::Mods, serve};
-use oxiflipper_pretend::{self as pretend, Card, Clock, Device as Hardware, Small, Tasks, run};
+use oxiflipper_ports::{Desk, ImageSlot, Slot, mods::Mods};
+use oxiflipper_pretend::{self as pretend, Card, Clock, Device as Hardware, Small, Tasks, run, serve_with_images};
 use oxiflipper_protocol::oxi::{
     Effect, FileCopy, FileDelete, FileMove, JobFound, OnTaken, ProblemCode, Request, ScreenContent, ScreenRow,
 };
@@ -53,23 +53,16 @@ struct World {
 /// The one storage engine of the device, for the card and for a disk image in it.
 struct Desks {
     card: Desk,
-    of_image: Desk,
     images: ImageSlot<'static>,
 }
 
 impl Desks {
     fn new() -> Self {
-        Self { card: Desk::new(), of_image: Desk::new(), images: ImageSlot::new() }
+        Self { card: Desk::new(), images: ImageSlot::new() }
     }
 
-    async fn serve_card(&self, card: &Card, clock: &Clock) -> Infallible {
-        let storage = RefCell::new(Storage::new(card.clone()));
-        serve(async || storage.borrow_mut(), &[&self.card, &self.of_image], Box::leak(Box::default()), clock).await
-    }
-
-    async fn serve_image(&self, clock: &Clock) -> Infallible {
-        let storage = RefCell::new(Storage::new(self.images.blocks(&self.of_image)));
-        serve(async || storage.borrow_mut(), &[self.images.desk()], Box::leak(Box::default()), clock).await
+    async fn serve(&self, card: &Card, clock: &Clock) -> Infallible {
+        serve_with_images(card.clone(), &[&self.card], &self.images, clock).await
     }
 }
 
@@ -149,8 +142,7 @@ impl World {
         runner.start(job).expect("nothing else goes on");
         {
             let mut tasks = Tasks::new();
-            tasks.add(desks.serve_card(card, clock));
-            tasks.add(desks.serve_image(clock));
+            tasks.add(desks.serve(card, clock));
             tasks.add(async {
                 // Without a card the work says so itself.
                 let _ = Slot::new(&desks.card).mount().await;
@@ -623,7 +615,7 @@ impl Disk {
 }
 
 impl Blocks for Disk {
-    async fn start(&mut self) -> Result<(), Fault> {
+    fn start(&mut self) -> Result<(), Fault> {
         Ok(())
     }
 
@@ -631,17 +623,17 @@ impl Blocks for Disk {
         self.0.borrow().len() as u32
     }
 
-    async fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
+    fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
         into.copy_from_slice(&self.0.borrow()[first as usize..][..into.len()]);
         Ok(())
     }
 
-    async fn write(&mut self, first: u32, from: &[Block]) -> Result<(), Fault> {
+    fn write(&mut self, first: u32, from: &[Block]) -> Result<(), Fault> {
         self.0.borrow_mut()[first as usize..][..from.len()].copy_from_slice(from);
         Ok(())
     }
 
-    async fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault> {
+    fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault> {
         self.0.borrow_mut()[first as usize..][..count as usize].fill([0; BLOCK]);
         Ok(())
     }
@@ -732,8 +724,7 @@ fn copy_with_the_card_out(files: &[(&str, &[u8])], to: &str) -> Port {
     let job = Job { number: 100, effect: Effect::Reads, needs: Needs::NOTHING, work: () };
     runner.start(job).expect("nothing else goes on");
     let mut tasks = Tasks::new();
-    tasks.add(desks.serve_card(card, clock));
-    tasks.add(desks.serve_image(clock));
+    tasks.add(desks.serve(card, clock));
     tasks.add(async {
         Slot::new(&desks.card).mount().await.expect("a card");
         // In the second file.

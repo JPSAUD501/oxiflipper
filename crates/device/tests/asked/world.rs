@@ -21,7 +21,7 @@ use oxiflipper_device::{
         self, Answer, CardTrouble, Chosen, Counter, Counters, Exchange, Kind, Nfc, NfcCommands, NotLoaded, Place,
         Technology, Ultralight,
     },
-    pins::{NotSet, Pin, PinCommands, PinMode, Pins, Pull},
+    pins::{Bus, NotSet, Pin, PinCommands, PinMode, Pins, Pull},
     rfid::{self, LONGEST_TAG, NotRaw, RawHead, Rfid, RfidCommands, Tag, TagKind, Trouble, Wave, Written},
     scripts::{Said, ScriptCommands, Scripts},
     secrets::{NewKey, NotStored, SecretCommands, Secrets},
@@ -54,7 +54,7 @@ pub type All = (
     (
         ((AppCommands<Loader>, UpdateCommands<Updater>), (SecretCommands<Enclave>, BuzzerCommands<Speaker>)),
         (
-            ((PinCommands<Header>, ContactCommands<Probe>), (RfidCommands<Coil>, InfraredCommands<Light>)),
+            ((PinCommands<Header, Wires>, ContactCommands<Probe>), (RfidCommands<Coil>, InfraredCommands<Light>)),
             (BluetoothCommands<Tester>, (SubGhzCommands<Remotes>, NfcCommands<Antenna>)),
         ),
     ),
@@ -84,7 +84,7 @@ impl World {
         let updates = UpdateCommands::new(Updater { world: world(), ended: None });
         let secrets = SecretCommands::new(Enclave(world()));
         let buzzer = BuzzerCommands::new(Speaker(world()));
-        let pins = PinCommands::new(Header { world: world(), modes: [None; 15] });
+        let pins = PinCommands::new(Header { world: world(), modes: [None; 15] }, Wires);
         let contacts = ContactCommands::new(Probe { world: world(), found: 0, written: None });
         let rfid = RfidCommands::new(Coil { world: world(), found: None, written: None, trouble: None, raw: None });
         let infrared = InfraredCommands::new(Light::new(world()));
@@ -222,7 +222,11 @@ impl Pins for Header {
     fn let_go(&mut self) {
         self.modes = [None; 15];
     }
+}
 
+pub struct Wires;
+
+impl Bus for Wires {
     async fn find_chips(&mut self) -> Option<u128> {
         Some(1 << 0x3c | 1 << 0x68)
     }

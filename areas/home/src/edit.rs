@@ -3,28 +3,29 @@
 //! The pages where the person puts together what is at hand: the favorites, the main menu, and what the arrows open. The
 //! two lists look here as they do at home, with "Add" before them. All three lead to the same way to choose something.
 
+use core::ops::Range;
+
 use oxiflipper_design::{
-    Action, Content, Detail, Drawing, Icon, Key, Line, List as Rows, Message, Name, Picture, Question, Row, Text,
-    Touch, Turn, View, drawing, leap, step,
+    Action, Content, Detail, Drawing, Icon, Key, Line, List as Rows, Name, Question, Row, Text, Touch, Turn, View,
+    drawing, leap, step,
 };
-use oxiflipper_ports::mods::picture;
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_shortcuts::{
-    Action as Does, Kind, List, PAGES, Place, TABS, TECHNICAL, TOOLS, first_menu, icon, label, places,
-};
+use oxiflipper_shortcuts::{Kind, List, Ours, Place, TABS, first_menu, icon, label, places};
 use oxiflipper_ui::{
-    Answer, Around, Arrow, CardProblem, CardTrouble, Change, Errand, Favorites, Kinds, NoOptions, Pick, Route, SdCard,
-    Shown, Sight, Stays, Step, Target, Title,
+    Answer, Around, Arrow, CardProblem, CardTrouble, Change, Errand, Favorites, Kinds, NoOptions, Pick, Remark, Route,
+    SdCard, Shown, Sight, Sign, Stays, Step, Target, Title,
 };
 
 use crate::{
-    Again, Home, Screen, Under, Why, page_of,
+    Again, Home, Screen, Why, page_of,
     rows::{Entry, Source},
-    tabs::Tab,
+    tabs::{NOT_READ_CARD, Tab},
     words::*,
 };
 
 const FOLDER: &str = "/ext";
+
+static MISSING: Remark<Word> = Remark { sign: Sign::Icon(Icon::SdCard), heading: CARD_MISSING, body: CARD_PUT_ONE_IN };
 
 /// Draws the row that is at this place.
 type Draws<'a> = dyn Fn(usize, &mut dyn FnMut(Row<'_>)) + 'a;
@@ -257,29 +258,31 @@ impl Offer {
         }
     }
 
-    fn all(is_arrow: bool, has: &dyn Fn(&str) -> bool) -> impl Iterator<Item = Self> {
-        Self::ALL.into_iter().filter(move |offer| match offer {
+    fn is_there(self, is_arrow: bool, has: &dyn Fn(&str) -> bool) -> bool {
+        match self {
             Self::Nothing => is_arrow,
             Self::Place | Self::Action => true,
             Self::Mod => has("mods"),
             Self::Card => has("files"),
-        })
+        }
+    }
+
+    fn all(is_arrow: bool, has: &dyn Fn(&str) -> bool) -> impl Iterator<Item = Self> {
+        Self::ALL.iter().copied().filter(move |offer| offer.is_there(is_arrow, has))
     }
 }
 
 /// A row to choose from.
 #[derive(Clone, Copy)]
 enum Choice {
-    Place(&'static Place),
-    Action(Does),
+    Ours(Ours),
     Pages,
 }
 
 impl Choice {
     fn target(self) -> Option<Target> {
         match self {
-            Self::Place(place) => Some(place.target()),
-            Self::Action(does) => Some(does.target()),
+            Self::Ours(ours) => Some(ours.target()),
             Self::Pages => None,
         }
     }
@@ -302,20 +305,30 @@ impl Choices {
         }
     }
 
-    /// Those that lead somewhere on this device.
+    const fn numbers(self) -> Range<usize> {
+        match self {
+            // With one more, for the row that leads to the pages.
+            Self::Places => Ours::PLACES.start..Ours::PLACES.end + 1,
+            Self::Pages => Ours::PAGES,
+            Self::Actions => Ours::ACTIONS,
+        }
+    }
+
+    /// What has this number, if it leads somewhere on this device.
+    fn at(self, number: usize, has: &dyn Fn(&str) -> bool) -> Option<Choice> {
+        if self == Self::Places && number == Ours::PLACES.end {
+            return Some(Choice::Pages);
+        }
+        let ours = Ours::at(number)?;
+        let is_there = match ours {
+            Ours::Place(place) => has(place.screen),
+            Ours::Action(does) => page_of(does).is_none_or(has),
+        };
+        is_there.then_some(Choice::Ours(ours))
+    }
+
     fn all(self, has: &dyn Fn(&str) -> bool) -> impl Iterator<Item = Choice> {
-        let of = |is_wanted: bool| move |_: &&Place| is_wanted;
-        let places = TABS
-            .iter()
-            .chain(&oxiflipper_shortcuts::MENU)
-            .chain(&TECHNICAL)
-            .chain(&TOOLS)
-            .chain(&oxiflipper_shortcuts::REMOTES);
-        let places = places.filter(of(self == Self::Places)).chain(PAGES.iter().filter(of(self == Self::Pages)));
-        let places = places.filter(move |place| has(place.screen)).map(Choice::Place);
-        let actions = Does::ALL.into_iter().filter(move |_| self == Self::Actions);
-        let actions = actions.filter(move |does| page_of(*does).is_none_or(has)).map(Choice::Action);
-        places.chain(actions).chain((self == Self::Places).then_some(Choice::Pages))
+        self.numbers().filter_map(move |number| self.at(number, has))
     }
 }
 
@@ -403,11 +416,10 @@ impl Home {
         match page {
             Page::Rows => match self.nothing_to_edit(sight.card()) {
                 Some(content) => {
-                    let content = content.map_or(Content::Loading(sight.say(OPENING)), |(heading, body)| {
-                        let (heading, body) = (sight.say(heading), sight.say(body));
-                        let picture = Picture::Icon(Icon::SdCard);
-                        Content::Message(Message { picture, heading, body, progress: None })
-                    });
+                    let content = match content {
+                        Some(remark) => Content::Message(remark.message(language)),
+                        None => Content::Loading(sight.say(OPENING)),
+                    };
                     to.view(what.name(), &View::new(sight.say(what.title()), content));
                 }
                 None => {
@@ -501,29 +513,23 @@ impl Home {
         show: &mut dyn FnMut(Row<'_>),
     ) {
         let Some(entry) = self.entry(at) else { return show(Row::coming()) };
-        let (target, its) = (&entry.target, entry.its.as_ref());
-        let name = its.map_or_else(|| label(target, sight.language()), |its| Name(its.name.as_str()).into());
+        let name = entry.name(sight.language());
         let is_there = entry.is_there || action.is_none();
         let row = match action {
             Some(action) => Row::new(name, action),
             None => Row::fact(name, ""),
         };
-        match picture(its.and_then(|its| its.icon.as_ref())).filter(|_| is_there) {
-            Some(picture) => show(row.picture(&picture)),
-            None => show(row.icon(if is_there { icon(target) } else { Icon::Warning })),
-        }
+        if is_there { entry.show(row, show) } else { show(row.icon(Icon::Warning)) }
     }
 
     /// Why there are no rows. Nothing in it is that they are on their way.
-    fn nothing_to_edit(&self, sd: Option<SdCard>) -> Option<Option<(Word, Word)>> {
+    fn nothing_to_edit(&self, sd: Option<SdCard>) -> Option<Option<&'static Remark<Word>>> {
         if self.editor.what == What::Arrows || self.rows.count.is_some() && self.rows.problem.is_none() {
             return None;
         }
         match (sd, self.rows.problem) {
-            (Some(SdCard::Missing), Some(_)) | (_, Some(ProblemCode::NoCard)) => {
-                Some(Some((CARD_MISSING, CARD_PUT_ONE_IN)))
-            }
-            (_, Some(_)) => Some(Some((CARD_NOT_READ, CARD_TRY_ANOTHER))),
+            (Some(SdCard::Missing), Some(_)) | (_, Some(ProblemCode::NoCard)) => Some(Some(&MISSING)),
+            (_, Some(_)) => Some(Some(&NOT_READ_CARD)),
             (_, None) => Some(None),
         }
     }
@@ -577,7 +583,7 @@ impl Home {
                     }
                     let What::List(list) = self.editor.what else { return Change::Stay.into() };
                     self.about = Some(target);
-                    return self.remove(Under::Editor, list, around);
+                    return self.remove(list, around);
                 }
                 (2, selected)
             }

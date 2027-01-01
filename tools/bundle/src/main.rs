@@ -103,7 +103,7 @@ fn main() -> Result<()> {
     for (name, path) in [("firmware", &*built), ("resident", "rescue/resident"), ("updater", "rescue/updater")] {
         fs::copy(target.join(TARGET).join(path), programs.join(name))?;
     }
-    workspace.last_parts().keep(&modules, &programs)?;
+    workspace.last_parts()?.keep(&modules, &programs)?;
 
     let list = modules.list();
     print!("{list}");

@@ -7,7 +7,9 @@ use oxiflipper_design::{Action, Content, Details, Fact, Icon, Name, Question as 
 use oxiflipper_ports::machine::Trouble;
 use oxiflipper_protocol::oxi::{Operation, ProblemCode};
 use oxiflipper_storage::Error;
-use oxiflipper_ui::{Arrival, Both, Everything, Guest, Language, Rank, Shown, Spot, card_code, options::Kind};
+use oxiflipper_ui::{
+    Arrival, Both, Everything, Guest, Language, Now, Rank, Shown, Sign, Spot, card_code, options::Kind,
+};
 use oxiflipper_whole::Wiped;
 
 use crate::{
@@ -126,7 +128,7 @@ impl Guest for Erased {
         let notice = match self {
             Self::Whole => {
                 let body = if why.is_some() { THERE_WAS_NO_CARD } else { NOTHING_WAS_LEFT };
-                Notice::new("wiped", Icon::Check, DELETE_ALL, ALL_DELETED, body).ok(GOT_IT, false)
+                Notice::new("wiped", Sign::Icon(Icon::Check), DELETE_ALL, ALL_DELETED, body).ok(GOT_IT)
             }
             Self::NotTheCard => {
                 let body = match why {
@@ -135,15 +137,22 @@ impl Guest for Erased {
                     Some(Trouble::Locked) => CARD_LOCKED,
                     _ => DID_NOT_LET_GO,
                 };
-                let notice = Notice::new("wiped.not-the-card", Icon::SdCard, DELETE_ALL, ALL_BUT_THE_CARD, body);
-                notice.ok(FORMAT, false).back(CLOSE)
+                let notice =
+                    Notice::new("wiped.not-the-card", Sign::Icon(Icon::SdCard), DELETE_ALL, ALL_BUT_THE_CARD, body);
+                notice.ok(FORMAT).back(CLOSE)
             }
             Self::Halfway => {
-                let notice = Notice::new("wiped.halfway", Icon::Warning, DELETE_ALL, NOT_ALL_OF_IT, MAY_STILL_BE_THERE);
-                notice.ok(TRY_AGAIN, false).back(CLOSE)
+                let notice = Notice::new(
+                    "wiped.halfway",
+                    Sign::Icon(Icon::Warning),
+                    DELETE_ALL,
+                    NOT_ALL_OF_IT,
+                    MAY_STILL_BE_THERE,
+                );
+                notice.ok(TRY_AGAIN).back(CLOSE)
             }
         };
-        notice.show(None, to, language);
+        notice.show(&Now::default(), to, language);
     }
 
     /// The question of the page, so nothing is deleted without another yes.
@@ -286,8 +295,9 @@ impl Guest for Told {
     fn show(&self, arrival: &Arrival, _: usize, to: &mut Shown<'_>, language: Language) {
         match self {
             Self::Unreadable => {
-                let notice = Notice::new("card.unreadable", Icon::File, CARD, SETTINGS_NOT_READ, KEPT_THE_FILE);
-                notice.ok(GOT_IT, false).more(SEE_WHERE).show(None, to, language);
+                let notice =
+                    Notice::new("card.unreadable", Sign::Icon(Icon::File), CARD, SETTINGS_NOT_READ, KEPT_THE_FILE);
+                notice.ok(GOT_IT).more(SEE_WHERE).show(&Now::default(), to, language);
             }
             Self::NotSaved => {
                 let reasons = [
@@ -300,8 +310,9 @@ impl Guest for Told {
                 ];
                 let why = reasons.into_iter().find(|(code, _)| *code as u32 == arrival.number);
                 let body = why.map_or(FAILED, |(_, words)| words);
-                let notice = Notice::new("home.refused", Icon::Warning, HOME, DID_NOT_SAVE, body).ok(GOT_IT, false);
-                notice.show(None, to, language);
+                let notice =
+                    Notice::new("home.refused", Sign::Icon(Icon::Warning), HOME, DID_NOT_SAVE, body).ok(GOT_IT);
+                notice.show(&Now::default(), to, language);
             }
         }
     }

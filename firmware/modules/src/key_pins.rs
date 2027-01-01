@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+#![cfg(any(not(feature = "code"), feature = "ibutton", feature = "commands"))]
+
 use core::convert::Infallible;
 
 use oxiflipper_ports::{Answering, Contact, Ear, Fault, Late, Permit, contact::Pull};

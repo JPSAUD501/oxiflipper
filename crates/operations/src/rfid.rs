@@ -1,22 +1,73 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_app::Needs;
-use oxiflipper_area_rfid::{Found as Its, Listen, Ports, What, Work, work_commands};
+use oxiflipper_app::{Needs, Tell};
+use oxiflipper_area_rfid::{
+    Found as Its, Listen, Ports, What, Work, work_act_commands, work_commands, work_raw_commands, work_write_commands,
+};
 use oxiflipper_design::{Line, Text};
 use oxiflipper_device::rfid::{
     LONGEST_TAG, NotRaw, Pulse, RawHead, Rfid, RfidCommands, Run, Tag, TagKind, Trouble, Wave, Written,
 };
-use oxiflipper_ports::Clock;
+use oxiflipper_ports::{Card as Storage, Clock, Coil, Files, Random, Stop};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_rfid::{Card, Demodulation, Facts, Protocol};
 use oxiflipper_tags::Copied;
 use oxiflipper_ui::Ending;
 
-use crate::{Doing, Found, Paper, Station, Takes, station::Came};
+use crate::{
+    Calls, Paper, Takes, ended,
+    station::{self, Came},
+};
+
+type Station<'s> = station::Station<'s, Work, Its>;
+
+/// What a job of these commands gets from the device.
+pub struct RfidDrivers<'d> {
+    pub card: &'d dyn Storage,
+    pub coil: &'d mut dyn Coil,
+    pub random: &'d dyn Random,
+    pub clock: &'d dyn Clock,
+}
+
+/// The command that reads a tag of 125 kHz, for as long as this is there. Without drivers it only reads a line.
+pub async fn serve_rfid(calls: &Calls, drivers: Option<RfidDrivers<'_>>) -> ! {
+    serve(calls, drivers, async |work, ports, stop, tell| work_commands(work, ports, stop, tell).await).await
+}
+
+/// The same for the one that writes a tag. With all of the commands in one part, there is no room for it.
+pub async fn serve_rfid_writes(calls: &Calls, drivers: Option<RfidDrivers<'_>>) -> ! {
+    serve(calls, drivers, async |work, ports, stop, tell| work_write_commands(work, ports, stop, tell).await).await
+}
+
+/// The same for the one that acts as a tag.
+pub async fn serve_rfid_acts(calls: &Calls, drivers: Option<RfidDrivers<'_>>) -> ! {
+    serve(calls, drivers, async |work, ports, stop, tell| work_act_commands(work, ports, stop, tell).await).await
+}
+
+/// The same for those with the pulses of a tag.
+pub async fn serve_rfid_raw(calls: &Calls, drivers: Option<RfidDrivers<'_>>) -> ! {
+    serve(calls, drivers, async |work, ports, stop, tell| work_raw_commands(work, ports, stop, tell).await).await
+}
+
+async fn serve(
+    calls: &Calls,
+    mut drivers: Option<RfidDrivers<'_>>,
+    works: impl AsyncFn(&Work, Ports<'_>, &Stop, &Tell<'_, Its>) -> Result<(), ProblemCode>,
+) -> ! {
+    let station = Station::new(&calls.turns);
+    let does = async |doing: &station::Doing<'_, Work, Its>| {
+        let Some(RfidDrivers { card, coil, random, clock }) = &mut drivers else { return };
+        let (files, clock) = (Files::new(*card), *clock);
+        let ports = Ports { files, coil: &mut **coil, clock, random: *random, permit: doing.permit() };
+        let (stop, tell) = (doing.stop(), &doing.tell());
+        doing.go(clock, || async { ended(works(&doing.work, ports, stop, tell).await) }).await;
+    };
+    station.serve(calls, RfidCommands::new(RfidDoor::new(&station)), does).await
+}
 
 /// The coil for tags of 125 kHz, as the commands ask for it.
-pub struct RfidDoor<'s> {
-    station: &'s Station,
+struct RfidDoor<'s> {
+    station: &'s Station<'s>,
     /// The one that was heard, or that is written.
     card: Option<Card>,
     /// Of an animal, from the list on the SD card. None before anybody looked.
@@ -31,16 +82,16 @@ pub struct RfidDoor<'s> {
 }
 
 impl<'s> RfidDoor<'s> {
-    pub const fn new(station: &'s Station) -> Self {
+    const fn new(station: &'s Station<'s>) -> Self {
         Self { station, card: None, country: None, had: None, goes_on: false, was_refused: false, trouble: None }
     }
 
     async fn news(&self) -> Result<Its, Ending> {
         loop {
             match self.station.news().await {
-                Came::Fact(Found::Rfid(found)) => return Ok(found),
+                Came::Fact(found) => return Ok(found),
                 Came::Over(ending) => return Err(ending),
-                Came::Fact(_) | Came::Progress(_) => {}
+                Came::Progress(_) => {}
             }
         }
     }
@@ -99,8 +150,8 @@ impl Rfid for RfidDoor<'_> {
     fn found(&mut self) -> Option<Tag> {
         loop {
             match self.station.look()? {
-                Came::Fact(Found::Rfid(Its::Card { card, .. })) => self.card = Some(card),
-                Came::Fact(Found::Rfid(Its::Country(name))) => self.country = Some(name),
+                Came::Fact(Its::Card { card, .. }) => self.card = Some(card),
+                Came::Fact(Its::Country(name)) => self.country = Some(name),
                 Came::Fact(_) | Came::Progress(_) => {}
                 Came::Over(ending) => {
                     let Some(card) = self.card else {
@@ -127,8 +178,8 @@ impl Rfid for RfidDoor<'_> {
     fn written(&mut self) -> Option<Written> {
         loop {
             match self.station.look()? {
-                Came::Fact(Found::Rfid(Its::Had(card))) => self.had = card,
-                Came::Fact(Found::Rfid(Its::Copied(copied))) => match copied {
+                Came::Fact(Its::Had(card)) => self.had = card,
+                Came::Fact(Its::Copied(copied)) => match copied {
                     Copied::Done { .. } | Copied::WriteDown { .. } | Copied::Same => {
                         self.goes_on = false;
                         return Some(Written::Done);
@@ -189,7 +240,7 @@ impl Rfid for RfidDoor<'_> {
         }
         loop {
             match self.station.look()? {
-                Came::Fact(Found::Rfid(Its::Skips)) => return Some(Trouble::Missed),
+                Came::Fact(Its::Skips) => return Some(Trouble::Missed),
                 Came::Fact(_) | Came::Progress(_) => {}
                 Came::Over(ending) => self.station.failed(ending),
             }
@@ -246,17 +297,5 @@ impl<R: Rfid> Takes for RfidCommands<R> {
             Run::Kinds { .. } | Run::WrongSize(_) | Run::Analyze { .. } => None,
             Run::Read { .. } | Run::Write { .. } | Run::Emulate { .. } | Run::Raw { .. } => Some(Needs::RFID),
         }
-    }
-}
-
-impl Doing<'_, Work> {
-    pub async fn run(&self, ports: Ports<'_>, clock: &dyn Clock) {
-        self.go(clock, || async {
-            match work_commands(&self.work, ports, self.stop(), &self.tell()).await {
-                Ok(()) => Ending::Done,
-                Err(code) => Ending::Failed(code),
-            }
-        })
-        .await;
     }
 }

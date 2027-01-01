@@ -1,0 +1,29 @@
+[package]
+name = "oxiflipper-firmware-pins"
+description = "The parts of the pins that are loaded from the SD card"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+path = "../../modules/src/lib.rs"
+crate-type = ["staticlib"]
+
+[features]
+default = ["code", "pins"]
+code = []
+pins = []
+
+[dependencies]
+cortex-m = { version = "0.7.10", features = ["critical-section-single-core"] }
+oxiflipper-app.workspace = true
+oxiflipper-area-pins = { path = "../../../areas/pins" }
+oxiflipper-design = { workspace = true, features = ["borrows"] }
+oxiflipper-modules.workspace = true
+oxiflipper-ports.workspace = true
+oxiflipper-ui.workspace = true
+
+[lints]
+workspace = true

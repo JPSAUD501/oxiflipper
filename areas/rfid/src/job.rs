@@ -174,8 +174,64 @@ pub async fn record(work: &Work, ports: Ports<'_>, stop: &Stop, tell: &Tell<'_, 
     ended(done, tell).await
 }
 
-/// The same for what a command of a terminal asks for, which has no screen and no part.
+/// The same for what the command of a terminal asks for that reads a tag. It has no screen.
 pub async fn work_commands(
+    work: &Work,
+    ports: Ports<'_>,
+    stop: &Stop,
+    tell: &Tell<'_, Found>,
+) -> Result<(), ProblemCode> {
+    let Ports { mut files, coil, clock, .. } = ports;
+    let files = &mut files;
+    let done = match work {
+        Work::Country { code } => stop.race(|| files_group::country(*code, files, tell)).await,
+        Work::Listen { way } => stop.race(|| hearing::listen(*way, coil, clock, tell)).await,
+        _ => return Err(ProblemCode::Unsupported),
+    };
+    ended(done, tell).await
+}
+
+/// For the one that acts as a tag.
+pub async fn work_act_commands(
+    work: &Work,
+    ports: Ports<'_>,
+    stop: &Stop,
+    tell: &Tell<'_, Found>,
+) -> Result<(), ProblemCode> {
+    let Ports { mut files, coil, clock, permit, .. } = ports;
+    let permit = permit_for(work, permit)?;
+    let files = &mut files;
+    let done = match work {
+        Work::Use { what, seconds } => {
+            stop.race(|| sending::use_card(what, *seconds, coil, clock, files, permit, tell)).await
+        }
+        _ => return Err(ProblemCode::Unsupported),
+    };
+    ended(done, tell).await
+}
+
+/// For the one that writes one.
+pub async fn work_write_commands(
+    work: &Work,
+    ports: Ports<'_>,
+    stop: &Stop,
+    tell: &Tell<'_, Found>,
+) -> Result<(), ProblemCode> {
+    let Ports { mut files, coil, clock, permit, .. } = ports;
+    let permit = permit_for(work, permit)?;
+    let files = &mut files;
+    let done = match work {
+        Work::Copy { card, there, old, new, path, from } => {
+            let from = from.as_ref();
+            Ok(blank::copy(card, *there, *old, *new, path.as_ref(), from, coil, clock, files, permit, stop, tell).await)
+        }
+        _ => return Err(ProblemCode::Unsupported),
+    };
+    ended(done, tell).await
+}
+
+/// And for those that are about the pulses of a tag, in files.
+pub async fn work_raw_commands(
     work: &Work,
     ports: Ports<'_>,
     stop: &Stop,
@@ -186,14 +242,6 @@ pub async fn work_commands(
     let files = &mut files;
     let done = match work {
         Work::Country { code } => stop.race(|| files_group::country(*code, files, tell)).await,
-        Work::Listen { way } => stop.race(|| hearing::listen(*way, coil, clock, tell)).await,
-        Work::Use { what, seconds } => {
-            stop.race(|| sending::use_card(what, *seconds, coil, clock, files, permit, tell)).await
-        }
-        Work::Copy { card, there, old, new, path, from } => {
-            let from = from.as_ref();
-            Ok(blank::copy(card, *there, *old, *new, path.as_ref(), from, coil, clock, files, permit, stop, tell).await)
-        }
         Work::Send { path, seconds } => {
             Ok(sending::send(path.as_str(), *seconds, coil, clock, files, permit, stop, tell).await)
         }

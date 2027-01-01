@@ -40,9 +40,10 @@ class Report(NamedTuple):
     starts: int
     is_left_on: int
     silent: int
+    key: int
 
 
-REPORT = struct.Struct("<5I")
+REPORT = struct.Struct("<6I")
 
 
 class Flipper(Trial):
@@ -115,6 +116,7 @@ def person(flipper: Flipper) -> None:
     flipper.press("ok")
     flipper.expect("the person turns it on, and nobody can connect to it",
                    lambda now, core: goes_out(core) and now.is_left_on and not is_found(core))
+    goes_through_its_keys(flipper)
     flipper.press("left")
     flipper.expect("it gives way to the beacon of an app", lambda now, core: now.silent == IN_USE and goes_out(core))
     flipper.press("left")
@@ -152,6 +154,12 @@ def person(flipper: Flipper) -> None:
     flipper.stays("the person leaves it on", lambda now, core: goes_out(core) and now.is_left_on)
 
 
+def goes_through_its_keys(flipper: Flipper) -> None:
+    """All of them, one after the other, while it goes out."""
+    seen = {flipper.wait(lambda now, core: goes_out(core) and now.key == key)[0].key for key in (1, 2, 3)}
+    flipper.check("it goes from one key to the next", seen == {1, 2, 3}, seen)
+
+
 def without_bluetooth(flipper: Flipper) -> None:
     flipper.press("ok")
     flipper.expect("with no Bluetooth it says so", lambda now, core: now.silent == NO_STACK and not goes_out(core))
@@ -159,6 +167,7 @@ def without_bluetooth(flipper: Flipper) -> None:
 
 def after_the_battery(flipper: Flipper) -> None:
     flipper.expect("it comes back after the battery was out", lambda now, core: goes_out(core) and now.is_left_on)
+    goes_through_its_keys(flipper)
 
 
 def main() -> int:

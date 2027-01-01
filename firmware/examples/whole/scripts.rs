@@ -7,22 +7,21 @@ use core::fmt::Write as _;
 
 use embassy_futures::select::{Either3, select3};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
-use oxiflipper_app::Tell;
+use oxiflipper_app::{Changes, Tell};
 use oxiflipper_area_scripts::{
-    Scripts,
+    Found, Scripts,
     engine::{Console, Drivers, Engine as Runs, Library, Machine, Ports},
 };
 use oxiflipper_card::Files as OnCard;
 use oxiflipper_design::Text;
 use oxiflipper_modules::{Bytes, FOLDER, Listed, Refusal};
-use oxiflipper_ports::{Card, Files, ImageSlot, Permit as Allows, Sheet};
+use oxiflipper_ports::{Card, Files, ImageSlot, Permit as Allows, Sheet, Stop};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_script::{Classes, Code, Device, FileDoor, Language, Object, Part, ScriptDoor};
 use oxiflipper_storage::{Error, File};
-use oxiflipper_ui::{Ending, Order};
+use oxiflipper_ui::{Ending, Order, Permit};
 
 use crate::{
-    areas::Running,
     arena::Arena,
     card::{Keeper, Socket},
     engine::{Engine, reader_for},
@@ -34,7 +33,7 @@ use crate::{
         wires as chips_of, wires::TwoWires,
     },
     slips::Work,
-    works::{Makers, NO_ROOM, disk_of, lasting},
+    works::{Makers, NO_ROOM, disk_of, lasting, later},
 };
 
 /// How much of what a script prints is kept.
@@ -178,13 +177,15 @@ impl Machine for InArena {
 }
 
 /// A job of the area. The engine stays between two of them, and nobody has a place for it yet.
+#[allow(clippy::too_many_arguments, reason = "each of them is of the order or of the place")]
 pub async fn work(
     work: &oxiflipper_area_scripts::Work,
-    order: &Order<Work>,
-    running: &Running<'_>,
+    permit: Option<&Permit>,
+    changes: &Changes<'_, Order<Work>>,
+    stop: &Stop,
+    tell: Tell<'_, Found>,
     world: &'static World,
     card: &dyn Card,
-    image: &dyn Card,
 ) -> Ending {
     let World { arena, shared, random, roles, keeper, .. } = *world;
     let Some(printed) = lasting(arena, || [0; PRINTED]) else { return NO_ROOM };
@@ -192,7 +193,7 @@ pub async fn work(
     let Some(engine) = lasting(arena, || Runs::new(machine, &DEVICE, printed)) else { return NO_ROOM };
     let Some(console) = lasting(arena, Console::default) else { return NO_ROOM };
 
-    let permit = order.permit.as_ref().map(|permit| permit as &dyn Allows);
+    let permit = permit.map(|permit| permit as &dyn Allows);
     let kept = Kept::new("Script", None);
     let mut pins = &kept;
     let mut serial = serial_ear::Ear::default();
@@ -230,17 +231,14 @@ pub async fn work(
             limits: handed(),
         },
     };
-    let changes = running.changes();
-    let later = || changes.take()?.work.look::<Scripts>().cloned();
-    let telling = order.work.telling::<Scripts>(running.tell());
-    let tell = Tell::new(&telling);
+    let later = later(changes, |work| work.look::<Scripts>().cloned());
     let served = async {
-        match disk_of(arena, &slot, &sheet, image) {
+        match disk_of(arena, &slot, &sheet, keeper) {
             Some(disk) => disk.await,
             None => core::future::pending().await,
         }
     };
-    let does = engine.work(work.clone(), &mut ports, later, running.stop(), &tell);
+    let does = engine.work(work.clone(), &mut ports, later, stop, &tell);
     let ending = match select3(does, kept.keep(), served).await {
         Either3::First(ending) => ending,
         Either3::Second(()) | Either3::Third(()) => Ending::Stopped,

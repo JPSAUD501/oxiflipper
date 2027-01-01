@@ -11,8 +11,8 @@ use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_area_scripts::engine::{AtHand, Console, Drivers, Engine, Ports};
 use oxiflipper_area_scripts::{END, Found, Refusal, Run, Said, Uses, Work, Wrong};
 use oxiflipper_design::Line;
-use oxiflipper_ports::{Desk, Files, ImageSlot, Slot, serve};
-use oxiflipper_pretend::{Device, Tasks, run};
+use oxiflipper_ports::{Desk, Files, ImageSlot, Slot};
+use oxiflipper_pretend::{Device, Tasks, run, serve_with_images};
 use oxiflipper_script_library::code;
 use oxiflipper_storage::{BLOCK, Block, Blocks, Fault, Storage};
 use oxiflipper_ui::{Ending, Language, Work as _};
@@ -22,7 +22,6 @@ struct Room {
     jobs: Runner<Work, Found, 2>,
     card: Desk,
     slot: Desk,
-    of_image: Desk,
     images: ImageSlot<'static>,
     ending: Cell<Option<Ending>>,
     console: Console,
@@ -35,7 +34,6 @@ impl Room {
             jobs: Runner::new(),
             card: Desk::new(),
             slot: Desk::new(),
-            of_image: Desk::new(),
             images: ImageSlot::new(),
             ending: Cell::new(None),
             console: Console::default(),
@@ -102,18 +100,7 @@ impl<'r> Stage<'r> {
         let mut tasks = Tasks::new();
         let clock = &room.device.clock;
         tasks.add(async {
-            let storage = RefCell::new(Storage::new(room.device.card.clone()));
-            serve(
-                async || storage.borrow_mut(),
-                &[&room.card, &room.slot, &room.of_image],
-                Box::leak(Box::default()),
-                clock,
-            )
-            .await
-        });
-        tasks.add(async {
-            let storage = RefCell::new(Storage::new(room.images.blocks(&room.of_image)));
-            serve(async || storage.borrow_mut(), &[room.images.desk()], Box::leak(Box::default()), clock).await
+            serve_with_images(room.device.card.clone(), &[&room.card, &room.slot], &room.images, clock).await
         });
         tasks.add(works(room));
         let mut stage = Self { room, tasks, number: 0, found: Vec::new() };
@@ -464,7 +451,7 @@ impl Disk {
 }
 
 impl Blocks for Disk {
-    async fn start(&mut self) -> Result<(), Fault> {
+    fn start(&mut self) -> Result<(), Fault> {
         Ok(())
     }
 
@@ -472,17 +459,17 @@ impl Blocks for Disk {
         self.0.borrow().len() as u32
     }
 
-    async fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
+    fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
         into.copy_from_slice(&self.0.borrow()[first as usize..][..into.len()]);
         Ok(())
     }
 
-    async fn write(&mut self, first: u32, from: &[Block]) -> Result<(), Fault> {
+    fn write(&mut self, first: u32, from: &[Block]) -> Result<(), Fault> {
         self.0.borrow_mut()[first as usize..][..from.len()].copy_from_slice(from);
         Ok(())
     }
 
-    async fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault> {
+    fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault> {
         self.0.borrow_mut()[first as usize..][..count as usize].fill([0; BLOCK]);
         Ok(())
     }

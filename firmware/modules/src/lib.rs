@@ -2,12 +2,19 @@
 
 //! The parts of the firmware that are on the SD card: which there are, and where each of them and the firmware meet.
 //! docs/architecture/modules.md says how an area gets here.
+//!
+//! The firmware has this crate with all areas. What is loaded from the card is made of the same source, once for each area:
+//! that is a package in firmware/parts, with the feature `code` and one with the name of the area. It has nothing of the
+//! others, so a change to them does not make it again.
 
 #![no_std]
 #![deny(unsafe_code)]
+#![allow(unexpected_cfgs, reason = "a package only has the feature of its own area, and the firmware has none")]
 
 #[macro_use]
 mod list;
+mod antenna;
+pub mod commands;
 mod entry;
 mod key_pins;
 mod login_chip;
@@ -21,49 +28,26 @@ oxiflipper_modules::borrow_from_the_firmware!();
 // Nothing names it, and the linker needs its critical section.
 #[cfg(feature = "code")]
 use cortex_m as _;
-use oxiflipper_area_badusb::{self as badusb, Badusb};
-use oxiflipper_area_computer::Computer;
-use oxiflipper_area_diagnostics::{Diagnostics, job as diagnostics};
-use oxiflipper_area_files::Files;
-use oxiflipper_area_find::Find;
-use oxiflipper_area_ibutton::Ibutton;
-use oxiflipper_area_infrared::{self as infrared, Infrared};
-use oxiflipper_area_login::Login;
-use oxiflipper_area_look::Look;
-use oxiflipper_area_mods::Mods;
-use oxiflipper_area_nfc::{self as nfc, Nfc};
-use oxiflipper_area_pins::{self as pins, Pins};
-use oxiflipper_area_rfid::{self as rfid, Rfid};
-use oxiflipper_area_subghz::{self as subghz, Subghz};
-use oxiflipper_area_update::Update;
-use oxiflipper_ports::Permit;
 
 pub use entry::{Begun, Head, Job, Part, Works, ended};
-pub use key_pins::KeyPins;
 pub use list::Listed;
-pub use login_chip::{Curve, LoginChip};
 pub use marked::{Lent, Marked, Seen};
-pub use oxiflipper_area_infrared::Ports as InfraredPorts;
-pub use ports::{
-    Antenna, BadusbPorts, ComputerPorts, DiagnosticsPorts, FilesPorts, FindPorts, IbuttonPorts, Keeps, LoginPorts,
-    LookPorts, ModsPorts, NfcPorts, PinsPorts, RfidPorts, SubghzPorts, UpdatePorts,
-};
 
 parts! {
-    // An area, and what its works are done with. Below it is a line for each of its parts: the number that `Area::code`
-    // knows it by, its file, and what does its works.
-    Badusb, for<'p> BadusbPorts<'p> {
+    // The feature of an area, the area from its file in `ports`, and what its works are done with. Below it is a line for
+    // each of its parts: the number that `Area::code` knows it by, its file, and what does its works.
+    "badusb", badusb::Badusb, for<'p> BadusbPorts<'p> {
         0, "badusb.mod", |job| badusb::work(job.work, job.ports.files, job.ports.random, job.stop, &job.tell);
         1, "badusb-script.mod", |job| badusb::work_script(job.work, job.permit, job.ports.script(), job.held, job.stop, &mut job.change, &job.tell);
     }
-    Computer, for<'p> ComputerPorts<'p> {
+    "computer", computer::Computer, for<'p> ComputerPorts<'p> {
         0, "computer.mod", |job| ports::computer::work(job);
     }
-    Diagnostics, for<'p> DiagnosticsPorts<'p> {
+    "diagnostics", diagnostics::Diagnostics, for<'p> DiagnosticsPorts<'p> {
         0, "diagnostics.mod", |job| diagnostics::run(job.work, job.change, job.permit, job.ports.own(), job.stop, &job.tell);
         1, "diagnostics-reach.mod", |job| diagnostics::run_reach(job.work, job.permit, job.ports.reach(), job.held, job.stop, &job.tell);
     }
-    Files, for<'p> FilesPorts<'p> {
+    "files", files::Files, for<'p> FilesPorts<'p> {
         0, "files.mod", |job| job.ports.worker(job.stop, &job.tell).look(job.work, job.held);
         1, "files-errands.mod", |job| job.ports.worker(job.stop, &job.tell).run_errand(job.work, job.held, job.permit);
         2, "files-jobs.mod", |job| job.ports.worker(job.stop, &job.tell).run_job(job.work, job.permit);
@@ -72,14 +56,14 @@ parts! {
         5, "files-make.mod", |job| job.ports.worker(job.stop, &job.tell).run_making(job.work, job.permit);
         6, "files-answer.mod", |job| job.ports.worker(job.stop, &job.tell).answer(job.work);
     }
-    Find, for<'p> FindPorts<'p> {
+    "find", find::Find, for<'p> FindPorts<'p> {
         0, "find.mod", |job| ports::find::work(job);
     }
-    Ibutton, for<'p> IbuttonPorts<'p> {
+    "ibutton", ibutton::Ibutton, for<'p> IbuttonPorts<'p> {
         0, "ibutton.mod", |job| ports::ibutton::work(job);
         1, "ibutton-copy.mod", |job| ports::ibutton::copy(job);
     }
-    Infrared, for<'p> InfraredPorts<'p> {
+    "infrared", infrared::Infrared, for<'p> InfraredPorts<'p> {
         0, "infrared.mod", |job| infrared::run(job.work, job.ports, job.held, job.stop, &job.tell);
         1, "infrared-learn.mod", |job| infrared::run_learning(job.work, job.ports, job.held, job.stop, &job.tell);
         2, "infrared-universal.mod", |job| infrared::run_universal(job.work, job.ports, job.held, job.stop, &job.tell);
@@ -88,16 +72,16 @@ parts! {
         5, "infrared-agent.mod", |job| infrared::run_agent(job.work, job.ports, job.held, job.stop, &job.tell);
         6, "infrared-collect.mod", |job| infrared::run_collecting(job.work, job.ports, job.held, job.stop, &job.tell);
     }
-    Login, for<'p> LoginPorts<'p> {
+    "login", login::Login, for<'p> LoginPorts<'p> {
         0, "login.mod", |job| ports::login::work(job);
     }
-    Look, for<'p> LookPorts<'p> {
+    "look", look::Look, for<'p> LookPorts<'p> {
         0, "look.mod", |job| ports::look::work(&mut job);
     }
-    Mods, for<'p> ModsPorts<'p> {
+    "mods", mods::Mods, for<'p> ModsPorts<'p> {
         0, "mods.mod", |job| ports::mods::work(job);
     }
-    Nfc, for<'p> NfcPorts<'p> {
+    "nfc", nfc::Nfc, for<'p> NfcPorts<'p> {
         0, "nfc.mod", |job| nfc::parts::reads_tags(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell);
         1, "nfc-read-blocks.mod", |job| nfc::parts::reads_blocks(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell);
         2, "nfc-read-other.mod", |job| nfc::parts::reads_others(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell);
@@ -133,11 +117,11 @@ parts! {
         32, "nfc-scan.mod", |job| nfc::parts::scans(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell);
         33, "nfc-talk.mod", |job| nfc::parts::talks(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell);
     }
-    Pins, for<'p> PinsPorts<'p> {
+    "pins", pins::Pins, for<'p> PinsPorts<'p> {
         0, "pins.mod", |job| pins::perform(job.work, job.ports.plain(), job.permit.map(|permit| permit as &dyn Permit), job.stop, &job.tell);
         1, "pins-wired.mod", |job| pins::perform_wired(job.work, job.ports.wired(job.change), job.held, job.permit.map(|permit| permit as &dyn Permit), job.stop, &job.tell);
     }
-    Rfid, for<'p> RfidPorts<'p> {
+    "rfid", rfid::Rfid, for<'p> RfidPorts<'p> {
         0, "rfid.mod", |job| rfid::read(job.work, job.ports.with(job.permit), job.stop, &job.tell);
         1, "rfid-keep.mod", |job| rfid::keep(job.work, job.ports.with(job.permit), job.stop, &job.tell);
         2, "rfid-copy.mod", |job| rfid::copy(job.work, job.ports.with(job.permit), job.stop, &job.tell);
@@ -145,7 +129,7 @@ parts! {
         4, "rfid-type.mod", |job| rfid::type_in(job.work, job.ports.with(job.permit), job.stop, &job.tell);
         5, "rfid-record.mod", |job| rfid::record(job.work, job.ports.with(job.permit), job.stop, &job.tell);
     }
-    Subghz, for<'p> SubghzPorts<'p> {
+    "subghz", subghz::Subghz, for<'p> SubghzPorts<'p> {
         0, "subghz.mod", |job| subghz::begins(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
         1, "subghz-listen.mod", |job| subghz::hears(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
         2, "subghz-found.mod", |job| subghz::finds(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
@@ -178,7 +162,7 @@ parts! {
         29, "subghz-agent-save.mod", |job| subghz::writes_for_program(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
         30, "subghz-agent-teach.mod", |job| subghz::teaches_for_program(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
     }
-    Update, for<'p> UpdatePorts<'p> {
+    "update", update::Update, for<'p> UpdatePorts<'p> {
         0, "update.mod", |job| ports::update::look(&mut job);
         1, "update-install.mod", |job| ports::update::install(&mut job);
         2, "update-backup.mod", |job| ports::update::backup(&mut job);

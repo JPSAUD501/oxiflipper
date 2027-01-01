@@ -8,6 +8,7 @@ The module of an area is one of its [parts](areas.md#parts). Loading them runs i
 
 ```sh
 cargo modules                                   # makes all of them, and prints what each takes
+cargo modules ibutton nfc                       # only those of these areas, to see that while you work on them
 cargo modules --example module_test             # also a firmware that can load these, and no others
 scripts/module-test/run.py target/thumbv7em-none-eabihf/release/examples/module_test EMULATOR
 cargo modules --example rooms_test --features oxiflipper-firmware/begun   # the shell, with all of them on a card
@@ -20,22 +21,22 @@ scripts/script-test/run.py target/thumbv7em-none-eabihf/release/examples/script_
 
 ## To add a part
 
-Their one list is `parts!` in [`firmware/modules`](../../firmware/modules/src/lib.rs). An area says there once what its works are done with, and has a line for each of its parts: the number that `Area::code` knows it by, its file, and what does its works. An area in several parts gives all of them the same [ports](../../firmware/modules/src/ports), and each takes its own of it:
+Their one list is `parts!` in [`firmware/modules`](../../firmware/modules/src/lib.rs). An area says there once its name and what its works are done with, and has a line for each of its parts: the number that `Area::code` knows it by, its file, and what does its works. An area in several parts gives all of them the same [ports](../../firmware/modules/src/ports), and each takes its own of it:
 
 ```rust
-Badusb, for<'p> BadusbPorts<'p> {
+"badusb", badusb::Badusb, for<'p> BadusbPorts<'p> {
     0, "badusb.mod", |job| badusb::work(job.work, job.ports.files, job.ports.random, job.stop, &job.tell);
     1, "badusb-script.mod", |job| badusb::work_script(job.work, job.permit, job.ports.script(), job.held, job.stop, &mut job.change, &job.tell);
 }
 ```
 
-A new area also goes in the `Cargo.toml` beside it, and nothing else has to know. The lines are checked against `Area::PARTS`. The tool, the budget and the update find the parts by themselves, and the firmware asks with `Listed::of`, which has nothing for an area whose code is in flash.
+A new area also has a file in `ports`, a line in the `Cargo.toml` beside the list, and a package in [`firmware/parts`](../../firmware/parts) with the same name: that is one `Cargo.toml`, which names what the file in `ports` uses. What is forgotten there does not compile, or `cargo modules` says which part nobody makes. Nothing else has to know. The lines are checked against `Area::PARTS`. The tool, the budget and the update find the parts by themselves, and the firmware asks with `Listed::of`, which has nothing for an area whose code is in flash.
 
 - **What the works are done with is behind `dyn`.** A part that is generic over a driver has that driver in it.
 - **Each part names a function of its own,** which knows only the works of its own scenes. One function for all of them brings the code of all of them into each part, and the cut saved nothing.
 - **An `if` around an `.await` cuts nothing.** The compiler keeps the code of every future that an `async` function may wait for, also where the condition is known to be false. The same `if` in a plain function does cut. So [`only!`](../../areas/nfc/src/part.rs) asks the future from a plain function, and what a part of NFC does not know stays out of it.
 - **A job makes each long step where it stays.** `stage(..).await` makes the future of that stage on the stack, as large as it is, and copies it to its place, once more in each function around it. [`apart`](../../crates/ports/src/apart.rs) makes it in its place, and what made it is off the stack before the first poll. Its closure should hold one thing, such as `&mut self`, because what a future takes with it by value is copied all the same. Six jobs took 20 to 31 KB of the stack before, and now none takes more than 14 KB. `cargo budget --stack target/modules/at-0/PART` shows the deepest ways through a part.
-- **What goes on without its screens is not in a part.** The beacon of Find works after a restart and with nothing open, so what keeps it is in flash, and the part only asks how far it is.
+- **What goes on without its screens is not in a part.** The beacon of Find works after a restart and with nothing open, so what sends it is in flash, with the next keys in the store of the device. What reads and writes its files is in the part, [and only there for a moment](areas.md#what-goes-on-without-its-area).
 - **Memory that a work needs only for a moment is lent,** and as an `Option`: the 34 KB behind which an archive is unpacked, or a package checked, are more than a part could keep to itself. A part that has them beside it has to be smaller by as much, and the budget does not count that.
 
 ## A job that needs two parts
@@ -51,9 +52,28 @@ So a job goes on in a second work. The area says with `Nature::is_one_job` that 
 
 An area in which each thing fits in one part leaves `is_one_job` alone.
 
+## The commands of the cable
+
+The code of the commands of a radio would be in the flash a second time, beside what the screens load, and it is needed only while someone types. So [each family of them is a part](../../firmware/modules/src/commands.rs) too, with its words and its job: infrared and NFC in three each, 125 kHz in four, Sub-GHz in five, the copies of the settings that `update` makes, iButton, Bluetooth, the speaker and the pins. Their list is there and not in `parts!`, because no screen waits for them, and [one package](../../firmware/parts/commands/Cargo.toml) makes all of them. In the flash stay the names and the help, which need no card, and a [small door](../../crates/operations/src/calls.rs): start, next line, stop.
+
+- **It is there only for its command.** A part comes when a line needs it. What it works with is free again before the next prompt, and its code goes as soon as anybody needs the memory. What the driver needs is with it, such as the rings of the DMA, so a cable that nobody types on costs nothing.
+- **It is placed twice when the person is asked.** First it only reads the line, so that nobody is asked about something that makes no sense, and it has no driver yet. Then it goes, and the question gets the memory. After the yes it comes back and does it.
+- **It takes nothing away.** When what is open leaves no room, the command says so, and asks to close that first. It never closes something itself, because the person has it open. Without a card, or without the file, the command says which of the two it is. The other commands go on without a card.
+- **What takes an archive apart is a part too.** It is no command: `storage extract` and the message of a program ask the same [`Unpacking`](../../crates/operations/src/unpacking.rs) for it, so it goes on beside one. Its code, its state and the 37 KB behind it are there for as long as an archive is open.
+- **`update install` stays in the flash.** As a part it takes 120 KB with the memory to read a package, and while a cable is in use the arena had 94 KB free in the emulator. Its job is in [`crates/operations`](../../crates/operations/src/updates.rs) like the others, so it can move when there is room. From the flash it takes only its work and the 37 KB.
+- **What stays set needs no part.** A pin that `gpio` set to an output is held by the firmware, and stays after its command.
+
+A future that is given to an `async` function and pinned in it is in memory twice. The commands wait for the job and for Ctrl+C at the same time, and with `select` of `embassy-futures`, which takes them where they are, infrared went from 36,816 to 16,896 bytes of work, and 125 kHz from 24,400 to 8,512.
+
+A future must also be built where it stays, because the arena has room for it and the stack may not. The compiler does that only when what the future captures is as aligned as the future: with four bytes less it puts the whole of it together on the stack and copies it, which was 14 KB for Sub-GHz, and it went over the end. So what a part's future captures is a reference, or a type that is aligned to eight, and [the door of the parts](../../firmware/modules/src/entry.rs) does not compile with less.
+
 ## How they are made
 
-All parts are compiled once, into one static library, and the linker takes each out of it by its name. So another part costs the time to link it, and a part has nothing of the others but what it uses too. [`tools/modules`](../../tools/modules/src/parts.rs) links them at the same time, and does not write again what is the same as before, so nothing that depends on it is built again. They are made for size (`opt-level = "z"`), because they share the RAM with what is open and wait for a person. So is the firmware, which does not fit any other way.
+Each area is compiled into a static library of its own, and the linker takes each part out of that by its name. So another part costs the time to link it, a part has nothing of the others but what it uses too, and a change to one area makes only the parts of that one again. The packages in [`firmware/parts`](../../firmware/parts) have no source. All of them compile the one of `firmware/modules`, in which everything about an area is behind a feature with its name, and the firmware has that same crate with every area. They are packages and not only features of one, because cargo compiles the packages of one call beside each other, and features one after the other.
+
+One rustc makes a library, on one processor, with up to 1 GB of memory for the largest. As many run beside each other as `CARGO_BUILD_JOBS` says, so set that on a computer with little memory. What all areas share, such as `design`, makes all of them again when it changes. [`tools/modules`](../../tools/modules/src/parts.rs) does not write again what is the same as before, so nothing that depends on it is built again. When it is asked for some areas only, it writes nothing that a firmware is made with: the number of a build comes from all parts.
+
+The parts are made for size (`opt-level = "z"`), because they share the RAM with what is open and wait for a person. So is the firmware, which does not fit any other way.
 
 **What each part would have once more is lent to it.** That is [what the compiler calls by itself](#the-script-engine), such as copying memory and a long division, and [what draws a screen](#what-may-cross). The end of a panic is one of the firmware too: a part is told whom to call before anything else in it runs.
 
@@ -148,7 +168,7 @@ The call itself costs the same everywhere. A generic one carries its drivers wit
 
 **A wait with a driver in it is begun by the firmware.** The pins of a contact key are waited for with a timer and DMA, and the curve of the security key gives way to the other tasks again and again. A part that made such a wait would have the driver, or the curve and its table, in it. So it asks [`KeyPins`](../../firmware/modules/src/key_pins.rs) or [`Curve`](../../firmware/modules/src/login_chip.rs) for one, and gets a wait that has begun. The firmware makes it in [a block of the arena](../../firmware/src/wait_room.rs) with room for the largest one, which it takes before the part is there, so that nobody finds out in the middle that there is no memory. A part that stops waiting drops it, and with it the pin is free.
 
-**The same goes for the antenna of NFC.** The driver of [`Near`](../../crates/ports/src/near.rs) does what is due in microseconds inside of its two waits, so a part that made one would have the driver in it. A part asks an [`Antenna`](../../firmware/modules/src/ports.rs) for one instead, and gets a wait that has begun. The firmware [makes it](../../firmware/src/ports/antenna.rs) in a block of the arena with room for the larger of the two, 568 bytes, which it takes before the card is there. A part that stops waiting drops it, and the field is off. While the device is a card, the driver runs in its interrupt from the flash, and of the part only what the card says to a question is in the time of an answer.
+**The same goes for the antenna of NFC.** The driver of [`Near`](../../crates/ports/src/near.rs) does what is due in microseconds inside of its two waits, so a part that made one would have the driver in it. A part asks an [`Antenna`](../../firmware/modules/src/antenna.rs) for one instead, and gets a wait that has begun. The firmware [makes it](../../firmware/src/ports/antenna.rs) in a block of the arena with room for the larger of the two, 568 bytes, which it takes before the card is there. A part that stops waiting drops it, and the field is off. The tests of Bluetooth are lent to the commands of the cable in the same way. While the device is a card, the driver runs in its interrupt from the flash, and of the part only what the card says to a question is in the time of an answer.
 
 **Code that more than one part needs can be a port too.** The fifty protocols of Sub-GHz are the largest piece of its area, and whatever listens, sends, opens a file or makes a remote needs them. So they stay in the firmware once, behind [`Codes`](../../crates/codes/src/codes.rs). What goes through it are values, and they and the files of the area are in the same crate, so an area cannot bring the protocols along by mistake. [`protocols/subghz`](../../protocols/subghz/src/engine.rs) is the port itself and not something behind it, so the recorded answers of Momentum go through the very code that the device has.
 

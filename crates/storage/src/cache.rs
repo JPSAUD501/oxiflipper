@@ -10,7 +10,7 @@ const WRITTEN: u32 = 3;
 /// The last blocks that were used. What is changed here goes to the card at once, so nothing waits in it.
 pub(crate) struct Cache {
     blocks: [Block; SLOTS],
-    /// Which block each one has. `None` while it is not sure, which is what makes it safe to drop a call.
+    /// Which block each one has. `None` while it is not sure, which is what makes it safe to stop a call.
     has: [Option<u32>; SLOTS],
     used: [u32; SLOTS],
     turn: u32,
@@ -39,13 +39,13 @@ impl Cache {
         }
     }
 
-    pub async fn load(&mut self, card: &mut impl Blocks, block: u32) -> Result<Slot, Fault> {
+    pub fn load(&mut self, card: &mut impl Blocks, block: u32) -> Result<Slot, Fault> {
         let slot = match self.has.iter().position(|&has| has == Some(block)) {
             Some(slot) => slot,
             None => {
                 let Slot(slot) = self.oldest();
                 self.work = self.work.wrapping_add(1);
-                card.read(block, core::slice::from_mut(&mut self.blocks[slot])).await?;
+                card.read(block, core::slice::from_mut(&mut self.blocks[slot]))?;
                 self.has[slot] = Some(block);
                 slot
             }
@@ -60,11 +60,11 @@ impl Cache {
         self.touched(slot)
     }
 
-    pub async fn store(&mut self, card: &mut impl Blocks, slot: Slot, block: u32) -> Result<(), Fault> {
+    pub fn store(&mut self, card: &mut impl Blocks, slot: Slot, block: u32) -> Result<(), Fault> {
         self.forget_blocks(block, 1);
         self.has[slot.0] = None;
         self.work = self.work.wrapping_add(WRITTEN);
-        card.write(block, core::slice::from_ref(&self.blocks[slot.0])).await?;
+        card.write(block, core::slice::from_ref(&self.blocks[slot.0]))?;
         self.has[slot.0] = Some(block);
         Ok(())
     }

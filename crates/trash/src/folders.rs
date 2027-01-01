@@ -5,7 +5,7 @@ use core::ops::ControlFlow;
 use oxiflipper_stays::Stays;
 
 use oxiflipper_design::{Line, free_name, is_same_name};
-use oxiflipper_ports::{Files, Path};
+use oxiflipper_ports::{Files, Path, apart};
 use oxiflipper_storage::{Error, Info, Place};
 
 use crate::{copy::HALF, trash::FOLDER};
@@ -164,6 +164,11 @@ impl Walk {
 
     /// When a folder cannot be read, that is what [`path`](Self::path) is, and who can do without it goes on after it.
     pub async fn next(&mut self, files: &mut Files<'_>) -> Result<Option<Seen>, Error> {
+        // Each crate that waits for an async function gets its code once more, but what waits `apart` in here is there once.
+        apart(|| self.find_next(files)).await
+    }
+
+    async fn find_next(&mut self, files: &mut Files<'_>) -> Result<Option<Seen>, Error> {
         let from = match core::mem::replace(&mut self.next, Next::Over) {
             Next::Over => return Ok(None),
             Next::In(place) => Some(place),
@@ -254,6 +259,11 @@ pub async fn measure(files: &mut Files<'_>, path: &str, each: &mut dyn FnMut(&Me
 ///
 /// `gone` hears how many files and folders are gone by now.
 pub async fn clear(files: &mut Files<'_>, path: &str, gone: &mut dyn FnMut(u32)) -> Result<(), Error> {
+    // As in [`Walk::next`].
+    apart(|| clear_all(files, path, gone)).await
+}
+
+async fn clear_all(files: &mut Files<'_>, path: &str, gone: &mut dyn FnMut(u32)) -> Result<(), Error> {
     if !files.stat(Path::named(path)?).await?.is_folder {
         files.delete(Path::named(path)?).await?;
         gone(1);

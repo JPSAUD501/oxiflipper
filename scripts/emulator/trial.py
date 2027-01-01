@@ -203,6 +203,11 @@ class Trial:
     def look_at(self, part: str, name: str) -> str:
         return json.loads(self.ask(f"qom-get /machine/{part} {name}"))
 
+    def card(self, is_in: bool) -> None:
+        """Puts the card in or pulls it out."""
+        if answer := self.ask(f"qom-set /machine sd-card {'on' if is_in else 'off'}").strip():
+            raise NoEmulator(answer)
+
     def press(self, key: str = "ret") -> None:
         self.ask(f"sendkey {key} 60")
 

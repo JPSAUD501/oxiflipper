@@ -14,9 +14,10 @@ use oxiflipper_card::State as CardState;
 use oxiflipper_design::{Signal as Sign, Text as Name};
 use oxiflipper_device::{
     Boot, Card, DateOrder, Device, End, Facts, Firmware, Gauge, HeapTrack, Hours, Keys as FactoryKeys, Light, LogLevel,
-    Memory, Moment, Move, Power, PowerDebug, Pressing, Radio, Rail, Setting, Settings, State, Still, Task, Units,
-    Unpacked, Watching, key_for,
+    Memory, Moment, Move, NotOpen, Power, PowerDebug, Pressing, Radio, Rail, Setting, Settings, State, Still, Task,
+    Units, Unpacked, Watching, key_for,
 };
+use oxiflipper_operations::Unpacking;
 use oxiflipper_parts::{
     gauge::{CHARGE, CURRENT, DESIGN, FITS, FLAGS, HEALTH, LEFT, OPERATION, TEMPERATURE, VOLTAGE, celsius},
     identity::{Case, Identity, Panel, Region},
@@ -33,7 +34,7 @@ use oxiflipper_services::{
 };
 use oxiflipper_storage::{Error, Stamp, sd};
 
-use super::{built, files, unpacking::Unpacking};
+use super::{built, files};
 use crate::{
     arena::Arena,
     calendar,
@@ -557,12 +558,12 @@ pub struct Files {
     keeper: &'static Keeper,
     identity: &'static Identity,
     changed_at: Cell<u32>,
-    unpacking: Unpacking,
+    unpacking: &'static Unpacking,
 }
 
 impl Files {
-    pub const fn new(keeper: &'static Keeper, identity: &'static Identity, arena: &'static Arena) -> Self {
-        Self { keeper, identity, changed_at: Cell::new(0), unpacking: Unpacking::new(keeper, arena) }
+    pub const fn new(keeper: &'static Keeper, identity: &'static Identity, unpacking: &'static Unpacking) -> Self {
+        Self { keeper, identity, changed_at: Cell::new(0), unpacking }
     }
 
     pub fn keeper(&self) -> &'static Keeper {
@@ -613,7 +614,7 @@ impl Card for &'static Files {
         Ok(format.go_on().await?.1.is_some())
     }
 
-    async fn unpack(&mut self, archive: &str, folder: &str) -> bool {
+    async fn unpack(&mut self, archive: &str, folder: &str) -> Result<(), NotOpen> {
         self.unpacking.open(archive, folder).await
     }
 

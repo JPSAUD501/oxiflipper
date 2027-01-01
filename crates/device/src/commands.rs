@@ -495,7 +495,7 @@ impl<D: Device> Commands for DeviceCommands<D> {
 
     const LIST: &'static List = &LIST;
 
-    fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
+    async fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
         Ok(match command.name {
             "!" | "device_info" => Run::Facts { form: Form::Old, at: 0 },
             "info" => match arguments.rest() {

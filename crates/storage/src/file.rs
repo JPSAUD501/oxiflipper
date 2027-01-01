@@ -3,14 +3,15 @@
 use core::num::NonZeroU32;
 
 use crate::{
-    Error, Storage,
+    Error,
     blocks::{BLOCK, Blocks},
     entry::{ENTRY, Found, NewSet, Span, lasting, raw},
     names,
     plan::crc32,
     shape::{Chain, Shape},
-    storage::{Held, NEW_FILE},
     table::{Link, PIECE},
+    volume::Volume,
+    volume::{Held, NEW_FILE},
 };
 
 const BLOCK_SIZE: u64 = BLOCK as u64;
@@ -24,7 +25,7 @@ const ROOM_EXFAT: u32 = 1024;
 /// A file that was opened. It is only a note of where the file is, so there is nothing to close, and dropping it
 /// loses nothing.
 ///
-/// It stays with the name: after a [`Storage::save`] or a [`Storage::replace`] over the file, it has what is there
+/// It stays with the name: after a [`Volume::save`] or a [`Volume::replace`] over the file, it has what is there
 /// now. If the file is renamed or deleted, the next use gives [`Error::Changed`]. When it is a folder around it that
 /// gets another name or place, it goes on as before. Only a file that takes its entries with the same name and the same
 /// date of creation, to two seconds, cannot be told from it.
@@ -115,33 +116,33 @@ impl<'a> Bytes<'a> {
     }
 }
 
-impl<B: Blocks> Storage<B> {
-    pub async fn open(&mut self, path: &str) -> Result<File, Error> {
-        let shape = self.begin_to_read().await?;
-        match self.open_inside(&shape, path).await {
+impl<B: Blocks> Volume<B> {
+    pub fn open(&mut self, path: &str) -> Result<File, Error> {
+        let shape = self.begin_to_read()?;
+        match self.open_inside(&shape, path) {
             Ok(file) => Ok(file),
             Err(error) => self.failed(error),
         }
     }
 
-    async fn open_inside(&mut self, shape: &Shape, path: &str) -> Result<File, Error> {
-        let found = self.at(shape, path).await?;
+    fn open_inside(&mut self, shape: &Shape, path: &str) -> Result<File, Error> {
+        let found = self.at(shape, path)?;
         if found.is_folder() {
             return Err(Error::IsAFolder);
         }
         self.check_free(&found.span)?;
-        let (found, mark) = self.found_at(shape, found.span).await?;
+        let (found, mark) = self.found_at(shape, found.span)?;
         File::of(&found, mark, shape, (self.changes, self.cuts))
     }
 
     /// Opens a file for one user alone. Until that one [lets it go](Self::let_go) or the card is gone, nobody else can open,
     /// read, change, rename or delete it: they get [`Error::InUse`], also with a [`File`] from before. It still is in the
     /// lists. One file can be held at a time.
-    pub async fn hold(&mut self, path: &str) -> Result<File, Error> {
+    pub fn hold(&mut self, path: &str) -> Result<File, Error> {
         if self.held.is_some() {
             return Err(Error::InUse);
         }
-        let file = self.open(path).await?;
+        let file = self.open(path)?;
         self.holds = self.holds.wrapping_add(1).max(1);
         let hold = NonZeroU32::new(self.holds);
         self.held = hold.map(|hold| Held { hold, span: file.span });
@@ -158,13 +159,13 @@ impl<B: Blocks> Storage<B> {
     }
 
     /// What some entries have now, and the sum of what lasts in them.
-    async fn found_at(&mut self, shape: &Shape, span: Span) -> Result<(Found, u32), Error> {
+    fn found_at(&mut self, shape: &Shape, span: Span) -> Result<(Found, u32), Error> {
         let is_exfat = shape.is_exfat();
         let mut found = Found { index: 0, span, head: [0; ENTRY], stream: [0; ENTRY], letters: 0, is_exfat };
         let mut mark = 0u32;
         for number in 0..span.len() {
             let (block, at) = span.place(number).ok_or(Error::Corrupt)?;
-            let slot = self.cache.load(&mut self.card, block).await?;
+            let slot = self.cache.load(&mut self.card, block)?;
             let entry = raw(self.cache.get(slot), at);
             match number {
                 1 if is_exfat => found.stream = entry,
@@ -177,27 +178,28 @@ impl<B: Blocks> Storage<B> {
         Ok((found, mark))
     }
 
-    /// Makes a file with nothing in it. For one that is complete from the start, there is [`Storage::save`].
-    pub async fn create(&mut self, path: &str) -> Result<File, Error> {
-        let shape = self.begin().await?;
-        let result = self.create_inside(&shape, path).await;
-        self.end(result).await?;
-        self.open(path).await
+    /// Makes a file with nothing in it. For one that is complete from the start, there is [`Volume::save`].
+    pub fn create(&mut self, path: &str) -> Result<File, Error> {
+        let shape = self.begin()?;
+        let result = self.create_inside(&shape, path);
+        self.end(result)?;
+        self.open(path)
     }
 
-    async fn create_inside(&mut self, shape: &Shape, path: &str) -> Result<(), Error> {
+    #[inline(never)]
+    fn create_inside(&mut self, shape: &Shape, path: &str) -> Result<(), Error> {
         let (folder, name) = names::split_path(path).ok_or(Error::IsAFolder)?;
         names::check(name)?;
-        let mut folder = self.folder(shape, folder, None).await?;
-        let (span, short) = self.make_room(shape, &mut folder, name, None).await?;
+        let mut folder = self.folder(shape, folder, None)?;
+        let (span, short) = self.make_room(shape, &mut folder, name, None)?;
         let (head, stream) = self.new_entry(shape, NEW_FILE);
-        let sum = self.name_sum(shape, name).await?;
-        self.plan_set(&span, &NewSet::new(shape, name, head, stream, short, sum)).await?;
+        let sum = self.name_sum(shape, name)?;
+        self.plan_set(&span, &NewSet::new(shape, name, head, stream, short, sum))?;
         self.decide(Chain::NONE)
     }
 
     /// Makes sure that a file is still what it was when it was opened.
-    pub(crate) async fn refresh(&mut self, shape: &Shape, file: &mut File) -> Result<(), Error> {
+    pub(crate) fn refresh(&mut self, shape: &Shape, file: &mut File) -> Result<(), Error> {
         if file.serial != shape.serial {
             return Err(Error::Changed);
         }
@@ -209,7 +211,7 @@ impl<B: Blocks> Storage<B> {
         if file.changes == self.changes {
             return Ok(());
         }
-        let (found, mark) = self.found_at(shape, file.span).await?;
+        let (found, mark) = self.found_at(shape, file.span)?;
         if mark != file.mark || found.is_folder() {
             return Err(Error::Changed);
         }
@@ -220,22 +222,22 @@ impl<B: Blocks> Storage<B> {
     }
 
     /// Reads from a place of a file. Gives how much there was, which is less than the room only at its end.
-    pub async fn read(&mut self, file: &mut File, at: u64, into: &mut [u8]) -> Result<usize, Error> {
-        let shape = self.begin_to_read().await?;
-        match self.read_inside(&shape, file, at, into).await {
+    pub fn read(&mut self, file: &mut File, at: u64, into: &mut [u8]) -> Result<usize, Error> {
+        let shape = self.begin_to_read()?;
+        match self.read_inside(&shape, file, at, into) {
             Ok(count) => Ok(count),
             Err(error) => self.failed(error),
         }
     }
 
-    pub(crate) async fn read_inside(
+    pub(crate) fn read_inside(
         &mut self,
         shape: &Shape,
         file: &mut File,
         at: u64,
         into: &mut [u8],
     ) -> Result<usize, Error> {
-        self.refresh(shape, file).await?;
+        self.refresh(shape, file)?;
         let length = into.len().min(usize::try_from(file.size.saturating_sub(at)).unwrap_or(usize::MAX));
         // What was never written has whatever was on the card before, which is not of this file.
         let known = length.min(usize::try_from(file.valid.saturating_sub(at)).unwrap_or(usize::MAX));
@@ -243,16 +245,16 @@ impl<B: Blocks> Storage<B> {
         rest.fill(0);
         let mut at = at;
         while !into.is_empty() {
-            let (block, left) = self.run(shape, file.chain, &mut file.at, at, into.len() as u64).await?;
+            let (block, left) = self.run(shape, file.chain, &mut file.at, at, into.len() as u64)?;
             let in_block = (at % BLOCK_SIZE) as usize;
             let count = if in_block == 0 && into.len() >= BLOCK {
                 let count = into.len().min(usize::try_from(left).unwrap_or(usize::MAX));
                 let (blocks, _) = into[..count].as_chunks_mut::<BLOCK>();
-                self.card.read(block, blocks).await?;
+                self.card.read(block, blocks)?;
                 blocks.len() * BLOCK
             } else {
                 let count = into.len().min(BLOCK - in_block);
-                let slot = self.cache.load(&mut self.card, block).await?;
+                let slot = self.cache.load(&mut self.card, block)?;
                 into[..count].copy_from_slice(&self.cache.get(slot)[in_block..in_block + count]);
                 count
             };
@@ -263,7 +265,7 @@ impl<B: Blocks> Storage<B> {
     }
 
     /// The block of a place in a chain, and how many bytes come in a row from there, as far as it is worth to know.
-    pub(crate) async fn run(
+    pub(crate) fn run(
         &mut self,
         shape: &Shape,
         chain: Chain,
@@ -286,7 +288,7 @@ impl<B: Blocks> Storage<B> {
             if self.is_enough(from) {
                 return Err(Error::Unfinished);
             }
-            let next = self.after(shape, chain, cursor.cluster, cursor.number).await?.ok_or(Error::Corrupt)?;
+            let next = self.after(shape, chain, cursor.cluster, cursor.number)?.ok_or(Error::Corrupt)?;
             *cursor = Cursor { number: cursor.number + 1, cluster: next };
         }
         if !shape.has(cursor.cluster) {
@@ -295,7 +297,7 @@ impl<B: Blocks> Storage<B> {
         let block = shape.block_of(cursor.cluster) + (in_cluster / BLOCK_SIZE) as u32;
         let mut left = shape.cluster() - in_cluster;
         while left < wanted {
-            match self.after(shape, chain, cursor.cluster, cursor.number).await? {
+            match self.after(shape, chain, cursor.cluster, cursor.number)? {
                 Some(next) if next == cursor.cluster + 1 && shape.has(next) => {
                     *cursor = Cursor { number: cursor.number + 1, cluster: next };
                     left += shape.cluster();
@@ -307,13 +309,13 @@ impl<B: Blocks> Storage<B> {
     }
 
     /// Writes bytes in clusters in a row. What is after them in their last block is lost, so nothing may be there.
-    pub(crate) async fn fill(&mut self, block: u32, in_block: usize, bytes: Bytes<'_>) -> Result<(), Error> {
+    pub(crate) fn fill(&mut self, block: u32, in_block: usize, bytes: Bytes<'_>) -> Result<(), Error> {
         let (mut block, mut bytes) = (block, bytes);
         if in_block > 0 {
             let (first, rest) = bytes.split((BLOCK - in_block) as u64);
-            let slot = self.cache.load(&mut self.card, block).await?;
+            let slot = self.cache.load(&mut self.card, block)?;
             first.copy_to(&mut self.cache.change(slot)[in_block..in_block + first.len() as usize]);
-            self.cache.store(&mut self.card, slot, block).await?;
+            self.cache.store(&mut self.card, slot, block)?;
             block += 1;
             bytes = rest;
         }
@@ -322,14 +324,14 @@ impl<B: Blocks> Storage<B> {
         if count > 0 {
             self.cache.forget_blocks(block, count);
             match whole {
-                Bytes::These(whole) => self.card.write(block, whole.as_chunks::<BLOCK>().0).await?,
-                Bytes::Zeros(_) => self.card.zero(block, count).await?,
+                Bytes::These(whole) => self.card.write(block, whole.as_chunks::<BLOCK>().0)?,
+                Bytes::Zeros(_) => self.card.zero(block, count)?,
             }
         }
         if rest.len() > 0 {
             let slot = self.cache.blank();
             rest.copy_to(&mut self.cache.change(slot)[..rest.len() as usize]);
-            self.cache.store(&mut self.card, slot, block + count).await?;
+            self.cache.store(&mut self.card, slot, block + count)?;
         }
         Ok(())
     }
@@ -342,10 +344,10 @@ impl<B: Blocks> Storage<B> {
     ///
     /// In pieces, a gap of more than 8 KB closes from its start, and what is closed stays so. When it is past the end, the
     /// file has grown by that much.
-    pub async fn write(&mut self, file: &mut File, at: u64, bytes: &[u8]) -> Result<usize, Error> {
-        let shape = self.begin().await?;
-        let result = self.write_inside(&shape, file, at, bytes).await;
-        let count = self.end(result).await?;
+    pub fn write(&mut self, file: &mut File, at: u64, bytes: &[u8]) -> Result<usize, Error> {
+        let shape = self.begin()?;
+        let result = self.write_inside(&shape, file, at, bytes);
+        let count = self.end(result)?;
         self.follow(file);
         Ok(count)
     }
@@ -355,8 +357,9 @@ impl<B: Blocks> Storage<B> {
         (file.changes, file.cuts) = (self.changes, self.cuts);
     }
 
-    async fn write_inside(&mut self, shape: &Shape, file: &mut File, at: u64, bytes: &[u8]) -> Result<usize, Error> {
-        self.refresh(shape, file).await?;
+    #[inline(never)]
+    fn write_inside(&mut self, shape: &Shape, file: &mut File, at: u64, bytes: &[u8]) -> Result<usize, Error> {
+        self.refresh(shape, file)?;
         if file.is_read_only {
             return Err(Error::Protected);
         }
@@ -367,26 +370,26 @@ impl<B: Blocks> Storage<B> {
             let in_block = (at % BLOCK_SIZE) as usize;
             let known = usize::try_from(file.valid - at).unwrap_or(usize::MAX);
             let count = bytes.len().min(BLOCK - in_block).min(known);
-            let (block, _) = self.run(shape, file.chain, &mut file.at, at, 1).await?;
-            let slot = self.cache.load(&mut self.card, block).await?;
+            let (block, _) = self.run(shape, file.chain, &mut file.at, at, 1)?;
+            let slot = self.cache.load(&mut self.card, block)?;
             self.cache.change(slot)[in_block..in_block + count].copy_from_slice(&bytes[..count]);
-            self.cache.store(&mut self.card, slot, block).await?;
+            self.cache.store(&mut self.card, slot, block)?;
             return Ok(count);
         }
         if self.is_in_pieces() && at - file.valid > ZEROS {
             check_size(shape, at)?;
             let zeros = ZEROS - file.valid % ZEROS;
-            self.add(shape, file, file.valid, Bytes::Zeros(zeros), 0).await?;
-            self.settle().await?;
+            self.add(shape, file, file.valid, Bytes::Zeros(zeros), 0)?;
+            self.settle()?;
             self.follow(file);
             return Err(Error::Unfinished);
         }
-        self.add(shape, file, at, Bytes::These(bytes), 0).await?;
+        self.add(shape, file, at, Bytes::These(bytes), 0)?;
         Ok(bytes.len())
     }
 
     /// Puts bytes at a place where the file has none yet. New clusters are for the file up to the size of `room`.
-    async fn add(&mut self, shape: &Shape, file: &mut File, at: u64, bytes: Bytes<'_>, room: u64) -> Result<(), Error> {
+    fn add(&mut self, shape: &Shape, file: &mut File, at: u64, bytes: Bytes<'_>, room: u64) -> Result<(), Error> {
         let end = at.checked_add(bytes.len()).ok_or(Error::TooLarge)?;
         let size = end.max(file.size);
         check_size(shape, size)?;
@@ -399,17 +402,17 @@ impl<B: Blocks> Storage<B> {
         if has > 0 && u64::from(has) * shape.cluster() < size {
             let start = u64::from(has - 1) * shape.cluster();
             // The first bytes go there, and in pieces it is not far from there to the end.
-            self.run(shape, file.chain, &mut file.at, start.min(file.valid), 1).await?;
+            self.run(shape, file.chain, &mut file.at, start.min(file.valid), 1)?;
             let mut place = file.at;
-            self.run(shape, file.chain, &mut place, start, 1).await?;
+            self.run(shape, file.chain, &mut place, start, 1)?;
             last = place.cluster;
         }
         while !shape.is_exfat()
             && has > 0
             && u64::from(has) * shape.cluster() < size
-            && let Link::To(next) = self.link(shape, last).await?
+            && let Link::To(next) = self.link(shape, last)?
             && shape.has(next)
-            && self.link(shape, next).await? != Link::Free
+            && self.link(shape, next)? != Link::Free
         {
             (last, has) = (next, has + 1);
         }
@@ -419,52 +422,46 @@ impl<B: Blocks> Storage<B> {
             let mut part = part;
             while part.len() > 0 {
                 let (block, left) = if place < room {
-                    self.run(shape, file.chain, &mut file.at, place, part.len()).await?
+                    self.run(shape, file.chain, &mut file.at, place, part.len())?
                 } else {
-                    self.new_room(shape, last, place - room, takes - place).await?
+                    self.new_room(shape, last, place - room, takes - place)?
                 };
                 let left = if place < room { left.min(room - place) } else { left };
                 let (now, rest) = part.split(left);
-                self.fill(block, (place % BLOCK_SIZE) as usize, now).await?;
+                self.fill(block, (place % BLOCK_SIZE) as usize, now)?;
                 place += now.len();
                 part = rest;
             }
         }
-        let chain = self.attach(shape, file.chain, last).await?;
-        self.plan_place(&file.span, chain, size, end, true).await?;
+        let chain = self.attach(shape, file.chain, last)?;
+        self.plan_place(&file.span, chain, size, end, true)?;
         self.decide(Chain::NONE)?;
         (file.chain, file.size, file.valid) = (chain, size, end);
         Ok(())
     }
 
-    /// As [`Storage::write`], for the image of a disk: whole blocks over what the file has already go to the card together,
+    /// As [`Volume::write`], for the image of a disk: whole blocks over what the file has already go to the card together,
     /// as many as lie in a row. That is a lot faster, and the power can cut it between two of them, as on any disk.
-    pub async fn write_over(&mut self, file: &mut File, at: u64, bytes: &[u8]) -> Result<usize, Error> {
-        let shape = self.begin().await?;
-        let result = self.write_over_inside(&shape, file, at, bytes).await;
-        let count = self.end(result).await?;
+    pub fn write_over(&mut self, file: &mut File, at: u64, bytes: &[u8]) -> Result<usize, Error> {
+        let shape = self.begin()?;
+        let result = self.write_over_inside(&shape, file, at, bytes);
+        let count = self.end(result)?;
         self.follow(file);
         Ok(count)
     }
 
-    async fn write_over_inside(
-        &mut self,
-        shape: &Shape,
-        file: &mut File,
-        at: u64,
-        bytes: &[u8],
-    ) -> Result<usize, Error> {
-        self.refresh(shape, file).await?;
+    fn write_over_inside(&mut self, shape: &Shape, file: &mut File, at: u64, bytes: &[u8]) -> Result<usize, Error> {
+        self.refresh(shape, file)?;
         let known = usize::try_from(file.valid.saturating_sub(at)).unwrap_or(usize::MAX).min(bytes.len());
         let (blocks, _) = bytes[..known].as_chunks::<BLOCK>();
         if blocks.is_empty() || !at.is_multiple_of(BLOCK_SIZE) || file.is_read_only {
-            return self.write_inside(shape, file, at, bytes).await;
+            return self.write_inside(shape, file, at, bytes);
         }
         let wanted = blocks.as_flattened().len();
-        let (block, left) = self.run(shape, file.chain, &mut file.at, at, wanted as u64).await?;
+        let (block, left) = self.run(shape, file.chain, &mut file.at, at, wanted as u64)?;
         let count = wanted.min(usize::try_from(left).unwrap_or(usize::MAX)) / BLOCK;
         self.cache.forget_blocks(block, count as u32);
-        self.card.write(block, &blocks[..count]).await?;
+        self.card.write(block, &blocks[..count])?;
         Ok(count * BLOCK)
     }
 
@@ -474,16 +471,17 @@ impl<B: Blocks> Storage<B> {
     /// On exFAT only the room is taken, because there a file knows up to where it was written. The first write far behind
     /// that makes zeros of all that is before it. FAT knows no such thing, so the zeros are written here, 8 KB in a call:
     /// if not, the file would have what was deleted on the card before, and take it along wherever it goes.
-    pub async fn lengthen(&mut self, file: &mut File, size: u64) -> Result<u64, Error> {
-        let shape = self.begin().await?;
-        let result = self.lengthen_inside(&shape, file, size).await;
-        self.end(result).await?;
+    pub fn lengthen(&mut self, file: &mut File, size: u64) -> Result<u64, Error> {
+        let shape = self.begin()?;
+        let result = self.lengthen_inside(&shape, file, size);
+        self.end(result)?;
         self.follow(file);
         Ok(file.size)
     }
 
-    async fn lengthen_inside(&mut self, shape: &Shape, file: &mut File, size: u64) -> Result<(), Error> {
-        self.refresh(shape, file).await?;
+    #[inline(never)]
+    fn lengthen_inside(&mut self, shape: &Shape, file: &mut File, size: u64) -> Result<(), Error> {
+        self.refresh(shape, file)?;
         if file.is_read_only {
             return Err(Error::Protected);
         }
@@ -498,59 +496,54 @@ impl<B: Blocks> Storage<B> {
         if !shape.is_exfat() {
             let zeros = (ZEROS - file.size % ZEROS).min(size - file.size);
             let room = size.min(file.size + u64::from(ROOM) * shape.cluster());
-            return self.add(shape, file, file.size, Bytes::Zeros(zeros), room).await;
+            return self.add(shape, file, file.size, Bytes::Zeros(zeros), room);
         }
         let (mut has, mut last) = (shape.clusters_for(file.size), 0);
         if has < wanted {
             if has > 0 {
                 let start = u64::from(has - 1) * shape.cluster();
-                self.run(shape, file.chain, &mut file.at, start, 1).await?;
+                self.run(shape, file.chain, &mut file.at, start, 1)?;
                 last = file.at.cluster;
             }
-            has += self.take(shape, last, (wanted - has).min(ROOM_EXFAT)).await?.1;
+            has += self.take(shape, last, (wanted - has).min(ROOM_EXFAT))?.1;
         }
         let size = size.min(u64::from(has) * shape.cluster());
-        let chain = self.attach(shape, file.chain, last).await?;
-        self.plan_place(&file.span, chain, size, file.valid, true).await?;
+        let chain = self.attach(shape, file.chain, last)?;
+        self.plan_place(&file.span, chain, size, file.valid, true)?;
         self.decide(Chain::NONE)?;
         (file.chain, file.size) = (chain, size);
         Ok(())
     }
 
     /// Room at a place of the loose clusters, which takes more of them when the place is after the last one. `last` is
-    /// as in [`Storage::take`].
-    pub(crate) async fn new_room(
-        &mut self,
-        shape: &Shape,
-        last: u32,
-        at: u64,
-        wanted: u64,
-    ) -> Result<(u32, u64), Error> {
+    /// as in [`Volume::take`].
+    pub(crate) fn new_room(&mut self, shape: &Shape, last: u32, at: u64, wanted: u64) -> Result<(u32, u64), Error> {
         let number = (at / shape.cluster()) as u32;
         if number >= self.loose.chain.count {
             let more = shape.clusters_for(at + wanted) - self.loose.chain.count;
-            let (first, count) = self.take(shape, last, more).await?;
+            let (first, count) = self.take(shape, last, more)?;
             return Ok((shape.block_of(first), u64::from(count) * shape.cluster()));
         }
-        // It is in the last cluster that was taken, or a dropped call left more than it used.
+        // It is in the last cluster that was taken, or a stopped call left more than it used.
         let mut cursor = Cursor::default();
         if number + 1 == self.loose.chain.count {
             cursor = Cursor { number, cluster: self.loose.last };
         }
-        self.run(shape, self.loose.chain, &mut cursor, at, wanted).await
+        self.run(shape, self.loose.chain, &mut cursor, at, wanted)
     }
 
-    /// Cuts the end of a file off. It never makes one longer, for that there is [`Storage::lengthen`].
-    pub async fn shorten(&mut self, file: &mut File, size: u64) -> Result<(), Error> {
-        let shape = self.begin().await?;
-        let result = self.shorten_inside(&shape, file, size).await;
-        self.end(result).await?;
+    /// Cuts the end of a file off. It never makes one longer, for that there is [`Volume::lengthen`].
+    pub fn shorten(&mut self, file: &mut File, size: u64) -> Result<(), Error> {
+        let shape = self.begin()?;
+        let result = self.shorten_inside(&shape, file, size);
+        self.end(result)?;
         self.follow(file);
         Ok(())
     }
 
-    async fn shorten_inside(&mut self, shape: &Shape, file: &mut File, size: u64) -> Result<(), Error> {
-        self.refresh(shape, file).await?;
+    #[inline(never)]
+    fn shorten_inside(&mut self, shape: &Shape, file: &mut File, size: u64) -> Result<(), Error> {
+        self.refresh(shape, file)?;
         if file.is_read_only {
             return Err(Error::Protected);
         }
@@ -566,10 +559,10 @@ impl<B: Blocks> Storage<B> {
             chain.count = keeps;
         } else {
             let start = u64::from(keeps - 1) * shape.cluster();
-            self.run(shape, chain, &mut file.at, start, 1).await?;
+            self.run(shape, chain, &mut file.at, start, 1)?;
             let (mut last, mut number) = (file.at.cluster, keeps);
             while number <= shape.clusters
-                && let Some(next) = self.after(shape, chain, last, number - 1).await?
+                && let Some(next) = self.after(shape, chain, last, number - 1)?
             {
                 if shape.can_lead(last, next) {
                     cut = Some(last);
@@ -586,9 +579,9 @@ impl<B: Blocks> Storage<B> {
         }
         let valid = file.valid.min(size);
         // The size comes first: a file with more clusters than it needs is one that every system can read.
-        self.plan_place(&file.span, chain, size, valid, true).await?;
+        self.plan_place(&file.span, chain, size, valid, true)?;
         if let Some(last) = cut {
-            self.plan_link(shape, last, Link::End).await?;
+            self.plan_link(shape, last, Link::End)?;
         }
         self.decide(spare)?;
         (file.chain, file.size, file.valid) = (chain, size, valid);

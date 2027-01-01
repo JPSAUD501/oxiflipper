@@ -3,16 +3,14 @@
 //! What the screens want done, and what comes of it.
 
 use oxiflipper_bluetooth::Address;
-use oxiflipper_design::{Line, Text};
+use oxiflipper_design::Line;
 use oxiflipper_findmy::{KeyFault, KeyFileFault, Network, PublicKey, Signal, SignalFault, Tag, TagFault};
-use oxiflipper_ports::Silent;
+pub use oxiflipper_ports::finding::Owner;
+use oxiflipper_ports::{Silent, finding::How};
 use oxiflipper_protocol::oxi::{Effect, FindNetwork, FindSave, ProblemCode};
 use oxiflipper_ui::{Needs, Stays, Wrong as BadAsk, options::Number};
 
-/// The longest name of a program, in bytes.
-pub const PROGRAM: usize = 32;
-
-/// All of it is done by the [`Keeper`](crate::Keeper).
+/// All of it is done by the [`Keeper`](crate::Keeper), but for [`Work::Beacon`], which the device does without it.
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the path in")]
 pub enum Work {
@@ -25,13 +23,15 @@ pub enum Work {
     /// Puts this one in the place of the one that is there.
     Save(New),
     /// The beacon itself. It is beside the screen, and goes on for as long as the switch is on: see
-    /// [`Keeper::ends`](crate::Keeper::ends).
+    /// [`begin`](crate::begin).
     Beacon {
         every: Number<1, 10>,
         strength: Number<0, 6>,
     },
     /// The same as to read and to save, for a program.
     Put(Put),
+    /// The card and the device say the same after it, with no screen: see [`wants_card`](crate::wants_card).
+    Agree,
 }
 
 /// The finder tag that a program wants there.
@@ -79,7 +79,7 @@ impl Put {
 impl oxiflipper_ui::Work for Work {
     fn effect(&self) -> Effect {
         match self {
-            Self::Watch | Self::Read { .. } => Effect::Reads,
+            Self::Watch | Self::Read { .. } | Self::Agree => Effect::Reads,
             Self::Save(_) | Self::Put(_) => Effect::Replaces,
             Self::Beacon { .. } => Effect::Sends,
         }
@@ -87,7 +87,9 @@ impl oxiflipper_ui::Work for Work {
 
     fn needs(&self) -> Needs {
         match self {
-            Self::Watch | Self::Read { .. } | Self::Save(_) | Self::Put(_) | Self::Beacon { .. } => Needs::NOTHING,
+            Self::Watch | Self::Read { .. } | Self::Save(_) | Self::Put(_) | Self::Beacon { .. } | Self::Agree => {
+                Needs::NOTHING
+            }
         }
     }
 
@@ -97,6 +99,7 @@ impl oxiflipper_ui::Work for Work {
             Self::Read { .. } => "find.open",
             Self::Save(_) | Self::Put(_) => "find.save",
             Self::Beacon { .. } => "find.start",
+            Self::Agree => "find.agree",
         }
     }
 
@@ -137,6 +140,10 @@ pub enum Found {
     Unsure(Signal),
     /// The file has none, for this reason.
     Wrong(Wrong),
+    /// What the card had set, which counts here from now on.
+    How(How),
+    /// The file that has the one that was there before [`Work::Put`]: see [`answer`](crate::answer).
+    Replaced(Line),
 }
 
 /// How it is.
@@ -152,14 +159,6 @@ pub struct Standing {
     pub silent: Option<Silent>,
     /// The file that was read last. The list of files opens on it.
     pub file: Line,
-}
-
-#[derive(Clone, PartialEq, Eq, Debug, Stays)]
-pub enum Owner {
-    /// It is on until somebody turns it off.
-    Person,
-    /// This program borrowed it, and it ends with its link.
-    Agent(Text<PROGRAM>),
 }
 
 /// Why there is no finder tag in a file, or in what was typed.

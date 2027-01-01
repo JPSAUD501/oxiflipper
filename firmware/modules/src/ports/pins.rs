@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+#![cfg(any(not(feature = "code"), feature = "pins"))]
+
+pub use oxiflipper_area_pins::{self as pins, Pins};
 use oxiflipper_area_pins::{Parts, WiredParts, Work};
-use oxiflipper_ports::{Clock, DoorReader, Files, Modules, Pins, Power, SerialBridge, SerialEar, Slot, Wires};
+pub use oxiflipper_ports::Permit;
+use oxiflipper_ports::{Clock, DoorReader, Files, Modules, Power, SerialBridge, SerialEar, Slot, Wires};
 
 pub struct PinsPorts<'p> {
-    pub pins: &'p mut dyn Pins,
+    pub pins: &'p mut dyn oxiflipper_ports::Pins,
     pub power: &'p mut dyn Power,
     pub modules: &'p dyn Modules,
     pub slot: Slot<'p>,

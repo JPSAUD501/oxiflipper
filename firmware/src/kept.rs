@@ -23,10 +23,17 @@ impl<T> Kept<T> {
         self.place
     }
 
-    /// In a call of its own, so what it takes of the stack meanwhile is free again after it.
-    #[inline(never)]
     pub fn new(arena: &'static Arena, make: impl FnOnce() -> T) -> Option<Self> {
-        let block = arena.block(Layout::new::<T>())?;
+        Self::inside(arena.block(Layout::new::<T>())?, make)
+    }
+
+    /// None when the block is not made for one. It is a call of its own, so what it takes of the stack meanwhile is free
+    /// again after it.
+    #[inline(never)]
+    pub fn inside(block: Block<'static>, make: impl FnOnce() -> T) -> Option<Self> {
+        if !block.fits(Layout::new::<T>()) {
+            return None;
+        }
         let mut place = block.start().cast::<MaybeUninit<T>>();
         // SAFETY: the block has the size of one, begins where one can, and is only ours.
         unsafe { place.as_mut() }.write(make());

@@ -151,6 +151,13 @@ impl Cut for Every {
     const HAS: Groups = Groups(u32::MAX);
 }
 
+/// For what knows the pages of a card, and no other one.
+pub(crate) struct Pages;
+
+impl Cards for Pages {
+    const CARDS: Families = Families::of(&[Family::Ultralight]);
+}
+
 /// Whether this part has it.
 pub(crate) const fn has<C: Cut>(group: Group) -> bool {
     C::HAS.has(group)

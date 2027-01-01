@@ -8,7 +8,7 @@ use oxiflipper_design::{
 };
 use oxiflipper_ports::machine::{CardIs, Case, Charging, Power, Speeds, Start, Trouble};
 use oxiflipper_ui::{
-    Language, Settings as Device, Shown, Sight, keys,
+    Language, Now, Settings as Device, Shown, Sight, Sign, keys,
     options::NoOptions,
     settings::{Alarm, Hours},
 };
@@ -67,66 +67,22 @@ pub(crate) fn all_of_it(kilobytes: u64, language: Language) -> Short {
 }
 
 /// A message that says what is there and what to do.
-pub(crate) struct Notice {
-    name: &'static str,
-    icon: Icon,
-    title: Word,
-    heading: Word,
-    body: Word,
-    /// What OK does, and whether it writes.
-    ok: Option<(Word, bool)>,
-    back: Option<Word>,
-    /// What Down opens.
-    more: Option<Word>,
-}
-
-impl Notice {
-    pub const fn new(name: &'static str, icon: Icon, title: Word, heading: Word, body: Word) -> Self {
-        Self { name, icon, title, heading, body, ok: None, back: None, more: None }
-    }
-
-    pub const fn ok(self, words: Word, commits: bool) -> Self {
-        Self { ok: Some((words, commits)), ..self }
-    }
-
-    pub const fn back(self, words: Word) -> Self {
-        Self { back: Some(words), ..self }
-    }
-
-    pub const fn more(self, words: Word) -> Self {
-        Self { more: Some(words), ..self }
-    }
-
-    pub fn show(&self, percent: Option<u8>, to: &mut Shown<'_>, language: Language) {
-        let (heading, body) = (self.heading.of(language), self.body.of(language));
-        let progress = percent.map(Progress::Known);
-        let message = Message { picture: Picture::Icon(self.icon), heading, body, progress };
-        let action = self.ok.map(|(words, commits)| {
-            let action = Action::press(words.of(language));
-            if commits { action.commits() } else { action }
-        });
-        let [back, more] = [self.back, self.more].map(|words| words.map(|words| words.of(language)));
-        let view = View::new(self.title.of(language), Content::Message(message));
-        to.view(self.name, &View { action, back, more, ..view });
-    }
-}
+pub(crate) type Notice = oxiflipper_ui::Note<Word>;
 
 impl Lack {
     const fn notice(self) -> &'static Notice {
         const fn of(name: &'static str, icon: Icon, heading: Word, body: Word) -> Notice {
-            Notice::new(name, icon, CARD, heading, body)
+            Notice::new(name, Sign::Icon(icon), CARD, heading, body)
         }
         match self {
             Self::Missing => const { &of("card.missing", Icon::SdCard, CARD_MISSING, CARD_PUT_ONE_IN) },
             Self::Gone => const { &of("card.gone", Icon::Warning, CARD_GONE, CARD_PUT_BACK).back(CARD_LEAVE) },
-            Self::NotRead => {
-                const { &of("card.bad", Icon::Warning, CARD_NOT_READ, CARD_TRY_ANOTHER).ok(FORMAT, false) }
-            }
+            Self::NotRead => const { &of("card.bad", Icon::Warning, CARD_NOT_READ, CARD_TRY_ANOTHER).ok(FORMAT) },
             Self::Released { is_power_needed: false } => {
-                const { &of("card.out", Icon::SdCard, TAKE_IT_OUT_NOW, TURNS_PIN_9_OFF).ok(USE_IT, true) }
+                const { &of("card.out", Icon::SdCard, TAKE_IT_OUT_NOW, TURNS_PIN_9_OFF).commits(USE_IT) }
             }
             Self::Released { is_power_needed: true } => {
-                const { &of("card.out", Icon::SdCard, TAKE_IT_OUT_NOW, UNPLUG_PIN_9).ok(USE_IT, true) }
+                const { &of("card.out", Icon::SdCard, TAKE_IT_OUT_NOW, UNPLUG_PIN_9).commits(USE_IT) }
             }
         }
     }
@@ -137,28 +93,28 @@ impl Lack {
 /// holding it, so no message is ready for that.
 const fn trouble(does: Does, trouble: Trouble) -> Result<&'static Notice, Start> {
     const fn of(name: &'static str, title: Word, heading: Word, body: Word) -> Notice {
-        Notice::new(name, Icon::Warning, title, heading, body)
+        Notice::new(name, Sign::Icon(Icon::Warning), title, heading, body)
     }
     const fn not_formatted(why: Word) -> Notice {
-        of("card.failed", FORMAT, NOT_FORMATTED, why).ok(TRY_AGAIN, false)
+        of("card.failed", FORMAT, NOT_FORMATTED, why).ok(TRY_AGAIN)
     }
     const fn not_deleted(why: Word) -> Notice {
-        of("wipe.failed", DELETE_ALL, NOT_DELETED, why).ok(TRY_AGAIN, false)
+        of("wipe.failed", DELETE_ALL, NOT_DELETED, why).ok(TRY_AGAIN)
     }
     Ok(match (does, trouble) {
         (Does::Restart(start), _) => return Err(start),
         (Does::Format, Trouble::Locked) => const { &not_formatted(CARD_LOCKED) },
         (Does::Format, Trouble::NoCard | Trouble::OtherCard) => const { &not_formatted(CARD_GONE) },
         (Does::Format, _) => const { &not_formatted(CARD_TRY_ANOTHER) },
-        (Does::Reset, _) => const { &of("reset.failed", RESET, NOT_RESET, NOTHING_MORE).ok(TRY_AGAIN, false) },
+        (Does::Reset, _) => const { &of("reset.failed", RESET, NOT_RESET, NOTHING_MORE).ok(TRY_AGAIN) },
         // Once it began there is no way back from it, and how it went is told after the start.
         (Does::Wipe, Trouble::InUse) => const { &not_deleted(STILL_SAVING) },
         (Does::Wipe, _) => const { &not_deleted(NOTHING_MORE) },
         (Does::Card, _) | (_, Trouble::InUse) => const { &of("card.in-use", CARD, LEAVE_IT_IN, STILL_SAVING) },
         (_, Trouble::Full) => const { &of("card.full", SPEED, CARD_FULL, CARD_DELETE_FIRST) },
-        (_, Trouble::Locked) => const { &of("card.locked", SPEED, CARD_LOCKED, CARD_ONLY_OPENS).ok(TRY_AGAIN, true) },
+        (_, Trouble::Locked) => const { &of("card.locked", SPEED, CARD_LOCKED, CARD_ONLY_OPENS).commits(TRY_AGAIN) },
         (Does::Measure, _) => {
-            const { &of("card.unmeasured", SPEED, NOT_MEASURED, CARD_TRY_ANOTHER).ok(TRY_AGAIN, true) }
+            const { &of("card.unmeasured", SPEED, NOT_MEASURED, CARD_TRY_ANOTHER).commits(TRY_AGAIN) }
         }
     })
 }
@@ -173,17 +129,19 @@ fn show_not_restarted(start: Start, to: &mut Shown<'_>, sight: &Sight<'_, NoOpti
 }
 
 static NOT_MEASURED_SO_FAR: Notice =
-    Notice::new("card.speed", Icon::SdCard, SPEED, NOT_MEASURED_YET, WRITES_ONE_FILE).ok(MEASURE, true);
-static MEASURES: Notice = Notice::new("card.measuring", Icon::SdCard, SPEED, MEASURING, LEAVE_IN).back(STOP);
-static IS_FORMATTING: Notice = Notice::new("card.formatting", Icon::SdCard, FORMAT, FORMATTING, LEAVE_IN);
-static IS_READY: Notice = Notice::new("card.ready", Icon::Check, FORMAT, READY, CARD_IS_EMPTY);
+    Notice::new("card.speed", Sign::Icon(Icon::SdCard), SPEED, NOT_MEASURED_YET, WRITES_ONE_FILE).commits(MEASURE);
+static MEASURES: Notice =
+    Notice::new("card.measuring", Sign::Icon(Icon::SdCard), SPEED, MEASURING, LEAVE_IN).back(STOP);
+static IS_FORMATTING: Notice = Notice::new("card.formatting", Sign::Icon(Icon::SdCard), FORMAT, FORMATTING, LEAVE_IN);
+static IS_READY: Notice = Notice::new("card.ready", Sign::Icon(Icon::Check), FORMAT, READY, CARD_IS_EMPTY);
 static IS_READY_AND_BARE: Notice =
-    Notice::new("card.ready", Icon::Check, FORMAT, READY, FILES_MISSING).ok(INSTALL, true);
+    Notice::new("card.ready", Sign::Icon(Icon::Check), FORMAT, READY, FILES_MISSING).commits(INSTALL);
 static WHAT_IT_IS: Notice =
-    Notice::new("lock.passcode.about", Icon::Lock, PASSCODE, ARROWS_AND_OK, FORGOT_IT).ok(NEXT, false).more(MORE);
+    Notice::new("lock.passcode.about", Sign::Icon(Icon::Lock), PASSCODE, ARROWS_AND_OK, FORGOT_IT).ok(NEXT).more(MORE);
 static IS_SAVED: Notice =
-    Notice::new("lock.passcode.done", Icon::Check, PASSCODE, PASSCODE_SAVED, REMEMBER_IT).ok(GOT_IT, false);
-static IS_REMOVED: Notice = Notice::new("lock.passcode.removed", Icon::Check, PASSCODE, PASSCODE_REMOVED, NOTHING_MORE);
+    Notice::new("lock.passcode.done", Sign::Icon(Icon::Check), PASSCODE, PASSCODE_SAVED, REMEMBER_IT).ok(GOT_IT);
+static IS_REMOVED: Notice =
+    Notice::new("lock.passcode.removed", Sign::Icon(Icon::Check), PASSCODE, PASSCODE_REMOVED, NOTHING_MORE);
 
 /// A clock on the display, with what can be typed in it.
 pub(crate) fn dial(hour: u8, minute: u8, settings: &Device) -> Dial {
@@ -439,7 +397,7 @@ impl Settings {
     pub(crate) fn show_screen(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let (say, language) = (|words| sight.say(words), sight.language());
         if let Some(lack) = self.lack() {
-            return lack.notice().show(None, to, language);
+            return lack.notice().show(&Now::default(), to, language);
         }
         let (notice, percent) = match &self.screen {
             Screen::List(page, item) => return self.show_list(*page, *item, to, sight),
@@ -504,7 +462,8 @@ impl Settings {
             Screen::Saved => (&IS_SAVED, None),
             Screen::Removed => (&IS_REMOVED, None),
         };
-        notice.show(percent, to, language);
+        let progress = percent.map(Progress::Known);
+        notice.show(&Now { progress, ..Now::default() }, to, language);
     }
 
     fn show_list(&self, page: Page, item: crate::Item, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {

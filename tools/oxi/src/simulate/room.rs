@@ -45,7 +45,7 @@ pub type Desks = [Desk; 3];
 
 /// The desk of each one who uses the files, by its place.
 const FRONT: usize = 0;
-const KEEPER: usize = 1;
+pub const KEEPER: usize = 1;
 const SHELL: usize = 2;
 
 /// What the device is made of. It is there while the device is off, too.
@@ -126,10 +126,12 @@ impl Body {
 /// What there is from one start to the next.
 pub struct Room<'b> {
     pub body: &'b Body,
-    desks: &'b Desks,
+    pub desks: &'b Desks,
     pub storage: Mutex<Storage<Card>>,
     /// Of the finder tag.
     pub keeper: Mutex<find::Keeper<'b>>,
+    /// The file that has the finder tag which was there before the last one.
+    pub replaced: RefCell<String>,
     pub jobs: Jobs,
     /// Which part of its area has the code of the job in front.
     pub part: Cell<u8>,
@@ -155,16 +157,14 @@ struct Own {
 
 impl<'b> Room<'b> {
     pub fn new(body: &'b Body, desks: &'b Desks) -> Self {
-        let Device { card, clock, battery, beacons, .. } = &body.parts;
+        let Device { card, clock, beacons, .. } = &body.parts;
         body.files_changed();
         Self {
             body,
             desks,
             storage: Mutex::new(Storage::new(card.clone())),
-            keeper: Mutex::new(find::Keeper::new(
-                find::Parts { card: &desks[KEEPER], clock, battery, beacons },
-                beacons.is_left_on(),
-            )),
+            keeper: Mutex::new(find::Keeper::new(find::Parts { card: &desks[KEEPER], clock, finding: beacons })),
+            replaced: RefCell::default(),
             jobs: Jobs::new(),
             part: Cell::new(0),
             has_moved: Cell::new(false),
@@ -341,6 +341,9 @@ impl<'b> Room<'b> {
         let (who, mut found) = (self.who.borrow().clone(), Vec::new());
         let ending = self.keeper.lock().await.work(work, permit, &who, &mut |one| found.push(one)).await;
         for one in found {
+            if let find::Found::Replaced(file) = &one {
+                self.replaced.replace(file.as_str().to_owned());
+            }
             tell.fact(Found::Find(one)).await;
         }
         if let Some(ending) = ending {

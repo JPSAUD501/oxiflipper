@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+#![cfg(any(not(feature = "code"), feature = "subghz"))]
+
+pub use oxiflipper_area_subghz::{self as subghz, Subghz};
 use oxiflipper_area_subghz::{Remembers, Tools, Work};
 use oxiflipper_ports::{
     Clock, Files, Gps, Radio, Random,

@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_area_login::{Login, Work, job as login};
+#![cfg(any(not(feature = "code"), feature = "login"))]
+
+pub use oxiflipper_area_login::Login;
+use oxiflipper_area_login::{Work, job as login};
 use oxiflipper_ports::{Asking, Clock, Files, KeyCable};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_u2f::Hid;
 use oxiflipper_ui::Ending;
 
-use crate::{Job, LoginChip};
+use crate::Job;
+pub use crate::login_chip::{Curve, LoginChip};
 
 pub struct LoginPorts<'p> {
     pub cable: &'p mut dyn KeyCable,

@@ -88,13 +88,15 @@ What a card does keeps the drivers waiting too, for as long as [measured](hardwa
 
 **A file that somebody holds is nobody else's.** A disk of the computer is a file of the card, and two who write to it at once would break what is in it. So [`Storage::hold`](../../crates/storage/src/file.rs) takes a file for one user, and every other call that would read, change, move or delete it, from whatever desk, gets `InUse`. There is one hold for the whole card, and it is where all calls go through, so no job has to ask first. It is over when the one who holds it drops it, and with the card. The person reads that the file is in use, and that a computer may have it, wherever they open, rename, delete or save it, and a program hears `FILE_IN_USE`.
 
+**A disk image takes turns by the call.** Its files are asked at a desk of its own, and the code is the one of the card. Who copies out of an image writes to the card between two reads of it. So `serve_image` has the card for one call of the image, and gives it back before the next one.
+
 **Who lends a disk keeps nothing from anybody else.** It goes on beside the screen, maybe for hours. So [`Lends`](../../areas/files/src/disks.rs) is a worker of its own in `areas/files`: it needs neither a desk of the card nor the `Workspace` for packed files, of which there is one, and its task is small. All of them share one port, in a `RefCell`, so a second one that wants to lend hears that the cable is busy. The same job may also be in front, and that is how a program asks for it.
 
-**A desk is of one user, not of one job.** There are nine: for the screen that is on, for the disk image that it has open, for what listens beside it, for an operation without a screen, for the beacon, for the settings that a card brings, for the app or script that is open, for the pairings of Bluetooth, and for what the device keeps for itself. The firmware lends the way to the files from a desk to one job at a time, by a `&mut`, because a desk with two questions would mix them up.
+**A desk is of one user, not of one job.** There are eight: for the screen that is on, for what listens beside it, for an operation without a screen, for the beacon, for the settings that a card brings, for the app or script that is open, for the pairings of Bluetooth, and for what the device keeps for itself. The firmware lends the way to the files from a desk to one job at a time, by a `&mut`, because a desk with two questions would mix them up.
 
 **A change of the card is heard once.** The shell, the link and whatever shows how the card is each have a `Listener` of the [`Keeper`](../../crates/card/src/lib.rs). It first says how the card is, and then each change, in words that all of them share. Who did not listen for a while hears only what is true by then.
 
-**A question that nobody waits for any more is dropped,** wherever the card is with it. That is safe because of what [`crates/storage` promises](overview.md#decisions). But who dropped the last step of a save does not know if the file is there. So a job that saves can be stopped until then, and does not give up that step by itself.
+**A question that nobody waits for any more is stopped,** wherever the card is with it. That is safe because of what [`crates/storage` promises](overview.md#decisions). But who gave up the last step of a save does not know if the file is there. So a job that saves can be stopped until then, and does not give up that step by itself.
 
 **A path cannot leave its folder.** A `Path` is made of the folder of the area, which is a constant, and of a rest that is checked: no `..`, nothing empty, and nothing that is too long.
 
@@ -109,7 +111,7 @@ Measured with the compiler for the chip, `-Zprint-type-sizes`, on the three jobs
 | Learn, save, send: the job while it goes on | 760, 2,384, 872 |
 | The task that runs any of them, with the runner's part. Only the largest counts | 2,536 |
 | The runner, with room for four facts | 160 |
-| A desk of the card, of which the firmware has nine, and the sheet that all of them share | 256 and 512 |
+| A desk of the card, of which the firmware has eight, and the sheet that all of them share | 256 and 512 |
 | The storage, and beside it the task that answers the desks | 3,388 and 4,064 |
 | The task that keeps what the person has at home, and the table between it and the screens | 3,448 and 2,176 |
 

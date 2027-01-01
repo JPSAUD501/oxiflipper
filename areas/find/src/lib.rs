@@ -2,9 +2,9 @@
 
 //! The device as a finder tag: a lost Flipper is found like a lost key, in the network of Apple, Samsung or Tile.
 //!
-//! The screens are here, and the beacon itself is with the [`Keeper`], because it goes on without them. Whether it is on
-//! is for the shell, which has its mark, its row in the quick panel and what Back ends. It is begun and not finished, so
-//! the device does not show it yet: nothing in the firmware has a keeper.
+//! The screens are here, and the [`Keeper`], which has the files of the card. The beacon itself goes on without them, so the
+//! device keeps it: see [`Finding`](oxiflipper_ports::finding::Finding). Whether it is on is for the shell, which has its
+//! mark, its row in the quick panel and what Back ends. It is begun and not finished, so the device does not show it yet.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -16,19 +16,21 @@ use oxiflipper_design::{
 };
 use oxiflipper_files::hex_byte;
 use oxiflipper_findmy::{Network, PublicKey, Signal as Heard};
-use oxiflipper_ports::Silent;
+use oxiflipper_ports::{Silent, finding::How};
 use oxiflipper_protocol::oxi::{Operation, ProblemCode, Request};
 use oxiflipper_ui::{
-    Answer, App, Area, Around, At, Beside, Both, By, Card, CardTrouble, Change, End, Ending, Errand, Kinds, Lasting,
-    Nature, Pick, Returned, Route, Says, Shared, Shell, Shown, Sight, Spot, Stays, Step, Title, To, Told, options,
-    options::Number, words::common,
+    Answer, Area, Around, At, Beside, Both, Card, CardTrouble, Change, End, Ending, Errand, Kinds, Lasting, Nature,
+    Pick, Returned, Route, Says, Shared, Shown, Sight, Spot, Stays, Step, Title, To, Told, options, options::Number,
+    words::common,
 };
 
+mod beacon;
 mod keeper;
 mod work;
 
+pub use beacon::{answer, begin, can_begin, set, turn, wants_card};
 pub use keeper::{Keeper, Parts, Watching};
-pub use work::{Found, New, Owner, PROGRAM, Put, Source, Standing, Work, Wrong};
+pub use work::{Found, New, Owner, Put, Source, Standing, Work, Wrong};
 
 const FIND: Both = Both("Find the Flipper", "Achar o Flipper");
 const ADD: Both = Both("Add", "Adicionar");
@@ -111,6 +113,16 @@ options! {
         pub strength: Number<0, 6> = Number::near(6) => STRENGTH,
         /// Whoever reads the address could follow it.
         pub show_address: bool = false => SHOW_ADDRESS,
+    }
+}
+
+impl From<How> for Options {
+    fn from(how: How) -> Self {
+        Self {
+            every: Number::near(how.every.get().into()),
+            strength: Number::near(how.strength.get().into()),
+            show_address: how.shows_address,
+        }
     }
 }
 
@@ -366,15 +378,6 @@ impl Typed {
     }
 }
 
-/// Turns the beacon on or off for a program that asked for "find.start" or "find.stop". Whoever answers it does what the
-/// shell wants beside the screen after that, and then [`Keeper::answer`] says how it is. `who` is the name of the program.
-pub fn turn<A: App>(shell: &mut Shell<A>, keeper: &Keeper<'_>, is_on: bool, who: &str) -> Result<(), ProblemCode> {
-    if is_on {
-        keeper.can_begin(By::Agent, who)?;
-    }
-    shell.turn_for_program(Beside::Beacon, is_on)
-}
-
 impl Default for Find {
     fn default() -> Self {
         Self::new(Screen::Rows { selected: Item::Active, turns: None })
@@ -466,7 +469,7 @@ impl Find {
             Found::New(new) => Screen::File { new },
             Found::Unsure(signal) => Screen::Kind { signal, selected: 0 },
             Found::Wrong(wrong) => return self.trouble(Trouble::Wrong(wrong), Before::Origin),
-            Found::Standing(_) => return Change::Stay.into(),
+            Found::Standing(_) | Found::How(_) | Found::Replaced(_) => return Change::Stay.into(),
         };
         Change::Opened.into()
     }
@@ -692,7 +695,7 @@ impl Area for Find {
         is_in_menu: false,
         entries: &[],
         files: &[],
-        // None of them has a screen. To turn it on or off is for `turn`, and the keeper says how it is.
+        // None of them has a screen. To turn it on or off is for `turn`, and `answer` says how it is.
         operations: &[Operation::FindRead, Operation::FindStart, Operation::FindStop, Operation::FindSave],
         guests: &[],
     };
@@ -929,8 +932,12 @@ impl Area for Find {
         }
     }
 
-    fn heard(&mut self, work: &Work, told: Told<Found>, _: &mut Around<'_, '_, Options>) -> Step {
+    fn heard(&mut self, work: &Work, told: Told<Found>, around: &mut Around<'_, '_, Options>) -> Step {
         match (work, told) {
+            (_, Told::Found(Found::How(how))) => {
+                *around.options = how.into();
+                Change::Moved.into()
+            }
             (_, Told::Found(Found::Standing(standing))) => self.learn(standing),
             (Work::Read { .. }, Told::Found(found)) => self.take(found),
             (Work::Read { .. }, Told::Over(Ending::Failed(code))) => self.failed(code, Trouble::NotRead),

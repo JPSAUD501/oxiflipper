@@ -109,7 +109,8 @@ impl Bench {
         let mut context = Context::from_waker(Waker::noop());
         let end = self.world.now.get() + millis * 1000;
         while self.world.now.get() < end {
-            if let Poll::Ready(value) = future.as_mut().poll(&mut context) {
+            let left = (end - self.world.now.get()).div_ceil(STEP) as usize;
+            if let Poll::Ready(value) = fake_card::poll(left, future.as_mut()) {
                 return Some(value);
             }
             assert!(self.task.borrow_mut().as_mut().poll(&mut context).is_pending());
@@ -128,7 +129,7 @@ impl Bench {
 
     fn pull_out(&self) {
         self.world.card.borrow_mut().faults.gone_after = Some(0);
-        fake_card::run(async { sd::Slot::power_cycle(&mut Socket(self.world.card.clone())).await });
+        sd::Slot::power_cycle(&mut Socket(self.world.card.clone())).unwrap();
     }
 
     fn put_in(&self) {
@@ -316,7 +317,7 @@ fn a_file_that_is_held_is_in_use_until_it_is_dropped() {
 fn a_card_that_hangs_comes_back_by_itself() {
     let bench = Bench::new();
     bench.pass(1000);
-    fake_card::run(async { sd::Slot::power_cycle(&mut Socket(bench.world.card.clone())).await });
+    sd::Slot::power_cycle(&mut Socket(bench.world.card.clone())).unwrap();
     assert_eq!(bench.run(async { bench.keeper.files().await.make_folder("new").await }), Err(Error::Gone));
     bench.pass(1000);
     assert!(bench.is_ready());
@@ -351,7 +352,7 @@ fn a_card_whose_blocks_somebody_used_is_mounted_again() {
     bench.run(async {
         let mut files = bench.keeper.files().await;
         files.unmount().await.unwrap();
-        files.card().read(0, &mut [[0; 512]]).await.unwrap();
+        files.run(|files| Ok(files.card().read(0, &mut [[0; 512]])?)).await.unwrap();
     });
     bench.pass(1000);
     assert_eq!(bench.has("tv.ir"), Ok(()));

@@ -1,0 +1,30 @@
+[package]
+name = "oxiflipper-firmware-ibutton"
+description = "The parts of iButton that are loaded from the SD card"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+path = "../../modules/src/lib.rs"
+crate-type = ["staticlib"]
+
+[features]
+default = ["code", "ibutton"]
+code = []
+ibutton = []
+
+[dependencies]
+cortex-m = { version = "0.7.10", features = ["critical-section-single-core"] }
+oxiflipper-app.workspace = true
+oxiflipper-area-ibutton = { path = "../../../areas/ibutton" }
+oxiflipper-design = { workspace = true, features = ["borrows"] }
+oxiflipper-modules.workspace = true
+oxiflipper-ports.workspace = true
+oxiflipper-signal.workspace = true
+oxiflipper-ui.workspace = true
+
+[lints]
+workspace = true

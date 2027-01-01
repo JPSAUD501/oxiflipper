@@ -43,6 +43,8 @@ unsafe extern "C" {
     static _cold_start: u32;
     static _cold_end: u32;
     static _build_id: [u32; 5];
+    static _card_stack: u32;
+    static _card_stack_end: u32;
     // From the linker script of cortex-m-rt.
     static __sheap: u32;
     static _stack_start: u32;
@@ -51,6 +53,17 @@ unsafe extern "C" {
 
 fn guard() -> Range<u32> {
     record::guard(addr_of!(__sheap) as u32)
+}
+
+/// The stack of `main` and of every task.
+fn tasks() -> Range<u32> {
+    guard().end..addr_of!(_stack_start) as u32
+}
+
+/// The one of the card, which is the first thing in the memory, or the other.
+fn stack_of(at: u32) -> Range<u32> {
+    let card = addr_of!(_card_stack) as u32..addr_of!(_card_stack_end) as u32;
+    if at < card.end { card } else { tasks() }
 }
 
 /// Nothing may touch what lies right below the stack, and the null pointer with what is near it. The other regions are
@@ -91,7 +104,7 @@ pub fn look_back() {
     RCC.csr().modify(|w| w.set_rmvf(true));
     RCC.csr().modify(|w| w.set_rmvf(false));
     let last = with_record(|words| {
-        let last = Last::from_flags(flags.0, matches!(Record::find(words), Some(Found::New(_))));
+        let last = Last::from_flags(flags.0, Record::is_new(words));
         match last {
             // Whatever it seems to say.
             Last::Off => Record::is_written(words),
@@ -104,7 +117,7 @@ pub fn look_back() {
 }
 
 fn version() -> Text<16> {
-    Text::from_format(format_args!("{}", env!("CARGO_PKG_VERSION")))
+    Text::start_of(env!("CARGO_PKG_VERSION"))
 }
 
 /// The first bytes of what the linker made of all that is in this program.
@@ -120,7 +133,7 @@ pub fn tell() {
     let Some(last) = BEFORE.lock(|before| *before) else { return };
     let level = if matches!(last, Last::Crash | Last::Hang) { Level::Error } else { Level::Info };
     log::say!(level, "start", "{} {}, after {:?}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"), last);
-    if let Some(Found::New(record)) = with_record(|words| Record::find(words)) {
+    if let Some(Found { record, told: None }) = with_record(|words| Record::find(words)) {
         for line in record.lines() {
             log::say!(Level::Error, "crash", "{line}");
         }
@@ -138,10 +151,8 @@ pub fn last() -> Option<Last> {
 /// The record that no file has yet, of this start or of one before it, and when it was told.
 #[allow(dead_code, reason = "nobody opens home yet")]
 pub fn waiting() -> Option<(Record, Stamp)> {
-    match with_record(|words| Record::find(words))? {
-        Found::New(record) => Some((record, calendar::now())),
-        Found::Waiting(record, when) => Some((record, when)),
-    }
+    let Found { record, told } = with_record(|words| Record::find(words))?;
+    Some((record, told.unwrap_or_else(calendar::now)))
 }
 
 /// A file has it.
@@ -176,25 +187,38 @@ fn radio_core() -> RadioCore {
 /// The deepest that the stack ever went, and all of it, in bytes. Every task and `main` are on the same one.
 #[expect(dead_code, reason = "no test is opened yet")]
 pub fn stack() -> (u32, u32) {
-    let all = addr_of!(_stack_start) as u32 - guard().end;
-    (all - stack_left(), all)
+    used(tasks())
+}
+
+/// The same for the stack of the card, once something was asked of that.
+#[allow(dead_code, reason = "only a trial asks")]
+pub fn card_stack() -> (u32, u32) {
+    used(stack_of(0))
+}
+
+fn used(stack: Range<u32>) -> (u32, u32) {
+    let all = stack.len() as u32;
+    (all - left(stack), all)
 }
 
 /// How much of the stack was never used, in bytes.
+#[allow(dead_code, reason = "only a trial asks")]
 pub fn stack_left() -> u32 {
-    /// What cortex-m-rt fills it with at the start.
+    left(tasks())
+}
+
+fn left(stack: Range<u32>) -> u32 {
+    /// What cortex-m-rt fills it with at the start, and `fiber.rs` the one of the card.
     const PAINT: u32 = 0xcccc_cccc;
-    let end = addr_of!(_stack_start) as u32;
-    let words = (guard().end..end).step_by(4);
     // SAFETY: all of it is memory.
-    words.take_while(|at| unsafe { (*at as *const u32).read_volatile() } == PAINT).count() as u32 * 4
+    stack.step_by(4).take_while(|at| unsafe { (*at as *const u32).read_volatile() } == PAINT).count() as u32 * 4
 }
 
 /// What the stack has from here up, if this is in it.
 fn stack_from(at: u32) -> impl Iterator<Item = u32> {
-    let end = addr_of!(_stack_start) as u32;
+    let Range { start, end } = stack_of(at);
     // SAFETY: all of it is memory.
-    (at.max(guard().end) & !3..end).step_by(4).map(|at| unsafe { (at as *const u32).read_volatile() })
+    (at.max(start) & !3..end).step_by(4).map(|at| unsafe { (at as *const u32).read_volatile() })
 }
 
 /// The code that is in the flash. The cold functions are at its end.
@@ -257,14 +281,14 @@ fn keep(cause: Cause, registers: Registers) -> ! {
     let record = Record {
         cause,
         uptime: Instant::now().as_secs() as u32,
-        stack_left: stack_left(),
+        stack_left: left(stack_of(registers.stack)),
         registers,
         trail,
         version: version(),
         build: build(),
         place,
         message: Text::EMPTY,
-        doing: Text::from_format(format_args!("{}", DOING.lock(|doing| *doing))),
+        doing: Text::start_of(DOING.lock(|doing| *doing)),
         memory_left: arena::free_at_last(),
         radio_core: radio_core(),
     };
@@ -359,16 +383,17 @@ extern "C" fn stopped(frame: u32, saved: &[u32; 8]) -> ! {
     let exception: u32;
     // SAFETY: it only reads which interrupt this is.
     unsafe { core::arch::asm!("mrs {}, ipsr", out(reg) exception, options(nomem, nostack, preserves_flags)) };
+    let stack = stack_of(frame);
     let cause = match exception & 0x1ff {
         HANG => Cause::Hang,
         // The ones that are not on end up as this.
-        ..=HARD_FAULT => Cause::of_fault(Fault { status, address }, frame, guard()),
+        ..=HARD_FAULT => Cause::of_fault(Fault { status, address }, frame, stack.start - GUARD..stack.start),
         number => Cause::Interrupt(number.saturating_sub(HANG) as u16),
     };
 
     let mut words = stack_from(frame);
     // Nothing was put there when there was no room for it.
-    let has_frame = frame >= guard().end;
+    let has_frame = frame >= stack.start;
     let [r0, r1, r2, r3, r12, caller, at, status] =
         core::array::from_fn(|_| words.next().filter(|_| has_frame).unwrap_or_default());
     let [r4, r5, r6, r7, r8, r9, r10, r11] = *saved;

@@ -7,19 +7,13 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
-# `cargo modules` also makes a static library of it, with `code`, and links each part from that.
+# The packages in firmware/parts make the parts themselves from the same source. This is what the firmware knows of them.
 [lib]
 test = false
 bench = false
 doctest = false
 
-[features]
-# The parts themselves. Without it this is only what the firmware knows of them.
-code = ["dep:cortex-m", "dep:oxiflipper-modules", "oxiflipper-design/borrows"]
-
 [dependencies]
-# Only its critical section: what a card says from an interrupt is shared with the job by a lock.
-cortex-m = { version = "0.7.10", features = ["critical-section-single-core"], optional = true }
 oxiflipper-app.workspace = true
 oxiflipper-archive.workspace = true
 oxiflipper-area-badusb = { path = "../../areas/badusb" }
@@ -38,9 +32,9 @@ oxiflipper-area-rfid = { path = "../../areas/rfid" }
 oxiflipper-area-subghz = { path = "../../areas/subghz" }
 oxiflipper-area-update = { path = "../../areas/update" }
 oxiflipper-badusb = { path = "../../protocols/badusb" }
-oxiflipper-design.workspace = true
-oxiflipper-modules = { workspace = true, optional = true }
+oxiflipper-device = { path = "../../crates/device" }
 oxiflipper-nfc = { path = "../../protocols/nfc" }
+oxiflipper-operations = { path = "../../crates/operations" }
 oxiflipper-packages.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true

@@ -33,6 +33,7 @@ pub mod disk;
 mod ear;
 pub mod ears;
 mod emitter;
+pub mod finding;
 mod gps;
 mod header;
 mod key_cable;
@@ -61,7 +62,7 @@ pub use backlight::Backlight;
 pub use beacon::{Beacons, LastingYes, Silent};
 pub use card::{
     Answer, Ask, Card, Desk, DeskOf, Disk, Files, Folder, Image, ImageSlot, Images, Listed, Path, ROOM, Saving, Sheet,
-    Slot, close_image, open_image, refuse_late, serve,
+    Slot, close_image, open_image, refuse_late, serve, serve_image,
 };
 pub use cipher::{Block, Cipher, Direction, How, KeyDesk, KeySlot, Keys, NoCipher, Question};
 pub use clock::{Clock, Ticks};
@@ -82,7 +83,7 @@ pub use log::Log;
 pub use near::{Field, Guise, Near, NearFault, Reach};
 pub use packets::{Exchange, LONGEST_PACKET, Packet, Packets, RadioGone, Unheard};
 pub use person::{Battery, Charge, Person, Sign};
-pub use radio::{Antenna, Band, Barred, Copies, Limits, Meter, Radio, Region, Tuning, Untuned, Used};
+pub use radio::{Air, Antenna, Band, Barred, Copies, Limits, Meter, Radio, Region, Tuning, Untuned, Used};
 pub use random::{NoneLeft, Pool, Random};
 pub use reader::{AtDoor, DoorCode, DoorNews, DoorReader, Unread};
 pub use serial::{

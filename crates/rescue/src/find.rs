@@ -15,32 +15,32 @@ pub fn on_card(path: &str) -> Option<&str> {
 ///
 /// First comes that of the package that was being installed, then that of the package that waits, then the one that the
 /// last updater left, and then that of any package. Each of them can install any package, and finds out by itself which.
-pub async fn find_updater<B: Blocks>(disk: &mut Disk<B>, state: &State, into: &mut [u8]) -> Result<usize, Trouble> {
+pub fn find_updater<B: Blocks>(disk: &mut Disk<B>, state: &State, into: &mut [u8]) -> Result<usize, Trouble> {
     if let Some(path) = state.package()
-        && let Some(length) = of_package(disk, path, into).await?
+        && let Some(length) = of_package(disk, path, into)?
     {
         return Ok(length);
     }
-    let pointer = some(read(disk, disk.root(), POINTER, into).await)?;
+    let pointer = some(read(disk, disk.root(), POINTER, into))?;
     // The buffer is about to be used for what it points to.
     let path = Path::of(&[pointer
         .and_then(|length| str::from_utf8(&into[..length]).ok())
         .and_then(on_card)
         .unwrap_or_default()]);
     if let Some(path) = path
-        && let Some(length) = of_package(disk, &path, into).await?
+        && let Some(length) = of_package(disk, &path, into)?
     {
         return Ok(length);
     }
-    if let Some(length) = some(read(disk, disk.root(), SPARE, into).await)?
+    if let Some(length) = some(read(disk, disk.root(), SPARE, into))?
         && Program::Updater.is(&into[..length])
     {
         return Ok(length);
     }
-    let mut packages = some(disk.find(PACKAGES).await)?.and_then(|node| node.open()).ok_or(Trouble::NotFound)?;
-    while let Some(node) = disk.next(&mut packages, None).await? {
+    let mut packages = some(disk.find(PACKAGES))?.and_then(|node| node.open()).ok_or(Trouble::NotFound)?;
+    while let Some(node) = disk.next(&mut packages, None)? {
         if let Some(folder) = node.open()
-            && let Some(length) = in_folder(disk, folder, DESCRIPTION, into).await?
+            && let Some(length) = in_folder(disk, folder, DESCRIPTION, into)?
         {
             return Ok(length);
         }
@@ -48,29 +48,29 @@ pub async fn find_updater<B: Blocks>(disk: &mut Disk<B>, state: &State, into: &m
     Err(Trouble::NotFound)
 }
 
-async fn of_package<B: Blocks>(disk: &mut Disk<B>, path: &str, into: &mut [u8]) -> Result<Option<usize>, Trouble> {
+fn of_package<B: Blocks>(disk: &mut Disk<B>, path: &str, into: &mut [u8]) -> Result<Option<usize>, Trouble> {
     let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
     let folder = if folder.is_empty() {
         disk.root()
     } else {
-        match some(disk.find(folder).await)?.and_then(|node| node.open()) {
+        match some(disk.find(folder))?.and_then(|node| node.open()) {
             Some(folder) => folder,
             None => return Ok(None),
         }
     };
-    in_folder(disk, folder, name, into).await
+    in_folder(disk, folder, name, into)
 }
 
 /// The updater of the package in this folder, when it is whole and ours.
-async fn in_folder<B: Blocks>(
+fn in_folder<B: Blocks>(
     disk: &mut Disk<B>,
     folder: Folder,
     description: &str,
     into: &mut [u8],
 ) -> Result<Option<usize>, Trouble> {
-    let Some(length) = some(read(disk, folder, description, into).await)? else { return Ok(None) };
+    let Some(length) = some(read(disk, folder, description, into))? else { return Ok(None) };
     let Some((name, sum)) = loader(&into[..length]) else { return Ok(None) };
-    let Some(length) = some(read(disk, folder, &name, into).await)? else { return Ok(None) };
+    let Some(length) = some(read(disk, folder, &name, into))? else { return Ok(None) };
     let updater = &into[..length];
     Ok((Crc::of(updater) == sum && Program::Updater.is(updater)).then_some(length))
 }
@@ -92,12 +92,12 @@ fn loader(description: &[u8]) -> Option<(Path, u32)> {
 }
 
 /// A file that is larger than the room for it is none of those that are looked for.
-async fn read<B: Blocks>(disk: &mut Disk<B>, folder: Folder, path: &str, into: &mut [u8]) -> Result<usize, Trouble> {
-    let node = disk.find_in(folder, path).await?;
+fn read<B: Blocks>(disk: &mut Disk<B>, folder: Folder, path: &str, into: &mut [u8]) -> Result<usize, Trouble> {
+    let node = disk.find_in(folder, path)?;
     if node.is_folder || node.size > into.len() as u64 {
         return Err(Trouble::NotFound);
     }
-    disk.read(&node, into).await
+    disk.read(&node, into)
 }
 
 /// One file that cannot be read is no reason to give up the others. A card that is gone is.

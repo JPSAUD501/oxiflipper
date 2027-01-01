@@ -14,9 +14,7 @@ use oxiflipper_firmware_rescue::{
     light::{self, Light},
     open_slot, pins, radios,
 };
-use oxiflipper_rescue::{
-    Disk, Journal, LARGEST_UPDATER, Mode, Notes, Page, Seen, Start, State, find_updater, finish, start,
-};
+use oxiflipper_rescue::{Disk, Journal, LARGEST_UPDATER, Mode, Notes, Page, Seen, Start, State, find_updater, start};
 use oxiflipper_storage::sd::Card;
 use stm32_metapac::FLASH;
 
@@ -84,10 +82,7 @@ fn update(state: &State, room: Room) -> Room {
     clock::run_at_16();
     if has_card() {
         open_slot();
-        let found = finish(async {
-            let mut disk = Disk::mount(Card::new(Slot)).await?;
-            find_updater(&mut disk, state, room).await
-        });
+        let found = Disk::mount(Card::new(Slot)).and_then(|mut disk| find_updater(&mut disk, state, room));
         if found.is_ok() {
             jump::run_updater(room);
         }

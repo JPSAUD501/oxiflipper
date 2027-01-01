@@ -4,14 +4,15 @@ resolver = "3"
 # A new app also goes into crates/apps, and a new area into crates/catalog.
 members = [
     "apps/*", "areas/*", "crates/*", "protocols/*", "firmware", "firmware/apps", "firmware/modules",
-    "firmware/program", "firmware/rescue", "firmware/script", "tools/budget", "tools/bundle", "tools/crash",
-    "tools/dolphin", "tools/libraries", "tools/modules", "tools/oracle/compare", "tools/oracle/live",
+    "firmware/parts/*", "firmware/program", "firmware/rescue", "firmware/script", "tools/budget", "tools/bundle",
+    "tools/crash", "tools/cut", "tools/dolphin", "tools/libraries", "tools/modules", "tools/oracle/compare",
+    "tools/oracle/live",
     "tools/oracle/recorder", "tools/oxi", "tools/release", "tools/starter",
 ]
 # The firmware only builds for the Flipper: `cargo firmware`.
 default-members = [
-    "apps/*", "areas/*", "crates/*", "protocols/*", "tools/budget", "tools/bundle", "tools/crash", "tools/dolphin",
-    "tools/libraries", "tools/modules", "tools/oracle/compare", "tools/oracle/live", "tools/oracle/recorder",
+    "apps/*", "areas/*", "crates/*", "protocols/*", "tools/budget", "tools/bundle", "tools/crash", "tools/cut",
+    "tools/dolphin", "tools/libraries", "tools/modules", "tools/oracle/compare", "tools/oracle/live", "tools/oracle/recorder",
     "tools/oxi", "tools/release", "tools/starter",
 ]
 
@@ -162,6 +163,15 @@ debug = 2
 # As quick as 3, which writes the same loops out several times.
 [profile.release.package.oxiflipper-quick]
 opt-level = 2
+
+# For `cargo firmware-any-size`. Nearly all of the time for a release goes into making it small as a whole, each time again.
+# This leaves that out, and keeps what did not change.
+[profile.any-size]
+inherits = "release"
+lto = "off"
+codegen-units = 256
+incremental = true
+debug = false
 
 # For the library that `cargo apps` links every package from. All of an app is in memory while it is open, and this way its
 # code takes a sixth less. What is only for a debugger would make the library ten times as large.

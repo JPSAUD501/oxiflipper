@@ -4,11 +4,11 @@
 
 use core::ops::Range;
 
-use oxiflipper_design::{Line, Text};
-use oxiflipper_ports::mods::{Dots, ModName};
+use oxiflipper_design::{Label, Line, Name, Row, Text};
+use oxiflipper_ports::mods::{Dots, ModName, picture};
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_shortcuts::List;
-use oxiflipper_ui::{Stays, Target};
+use oxiflipper_shortcuts::{List, icon, label};
+use oxiflipper_ui::{Language, Stays, Target};
 
 use crate::work::{Edge, Part, Shelf, Work};
 
@@ -34,6 +34,18 @@ impl Entry {
     /// Something of the firmware itself, which is always there.
     pub const fn ours(target: Target) -> Self {
         Self { target, is_there: true, its: None }
+    }
+
+    pub fn name(&self, language: Language) -> Label<'_> {
+        self.its.as_ref().map_or_else(|| label(&self.target, language), |its| Name(its.name.as_str()).into())
+    }
+
+    /// With the picture that it brought, or the icon of its kind.
+    pub fn show(&self, row: Row<'_>, show: &mut dyn FnMut(Row<'_>)) {
+        match picture(self.its.as_ref().and_then(|its| its.icon.as_ref())) {
+            Some(picture) => show(row.picture(&picture)),
+            None => show(row.icon(icon(&self.target))),
+        }
     }
 }
 

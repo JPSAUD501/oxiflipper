@@ -30,7 +30,7 @@ impl<'b, const SIZE: usize> WaitRoom<'b, SIZE> {
 
     /// None when there is no memory for it. It is taken before the first wait, so that nobody finds that out in the middle.
     pub fn new(arena: &'b Arena) -> Option<Self> {
-        Some(Self(arena.block(Self::LAYOUT)?))
+        Some(Self(arena.block_beside(Self::LAYOUT)?))
     }
 
     /// It is inline so that the wait is made where it stays, and not on the stack.

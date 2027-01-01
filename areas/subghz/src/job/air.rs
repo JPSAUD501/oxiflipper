@@ -14,7 +14,9 @@ use oxiflipper_ports::{
 };
 use oxiflipper_signal::{Level, Pulse, Source as _};
 use oxiflipper_storage::{Error, File};
-use oxiflipper_transmit::{Ended, OnCard, Out, Tools, Turns, What as Signals, play, press, ready, send};
+use oxiflipper_transmit::{
+    Ended, OnCard, Out, Tools, Turns, What as Signals, play, press, ready, send, send_told as told,
+};
 use oxiflipper_ui::NewNames;
 
 use super::settle::{join, name, settle_codes};
@@ -964,6 +966,35 @@ pub async fn send_heard(
     Ok(end?)
 }
 
+/// What a program told, or the carrier alone. Nothing of it is in a file.
+#[allow(clippy::too_many_arguments, reason = "each is lent for itself, because the signal is read while it is sent")]
+pub async fn send_told(
+    how: &Sending,
+    files: &mut Files<'_>,
+    radio: &mut dyn Radio,
+    cipher: &mut dyn Cipher,
+    codes: &mut dyn Codes,
+    permit: Option<&impl Permit>,
+    stop: &Stop,
+    tell: &Tell<'_, Found>,
+) -> Result<(), Trouble> {
+    let (tuned, code) = match &how.what {
+        What::Told { frequency, modulation, code } => (at(*frequency, *modulation), Some(*code)),
+        What::Wave(frequency) => (at(*frequency, Modulation::Am650), None),
+        _ => return Err(Trouble::Gone),
+    };
+    let tools = Tools { files, radio, cipher, codes };
+    let progress = |done, total| tell.progress(done, total);
+    let sent = told(&tuned, code, &how.without_what(), &|| None, tools, permit, stop, &progress).await?;
+    let Some(Ended { times, end }) = sent else { return Ok(()) };
+    tell.fact(Found::Sent(times)).await;
+    Ok(end?)
+}
+
+fn at(frequency: u32, modulation: Modulation) -> Tuned {
+    Tuned { frequency, preset: modulation.preset(), position: None }
+}
+
 /// What a file has, or a program told.
 #[allow(clippy::too_many_arguments, reason = "each is lent for itself, because the signal is read while it is sent")]
 pub async fn send_file(
@@ -977,7 +1008,6 @@ pub async fn send_file(
     stop: &Stop,
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
-    let at = |frequency, modulation: Modulation| Tuned { frequency, preset: modulation.preset(), position: None };
     let what = match &how.what {
         What::Told { frequency, modulation, code } => Signals::Code(at(*frequency, *modulation), *code),
         What::Wave(frequency) => Signals::Wave(at(*frequency, Modulation::Am650)),

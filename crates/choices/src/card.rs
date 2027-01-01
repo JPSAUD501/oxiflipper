@@ -51,6 +51,9 @@ const REGION: &str = ".int/.region_data";
 /// Six bands and the country need less.
 const REGION_ROOM: usize = 192;
 
+/// How long a file of a layout is.
+const LAYOUT: u64 = 256;
+
 /// What was in this folder has another place since.
 const CONFIG: &str = ".config";
 /// Momentum's `/int`.
@@ -116,7 +119,7 @@ impl Choices {
             check.add(piece);
             short.add(piece);
         };
-        match usable(OWN, each_piece(files, OWN, &mut add).await, says)? {
+        match read(files, OWN, &mut add, says).await? {
             Some(true) => {}
             is_there => return Ok(is_there.is_none()),
         }
@@ -127,15 +130,15 @@ impl Choices {
         }
         self.offer(Offer::Begins { asks: rest.unwrap_or(Asks { answered: 0, of }), is_rest: rest.is_some() }).await;
         let mut file = files.open(on_card(OWN)?).await?;
-        let mut at = value.start;
-        let mut form = [0];
-        files.read(&mut file, at, &mut form).await?;
-        let is_text = at < value.end && form != [FORM];
-        at += u64::from(form == [FORM]);
+        let (mut at, mut is_text) = (value.start, true);
         while at < value.end {
             let mut piece = Piece { is_text, bytes: [0; PIECE], length: 0 };
             let left = (value.end - at).min(PIECE as u64) as usize;
             piece.length = files.read(&mut file, at, &mut piece.bytes[..left]).await?;
+            if at == value.start && piece.bytes[..piece.length].starts_with(&[FORM]) {
+                (at, is_text) = (at + 1, false);
+                continue;
+            }
             piece.end_with_a_whole_one();
             if piece.length == 0 {
                 break;
@@ -155,53 +158,52 @@ impl Choices {
         if taken.is_some() && asks.is_none() && !is_restored {
             return Ok(());
         }
-        let (mut short, mut is_there) = (Short::new(), false);
-        for file in OldFile::ALL {
-            let path = file.path();
-            let mut with = short.with(path.as_bytes());
-            if usable(path, each_piece(files, path, &mut |piece| with.add(piece)).await, says)? == Some(true) {
-                (short, is_there) = (with, true);
-            }
-        }
-        let is_the_same = taken == Some(short.sum());
-        if !is_there || is_the_same && asks.is_none() {
-            return Ok(());
-        }
-        let rest = asks.filter(|_| is_the_same);
-        self.offer(Offer::Begins {
-            asks: rest.unwrap_or(Asks { answered: 0, of: Whose::Old { wins: is_restored } }),
-            is_rest: rest.is_some(),
-        })
-        .await;
-        // What stays on the card, because a file that is put aside is no longer one of them.
-        let mut short = Short::new();
-        for file in OldFile::ALL {
-            let path = file.path();
-            let mut with = short.with(path.as_bytes());
-            let mut say = |name: &str, fault| says(Said::Line { path, name, fault });
-            let mut reading = OldReading::new(file);
-            let mut take = |piece: &[u8]| {
-                with.add(piece);
-                reading.read(piece, &mut say);
-            };
-            if usable(path, each_piece(files, path, &mut take).await, says)? != Some(true) {
-                continue;
-            }
-            match reading.finish(&mut say) {
-                Ok(old) => {
-                    short = with;
-                    self.offer(Offer::Old(old)).await;
+        // The first time only looks which files there are, and the second one takes what they have.
+        for takes in [false, true] {
+            // What stays on the card, because a file that is put aside is no longer one of them.
+            let (mut short, mut is_there) = (Short::new(), false);
+            for file in OldFile::ALL {
+                let path = file.path();
+                let mut with = short.with(path.as_bytes());
+                let mut say = |name: &str, fault| says(Said::Line { path, name, fault });
+                let mut reading = takes.then(|| OldReading::new(file));
+                let mut take = |piece: &[u8]| {
+                    with.add(piece);
+                    if let Some(reading) = &mut reading {
+                        reading.read(piece, &mut say);
+                    }
+                };
+                if read(files, path, &mut take, says).await? != Some(true) {
+                    continue;
                 }
-                // Another firmware reads it there.
-                Err(why @ (Unusable::OtherKind | Unusable::OtherVersion(_))) => {
-                    short = with;
-                    says(Said::Unusable { path, why: Some(why), aside: None });
+                is_there = true;
+                match reading.map(|reading| reading.finish(&mut say)) {
+                    None => short = with,
+                    Some(Ok(old)) => {
+                        short = with;
+                        self.offer(Offer::Old(old)).await;
+                    }
+                    // Another firmware reads it there.
+                    Some(Err(why @ (Unusable::OtherKind | Unusable::OtherVersion(_)))) => {
+                        short = with;
+                        says(Said::Unusable { path, why: Some(why), aside: None });
+                    }
+                    Some(Err(why)) => self.put_aside(files, path, file as usize, Some(why), says).await?,
                 }
-                Err(why) => self.put_aside(files, path, file as usize, Some(why), says).await?,
             }
+            if takes {
+                // It counts from here on. One that ends before is done again, and what it took already is then the same.
+                self.offer(Offer::Taken(short.sum())).await;
+                break;
+            }
+            let is_the_same = taken == Some(short.sum());
+            if !is_there || is_the_same && asks.is_none() {
+                break;
+            }
+            let rest = asks.filter(|_| is_the_same);
+            let asks = rest.unwrap_or(Asks { answered: 0, of: Whose::Old { wins: is_restored } });
+            self.offer(Offer::Begins { asks, is_rest: rest.is_some() }).await;
         }
-        // It counts from here on. One that ends before is done again, and what it took already is then the same.
-        self.offer(Offer::Taken(short.sum())).await;
         Ok(())
     }
 
@@ -210,20 +212,17 @@ impl Choices {
         let theirs = {
             let mut say = |name: &str, fault| says(Said::Line { path, name, fault });
             let mut reading = shared::Reading::new(which);
-            let read = each_piece(files, path, &mut |piece| reading.read(piece, &mut say)).await;
-            let is_there = match usable(path, read, says)? {
-                Some(is_there) => is_there,
-                None if is_missing(files, path).await? => false,
-                // It is there and the card does not give it, so nothing is known about it.
-                None => return Ok(()),
-            };
+            let mut take = |piece: &[u8]| reading.read(piece, &mut say);
+            // When the card does not give it, nothing is known about it.
+            let Some(is_there) = read(files, path, &mut take, says).await? else { return Ok(()) };
             is_there.then(|| reading.finish(&mut say))
         };
         let theirs = match theirs {
             None => None,
             Some(Some(mut theirs)) => {
+                // Momentum goes back to the usual one when there is no such file, or one of another size.
                 if let Some(layout) = theirs.layout().and_then(|layout| layout.strip_prefix("/ext/"))
-                    && !is_layout(files, layout).await?
+                    && (on_card(layout).is_err() || look(files, layout).await? != There::File(LAYOUT))
                 {
                     theirs.forget_layout();
                 }
@@ -234,11 +233,14 @@ impl Choices {
                 None
             }
         };
-        let Some(ours) = self.offer(Offer::Shared { which, theirs }).await else { return Ok(()) };
-        let (text, length) = ours.text();
-        match save(files, path, &text[..length]).await {
+        // Not there any more while the shell hears of it, so that this is no larger for it.
+        let (sum, saved) = {
+            let Some(ours) = self.offer(Offer::Shared { which, theirs }).await else { return Ok(()) };
+            (ours.in_short(), save(files, &ours).await)
+        };
+        match saved {
             Ok(()) => {
-                self.offer(Offer::Written(ours)).await;
+                self.offer(Offer::Written { which, sum }).await;
                 Ok(())
             }
             Err(error) => failed(path, error, says),
@@ -314,15 +316,20 @@ fn failed(path: &'static str, error: Error, says: Says<'_>) -> Result<(), Error>
     Ok(())
 }
 
-/// Whether there is such a file. There is no answer when the card did not give all of it, which is said.
-fn usable(path: &'static str, read: Result<bool, Error>, says: Says<'_>) -> Result<Option<bool>, Error> {
-    match read {
+/// Reads a file from its start to its end, and says whether there is one. There is no answer when the card did not give all
+/// of it, which is said.
+async fn read(
+    files: &mut Files<'_>,
+    path: &'static str,
+    give: &mut dyn FnMut(&[u8]),
+    says: Says<'_>,
+) -> Result<Option<bool>, Error> {
+    match each_piece(files, path, give).await {
         Ok(is_there) => Ok(Some(is_there)),
         Err(error) => failed(path, error, says).map(|()| None),
     }
 }
 
-/// Reads a file from its start to its end, and says whether there is one.
 async fn each_piece(files: &mut Files<'_>, path: &str, give: &mut dyn FnMut(&[u8])) -> Result<bool, Error> {
     let mut file = match files.open(on_card(path)?).await {
         Err(Error::NotFound) => return Ok(false),
@@ -339,22 +346,22 @@ async fn each_piece(files: &mut Files<'_>, path: &str, give: &mut dyn FnMut(&[u8
     }
 }
 
-async fn is_missing(files: &mut Files<'_>, path: &str) -> Result<bool, Error> {
-    match files.stat(on_card(path)?).await {
-        Err(Error::NotFound) => Ok(true),
-        Err(error) if is_of_card(error) => Err(error),
-        Err(_) | Ok(_) => Ok(false),
-    }
+/// What is there, or that nothing is.
+#[derive(PartialEq, Eq)]
+enum There {
+    Nothing,
+    /// With so many bytes.
+    File(u64),
+    /// The card does not say what.
+    Something,
 }
 
-/// Momentum goes back to the usual one when there is no such file, or one of another size.
-async fn is_layout(files: &mut Files<'_>, path: &str) -> Result<bool, Error> {
-    const SIZE: u64 = 256;
-    let Ok(path) = on_card(path) else { return Ok(false) };
-    match files.stat(path).await {
-        Ok(info) => Ok(info.size == SIZE),
+async fn look(files: &mut Files<'_>, path: &str) -> Result<There, Error> {
+    match files.stat(on_card(path)?).await {
+        Ok(info) => Ok(There::File(info.size)),
+        Err(Error::NotFound) => Ok(There::Nothing),
         Err(error) if is_of_card(error) => Err(error),
-        Err(_) => Ok(false),
+        Err(_) => Ok(There::Something),
     }
 }
 
@@ -376,26 +383,35 @@ async fn region(files: &mut Files<'_>, says: Says<'_>) -> Result<(), Error> {
     Ok(())
 }
 
+/// An old place of a file and the one of today, by its number in the list of all of them.
+fn old_name(mut number: usize) -> Option<(&'static str, &'static str)> {
+    for file in OldFile::ALL {
+        if let Some(old) = file.old_places().get(number) {
+            return Some((old, file.path()));
+        }
+        number -= file.old_places().len();
+    }
+    (number == 0).then_some(PAIRED)
+}
+
 /// Gives the files of older firmwares the names of today. One whose place is taken stays where it is.
 async fn move_old_names(files: &mut Files<'_>, says: Says<'_>) -> Result<(), Error> {
-    let has_config = !is_missing(files, CONFIG).await?;
-    let settings =
-        OldFile::ALL.into_iter().flat_map(|file| file.old_places().iter().map(move |old| (*old, file.path())));
-    for (from, to) in [PAIRED].into_iter().chain(settings) {
-        if from.starts_with(CONFIG) && !has_config {
+    let has_config = look(files, CONFIG).await? != There::Nothing;
+    let mut number = 0;
+    while let Some((from, to)) = old_name(number) {
+        number += 1;
+        if from.starts_with(CONFIG) && !has_config || look(files, from).await? == There::Nothing {
             continue;
         }
-        if is_missing(files, from).await? || !is_missing(files, to).await? {
-            continue;
+        if to.starts_with(INT) {
+            match files.make_folder(on_card(INT)?).await {
+                Ok(()) | Err(Error::Exists) => {}
+                Err(error) => return failed(INT, error, says),
+            }
         }
-        if to.starts_with(INT)
-            && let Err(error) = files.make_folder(on_card(INT)?).await
-            && error != Error::Exists
-        {
-            return failed(INT, error, says);
-        }
-        if let Err(error) = files.rename(on_card(from)?, on_card(to)?).await {
-            failed(from, error, says)?;
+        match files.rename(on_card(from)?, on_card(to)?).await {
+            Ok(()) | Err(Error::Exists) => {}
+            Err(error) => failed(from, error, says)?,
         }
     }
     if has_config
@@ -407,16 +423,10 @@ async fn move_old_names(files: &mut Files<'_>, says: Says<'_>) -> Result<(), Err
     Ok(())
 }
 
-/// The folder is made when it is missing.
-async fn save(files: &mut Files<'_>, path: &'static str, text: &[u8]) -> Result<(), Error> {
+async fn save(files: &mut Files<'_>, shared: &Shared) -> Result<(), Error> {
     const { assert!(ROOM == oxiflipper_ports::ROOM, "it goes over the desk at once") };
-    for (end, _) in path.match_indices('/') {
-        match files.make_folder(on_card(path.get(..end).unwrap_or_default())?).await {
-            Ok(()) | Err(Error::Exists) => {}
-            Err(error) => return Err(error),
-        }
-    }
-    let mut saving = files.save(on_card(path)?).await?;
-    saving.write(text).await?;
+    let mut saving = files.save(shared.which().place()?).await?;
+    let mut text = Some(shared);
+    saving.write_with(&mut |room| text.take().map_or(0, |shared| shared.write(room))).await?;
     saving.finish().await
 }

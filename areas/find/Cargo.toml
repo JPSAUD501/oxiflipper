@@ -12,6 +12,7 @@ oxiflipper-bluetooth = { path = "../../protocols/bluetooth" }
 oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true
 oxiflipper-findmy = { path = "../../protocols/findmy" }
+oxiflipper-hash.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-storage.workspace = true

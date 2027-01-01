@@ -21,6 +21,8 @@ mod momentum;
 mod rows;
 mod waiting;
 
+use core::ops::Range;
+
 use oxiflipper_design::{Icon, Label, Name, Text, cut};
 use oxiflipper_ui::{Both, Language, Target};
 
@@ -129,9 +131,28 @@ pub const TOOLS: [Place; 2] = [
     place("rfid.tools", Both("Card tools", "Ferramentas"), Icon::Tools),
 ];
 
+/// How many places come before the pages of Settings.
+const BEFORE_PAGES: usize = TABS.len() + MENU.len() + TECHNICAL.len() + TOOLS.len() + REMOTES.len();
+
 /// All of them, in the order in which a person looks for them.
+static PLACES: [Place; BEFORE_PAGES + PAGES.len()] = {
+    let lists: [&[Place]; 6] = [&TABS, &MENU, &TECHNICAL, &TOOLS, &REMOTES, &PAGES];
+    let mut all = [TABS[0]; BEFORE_PAGES + PAGES.len()];
+    let (mut list, mut count) = (0, 0);
+    while list < lists.len() {
+        let mut at = 0;
+        while at < lists[list].len() {
+            all[count] = lists[list][at];
+            (at, count) = (at + 1, count + 1);
+        }
+        list += 1;
+    }
+    all
+};
+
+/// Every place, in that order.
 pub fn places() -> impl Iterator<Item = &'static Place> {
-    TABS.iter().chain(&MENU).chain(&TECHNICAL).chain(&TOOLS).chain(&REMOTES).chain(&PAGES)
+    PLACES.iter()
 }
 
 /// Every place, by its name.
@@ -229,6 +250,37 @@ impl Action {
     /// It cannot be taken back, so it takes a held key.
     pub const fn is_held(self) -> bool {
         matches!(self, Self::LockAndTurnOff)
+    }
+}
+
+/// What the firmware itself has to put at hand. Each has a number: the places come first, in their order, and then the
+/// actions.
+#[derive(Clone, Copy)]
+pub enum Ours {
+    Place(&'static Place),
+    Action(Action),
+}
+
+impl Ours {
+    /// The numbers of the places that are no page of Settings.
+    pub const PLACES: Range<usize> = 0..BEFORE_PAGES;
+    /// Those of the pages of Settings.
+    pub const PAGES: Range<usize> = BEFORE_PAGES..BEFORE_PAGES + PAGES.len();
+    pub const ACTIONS: Range<usize> = Self::PAGES.end..Self::PAGES.end + Action::ALL.len();
+    pub const COUNT: usize = Self::ACTIONS.end;
+
+    pub fn at(number: usize) -> Option<Self> {
+        match PLACES.get(number) {
+            Some(place) => Some(Self::Place(place)),
+            None => Action::ALL.get(number - PLACES.len()).copied().map(Self::Action),
+        }
+    }
+
+    pub fn target(self) -> Target {
+        match self {
+            Self::Place(place) => place.target(),
+            Self::Action(action) => action.target(),
+        }
     }
 }
 

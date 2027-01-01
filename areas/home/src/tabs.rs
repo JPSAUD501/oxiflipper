@@ -3,21 +3,16 @@
 //! The five tabs: what can be read, the favorites, the remotes, the cards, and the main menu.
 
 use oxiflipper_design::{
-    Act, Action, Content, Detail, Icon, Key, Line, List as Rows, Message, Name, Picture, Row, Tabs, Text, Touch, Turn,
-    View, step, within,
+    Act, Action, Content, Detail, Icon, Key, Line, List as Rows, Name, Row, Tabs, Text, Touch, Turn, View, step, within,
 };
-use oxiflipper_ports::mods::picture;
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_shortcuts::{
-    Action as Does, AtOnce, Kind, List, MENU, PAGES, Place, REMOTES as COMPUTER, TABS, TECHNICAL, TOOLS, Waiting, find,
-    first_menu, icon, label, places,
-};
+use oxiflipper_shortcuts::{Action as Does, AtOnce, Kind, List, Ours, Place, TABS, TOOLS, Waiting, find, first_menu};
 use oxiflipper_ui::{
-    Around, Change, Favorites, NoOptions, Route, SdCard, Shown, Sight, Spot, Stays, Step, Target, Wish,
+    Around, Change, Favorites, NoOptions, Remark, Route, SdCard, Shown, Sight, Sign, Spot, Stays, Step, Target, Wish,
 };
 
 use crate::{
-    CARD_PAGE, Home, Screen, TURN_OFF_PAGE, Under,
+    CARD_PAGE, Home, Screen, TURN_OFF_PAGE,
     edit::{Page, What},
     rows::{Entry, Source},
     words::*,
@@ -128,7 +123,7 @@ impl Reads {
 
     /// Those that lead somewhere, in their order.
     fn there(has: &dyn Fn(&str) -> bool) -> impl Iterator<Item = (Self, &'static str)> {
-        Self::ALL.into_iter().filter_map(|one| {
+        Self::ALL.iter().copied().filter_map(|one| {
             let screen = one.screens().iter().copied().find(|screen| has(screen))?;
             Some((one, screen))
         })
@@ -142,41 +137,39 @@ fn menu_as_it_came(has: &dyn Fn(&str) -> bool) -> impl Iterator<Item = Target> {
 
 /// Those of the favorites that need no card, in their order: our own places and actions. Only the numbers of the favorites
 /// are known without their file, and these are the ones that can be told by them.
-struct Kept([Option<(u8, Own)>; Kept::MOST]);
-
-#[derive(Clone, Copy)]
-enum Own {
-    Place(&'static Place),
-    Action(Does),
+struct Kept {
+    /// The row of each, and its number in [`Ours`].
+    rows: [(u8, u8); Ours::COUNT],
+    count: usize,
 }
 
 impl Kept {
-    /// As many as there are of our own.
-    const MOST: usize =
-        TABS.len() + MENU.len() + TECHNICAL.len() + TOOLS.len() + COMPUTER.len() + PAGES.len() + Does::ALL.len();
-
     fn of(favorites: &Favorites) -> Self {
         const { assert!(Favorites::MOST <= u8::MAX as usize, "a row has no room") };
-        let mut kept = [None; Self::MOST];
-        let own = places().map(Own::Place).chain(Does::ALL.into_iter().map(Own::Action));
-        for (kept, own) in kept.iter_mut().zip(own) {
-            *kept = favorites.row(&own.target()).map(|row| (row as u8, own));
+        const { assert!(Ours::COUNT <= u8::MAX as usize, "a number has no room") };
+        let mut kept = Self { rows: [(0, 0); Ours::COUNT], count: 0 };
+        for number in 0..Ours::COUNT {
+            if let Some(row) = Ours::at(number).and_then(|ours| favorites.row(&ours.target())) {
+                kept.add((row as u8, number as u8));
+            }
         }
-        kept.sort_unstable_by_key(|kept| kept.map_or(u8::MAX, |(row, _)| row));
-        Self(kept)
+        kept
+    }
+
+    /// Each goes up past those that are on a later row.
+    fn add(&mut self, new: (u8, u8)) {
+        let mut at = self.count;
+        while at > 0 && self.rows[at - 1] > new {
+            self.rows[at] = self.rows[at - 1];
+            at -= 1;
+        }
+        self.rows[at] = new;
+        self.count += 1;
     }
 
     fn all(&self, has: &dyn Fn(&str) -> bool) -> impl Iterator<Item = Target> {
-        self.0.iter().flatten().map(|(_, own)| own.target()).filter(|target| is_shown(target, has))
-    }
-}
-
-impl Own {
-    fn target(self) -> Target {
-        match self {
-            Self::Place(place) => place.target(),
-            Self::Action(does) => does.target(),
-        }
+        let ours = self.rows[..self.count].iter().filter_map(|(_, number)| Ours::at(usize::from(*number)));
+        ours.map(Ours::target).filter(|target| is_shown(target, has))
     }
 }
 
@@ -210,6 +203,24 @@ enum Leads {
     To(Entry),
 }
 
+/// What each tab says when it has no row.
+static NOTHING: [Remark<Word>; Tab::ALL.len()] = {
+    const fn of(heading: Word, body: Word) -> Remark<Word> {
+        Remark { sign: Sign::Dolphin, heading, body }
+    }
+    [
+        of(EMPTY, NOTHING_MORE),
+        of(NONE_YET, MARK_ONE),
+        of(NO_REMOTES, NOTHING_MORE),
+        of(NO_CARDS, NOTHING_MORE),
+        of(EMPTY, FILL_IT),
+    ]
+};
+static NO_CARD: Remark<Word> = Remark { sign: Sign::Act(Act::Misses), heading: CARD_MISSING, body: CARD_PUT_ONE_IN };
+pub static NOT_READ_CARD: Remark<Word> =
+    Remark { sign: Sign::Icon(Icon::SdCard), heading: CARD_NOT_READ, body: CARD_TRY_ANOTHER };
+static FAILED: Remark<Word> = Remark { sign: Sign::Icon(Icon::Warning), heading: LIST_FAILED, body: NOTHING_MORE };
+
 /// What a tab has to say in the place of its rows.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Instead {
@@ -223,6 +234,15 @@ enum Instead {
 impl Instead {
     const fn is_of_card(self) -> bool {
         matches!(self, Self::NoCard | Self::NotRead)
+    }
+
+    const fn says(self) -> Option<&'static Remark<Word>> {
+        match self {
+            Self::NoCard => Some(&NO_CARD),
+            Self::NotRead => Some(&NOT_READ_CARD),
+            Self::Failed => Some(&FAILED),
+            Self::Nothing | Self::Loading => None,
+        }
     }
 }
 
@@ -349,11 +369,6 @@ impl Home {
 
     pub(crate) fn show_tabs(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let has = |screen: &str| sight.has(screen);
-        let press = |words| Some(Action::press(sight.say(words)));
-        let message = |picture, heading, body| {
-            let (heading, body) = (sight.say(heading), sight.say(body));
-            Message { picture, heading, body, progress: None }
-        };
         let card = sight.card();
         let kept = self.kept(card, sight.favorites);
         let count = self.count(card, kept.as_ref(), &has);
@@ -372,51 +387,33 @@ impl Home {
             Some(Leads::To(entry)) => self.show_row(&entry, sight, show),
             None => show(Row::coming()),
         };
-        let nothing = match self.tab {
-            Tab::Read => message(Picture::Dolphin, EMPTY, NOTHING_MORE),
-            Tab::Favorites => message(Picture::Dolphin, NONE_YET, MARK_ONE),
-            Tab::Remotes => message(Picture::Dolphin, NO_REMOTES, NOTHING_MORE),
-            Tab::Cards => message(Picture::Dolphin, NO_CARDS, NOTHING_MORE),
-            Tab::More => message(Picture::Dolphin, EMPTY, FILL_IT),
+        let instead = self.instead(card, count);
+        let does = match instead {
+            Instead::Nothing if count == 0 && matches!(self.tab, Tab::Favorites | Tab::More) => Some(ADD),
+            Instead::Failed => Some(TRY_AGAIN),
+            _ => None,
         };
-        let fill = match self.tab {
-            Tab::Favorites | Tab::More => Some(ADD),
-            Tab::Read | Tab::Remotes | Tab::Cards => None,
-        };
-        let (content, action) = match self.instead(card, count) {
-            Instead::Nothing => {
-                let list = Rows { count, selected: self.selected(), row: &row, empty: Some(nothing) };
-                (Content::List(list), fill.filter(|_| count == 0).and_then(press))
+        let content = match instead.says() {
+            Some(remark) => Content::Message(remark.message(sight.language())),
+            None if instead == Instead::Loading => Content::Loading(sight.say(OPENING)),
+            None => {
+                let empty = Some(NOTHING[self.tab as usize].message(sight.language()));
+                Content::List(Rows { count, selected: self.selected(), row: &row, empty })
             }
-            Instead::NoCard => {
-                (Content::Message(message(Picture::Act(Act::Misses), CARD_MISSING, CARD_PUT_ONE_IN)), None)
-            }
-            Instead::NotRead => {
-                let message = message(Picture::Icon(Icon::SdCard), CARD_NOT_READ, CARD_TRY_ANOTHER);
-                (Content::Message(message), None)
-            }
-            Instead::Failed => {
-                let failed = message(Picture::Icon(Icon::Warning), LIST_FAILED, NOTHING_MORE);
-                (Content::Message(failed), press(TRY_AGAIN))
-            }
-            Instead::Loading => (Content::Loading(sight.say(OPENING)), None),
         };
         let marks = sight.marks();
         let status = sight.status(&marks);
         let tabs = Some(Tabs { icons: &Tab::ICONS, selected: self.tab as usize });
         let title = sight.say(TABS[self.tab as usize].words);
+        let action = does.map(|words| Action::press(sight.say(words)));
         to.view(self.tab.name(), &View { tabs, status, action, ..View::new(title, content) });
     }
 
-    fn show_row(
-        &self,
-        Entry { target, is_there, its }: &Entry,
-        sight: &Sight<'_, NoOptions>,
-        show: &mut dyn FnMut(Row<'_>),
-    ) {
-        let name = its.as_ref().map_or_else(|| label(target, sight.language()), |its| Name(its.name.as_str()).into());
+    fn show_row(&self, entry: &Entry, sight: &Sight<'_, NoOptions>, show: &mut dyn FnMut(Row<'_>)) {
+        let name = entry.name(sight.language());
+        let target = &entry.target;
         let open = Action::press(sight.say(OPEN));
-        if !is_there {
+        if !entry.is_there {
             return show(Row::new(name, Action::press(sight.say(SEE))).icon(Icon::Warning));
         }
         let row = match target {
@@ -441,10 +438,7 @@ impl Home {
             },
             _ => Row::new(name, open),
         };
-        match picture(its.as_ref().and_then(|its| its.icon.as_ref())) {
-            Some(picture) => show(row.picture(&picture)),
-            None => show(row.icon(icon(target))),
-        }
+        entry.show(row, show);
     }
 
     pub(crate) fn touch_tabs(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
@@ -535,7 +529,7 @@ impl Home {
         let is_held = touch == Touch::Hold(Key::Ok);
         match (&target, self.tab.source()) {
             (_, Some(Source::List(list))) if !is_there => {
-                return self.goes_about(target, Screen::Gone { from: Under::Tabs, list });
+                return self.goes_about(target, Screen::Gone { list });
             }
             (Target::Thing(path), _)
                 if is_held && Kind::of(path.as_str()).is_some_and(|kind| kind.at_once.is_some()) =>

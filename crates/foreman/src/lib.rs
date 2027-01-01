@@ -225,6 +225,12 @@ impl<R: Registry, M: Memory, const FACTS: usize, const SIDES: usize> Foreman<R, 
         }
     }
 
+    /// For what else takes the parts of the device, such as the commands of the cable: it borrows them here, so that it never
+    /// has one together with a job.
+    pub const fn runners(&self) -> &Runners<Order<M::Work<R>>, M::Found<R>, FACTS, SIDES> {
+        &self.runners
+    }
+
     /// See [`Runners::stop`].
     pub fn stop(&self, number: u32, why: Why) -> bool {
         self.runners.stop(number, why)

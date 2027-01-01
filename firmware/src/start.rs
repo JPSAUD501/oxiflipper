@@ -158,8 +158,9 @@ async fn begin(parts: Parts, first: First) {
     let (finder, links) = air(roles, store, arena);
     presence::start(tasks, shared, roles, store, desks.pairings, &ports::clock::Ticking);
     let country = country(identity.region, arena);
-    let choices = choices(store);
+    let choices = choices(store, arena);
     platform::settings::start(tasks, keeper, desks.settings, choices, country);
+    tasks.spawn(defmt::unwrap!(platform::minutes::run(finder, desks.beacon)));
     let given = Given {
         shared,
         clock: &ports::clock::Ticking,
@@ -221,8 +222,8 @@ fn card_keeper(card: board::Card, shared: &'static Shared, arena: &'static Arena
 
 /// As the owners.
 #[inline(never)]
-fn choices(store: &'static Store) -> &'static Choices {
-    defmt::unwrap!(cortex_m::singleton!(: Choices = Choices::new(store)))
+fn choices(store: &'static Store, arena: &'static Arena) -> &'static Choices {
+    defmt::unwrap!(beyond!(Choices, arena)).write(Choices::new(store))
 }
 
 /// As the owners.
