@@ -88,7 +88,7 @@ async fn ask(mut drivers: impl Drivers) {
         black_box(drivers.nfc(handed()).await.is_ok());
         black_box(drivers.nfc_step(handed(), handed()).await.is_ok());
         black_box(drivers.rfid(handed()).await.is_ok());
-        black_box(drivers.contact_key(handed()).await.is_ok());
+        black_box(drivers.contact_key(handed(), to).await.is_ok());
         black_box(drivers.wired(handed(), to).await.is_ok());
         black_box(drivers.one_wire(handed(), to).await.is_ok());
         black_box(drivers.computer(handed(), to).await.is_ok());

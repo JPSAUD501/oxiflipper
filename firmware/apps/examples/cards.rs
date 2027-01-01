@@ -49,13 +49,14 @@ struct Cards {
     card: Option<Card>,
     does: Does,
     tags: Tags,
+    recording: Option<Recording>,
 }
 
 /// What takes what is heard.
 enum Does {
     Nothing,
     Tags,
-    Records(Recording),
+    Records,
     /// So many pulses by now.
     Counts(usize),
 }
@@ -73,7 +74,7 @@ impl App for Cards {
     const RIGHTS: Rights = Rights::NONE.with(Right::Card);
     const SCENES: &'static [Scene] = &[];
     const CLOSED: Option<Self> =
-        Some(Self { at: 0, said: Line::EMPTY, card: None, does: Does::Nothing, tags: Tags::new() });
+        Some(Self { at: 0, said: Line::EMPTY, card: None, does: Does::Nothing, tags: Tags::new(), recording: None });
 
     fn show(&self, _: Language, show: &mut dyn FnMut(&View<'_>)) {
         let message =
@@ -107,7 +108,8 @@ impl App for Cards {
                 let seen = self.tags.news(with.hardware, &news, with.now);
                 self.see_card(seen)
             }
-            Does::Records(recording) => {
+            Does::Records => {
+                let Some(recording) = &mut self.recording else { return Change::Stay };
                 let result = recording.news(with.files, FILE, &news, with.now);
                 self.fails(result)
             }
@@ -180,7 +182,7 @@ impl Cards {
 
     fn act(&mut self, with: &mut With<'_>) -> Result<(), Refusal> {
         let (hardware, now) = (&mut *with.hardware, with.now);
-        let does = core::mem::replace(&mut self.does, Does::Nothing);
+        self.does = Does::Nothing;
         match Deed::ALL[self.at] {
             Deed::ReadCard => {
                 self.tags.read(hardware, None, now)?;
@@ -198,14 +200,15 @@ impl Cards {
                 }
             }
             Deed::Record => {
-                if let Does::Records(mut recording) = does {
+                if let Some(mut recording) = self.recording.take() {
                     hardware.stop(Part::Rfid);
                     recording.keep(with.files, FILE)?;
                     self.say(format_args!("stopped"));
                     return Ok(());
                 }
                 let field = Demodulation::Ask.field();
-                self.does = Does::Records(Recording::begin(hardware.rfid(), with.files, FILE, field, now)?);
+                self.recording = Some(Recording::begin(hardware.rfid(), with.files, FILE, field, now)?);
+                self.does = Does::Records;
             }
             Deed::Play => _ = play(hardware, with.files, FILE, Lasts::Once)?,
             Deed::Hear => {

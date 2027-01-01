@@ -44,7 +44,7 @@ impl Drivers for AppDrivers {
         ready(handed())
     }
 
-    fn contact_key(&mut self, _: KeyUse<'_>) -> impl Future<Output = Done> {
+    fn contact_key(&mut self, _: KeyUse<'_>, _: &mut Writer<'_>) -> impl Future<Output = Done> {
         ready(handed())
     }
 
