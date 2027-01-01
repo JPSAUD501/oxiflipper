@@ -12,7 +12,7 @@ use crate::{
     frame::Ink,
     glide::{Kept, Part, SLIDES, short_of},
     keys::{Key, Touch},
-    letters::{Align, LINE, Label, Name, Rule, Weight, only_letters},
+    letters::{splits_word, Align, LINE, Label, Name, Rule, Weight, only_letters},
     message::Message,
 };
 
@@ -203,7 +203,7 @@ impl<'a> Row<'a> {
         if self.icon.is_some() || self.picture.is_some() || self.animation.is_some() {
             name.take_left(if portrait { 11 } else { 12 });
         }
-        let needed = Weight::Regular.width_or_more(self.name.text);
+        let needed = Weight::Regular.width(self.name.text);
         let action = self.told().filter(|_| selected && self.has_mark(portrait));
         let mark = action.map_or(0, |action| action.mark_width() + 5);
         let detail = self.detail_beside(portrait, selected).width(portrait, selected);
@@ -211,7 +211,8 @@ impl<'a> Row<'a> {
             Detail::Level(_) if portrait && selected => true,
             Detail::Text(_) | Detail::News(_) | Detail::Choice(_) => needed + detail + mark > name.width,
             Detail::Chosen(true) if portrait && selected => {
-                self.name.is_split(name.width - detail) && !self.name.is_split(name.width)
+                let splits = |room| splits_word(self.name.text, room, Weight::Regular);
+                splits(name.width - detail) && !splits(name.width)
             }
             _ => false,
         };
@@ -293,7 +294,7 @@ impl<'a> Row<'a> {
         let (width, portrait) = (canvas.width(), canvas.is_portrait());
         let places = self.places(width, portrait, is_selected);
         let Places { name, has_label, is_label_last, is_under } = places;
-        let age = if is_selected { canvas.moment().age } else { u32::MAX };
+        let age = if is_selected { canvas.frame.moment.age } else { u32::MAX };
         let moving = self.animation.map(|animation| {
             if age < animation.length() {
                 canvas.moves(animation.left(age));
@@ -320,7 +321,7 @@ impl<'a> Row<'a> {
             let (lines, value) = if has_room { (lines, value) } else { (1, 0) };
             let mut place = Area { y: 1, height: lines * LINE, ..name };
             let is_hidden = is_under && value == 0;
-            if is_hidden && portrait && Weight::Regular.width_or_more(self.name.text) + HIDDEN + 4 <= place.width {
+            if is_hidden && portrait && Weight::Regular.width(self.name.text) + HIDDEN + 4 <= place.width {
                 place.take_right(HIDDEN + 4);
             }
             // Our own words are cut only there. They are whole as soon as the list goes on.
@@ -347,15 +348,15 @@ impl<'a> Row<'a> {
         let press = self
             .action
             .filter(|_| self.held.is_some() && !portrait && has_label)
-            .filter(|press| name.x + Weight::Regular.width_or_more(self.name.text) + press.width() + 9 <= name.right());
+            .filter(|press| name.x + Weight::Regular.width(self.name.text) + press.width() + 9 <= name.right());
         let beside = press.map_or(0, |press| press.width() + 6);
         let lines = Area { y: 1, width: name.width - beside, height: (most - own) * LINE, ..name };
         if self.name.rule == Rule::Name {
-            canvas.aim_at_name(self.name.text);
+            canvas.frame.said.aim_at_name(self.name.text);
         } else {
             canvas.need_clear(self.name.text);
             if !self.is_alone {
-                canvas.aim(self.name.text);
+                canvas.frame.said.aim(self.name.text);
             }
         }
         let taken = canvas.write_target(self.name, lines, Align::Left, Weight::Regular);
@@ -375,10 +376,10 @@ impl<'a> Row<'a> {
         };
         let is_offered = match (&self.action, self.held) {
             (Some(press), Some(held)) => {
-                canvas.offer(press);
-                canvas.offer_held(&held)
+                canvas.offer(press, false);
+                canvas.offer(&held, true)
             }
-            _ => canvas.offer(action),
+            _ => canvas.offer(action, false),
         };
         if let Some(press) = press {
             press.draw(canvas, name.right() - press.width() - 2, 0, true);
@@ -403,7 +404,7 @@ impl<'a> Row<'a> {
         } else if !portrait && !is_under {
             // The arrows of a choice are its marks, and they are not there yet.
             let place = Area::new(name.right() - WAIT, 2, WAIT, 7);
-            if name.x + Weight::Regular.width_or_more(self.name.text) + 6 <= place.x {
+            if name.x + Weight::Regular.width(self.name.text) + 6 <= place.x {
                 draw_wait(canvas, place);
             }
         }
@@ -412,7 +413,7 @@ impl<'a> Row<'a> {
         }
         if fills_row {
             canvas.focus(canvas.area());
-            let full = canvas.filled(width, canvas.moment().ok_down_for);
+            let full = canvas.filled(width, canvas.frame.moment.ok_down_for);
             canvas.fill_to(canvas.area(), full);
         } else {
             canvas.select_cursor(canvas.area());
@@ -444,10 +445,10 @@ impl Detail<'_> {
     fn aim(&self, canvas: &mut Canvas<'_>) {
         match self {
             Self::Text(text) | Self::Choice(text) if text.rule == Rule::Ours => canvas.aim_with_words(text.text),
-            Self::Text(text) | Self::Choice(text) => canvas.aim_with(text.text),
+            Self::Text(text) | Self::Choice(text) => canvas.frame.said.aim_with(text.text),
             Self::Switch(is_on) => {
-                canvas.feels().switch = Some(*is_on);
-                canvas.aim_with(if *is_on { "on" } else { "off" });
+                canvas.frame.said.feel.switch = Some(*is_on);
+                canvas.frame.said.aim_with(if *is_on { "on" } else { "off" });
             }
             // The next step goes on from whatever is there, and OK does nothing with it.
             Self::Level(_) => {}
@@ -734,7 +735,7 @@ impl List<'_> {
     #[inline(never)]
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
         let Some(selected) = self.selected() else { return };
-        canvas.feels().at = Some(Place { at: selected, of: self.count });
+        canvas.frame.said.feel.at = Some(Place { at: selected, of: self.count });
         let room = Room::of(canvas);
         let Sight { is_whole, room, first, end, selected: tallest, top } = self.sight(selected, room);
         let mut kept = Kept { count: self.count, selected, first, top, ..Kept::default() };
@@ -746,7 +747,7 @@ impl List<'_> {
             let place = Area::new(0, y, room.width, tall.min(room.height - y));
             (self.row)(index, &mut |row| {
                 if let Some(name) = kept.names.get_mut(index - first) {
-                    *name = short_of(digest(0, row.name.text));
+                    *name = short_of(digest(0, row.name.text.as_bytes()));
                 }
                 if index != selected {
                     row.draw(&mut canvas.part(place), false);

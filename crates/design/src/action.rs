@@ -124,6 +124,18 @@ impl<'a> Aside<'a> {
 }
 
 impl Meaning {
+    /// Of a key that does nothing.
+    pub(crate) const NONE: Self = Self {
+        takes: Takes::Press,
+        sends: false,
+        commits: false,
+        needs: Needs::Nothing,
+        repeats: false,
+        label: 0,
+        target: 0,
+        values: 0,
+    };
+
     /// Whether both do the same to the same thing, whatever else there is to know about it. A list takes a held key for
     /// what the screen of the thing does at once.
     pub fn is_for_the_same(self, other: Self) -> bool {
@@ -186,8 +198,8 @@ impl<'a> Action<'a> {
     }
 
     /// Whether the person has to see all of what it acts on before it is there.
-    pub(crate) fn is_guarded(&self) -> bool {
-        self.needs() != Needs::Nothing
+    pub(crate) const fn is_guarded(&self) -> bool {
+        !matches!(self.needs(), Needs::Nothing)
     }
 
     pub(crate) const fn is_held(&self) -> bool {
@@ -204,7 +216,7 @@ impl<'a> Action<'a> {
 
     /// Whether OK is on its way to it. What is under it is then clear, and it fills with black.
     pub(crate) const fn is_filling(&self, canvas: &Canvas<'_>) -> bool {
-        self.is_held() && canvas.moment().ok_down_for > 0
+        self.is_held() && canvas.frame.moment.ok_down_for > 0
     }
 
     /// Draws it in one row, from this corner. Beside a long name there is only room for the mark.
@@ -214,7 +226,7 @@ impl<'a> Action<'a> {
             true => EARLY_HELD,
             false => EARLY_PRESS,
         };
-        if !(self.is_held() && canvas.moment().hides_hold) {
+        if !(self.is_held() && canvas.frame.moment.hides_hold) {
             canvas.draw(&mark, x, y + 3);
         }
         if has_label {
@@ -225,7 +237,7 @@ impl<'a> Action<'a> {
     /// Fills the place it is drawn in. It is only full when the hold is done. Says whether there is something to see.
     pub(crate) fn fill(&self, canvas: &mut Canvas<'_>, x: i32, y: i32, has_label: bool) -> bool {
         let area = self.area(x, y, has_label);
-        let full = if self.is_held() { canvas.filled(area.width, canvas.moment().ok_down_for) } else { 0 };
+        let full = if self.is_held() { canvas.filled(area.width, canvas.frame.moment.ok_down_for) } else { 0 };
         canvas.fill_to(area, full);
         full > 0 || self.is_filling(canvas)
     }
@@ -249,7 +261,7 @@ impl<'a> Action<'a> {
 /// How much of a long name went by, in the place of what waits for all of it: a line over the dots that are still to
 /// come. It does not look like a [`Progress`](crate::Progress), because no work goes on.
 pub(crate) fn draw_wait(canvas: &mut Canvas<'_>, place: Area) {
-    if let Some(percent) = canvas.name_passed() {
+    if let Some(percent) = canvas.frame.said.name_passed {
         let y = place.y + place.height / 2;
         let done = place.width * i32::from(percent.min(100)) / 100;
         canvas.fill(Area::new(place.x, y - 1, done, 3), Ink::Dark);
@@ -374,7 +386,7 @@ impl<'a> Foot<'a> {
             let does = action.is_guarded().then_some(Aside { action, is_for_value: true, repeats: false });
             let arrow = if canvas.is_too_early(key, &action) { early } else { arrow };
             canvas.draw_arrow_as(arrow, key, x, top + 2, does);
-            if does.is_none() || canvas.can_offer_hold() {
+            if does.is_none() || canvas.frame.said.can_offer_hold() {
                 canvas.write(action.label, x + NARROW_ARROW, top + 2, Align::Left, Weight::Regular);
                 canvas.press_in(key, &action, Area::new(x - 2, top, total + 4, ROW));
             } else if !portrait || self.action.is_none_or(|action| !action.is_guarded()) {
@@ -406,7 +418,7 @@ impl<'a> Foot<'a> {
         }
         if let Some(held) = &self.held {
             let x = if portrait { words_at - held.mark_width() - 3 } else { width - held.width() - 2 };
-            if canvas.offer_held(held) {
+            if canvas.offer(held, true) {
                 held.draw(canvas, x, bottom, true);
                 held.fill(canvas, x, bottom, true);
             } else {
@@ -426,7 +438,7 @@ impl<'a> Foot<'a> {
                 (_, None) => right - action.width() - 2,
             };
             canvas.hold_ok(action.area(x, bottom, true));
-            if canvas.offer(action) {
+            if canvas.offer(action, false) {
                 action.draw(canvas, x, bottom, true);
                 action.fill(canvas, x, bottom, true);
                 canvas.press_in(Key::Ok, action, action.area(x, bottom, true));

@@ -204,7 +204,7 @@ impl Picture<'_> {
             (None, Self::Dolphin) => act::look_around(&mut canvas.part(area)),
             (None, Self::Act(act)) => act.draw(&mut canvas.part(area)),
             (None, Self::Large(drawing)) => canvas.draw(drawing, x, y),
-            (None, Self::Moving(animation)) => canvas.play_since(animation, canvas.moment().age, x, y),
+            (None, Self::Moving(animation)) => canvas.play_since(animation, canvas.frame.moment.age, x, y),
             (None, Self::Portrait(portrait)) => portrait.draw(&mut canvas.part(area)),
             // They are over their words, and not beside them: see `Message::draw_under`.
             _ => {}
@@ -235,7 +235,7 @@ impl Message<'_> {
         let mut picture = 0;
         match self.picture {
             Picture::Number(number) | Picture::Rings(number) => {
-                canvas.aim_with(number);
+                canvas.frame.said.aim_with(number);
                 let number = Numerals::of(number);
                 let size = Size::for_room(&number, area.width, room);
                 let (wide, high) = size.of(&number);
@@ -370,7 +370,7 @@ impl Message<'_> {
 impl Progress {
     pub(crate) fn draw(self, canvas: &mut Canvas<'_>) {
         let (Self::Known(percent) | Self::Paused(percent) | Self::Left(percent)) = self else {
-            return motion::swim(canvas, canvas.moment().age);
+            return motion::swim(canvas, canvas.frame.moment.age);
         };
         canvas.outline(canvas.area());
         let inside = canvas.area().inset(2, 2);
@@ -380,7 +380,7 @@ impl Progress {
         if let Self::Known(_) = self {
             /// How many milliseconds it takes for a dot.
             const PACE: u32 = 20;
-            let age = canvas.moment().age;
+            let age = canvas.frame.moment.age;
             // From one end to the other, whatever is done, so that its pace is the same all along.
             let glint = inside.x + (motion::moving(canvas, age) / PACE) as i32 % (inside.width + REST);
             if done.width >= NARROW && glint + 2 < done.right() {
@@ -405,7 +405,7 @@ impl Journey<'_> {
         // In portrait there is more room than any leap needs. In landscape a dot stays over the line at the foot.
         let (most, air) = if portrait { (60, 6) } else { (area.height, 1) };
         let way = area.take_top((area.height - words - air - 1).min(most));
-        let age = canvas.moment().age;
+        let age = canvas.frame.moment.age;
         let percent = canvas.glide(Part::Percent, i32::from(self.percent), RUNS).clamp(0, 100) as u8;
         motion::travel(&mut canvas.part(way), percent, age);
         area.take_top(air);
@@ -523,7 +523,7 @@ impl About<'_> {
     fn draw(&self, canvas: &mut Canvas<'_>) {
         // From the mark of a program to its name.
         const BESIDE: i32 = Icon::SIZE + 3;
-        canvas.aim_at_name(self.thing.0);
+        canvas.frame.said.aim_at_name(self.thing.0);
         if let (Some(note), false) = (self.note, canvas.is_portrait()) {
             return self.draw_beside(note, canvas);
         }
@@ -536,7 +536,7 @@ impl About<'_> {
             );
         }
         canvas.aim_with_words(self.words);
-        canvas.aim_with(self.by);
+        canvas.frame.said.aim_with(self.by);
         let portrait = canvas.is_portrait();
         let mut area = canvas.area().inset(Message::edge(portrait), 0);
         let align = if portrait { Align::Center } else { Align::Left };
@@ -588,7 +588,7 @@ fn draw_choice<'a>(
     // The air over the first answer goes when that gives the name one more line.
     let over = i32::from((area.height - height) % LINE == LINE - 1);
     let answers = area.take_bottom(height - over);
-    canvas.answer();
+    canvas.frame.said.is_answered = true;
     about.draw(&mut canvas.part(area));
     let mut canvas = canvas.part(answers);
     let mut draw = |at: usize| {

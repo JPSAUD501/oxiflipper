@@ -6,7 +6,7 @@
 use crate::{
     action::{Action, ROW, draw_wait},
     canvas::{Area, Canvas},
-    feel::{self, Feel},
+    feel,
     frame::Ink,
     glide::{LANDS, Part as Moves},
     keys::{Key, Touch, Turn},
@@ -319,7 +319,7 @@ impl Keyboard {
 
     /// What tells a name with letters that are not here from another one.
     fn number(&self) -> Option<Number> {
-        let is_known = |letter| letter == ' ' || Weight::Regular.has_in_names(letter);
+        let is_known = |letter: char| letter == ' ' || oxiflipper_quick::kind(letter.into()) == 0;
         let is_told = matches!(self.alphabet, Alphabet::Name | Alphabet::Exact | Alphabet::File)
             && !self.text().chars().all(is_known);
         is_told.then(|| Number::from_format(format_args!("#{:04X}", number_of(self.text()))))
@@ -679,18 +679,18 @@ impl Keyboard {
     fn draw_as_typed(&self, canvas: &mut Canvas<'_>, name: &str, words: &Commands<'_>) {
         let mut area = canvas.area();
         let field = area.take_top(12).inset(1, 0);
-        canvas.answer();
+        canvas.frame.said.is_answered = true;
         let at = match self.place {
             Place::Letter { row, column } => 1 + row * 16 + column,
             Place::Command(at) => 256 + at,
             Place::Field => 512 + self.cursor,
         };
-        *canvas.feels() =
-            Feel { at: Some(feel::Place { at, of: 0 }), typed: Some(self.text.count()), ..Feel::default() };
+        let feel = &mut canvas.frame.said.feel;
+        (feel.at, feel.typed) = (Some(feel::Place { at, of: 0 }), Some(self.text.count()));
         let mut hint = self.held(words.all);
         if let Some(Held::Clear(all)) = &hint {
-            canvas.aim(self.text());
-            if !canvas.offer(all) {
+            canvas.frame.said.aim(self.text());
+            if !canvas.offer(all, false) {
                 hint = None;
             }
         }
@@ -716,8 +716,8 @@ impl Keyboard {
             commands
         };
         if self.is_on(Command::Save) {
-            canvas.aim(self.text());
-            self.action(words).iter().for_each(|save| _ = canvas.offer(save));
+            canvas.frame.said.aim(self.text());
+            self.action(words).iter().for_each(|save| _ = canvas.offer(save, false));
         }
         self.command_keys(&mut canvas.part(commands), words);
         // Between two letters, or from them to a word beside them.
@@ -759,7 +759,7 @@ impl Keyboard {
 
         /// How long the letter of a password that was just written is seen, in milliseconds.
         const SEEN: u32 = 1000;
-        let now = line.moment().now;
+        let now = line.frame.moment.now;
         let left = self.new_letter.and_then(|then| SEEN.checked_sub(now.wrapping_sub(then))).filter(|left| *left > 0);
         if let Some(left) = left.filter(|_| self.alphabet == Alphabet::Password) {
             line.moves(left);
@@ -963,7 +963,7 @@ impl Keyboard {
             let width = if at % columns == 0 && at as usize + 1 == commands.len() { 1 } else { columns };
             let width = canvas.width() / width;
             let key = Area::new(at % columns * width, at / columns * height, width, height);
-            if *command == Command::Save && canvas.name_passed().is_some() {
+            if *command == Command::Save && canvas.frame.said.name_passed.is_some() {
                 draw_wait(canvas, Area { y: key.y + height / 2 - 3, height: 7, ..key }.inset(4, 0));
             } else {
                 let canvas = &mut canvas.plain_if(matches!(command, Command::Save | Command::Erase));
@@ -976,10 +976,10 @@ impl Keyboard {
                 let key = Area { height: height.max(ROW), ..key };
                 // There is no room for the mark of OK, so it is the key that is not full yet.
                 if *command == Command::Save
-                    && (canvas.moment().too_early[Key::Ok as usize] || !canvas.can_offer_hold())
+                    && (canvas.frame.moment.too_early[Key::Ok as usize] || !canvas.frame.said.can_offer_hold())
                 {
                     canvas.outline(key);
-                } else if canvas.moment().armed != Some(Key::Ok) {
+                } else if canvas.frame.moment.armed != Some(Key::Ok) {
                     canvas.select_cursor(key);
                 }
             }
@@ -990,7 +990,7 @@ impl Keyboard {
 /// What is on a key, with how wide it is in our letters. It is alone in the middle of it, where a theme has this much room.
 fn write_key(canvas: &mut Canvas<'_>, text: &str, own: i32, left: i32, y: i32, most: i32) {
     let room = Room { x: left + own / 2, align: Align::Center, top: y - ABOVE, own, most };
-    if !canvas.write_in_theme(text.chars(), Face::Keys, room) {
+    if !canvas.write_in_theme([text.as_bytes(), b""], Face::Keys, room) {
         canvas.write_ours(text, left, y, Align::Left, Weight::Regular);
     }
 }
@@ -1136,7 +1136,7 @@ mod tests {
     fn every_letter_it_offers_can_be_drawn() {
         let letters = [LETTERS, DIGITS, SYMBOLS, HEX].into_iter().flat_map(str::chars);
         for letter in letters.flat_map(|letter| accents_of(letter).unwrap_or_default().chars().chain([letter])) {
-            assert!(Weight::Regular.has_in_names(letter) && Weight::Regular.has_in_names(capital(letter)), "{letter}");
+            assert!(oxiflipper_quick::kind(letter.into()) == 0 && oxiflipper_quick::kind(capital(letter).into()) == 0, "{letter}");
         }
     }
 

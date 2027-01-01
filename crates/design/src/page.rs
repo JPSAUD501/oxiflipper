@@ -101,7 +101,7 @@ impl<'a> Page<'a> {
     fn draw_text(&self, canvas: &mut Canvas<'_>, text: &str, is_even: bool, is_exact: bool) {
         if !is_even {
             // OK runs all of it, and not only what is in sight.
-            canvas.aim_with(text);
+            canvas.frame.said.aim_with(text);
         }
         let room = canvas.width() - 8;
         let written = match (is_even, is_exact) {
@@ -246,7 +246,7 @@ impl Lines for Read<'_> {
         if self.notes.is_empty() {
             return self.first_of_text();
         }
-        Some((0, past_spaces(self.notes, 0)))
+        Some((0, past_spaces(self.notes.as_bytes(), 0)))
     }
 
     #[inline]
@@ -264,7 +264,7 @@ impl Lines for Read<'_> {
 
 impl<'a> Read<'a> {
     fn first_of_text(&self) -> Option<Place> {
-        let first = if let Written::Words = self.written { past_spaces(self.text, 0) } else { 0 };
+        let first = if let Written::Words = self.written { past_spaces(self.text.as_bytes(), 0) } else { 0 };
         (first < self.text.len()).then_some((1, self.before + first))
     }
 
@@ -277,15 +277,15 @@ impl<'a> Read<'a> {
     fn cut(&self, start: usize) -> Cut {
         match &self.written {
             Written::Words => cut_words(self.text, start, self.room, Weight::Regular),
-            Written::Exactly(exact) => cut_exactly(self.text, start, exact),
-            Written::Evenly { cells } => cut_even(self.text, start, *cells),
+            Written::Exactly(exact) => cut_exactly(self.text.as_bytes(), start, exact),
+            Written::Evenly { cells } => cut_even(self.text.as_bytes(), start, *cells),
         }
     }
 
     /// How many letters further to the right a line begins that goes on from the one over it, so that it looks like none of
     /// its own.
     fn indent(&self, start: usize) -> i32 {
-        goes_on(self.text, start).into()
+        goes_on(self.text.as_bytes(), start).into()
     }
 
     fn draw(&self, canvas: &mut Canvas<'_>, (of, start): Place, y: i32) {

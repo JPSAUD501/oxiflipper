@@ -126,38 +126,6 @@ pub fn stroke(strips: &mut Strips, strokes: &Strokes<'_>) -> bool {
     is_whole
 }
 
-/// What goes over a letter, or under it.
-#[derive(Clone, Copy)]
-pub struct Accent {
-    /// Its two rows, with the last column in the lowest bit, and how many columns it has.
-    pub rows: [u8; 2],
-    pub wide: u32,
-    /// Which row of the letter its upper one is.
-    pub top: u32,
-    /// The rows that the letter keeps, and those that go one down.
-    pub kept: u16,
-    pub raised: u16,
-    /// The column of all that the letter starts at, and that of the accent.
-    pub places: [usize; 2],
-}
-
-/// The columns of a letter with its accent, and whether each has its own dots.
-#[inline(never)]
-pub fn put_on(accent: &Accent, letter: &[u16], columns: &mut [u16]) -> bool {
-    let Accent { rows, wide, top, kept, raised, places: [own, left] } = *accent;
-    for (column, dots) in columns.iter_mut().skip(own).zip(letter) {
-        *column = dots & kept | (dots & raised) << 1;
-    }
-    let mut is_clear = true;
-    for (column, at) in columns.iter_mut().skip(left).zip((0..wide).rev()) {
-        let [upper, lower] = rows.map(|row| u16::from(row) >> at & 1);
-        let dots = (upper | lower << 1) << top;
-        is_clear &= *column & dots == 0;
-        *column |= dots;
-    }
-    is_clear
-}
-
 /// Fills a rectangle.
 #[inline(never)]
 pub fn fill(strips: &mut Strips, columns: Range<usize>, rows: Range<usize>, ink: Ink) {

@@ -178,7 +178,7 @@ impl<'a> View<'a> {
         match content {
             _ if is_drawn => self.drawn.into_iter().for_each(|draw| draw(part)),
             Content::List(list) | Content::Menu(list) => apart(|| list.draw(part)),
-            Content::Invite(message) if is_target && !part.can_offer_hold() => {
+            Content::Invite(message) if is_target && !part.frame.said.can_offer_hold() => {
                 Message { heading: "", body: "", ..*message }.draw(part);
             }
             Content::Message(message) | Content::Invite(message) => apart(|| message.draw(part)),
@@ -322,7 +322,7 @@ impl<'a> View<'a> {
         // What is done to a thing is the same from any list that has it.
         if !has_own_name {
             if self.title.rule == Rule::Name {
-                canvas.aim_at_name(self.title.text);
+                canvas.frame.said.aim_at_name(self.title.text);
             } else {
                 // Our own words may tick: "Playing 0:12". What cannot be taken back is still only done under the same
                 // ones.
@@ -355,7 +355,7 @@ impl<'a> View<'a> {
         }
         // The name of what everything here acts on comes before how many there are.
         let has_room = |count: &Number| {
-            Weight::Bold.width_or_more(self.title.text) + 4 + Weight::Regular.width(count.as_str()) <= room.width
+            Weight::Bold.width(self.title.text) + 4 + Weight::Regular.width(count.as_str()) <= room.width
         };
         if let Some(count) = count.filter(|count| !is_menu || has_room(count)) {
             canvas.write(count.as_str(), room.right(), room.y + 1, Align::Right, Weight::Regular);
@@ -394,8 +394,8 @@ impl<'a> View<'a> {
         } else {
             let shown = canvas.write_lines(self.title, room, align, weight);
             // In a list it is the row that names what OK acts on.
-            if list.is_none() && !fits(self.title, room.width, shown, weight) {
-                canvas.cut_name();
+            if list.is_none() && !fits(self.title.text, room.width, shown, weight) {
+                canvas.frame.said.is_name_cut = true;
             }
         }
         area.take_top(room.height);
@@ -416,7 +416,7 @@ const PATIENCE: u32 = 4 * STEP;
 
 #[inline(never)]
 fn load(canvas: &mut Canvas<'_>, words: &str) {
-    let age = canvas.moment().age;
+    let age = canvas.frame.moment.age;
     let Some(age) = age.checked_sub(PATIENCE) else { return canvas.moves(PATIENCE - age) };
     let mut area = canvas.area().inset(2, 0);
     let height = count_lines(words, area.width, Weight::Regular) * LINE;
@@ -667,7 +667,7 @@ mod tests {
                 let moment = Moment { age, ..Moment::default() };
                 let list = List { count: 3, selected: 0, row: &row, empty: None };
                 View::new("Tags", Content::List(list)).draw(&mut Canvas::new(&mut frame, turn, moment));
-                let passed = frame.name_passed().unwrap_or(100);
+                let passed = frame.said.name_passed.unwrap_or(100);
                 assert!(passed >= last, "{turn:?}: {name} and {value} after {age} ms");
                 last = passed;
             }

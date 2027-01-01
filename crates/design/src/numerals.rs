@@ -382,7 +382,7 @@ pub(crate) struct Numerals<'a> {
 
 impl<'a> Numerals<'a> {
     pub fn of(text: &'a str) -> Self {
-        Self { text, sums: sums(text, &WIDTHS) }
+        Self { text, sums: sums(text.as_bytes(), &WIDTHS) }
     }
 
     pub const fn width(&self) -> i32 {
@@ -475,10 +475,10 @@ impl Canvas<'_> {
     /// for wider ones.
     pub(crate) fn write_numerals_within(&mut self, number: &Numerals<'_>, x: i32, y: i32, room: i32) {
         let text = number.text;
-        if self.fits_in_theme(only_letters(text), Face::Numerals, i32::MAX) {
+        if self.fits_in_theme([text.as_bytes(), b""], Face::Numerals, i32::MAX) {
             let own = number.width();
             let room = Room { x: x + own / 2, align: Align::Center, top: y, own, most: room.max(own) };
-            if self.write_in_theme(only_letters(text), Face::Numerals, room) {
+            if self.write_in_theme([text.as_bytes(), b""], Face::Numerals, room) {
                 return;
             }
         }

@@ -114,6 +114,13 @@ impl<const BYTES: usize> Text<BYTES> {
         line.any().push(text).then_some(line)
     }
 
+    /// These one after the other, as long as there is room.
+    pub(crate) fn joined(parts: &[&str]) -> Self {
+        let mut line = Self::default();
+        let _ = parts.iter().all(|part| line.any().push(part));
+        line
+    }
+
     /// Whether there was room for it.
     pub fn push(&mut self, character: char) -> bool {
         self.any().push_one(character)
@@ -125,11 +132,17 @@ impl<const BYTES: usize> Text<BYTES> {
 
     /// All of a text, or none of it when there is no room.
     pub fn push_all(&mut self, text: &str) -> bool {
-        let end = self.length + text.len();
-        let Some(room) = self.bytes.get_mut(self.length..end) else { return false };
-        room.copy_from_slice(text.as_bytes());
-        self.length = end;
-        true
+        self.put(text.as_bytes())
+    }
+
+    /// The same for some of its letters.
+    pub(crate) fn put(&mut self, letters: &[u8]) -> bool {
+        self.any().put(letters)
+    }
+
+    /// The four digits that tell a name from another one.
+    pub(crate) fn put_number(&mut self, number: u16) -> bool {
+        self.put(&[3, 2, 1, 0].map(|at| oxiflipper_quick::digit(number.into(), at).to_ascii_uppercase()))
     }
 
     /// As `push_all` with the digits of a number. What `core` has for this brings 2 KB into a file of code that has nothing else
@@ -208,11 +221,18 @@ struct Any<'t> {
 impl Any<'_> {
     /// As many characters as there is room for. Says whether that was all of them.
     fn push(&mut self, text: &str) -> bool {
-        let room = self.bytes.get_mut(*self.length..).unwrap_or_default();
-        let fits = text.floor_char_boundary(room.len());
-        room.iter_mut().zip(text.as_bytes().iter().take(fits)).for_each(|(to, byte)| *to = *byte);
-        *self.length += fits;
+        let fits = text.floor_char_boundary(self.bytes.len() - *self.length);
+        self.put(&text.as_bytes()[..fits]);
         fits == text.len()
+    }
+
+    /// All of these, or none.
+    fn put(&mut self, letters: &[u8]) -> bool {
+        let end = *self.length + letters.len();
+        let Some(room) = self.bytes.get_mut(*self.length..end) else { return false };
+        room.copy_from_slice(letters);
+        *self.length = end;
+        true
     }
 
     /// Names are put together letter by letter while they are drawn, so this does not go through the text of one.
@@ -223,11 +243,7 @@ impl Any<'_> {
             (*byte, *self.length) = (character as u8, *self.length + 1);
             return true;
         }
-        let end = *self.length + character.len_utf8();
-        let Some(room) = self.bytes.get_mut(*self.length..end) else { return false };
-        character.encode_utf8(room);
-        *self.length = end;
-        true
+        self.put(character.encode_utf8(&mut [0; 4]).as_bytes())
     }
 }
 

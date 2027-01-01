@@ -45,7 +45,7 @@ const FLOATED: u32 = 1_800;
 /// Where the time of a scene is that is this old. It is at its end from the start for whoever wants less motion.
 #[inline(never)]
 pub(crate) fn time_of(canvas: &mut Canvas<'_>, age: u32, ends: u32) -> u32 {
-    if canvas.moment().motion == Motion::Less || age >= ends {
+    if canvas.frame.moment.motion == Motion::Less || age >= ends {
         return ends;
     }
     canvas.moves(FRAME);
@@ -93,7 +93,7 @@ fn comes_up(x: f32) -> [Splash; 1] {
 
 /// There is nothing here: it comes up out of empty water, looks to one side and to the other, and then to the words.
 pub(crate) fn look_around(canvas: &mut Canvas<'_>) {
-    let time = time_of(canvas, canvas.moment().age, LOOKED);
+    let time = time_of(canvas, canvas.frame.moment.age, LOOKED);
     let (row, size) = sizes(canvas);
     let x = (canvas.width() / 2 - 3) as f32;
     let splashes = comes_up(x + 2.0);
@@ -112,7 +112,7 @@ pub(crate) fn look_around(canvas: &mut Canvas<'_>) {
 
 impl Act {
     pub(crate) fn draw(self, canvas: &mut Canvas<'_>) {
-        let age = canvas.moment().age;
+        let age = canvas.frame.moment.age;
         let (row, size) = sizes(canvas);
         let (width, middle) = (canvas.width(), canvas.width() / 2);
         let (across, center) = (width as f32, middle as f32);
@@ -378,7 +378,7 @@ impl LevelUp<'_> {
     const TURNS: u32 = 1_120;
 
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
-        let time = time_of(canvas, canvas.moment().age, Self::TAKES);
+        let time = time_of(canvas, canvas.frame.moment.age, Self::TAKES);
         let portrait = canvas.is_portrait();
         let (width, height) = (canvas.width(), canvas.height());
         let mut words = canvas.area();

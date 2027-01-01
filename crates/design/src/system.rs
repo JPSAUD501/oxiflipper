@@ -123,7 +123,7 @@ impl Prompt<'_> {
             let (wide, tall) = size.of(&number);
             let place = room.take_bottom(tall + 3).center(wide, tall);
             canvas.write_number(&number, size, canvas.width(), place.y);
-            canvas.aim(digits);
+            canvas.frame.said.aim(digits);
         }
         // Upright there is room to see from afar who asks.
         let left = room.height - (above_name + name + what) * LINE;
@@ -145,9 +145,9 @@ impl Prompt<'_> {
         let taken = canvas.write_lines(label, Area { height: most * LINE, ..room }, align, name_weight);
         room.take_top(taken * LINE);
         canvas.write_lines(self.what, room, align, Weight::Regular);
-        canvas.aim(words);
-        canvas.aim_at_name(named);
-        canvas.aim(self.what);
+        canvas.frame.said.aim(words);
+        canvas.frame.said.aim_at_name(named);
+        canvas.frame.said.aim(self.what);
         foot.draw(&mut canvas.part(place));
     }
 }
@@ -196,7 +196,7 @@ pub fn draw_lent(canvas: &mut Canvas<'_>, picture: &Drawing<'_>) {
     ] {
         canvas.fill(edge, Ink::Clear);
     }
-    let now = canvas.moment().now;
+    let now = canvas.frame.moment.now;
     canvas.moves(STEP - now % STEP);
     for (x, y) in dashes(width, height, now) {
         canvas.dot(x, y, Ink::Dark);
@@ -345,7 +345,7 @@ impl Lock<'_> {
         canvas.rule(0);
         let track = if self.is_held { 2 + TRACK.width() } else { 0 };
         let marks = Icon::BACK.width() + track + 3;
-        let width = marks + Weight::Regular.width_or_more(self.hint);
+        let width = marks + Weight::Regular.width(self.hint);
         let x = if canvas.is_portrait() { (whole.width - width) / 2 } else { 2 };
         let nods = shaken(canvas, self.tried_for, [-1, 0, -1, 0]);
         canvas.draw(&Icon::BACK, x, 3 + nods);
@@ -365,7 +365,7 @@ impl Lock<'_> {
 
 /// How far from its place something is that shakes because of what was done so long ago, one step after the other.
 fn shaken(canvas: &mut Canvas<'_>, age: Option<u32>, steps: [i32; 4]) -> i32 {
-    let step = age.filter(|_| canvas.moment().motion == Motion::Full).map(|age| (age / STEP) as usize);
+    let step = age.filter(|_| canvas.frame.moment.motion == Motion::Full).map(|age| (age / STEP) as usize);
     let Some(aside) = step.and_then(|step| steps.get(step)) else { return 0 };
     canvas.moves(STEP);
     *aside
@@ -393,7 +393,7 @@ impl Passcode<'_> {
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
         let canvas = &mut canvas.plain();
         let whole = canvas.area();
-        canvas.feels().typed = Some(self.given);
+        canvas.frame.said.feel.typed = Some(self.given);
         let x = whole.width / 2;
         /// From one place to the next, with 2 dots between them.
         const LEAST: i32 = 10;
@@ -404,7 +404,7 @@ impl Passcode<'_> {
         let in_row = if length * LEAST > whole.width { (length + 1) / 2 } else { length };
         let slot = ((whole.width - 2) / in_row.max(1)).clamp(LEAST, MOST);
         let slots = whole.center(in_row * slot - 2, if in_row < length { 2 * slot - 2 } else { slot - 2 });
-        let left = self.last.and_then(|(_, at)| SEEN_FOR.checked_sub(canvas.moment().now.wrapping_sub(at)));
+        let left = self.last.and_then(|(_, at)| SEEN_FOR.checked_sub(canvas.frame.moment.now.wrapping_sub(at)));
         let left = left.filter(|left| *left > 0);
         if let Some(left) = left {
             canvas.moves(left);

@@ -503,8 +503,8 @@ impl Typewriter {
     fn draw(&self, canvas: &mut Canvas<'_>, words: &TypewriterWords<'_>) {
         let (room, portrait) = (canvas.area(), canvas.is_portrait());
         let (_, count) = self.columns();
-        canvas.answer();
-        canvas.feels().at = Some(feel::Place { at: self.at, of: 0 });
+        canvas.frame.said.is_answered = true;
+        canvas.frame.said.feel.at = Some(feel::Place { at: self.at, of: 0 });
         for at in 0..self.count() {
             if let (Some(place), Some(key)) = (self.place_at(at), self.key(at, room, portrait)) {
                 self.draw_key(canvas, place, key, at == self.at, words);
@@ -530,7 +530,7 @@ impl Typewriter {
                 (line.y + 1..room.bottom()).step_by(2).for_each(|y| canvas.dot(line.x - 1, y, Ink::Dark));
             }
         }
-        self.act(words, &mut |action| _ = canvas.offer(&action));
+        self.act(words, &mut |action| _ = canvas.offer(&action, false));
     }
 
     /// A line around it is where OK is. It is black while it is down on the computer, or will be with the next key.
