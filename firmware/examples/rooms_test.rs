@@ -63,6 +63,8 @@ mod display;
 mod feedback;
 #[path = "../src/flash.rs"]
 mod flash;
+#[path = "../src/from_card.rs"]
+mod from_card;
 #[path = "../src/gauge.rs"]
 mod gauge;
 #[path = "../src/header/mod.rs"]

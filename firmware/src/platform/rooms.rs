@@ -3,18 +3,16 @@
 //! What is on the card of the areas that are open: the files of their parts, and what an area knows while others need its
 //! memory.
 
-use core::fmt::Write;
-
 use embassy_futures::select::{Either, select};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use oxiflipper_card::{Listener, Seen, Step};
-use oxiflipper_design::Text;
-use oxiflipper_modules::{Bytes, FOLDER, Files, Listed};
+use oxiflipper_modules::{Bytes, Files, Listed};
 use oxiflipper_storage::{Error, File};
 use oxiflipper_ui::{BadCard, SdCard};
 
 use crate::{
-    card::{self, Keeper},
+    card::Keeper,
+    from_card::{FromCard, Lent, path},
     platform::trash,
     rooms::Shelves,
 };
@@ -23,43 +21,13 @@ use crate::{
 /// after the next start.
 const AWAY: &str = "oxiflipper/away";
 
-/// How much the card gives at once, in bytes, so that a read ends where one of its larger steps does.
-const STEP: u64 = 4096;
-
 /// The one who does what the shelves want of the card. It waits for its turn like all others.
 #[embassy_executor::task]
 pub async fn run(shelves: &'static Shelves, keeper: &'static Keeper) {
     shelves.0.run(async || OnCard(keeper.files().await)).await
 }
 
-type Lent = oxiflipper_card::Files<'static, CriticalSectionRawMutex, card::Socket>;
-
 struct OnCard(Lent);
-
-struct Part<'c> {
-    files: &'c mut Lent,
-    file: File,
-    at: u64,
-}
-
-impl Bytes for Part<'_> {
-    type Error = Error;
-
-    async fn read(&mut self, into: &mut [u8]) -> Result<usize, Error> {
-        let step = STEP - self.at % STEP;
-        let count = into.len().min(usize::try_from(step).unwrap_or(usize::MAX));
-        let count = self.files.read(&mut self.file, self.at, &mut into[..count]).await?;
-        self.at += count as u64;
-        Ok(count)
-    }
-}
-
-fn path(folder: &str, name: impl core::fmt::Display) -> Text<48> {
-    let mut path = Text::default();
-    // All of these names are short, and one that was cut would not be found.
-    _ = write!(path, "{folder}/{name}");
-    path
-}
 
 impl OnCard {
     /// An empty file, in a folder that is made when it is not there.
@@ -86,8 +54,7 @@ impl Files for OnCard {
     type Error = Error;
 
     async fn part(&mut self, part: &'static Listed) -> Result<impl Bytes<Error = Error>, Error> {
-        let file = self.0.open(path(FOLDER, part.name).as_str()).await?;
-        Ok(Part { files: &mut self.0, file, at: 0 })
+        FromCard::open(&mut self.0, part.name).await
     }
 
     async fn write(&mut self, area: usize, at: usize, bytes: &[u8]) -> Result<(), Error> {

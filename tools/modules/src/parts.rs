@@ -37,10 +37,18 @@ const MANIFEST: &str = "manifest";
 pub(crate) const END: &str = ".mod";
 const SCRIPT: &str = include_str!("../../../firmware/modules/module.x");
 /// Where a part starts, as the script calls it.
-pub(crate) const START: &str = "_base";
+pub const START: &str = "_base";
 /// Where each part is linked a second time. For most of its addresses, the lower half carries there. Where none does, a
 /// carry that was forgotten or taken from another address would give the same, and nobody would see it.
-pub(crate) const ELSEWHERE: u32 = 0x2001_E008;
+pub const ELSEWHERE: u32 = 0x2001_E008;
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The version of the firmware, which all files of it say.
+pub fn numbers() -> Result<Version, Box<dyn Error>> {
+    let numbers: Vec<u16> = VERSION.split('.').map(str::parse).collect::<Result<_, _>>()?;
+    Ok(Version::try_from(numbers).map_err(|_| format!("{VERSION} has no three numbers"))?)
+}
 
 /// The parts of one build.
 pub struct Parts {
@@ -77,7 +85,7 @@ impl Part {
 }
 
 /// The program of a part, from the linker.
-pub(crate) struct Linked {
+pub struct Linked {
     pub name: String,
     pub path: PathBuf,
     pub program: Program,
@@ -87,7 +95,7 @@ pub(crate) struct Linked {
 
 impl Linked {
     /// The part and what comes after its header in the file. `lent` is all that the firmware lends to anybody.
-    fn part(mut self, lent: &BTreeSet<String>) -> Result<(Part, Vec<u8>), String> {
+    pub fn part(mut self, lent: &BTreeSet<String>) -> Result<(Part, Vec<u8>), String> {
         self.program.number(lent)?;
         self.other.number(lent)?;
         let placed = self.program.place(&[0], 0)?;
@@ -163,10 +171,8 @@ impl Workspace {
 
         let bodies: Vec<_> = made.iter().map(|(_, body)| sha256(&[body])).collect();
         let build = Build::of(&bodies, lent.iter().map(String::as_str));
-        let version = env!("CARGO_PKG_VERSION");
-        let numbers: Vec<u16> = version.split('.').map(str::parse).collect::<Result<_, _>>()?;
-        let numbers = Version::try_from(numbers).map_err(|_| format!("{version} has no three numbers"))?;
-        let mut parts = Parts { version, all: Vec::new() };
+        let numbers = numbers()?;
+        let mut parts = Parts { version: VERSION, all: Vec::new() };
         let mut manifest = format!("build {}\n", hex(&build.0));
         for name in &lent {
             writeln!(manifest, "lent {name}")?;

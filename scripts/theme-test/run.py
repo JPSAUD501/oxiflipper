@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Runs firmware/examples/theme_test.rs in the emulator, takes its power away while it writes a theme, and says whether the
-screens always have a whole theme or ours.
+"""Runs firmware/examples/theme_test.rs in the emulator, takes its power and its card away while it gets a theme, and says
+whether the screens always have a whole theme or ours.
 
-    cargo firmware --example theme_test
-    run.py [--cuts N] [--seed N] target/thumbv7em-none-eabihf/release/examples/theme_test EMULATOR
+    cargo cut --example theme_test
+    run.py [--cuts N] [--pulls N] [--seed N] target/cut/theme_test/theme_test EMULATOR
 
 EMULATOR is a folder where scripts/emulator/setup.sh built one. The card has two themes, and somebody in the program chooses
 one after the other. The power goes at any moment, N times (12). After each time it starts twice. Without the card the first
 picture has the chosen theme when that is in the flash, and is ours when not. With the card the chosen theme comes back.
-Then pieces are put into the flash that cannot be read, and one bit that is another one. It needs mkfs.vfat and mcopy.
+Then pieces are put into the flash that cannot be read, and one bit that is another one.
+
+The code that reads and writes a theme is a file on the card too, which `cargo cut` puts beside the program. The card goes
+before that is read, while it is, and while it runs. Files of it that are not the right one never run. It needs mkfs.vfat and
+mcopy.
 
 It ends with 0 when all is right, 1 when something is not, and 4 when the emulator did not run.
 """
@@ -32,6 +36,9 @@ THEME, THEME_SIZE = 0xCC000, 5 * 4096
 """Where the pages of the theme are in the flash."""
 PIECE = 8
 BLANK = b"\xff"
+CODE = "oxiflipper/parts/theme.piece"
+OTHER = 12_000
+"""What is open beside the code at two of four choices, in bytes."""
 
 
 class Wrong(Exception):
@@ -51,6 +58,13 @@ class Report(NamedTuple):
     quickest_ms: int
     slowest_ms: int
     stood_still_ms: int
+    loads: int
+    runs: int
+    code_at: int
+    loads_then: int
+    runs_then: int
+    taken_room: int
+    most_room: int
     wrong: int
 
 
@@ -81,7 +95,7 @@ def prepared(digest: int, fonts: dict[str, bytes], icons: dict[str, bytes]) -> b
     return file
 
 
-def make_card(path: Path) -> None:
+def make_card(path: Path, code: bytes | None) -> None:
     folder = b"\x0a\x0a" + b"\xff\xc0" * 10
     themes = {
         "Small": prepared(1, {"Secondary": font(range(32, 127), 4), "Primary": font(range(32, 127), 5)}, {}),
@@ -98,7 +112,12 @@ def make_card(path: Path) -> None:
             place = Path(scratch) / "asset_packs" / name
             place.mkdir(parents=True)
             (place / ".oxi.theme").write_bytes(file)
-        for call in (["mkfs.vfat", str(path)], ["mcopy", "-s", "-i", str(path), f"{scratch}/asset_packs", "::"]):
+        if code is not None:
+            place = Path(scratch) / CODE
+            place.parent.mkdir(parents=True)
+            place.write_bytes(code)
+        folders = [str(folder) for folder in Path(scratch).iterdir()]
+        for call in (["mkfs.vfat", str(path)], ["mcopy", "-s", "-i", str(path), *folders, "::"]):
             try:
                 subprocess.run(call, check=True, capture_output=True)
             except (OSError, subprocess.CalledProcessError) as error:
@@ -109,25 +128,31 @@ class Device:
     def __init__(self, given: argparse.Namespace, card: Path):
         self.given, self.card = given, card
 
+    def start(self, flash: bytes | None, card: Path | None, torn: tuple[int, int] | None = None) -> Trial:
+        parts = ("-global", f"stm32wb55-flash.torn={torn[0]}:{torn[1]}") if torn else ()
+        firmware, emulator = self.given.firmware.absolute(), self.given.emulator.absolute()
+        return Trial(firmware, emulator, flash=flash, card=card, parts=parts)
+
     def run(self, flash: bytes | None, has_card: bool, is_over, torn: tuple[int, int] | None = None) -> tuple[Report, bytes]:
         """Starts it, and takes the power away when that is true for what it says."""
-        parts = ("-global", f"stm32wb55-flash.torn={torn[0]}:{torn[1]}") if torn else ()
-        card = self.card if has_card else None
-        firmware, emulator = self.given.firmware.absolute(), self.given.emulator.absolute()
-        with Trial(firmware, emulator, flash=flash, card=card, parts=parts) as trial:
-            end, report = time.monotonic() + PATIENCE, None
-            while True:
-                if time.monotonic() > end:
-                    raise Wrong(f"it does not get there: {report} {trial.fault()}")
-                time.sleep(0.02)
-                memory = trial.after(MARK)
-                if memory is None:
-                    continue
-                report = Report(*struct.unpack_from("<11I", memory))
-                if report.wrong:
-                    raise Wrong(f"line {report.wrong} of the program does not hold: {report}")
-                if report.first and is_over(report):
-                    return report, trial.off()
+        with self.start(flash, self.card if has_card else None, torn) as trial:
+            return until(trial, is_over), trial.off()
+
+
+def until(trial: Trial, is_over) -> Report:
+    end, report = time.monotonic() + PATIENCE, None
+    while True:
+        if time.monotonic() > end:
+            raise Wrong(f"it does not get there: {report} {trial.fault()}")
+        time.sleep(0.02)
+        memory = trial.after(MARK)
+        if memory is None:
+            continue
+        report = Report(*struct.unpack_from(f"<{len(Report._fields)}I", memory))
+        if report.wrong:
+            raise Wrong(f"line {report.wrong} of the program does not hold: {report}")
+        if report.first and is_over(report):
+            return report
 
 
 def main() -> int:
@@ -135,14 +160,19 @@ def main() -> int:
     parser.add_argument("firmware", type=Path)
     parser.add_argument("emulator", type=Path)
     parser.add_argument("--cuts", type=int, default=12, help="how often the power goes (12)")
+    parser.add_argument("--pulls", type=int, default=24, help="how often the card goes (24)")
     parser.add_argument("--seed", type=int, default=1, help="chooses the moments (1)")
     given = parser.parse_args()
     random.seed(given.seed)
     with tempfile.TemporaryDirectory(prefix="theme-") as scratch:
         try:
             card = Path(scratch) / "card.img"
-            make_card(card)
-            try_all(given, Device(given, card))
+            code = (given.firmware.parent / "card" / CODE).read_bytes()
+            make_card(card, code)
+            device = Device(given, card)
+            looks, flash = try_all(given, device)
+            try_other_files(device, Path(scratch) / "other.img", flash, code)
+            try_pulls(device, looks, flash, given.pulls)
         except Wrong as wrong:
             print(f"BAD {wrong}", file=sys.stderr)
             return 1
@@ -152,8 +182,59 @@ def main() -> int:
     return 0
 
 
-def try_all(given: argparse.Namespace, device: Device) -> None:
+def try_other_files(device: Device, card: Path, flash: bytes, code: bytes) -> None:
+    """The log says why the code did not run, and nothing that it does was done."""
+    turned = bytearray(code)
+    turned[len(code) // 2] ^= 1
+    other_build = bytearray(code)
+    other_build[8] ^= 1
+    for what, file, why in (
+        ("of another build", bytes(other_build), b"NoCode(OtherBuild)"),
+        ("with one bit that is another one", bytes(turned), b"NoCode(Damaged)"),
+        ("that ends too early", code[: len(code) // 2], b"NoCode(Damaged)"),
+        ("that is not there", None, b"NoCode(Damaged)"),
+    ):
+        make_card(card, file)
+        with device.start(flash, card) as trial:
+            report = until(trial, lambda report: trial.find(why) and report.taken_room in (0, OTHER))
+            if report.runs or report.taken or report.now != report.ours:
+                raise Wrong(f"code {what} did something: {report}")
+        print(f"ok  code {what}: it does not run, and its memory is free again")
+
+
+def try_pulls(device: Device, looks: dict[int, int], flash: bytes, count: int) -> None:
+    """Pulls the card out at any moment, and puts it in again when nothing goes on any more."""
+    when = {"before its code was read": 0, "while its code was read": 0, "while its code ran": 0}
+    with device.start(flash, device.card) as trial:
+        report = until(trial, lambda report: report.taken >= 1)
+        for _ in range(count):
+            # Its two seconds without a key pass at once here, and it is right behind them or in the middle of it.
+            until(trial, lambda now: now.choice > report.choice and now.now == now.ours)
+            time.sleep(random.uniform(0, 0.5))
+            trial.card(False)
+            # It chooses one more, when the theme was whole already. Nothing comes without a card.
+            calm = [0]
+
+            def rests(now: Report) -> bool:
+                is_calm = now.now == now.ours and now.taken_room in (0, OTHER)
+                calm[0] = calm[0] + 1 if is_calm else 0
+                return calm[0] >= 10
+
+            report = until(trial, rests)
+            began, ran = report.loads > report.loads_then, report.runs > report.runs_then
+            when[list(when)[began + ran]] += 1
+            trial.card(True)
+            report = until(trial, lambda now: now.choice == report.choice and now.now == looks[now.choice % 2])
+    for what, often in when.items():
+        print(f"ok  the card was pulled out {what}, {often} times: ours until it came back, and then the chosen one")
+    if count > 20 and not all(when.values()):
+        raise Wrong("one of these never was, so this says nothing of it")
+
+
+def try_all(given: argparse.Namespace, device: Device) -> tuple[dict[int, int], bytes]:
+    """Gives how each theme looks, and a flash with one of them."""
     looks: dict[int, int] = {}
+    places = set[int]()
     report, _ = device.run(None, False, lambda report: report.choice)
     if report.first != report.ours:
         raise Wrong("a new device does not have our letters")
@@ -162,10 +243,17 @@ def try_all(given: argparse.Namespace, device: Device) -> None:
     for wanted in (1, 2):
         report, flash = device.run(None, True, lambda report: report.taken >= wanted and report.now != ours)
         looks[report.choice % 2] = report.now
+    for choice in (1, 2):
+        report, flash = device.run(flash, True, lambda report: report.taken >= choice and report.taken_room in (0, OTHER))
+        places.add(report.code_at)
     if len({ours, *looks.values()}) != 3:
         raise Wrong(f"the themes do not look like themselves: {ours} {looks}")
     print(f"ok  two themes are taken from the card, in {report.quickest_ms} to {report.slowest_ms} ms after the key")
     print(f"    nobody waits longer than {report.stood_still_ms} ms meanwhile")
+    if len(places) != 2:
+        raise Wrong(f"the code was only in one place: {places}")
+    where = " and ".join(f"{place:#x}" for place in sorted(places))
+    print(f"ok  its code ran at {where}, and left no memory taken. The most was {report.most_room} bytes")
 
     halves = 0
     for cut in range(given.cuts):
@@ -211,6 +299,7 @@ def try_all(given: argparse.Namespace, device: Device) -> None:
     if dry.first != ours:
         raise Wrong(f"one bit is another one: {dry}")
     print("ok  with one bit that is another one, everything is ours")
+    return looks, flash
 
 
 if __name__ == "__main__":

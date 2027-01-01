@@ -24,7 +24,8 @@ pub trait Shelf: Pages {
 /// What it takes to have a theme written.
 #[allow(async_fn_in_trait, reason = "the device has one core and one executor, so no future is ever sent")]
 pub trait Workshop {
-    type Writer: Writer;
+    /// Where the theme goes.
+    type Shelf: Shelf;
 
     /// Until nothing goes on whose time counts, and no key was pressed for a while: an erase stops the device for a moment.
     /// When somebody waits for the theme, `is_awaited`, the keys do not matter.
@@ -33,10 +34,17 @@ pub trait Workshop {
     /// Goes on with it until something begins whose time counts. Then it is `None`, and what was begun is dropped.
     async fn unless_timed<T>(&self, work: impl Future<Output = T>) -> Option<T>;
 
-    async fn with_card<T>(&self, work: impl AsyncFnOnce(&mut Files<'_>) -> T) -> T;
+    /// Does [`Wardrobe::take`] with the card and with whoever writes. It can be dropped, as that can. The code of that may
+    /// have to come from somewhere first.
+    async fn take(&self, wardrobe: &Wardrobe<Self::Shelf>, wanted: Wanted<'_>) -> Result<(), Unused>;
+}
 
-    /// For the pages of the [`Shelf`].
-    async fn writer(&self) -> Result<Self::Writer, NotWritten>;
+/// A theme on its way.
+#[derive(Clone, Copy)]
+pub struct Wanted<'w> {
+    pub theme: &'w ThemeName,
+    /// Somebody looks at the screen until it is there, or until they know why not.
+    pub is_awaited: bool,
 }
 
 /// Which theme the person chose, and which one is there. One task has it written with [`fetch`](Self::fetch), whoever draws
@@ -169,7 +177,7 @@ impl<S: Shelf> Wardrobe<S> {
     /// Takes the chosen theme from the card to the flash, unless it is there. To be called when a card is ready and after
     /// each [`choice`](Self::choice), also without a card: then whoever tries one on hears of that. When it does not work
     /// nothing is tried again by itself.
-    pub async fn fetch(&self, workshop: &impl Workshop) -> Result<(), Unused> {
+    pub async fn fetch(&self, workshop: &impl Workshop<Shelf = S>) -> Result<(), Unused> {
         let Fitting { chosen, tried, choices, outcome, .. } = &self.fitting;
         loop {
             choices.reset();
@@ -180,7 +188,7 @@ impl<S: Shelf> Wardrobe<S> {
                 return Ok(());
             }
             // Handed on by its place: each function that has it by value would need memory for all of it once more.
-            let taking = pin!(workshop.with_card(async |files| self.take(files, &theme, workshop).await));
+            let taking = pin!(workshop.take(self, Wanted { theme: &theme, is_awaited }));
             let work = async {
                 workshop.still(is_awaited).await;
                 workshop.unless_timed(taking).await
@@ -200,12 +208,19 @@ impl<S: Shelf> Wardrobe<S> {
         self.there.borrow().as_ref().filter(|worn| worn.name() == theme).map(Worn::digest)
     }
 
-    async fn take(&self, files: &mut Files<'_>, theme: &ThemeName, workshop: &impl Workshop) -> Result<(), Unused> {
+    /// Reads a theme and writes it, for a [`Workshop`]. `writer` is for the pages of the [`Shelf`]. This can be dropped, and
+    /// then no theme is there, or a whole one.
+    pub async fn take<W: Writer>(
+        &self,
+        files: &mut Files<'_>,
+        theme: &ThemeName,
+        writer: impl AsyncFnOnce() -> Result<W, NotWritten>,
+    ) -> Result<(), Unused> {
         let mut place = None;
         let prepared = Prepared::open(files, theme, &mut place).await?;
         if self.digest(theme) != Some(prepared.digest()) {
             // Before the one that is there is let go, because nobody may give the flash, and then that one stays.
-            let mut writer = workshop.writer().await?;
+            let mut writer = writer().await?;
             self.take_off().await;
             prepared.write(files, &mut writer).await?;
             *self.there.borrow_mut() = Worn::find(&self.shelf);

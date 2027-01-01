@@ -4,12 +4,10 @@ use core::ops::ControlFlow;
 
 use oxiflipper_design::Text;
 use oxiflipper_packs::is_name;
-use oxiflipper_ports::{Files, Folder};
+use oxiflipper_ports::Files;
 use oxiflipper_storage::{Error, Place};
 
-use crate::{THEMES, ThemeName};
-
-const OLD_THEMES: Folder = Folder::new("dolphin_custom");
+use crate::{OLD_THEMES, THEMES, ThemeName};
 
 /// Themes were in another folder in the first versions of Momentum. Each comes to where they are now, unless there is one
 /// with that name. Whoever starts the card calls this, and the card has nothing half done if it is dropped.

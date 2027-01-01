@@ -29,13 +29,14 @@ mod worn;
 
 use oxiflipper_design::Text;
 use oxiflipper_packs::LONGEST_PACK_NAME;
-use oxiflipper_ports::Folder;
+use oxiflipper_ports::{Files, Folder};
+use oxiflipper_stays::Stays;
 use oxiflipper_storage::Error;
 
 pub use old::move_old;
 pub use prepared::{Block, Header, Kind, PREPARED, Summary};
 pub use read::{Prepared, SIDE, has_room};
-pub use wardrobe::{Fitting, Shelf, Trial, Wardrobe, Workshop};
+pub use wardrobe::{Fitting, Shelf, Trial, Wanted, Wardrobe, Workshop};
 pub use worn::Worn;
 
 /// The name of the folder of a theme. It is empty for the original.
@@ -44,8 +45,16 @@ pub type ThemeName = Text<LONGEST_PACK_NAME>;
 /// Where the themes are, each in a folder with its name.
 pub const THEMES: Folder = Folder::new("asset_packs");
 
+/// Where they were in the first versions of Momentum.
+const OLD_THEMES: Folder = Folder::new("dolphin_custom");
+
+/// Whether there is anything to [`move_old`], which most cards have nothing of.
+pub async fn has_old(files: &mut Files<'_>) -> bool {
+    files.stat(OLD_THEMES.itself()).await.is_ok()
+}
+
 /// Why the theme from the card is not used.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Unused {
     /// It is not on this card, or was not prepared by this version.
     NotPrepared,
@@ -54,6 +63,17 @@ pub enum Unused {
     Card(Error),
     /// The flash did not take it.
     NotWritten,
+    /// The device has the code for it on the card, and that cannot run.
+    NoCode(NoCode),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
+pub enum NoCode {
+    /// There is no memory for it beside what is open.
+    NoRoom,
+    OtherBuild,
+    /// It is not there, or not whole.
+    Damaged,
 }
 
 impl From<Error> for Unused {

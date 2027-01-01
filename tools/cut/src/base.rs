@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The firmware without its pieces. Nothing in it leads to one, so the linker leaves them out by itself, and here is what
+//! it did.
+
+use std::collections::{BTreeMap, HashMap};
+use std::error::Error;
+use std::fs;
+use std::path::Path;
+
+use object::elf::{SHF_ALLOC, STT_FUNC};
+use object::read::elf::{ElfFile32, Sym};
+use object::{Endianness, Object, ObjectSection, ObjectSymbol, SectionFlags};
+
+use crate::given::Given;
+use crate::whole::{Place, Whole};
+
+pub struct Base {
+    pub bytes: Vec<u8>,
+    /// Where each section of the object is.
+    pub places: HashMap<usize, u32>,
+    /// Where each name is that the object does not have itself: what comes from a library, and what the linker script says.
+    pub others: HashMap<String, Place>,
+    /// Where each function starts and ends, by its address.
+    functions: BTreeMap<u32, (u32, String)>,
+}
+
+impl Base {
+    pub fn link(given: &Given, linker: &Path, whole: &Whole, into: &Path) -> Result<Self, Box<dyn Error>> {
+        let map = into.with_extension("map");
+        let said = given.link(
+            linker,
+            &given.main,
+            into,
+            &["-Map", &map.display().to_string(), "--print-icf-sections"],
+        )?;
+        let places = places(whole, &given.main.display().to_string(), &fs::read_to_string(&map)?, &said);
+        let bytes = fs::read(into)?;
+        let file = ElfFile32::<Endianness>::parse(&*bytes)?;
+        let (mut others, mut named, mut functions) = (HashMap::new(), HashMap::<_, Vec<_>>::new(), BTreeMap::new());
+        for symbol in file.symbols().filter(ObjectSymbol::is_definition) {
+            let (name, kind) = (symbol.name()?.to_owned(), symbol.elf_symbol().st_type().0);
+            let address = symbol.elf_symbol().st_value(Endianness::Little);
+            if kind == STT_FUNC.0 {
+                functions.insert(address & !1, (address + symbol.size() as u32, name.clone()));
+            }
+            named.entry(name.clone()).or_default().push(address);
+            others.insert(name, Place { address, kind });
+        }
+        // The linker says twice where something is, and both have to be the same.
+        let mut count = 0;
+        for (name, address) in whole.expected(&places) {
+            if let Some([there]) = named.get(name).map(Vec::as_slice) {
+                count += 1;
+                if *there != address {
+                    return Err(format!("{name} is at {there:#x}, and not at {address:#x}").into());
+                }
+            }
+        }
+        if count < places.len() / 4 {
+            return Err(format!("the linker only says of {count} things twice where they are").into());
+        }
+        Ok(Self { bytes, places, others, functions })
+    }
+
+    /// The function that has this address, after where it starts.
+    pub fn function(&self, address: u32) -> Option<(u32, &str)> {
+        let (start, (end, name)) = self.functions.range(..=address).next_back()?;
+        (address < *end).then_some((*start, name))
+    }
+}
+
+/// Reads the map of the linker, and then what it joined because the two were the same.
+fn places(whole: &Whole, object: &str, map: &str, said: &str) -> HashMap<usize, u32> {
+    let section = |text: &str| whole.section(text.strip_prefix(object)?.strip_prefix(":(")?.strip_suffix(')')?);
+    let mut places = HashMap::new();
+    for line in map.lines() {
+        let mut words = line.split_whitespace();
+        let Some(address) = words.next().and_then(|word| u32::from_str_radix(word, 16).ok()) else { continue };
+        // After three other numbers.
+        if let Some(index) = words.nth(3).and_then(section) {
+            places.insert(index, address);
+        }
+    }
+    let mut chosen = None;
+    for line in said.lines() {
+        if let Some(text) = line.strip_prefix("selected section ") {
+            chosen = section(text).and_then(|index| places.get(&index).copied());
+        } else if let Some(text) = line.trim_start().strip_prefix("removing identical section ") {
+            places.extend(section(text).zip(chosen));
+        }
+    }
+    places
+}
+
+/// What the chip has of a program under one name of the linker script, and where that starts.
+pub struct Region {
+    pub name: String,
+    pub at: u32,
+    pub bytes: Vec<u8>,
+}
+
+/// All that is in the flash or comes from there.
+pub fn regions(program: &[u8]) -> Result<Vec<Region>, Box<dyn Error>> {
+    let file = object::File::parse(program)?;
+    let mut regions = Vec::new();
+    for section in file.sections() {
+        let is_there = matches!(section.flags(), SectionFlags::Elf { sh_flags, .. } if sh_flags.contains(SHF_ALLOC));
+        if is_there && section.file_range().is_some() {
+            let (name, at) = (section.name()?.to_owned(), section.address() as u32);
+            regions.push(Region { name, at, bytes: section.data()?.to_vec() });
+        }
+    }
+    Ok(regions)
+}
+
+/// How many bytes of the flash it takes.
+pub fn flash(program: &[u8]) -> Result<u64, Box<dyn Error>> {
+    Ok(regions(program)?.iter().map(|region| region.bytes.len() as u64).sum())
+}

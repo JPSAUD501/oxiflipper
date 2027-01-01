@@ -143,6 +143,8 @@ libraries = "run --quiet --package oxiflipper-libraries --"
 modules = "run --quiet --package oxiflipper-pack --bin oxiflipper-pack --"
 apps = "run --quiet --package oxiflipper-pack --bin apps --"
 crash = "run --quiet --package oxiflipper-crash --"
+# The firmware, and the pieces of it that are on the card: docs/architecture/pieces.md
+cut = "run --quiet --package oxiflipper-cut --"
 budget = "run --quiet --package oxiflipper-budget --"
 bundle = "run --quiet --package oxiflipper-bundle --"
 release = "run --quiet --package oxiflipper-release --"

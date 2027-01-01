@@ -171,6 +171,3 @@ class Device(Trial):
         ram = memory.read_bytes()[: STACK_END - RAM]
         return len(ram) - ram.rindex(PAINT * 256) - 256
 
-    def card(self, is_in: bool) -> None:
-        if answer := self.ask(f"qom-set /machine sd-card {'on' if is_in else 'off'}").strip():
-            raise NoEmulator(answer)

@@ -9,7 +9,10 @@
 #![no_std]
 #![no_main]
 
-use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use core::{
+    alloc::Layout,
+    sync::atomic::{AtomicU32, Ordering::Relaxed},
+};
 
 use cortex_m::asm;
 use defmt_rtt as _;
@@ -49,6 +52,8 @@ mod feedback;
 #[path = "../src/flash.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod flash;
+#[path = "../src/from_card.rs"]
+mod from_card;
 #[path = "../src/gauge.rs"]
 mod gauge;
 #[path = "../src/header/mod.rs"]
@@ -64,8 +69,11 @@ mod keys;
 #[allow(dead_code, reason = "this needs only some of it")]
 #[path = "../src/light.rs"]
 mod light;
+#[path = "../src/loader.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod loader;
 #[path = "../src/log.rs"]
-#[allow(dead_code, reason = "nobody reads the log here")]
+#[allow(dead_code, reason = "only run.py reads the log")]
 mod log;
 #[path = "../src/platform"]
 mod platform {
@@ -80,6 +88,8 @@ mod ports {
     #[allow(dead_code, reason = "this needs only some of it")]
     pub mod store;
 }
+#[path = "../src/piece.rs"]
+mod piece;
 #[path = "../src/placed.rs"]
 mod placed;
 #[path = "../src/power.rs"]
@@ -125,6 +135,7 @@ mod usb;
 #[allow(dead_code, reason = "this needs only some of it")]
 mod watch;
 
+use arena::{Arena, code_with};
 use board::Board;
 use platform::theme::{self, Tools, Wardrobe};
 use ports::{
@@ -135,6 +146,9 @@ use shared::Shared;
 
 /// The large one takes nearly all of the pages, and the small one is what most of them have.
 const NAMES: [&str; 2] = ["Small", "Large"];
+
+/// Something else that is open. It is smaller than the code.
+const OTHER: Layout = Layout::new::<[u64; 1_500]>();
 
 /// What run.py finds in the memory, by its mark. The order is the one there.
 #[repr(C)]
@@ -157,6 +171,16 @@ struct Report {
     slowest: AtomicU32,
     /// How long everything else had to wait at most, in milliseconds.
     stood_still: AtomicU32,
+    /// How often the code for it had memory since the start, how often it ran, and where it was last.
+    loads: AtomicU32,
+    runs: AtomicU32,
+    code_at: AtomicU32,
+    /// Both as they were at the last choice.
+    loads_then: AtomicU32,
+    runs_then: AtomicU32,
+    /// What is taken of the arena, and the most that was, in bytes.
+    taken_room: AtomicU32,
+    most_room: AtomicU32,
     /// The line of the first thing that is not as it should be.
     wrong: AtomicU32,
 }
@@ -173,6 +197,13 @@ static REPORT: Report = Report {
     quickest: AtomicU32::new(u32::MAX),
     slowest: AtomicU32::new(0),
     stood_still: AtomicU32::new(0),
+    loads: AtomicU32::new(0),
+    runs: AtomicU32::new(0),
+    code_at: AtomicU32::new(0),
+    loads_then: AtomicU32::new(0),
+    runs_then: AtomicU32::new(0),
+    taken_room: AtomicU32::new(0),
+    most_room: AtomicU32::new(0),
     wrong: AtomicU32::new(0),
 };
 
@@ -224,6 +255,7 @@ async fn begin(card: board::Card, shared: &'static Shared) {
     let keeper = card_keeper(card, shared);
     let Shared { flash, second_core: core, .. } = shared;
     let store: &Store = defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(flash, core)));
+    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
 
     let mut choice = [0; 4];
     store.read(&SETTINGS, &mut choice);
@@ -245,9 +277,9 @@ async fn begin(card: board::Card, shared: &'static Shared) {
     let Desks { device, .. } = platform::card::start(tasks, keeper, &ports::clock::Ticking);
     let desk = defmt::unwrap!(cortex_m::singleton!(: Mutex<NoopRawMutex, ports::files::OwnDesk> = Mutex::new(device)));
     tasks.spawn(defmt::unwrap!(store::run(store)));
-    tasks.spawn(defmt::unwrap!(theme::run(wardrobe, keeper, Tools { flash, core, store, desk })));
-    tasks.spawn(defmt::unwrap!(tick()));
-    tasks.spawn(defmt::unwrap!(person(wardrobe, store, choice, worn.is_some())));
+    tasks.spawn(defmt::unwrap!(theme::run(wardrobe, Tools { flash, core, store, desk, arena, keeper })));
+    tasks.spawn(defmt::unwrap!(tick(arena)));
+    tasks.spawn(defmt::unwrap!(person(wardrobe, store, arena, choice, worn.is_some())));
 }
 
 fn name(choice: u32) -> Text<64> {
@@ -269,7 +301,13 @@ fn picture(theme: Option<Theme<'static>>) -> u32 {
 
 /// Whoever draws. They choose the other theme as soon as they see the one that they chose.
 #[embassy_executor::task]
-async fn person(wardrobe: &'static Wardrobe, store: &'static Store, last: u32, is_worn: bool) {
+async fn person(
+    wardrobe: &'static Wardrobe,
+    store: &'static Store,
+    arena: &'static Arena,
+    last: u32,
+    is_worn: bool,
+) {
     const LONG: Duration = Duration::from_secs(60);
     let mut choice = last;
     if last > 0 && !is_worn {
@@ -283,6 +321,10 @@ async fn person(wardrobe: &'static Wardrobe, store: &'static Store, last: u32, i
         // The key that they chose with. Nothing is erased for two seconds after it.
         store.key_pressed();
         let before = Instant::now();
+        // Something else can be open, and then the code goes to another place.
+        let _other = (choice % 4 < 2).then(|| defmt::unwrap!(arena.block_beside(OTHER)));
+        REPORT.loads_then.store(REPORT.loads.load(Relaxed), Relaxed);
+        REPORT.runs_then.store(REPORT.runs.load(Relaxed), Relaxed);
         wardrobe.choose(&name(choice));
         REPORT.choice.store(choice, Relaxed);
         see(wardrobe).await;
@@ -310,11 +352,24 @@ async fn see(wardrobe: &Wardrobe) {
 }
 
 #[embassy_executor::task]
-async fn tick() {
+async fn tick(arena: &'static Arena) {
     const EVERY: Duration = Duration::from_millis(5);
-    let mut last = Instant::now();
+    let (mut last, mut before, mut was_there) = (Instant::now(), None, false);
     loop {
         Timer::after(EVERY).await;
+        // It is right behind what is free.
+        let at = arena.gap(0).map_or(0, |gap| gap.end as u32);
+        let now = code_with(at).map(|code| code.start);
+        if let (None, Some(start)) = (before, now) {
+            REPORT.runs.fetch_add(1, Relaxed);
+            REPORT.code_at.store(start, Relaxed);
+        }
+        before = now;
+        let is_there = arena.size() - arena.free() > OTHER.size();
+        REPORT.loads.fetch_add((is_there && !was_there).into(), Relaxed);
+        was_there = is_there;
+        REPORT.taken_room.store((arena.size() - arena.free()) as u32, Relaxed);
+        REPORT.most_room.store((arena.size() - arena.least_free()) as u32, Relaxed);
         let late = last.elapsed().as_millis().saturating_sub(EVERY.as_millis());
         REPORT.stood_still.fetch_max(late as u32, Relaxed);
         last = Instant::now();

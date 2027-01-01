@@ -76,6 +76,8 @@ mod feedback;
 #[path = "../src/flash.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod flash;
+#[path = "../src/from_card.rs"]
+mod from_card;
 #[path = "../src/gauge.rs"]
 mod gauge;
 #[path = "../src/header/mod.rs"]
@@ -119,6 +121,8 @@ mod ports {
     #[allow(dead_code, reason = "this needs only some of it")]
     pub mod store;
 }
+#[path = "../src/piece.rs"]
+mod piece;
 #[path = "../src/placed.rs"]
 mod placed;
 #[path = "../src/power.rs"]
@@ -396,7 +400,8 @@ async fn begin(parts: Parts) {
     let desk = defmt::unwrap!(cortex_m::singleton!(: Mutex<NoopRawMutex, OwnDesk> = Mutex::new(device)));
     tasks.spawn(defmt::unwrap!(store::run(store)));
     tasks.spawn(defmt::unwrap!(ports::random::run(&between.random, &shared.random)));
-    tasks.spawn(defmt::unwrap!(theme::run(&between.wardrobe, keeper, Tools { flash, core, store, desk })));
+    let tools = Tools { flash, core, store, desk, arena: &between.arena, keeper };
+    tasks.spawn(defmt::unwrap!(theme::run(&between.wardrobe, tools)));
     tasks.spawn(defmt::unwrap!(works(between, front)));
     tasks.spawn(defmt::unwrap!(rival(between, keeper)));
     tasks.spawn(defmt::unwrap!(tick()));
