@@ -12,9 +12,10 @@ use oxiflipper_link::{
     Area, Areas, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Order, PICTURE, SessionId, Ticket,
 };
 use oxiflipper_protocol::{
+    Written,
     app::AppState,
     gui::{InputKey, InputType, ScreenFrame},
-    oxi::{ActorWay, Effect, JobFound, Problem, ProblemCode, Reply, Request, StatusResult, TagReadResult},
+    oxi::{ActorWay, Effect, Everyone, JobFound, Problem, ProblemCode, Reply, StatusResult, TagReadResult},
     pb::{CommandStatus, SaidMainContent},
 };
 use prost::Message as _;
@@ -405,7 +406,7 @@ fn back_stops_a_job_and_its_program_for_a_while() {
     assert_eq!(device.acting(), Some("claude".into()));
     assert!(device.back());
     assert_eq!(device.settle(), [Did::Stop(1)]);
-    device.link.end(1, End::Stopped, JobFound::Unknown);
+    device.link.end(1, End::Stopped, Written::default());
     device.now += 1_000;
     device.ask(id, 3, "job.get", json!({ "job": 1 }));
     let job = &device.replies(id)[1].1;
@@ -464,7 +465,7 @@ fn back_once_more_starts_the_time_again() {
     device.now += 9_000;
     device.settle();
     assert!(!device.back());
-    device.link.end(1, End::Stopped, JobFound::Unknown);
+    device.link.end(1, End::Stopped, Written::default());
     device.now += 9_000;
     device.ask(id, 3, "signal.send", send_signal());
     // It tried a moment ago.
@@ -523,7 +524,7 @@ fn why_a_job_ended_is_not_told_to_another_program_as_its_own() {
         assert_eq!(device.ask(claude, 2, "tag.read", json!({})), [Did::Start(1)]);
         end(&mut device);
         assert_eq!(device.settle(), [Did::Stop(1)]);
-        device.link.end(1, End::Stopped, JobFound::Unknown);
+        device.link.end(1, End::Stopped, Written::default());
         let events = device.events(codex).into_iter().map(|event| event.what);
         let codes: Vec<_> = events
             .map(|what| match what {
@@ -552,7 +553,7 @@ fn a_job_from_before_the_name_is_of_the_program_that_said_it() {
     device.ask(id, 1, "tag.read", json!({}));
     assert!(device.back());
     assert_eq!(device.settle(), [Did::Stop(1)]);
-    device.link.end(1, End::Stopped, JobFound::Unknown);
+    device.link.end(1, End::Stopped, Written::default());
     device.ask(id, 2, "hello", claude());
     device.received(id);
     device.ask(id, 3, "job.get", json!({ "job": 1 }));
@@ -697,7 +698,7 @@ fn each_back_stops_another_program() {
     device.settle();
     assert_eq!(device.acting(), Some("claude".into()));
     assert!(!device.back());
-    device.link.end(1, End::Stopped, JobFound::Unknown);
+    device.link.end(1, End::Stopped, Written::default());
     assert_eq!(device.acting(), None);
 }
 
@@ -811,15 +812,15 @@ fn a_stop_does_not_wait_for_what_runs() {
 
     // Its end came by itself before the stop was heard.
     let found = TagReadResult { kind: "ntag213", read: 45, total: 45, ..Default::default() };
-    device.link.end(1, End::Done, JobFound::TagRead(found));
+    device.link.end(1, End::Done, JobFound::TagRead(found).by::<Everyone>());
     device.ask(id, 6, "job.get", json!({ "job": 1 }));
     let job = &device.replies(id)[0].1;
     assert_eq!((&job["state"], &job["found"]["tag_read"]["kind"]), (&json!("DONE"), &json!("ntag213")));
 
     // The two that ran are still good, in any order.
     let [Did::Do(look)] = look[..] else { panic!("{look:?}") };
-    assert_eq!(device.link.reply(look, Reply::ScreenLook(Default::default())), Ok(()));
-    assert_eq!(device.link.reply(look, Reply::ScreenLook(Default::default())), Err(NotSaid::Gone));
+    assert_eq!(device.link.reply(look, Reply::ScreenLook(Default::default()).by::<Everyone>()), Ok(()));
+    assert_eq!(device.link.reply(look, Reply::ScreenLook(Default::default()).by::<Everyone>()), Err(NotSaid::Gone));
     device.done(&did);
 }
 
@@ -830,7 +831,7 @@ fn a_link_that_drops_stops_what_it_sends_and_not_what_it_reads() {
     device.ask(id, 2, "signal.send", send_signal());
     device.link.close(id);
     assert_eq!(device.settle(), [Did::Stop(1)]);
-    device.link.end(1, End::Stopped, JobFound::Unknown);
+    device.link.end(1, End::Stopped, Written::default());
 
     let hello = claude();
     let id = device.connect();
@@ -838,7 +839,11 @@ fn a_link_that_drops_stops_what_it_sends_and_not_what_it_reads() {
     device.ask(id, 2, "tag.read", json!({}));
     device.link.close(id);
     assert_eq!(device.settle(), []);
-    device.link.end(2, End::Done, JobFound::TagRead(TagReadResult { id: "04A1B2C3", ..Default::default() }));
+    device.link.end(
+        2,
+        End::Done,
+        JobFound::TagRead(TagReadResult { id: "04A1B2C3", ..Default::default() }).by::<Everyone>(),
+    );
 
     let id = device.connect();
     device.ask(id, 1, "hello", hello);
@@ -856,7 +861,7 @@ fn a_device_that_locks_stops_the_job_and_hears_no_more() {
     device.ask(id, 2, "tag.read", json!({}));
     device.link.set_locked(true);
     assert_eq!(device.settle(), [Did::Stop(1)]);
-    device.link.end(1, End::Stopped, JobFound::Unknown);
+    device.link.end(1, End::Stopped, Written::default());
     device.ask(id, 3, "screen.look", json!({}));
     device.ask(id, 4, "hello", claude());
     let replies = device.replies(id);
@@ -933,7 +938,7 @@ fn one_job_that_does_something_at_a_time_and_none_forever() {
     assert_eq!(device.wait(), [Did::Stop(1)]);
     // It gets to a clean end first, so the next one still waits.
     assert_eq!(device.ask(id, 4, "signal.send", send_signal()), []);
-    device.link.end(1, End::Stopped, JobFound::Unknown);
+    device.link.end(1, End::Stopped, Written::default());
     assert_eq!(device.ask(id, 5, "signal.send", send_signal()), [Did::Start(2)]);
     device.ask(id, 6, "job.get", json!({ "job": 1 }));
     assert_eq!(device.replies(id)[2].1["problem"]["code"], "TOO_LONG");
@@ -999,14 +1004,14 @@ fn what_waits_for_its_code_begins_when_that_came_and_not_after_back() {
             assert_eq!(device.settle(), [Did::Stop(job)]);
         }
         let again = match device.link.again() {
-            Some(Order::Start { job, asked: Request::SignalSend(send), .. }) => {
-                Some((job, send.path == "/ext/subghz/gate.sub"))
+            Some(Order::Start { job, asked, .. }) => {
+                Some((job, asked.target().is_ok_and(|path| path == "/ext/subghz/gate.sub")))
             }
             None => None,
             order => panic!("{order:?}"),
         };
         assert_eq!(again, (!is_stopped).then_some((job, true)));
-        device.link.end(job, End::Done, JobFound::default());
+        device.link.end(job, End::Done, Written::default());
         assert!(device.settle().is_empty());
         device.received(id);
     }
@@ -1020,7 +1025,7 @@ fn a_job_that_only_listens_leaves_room_for_another() {
     // The results of these must not push out the one that goes on.
     for (job, command) in (2..=6).zip(3..) {
         assert_eq!(device.ask(id, command, "signal.send", send_signal()), [Did::Start(job)]);
-        device.link.end(job, End::Done, JobFound::Unknown);
+        device.link.end(job, End::Done, Written::default());
     }
     device.replies(id);
     assert_eq!(device.ask(id, 10, "tag.read", json!({})), [Did::Start(7)]);
@@ -1029,7 +1034,7 @@ fn a_job_that_only_listens_leaves_room_for_another() {
     // The person is not kept from what they do, and it is what a status says.
     let job = device.link.begin("infrared.send", Effect::Sends).expect("only the ones of programs are full");
     let [Did::Do(ticket)] = device.ask(id, 12, "status", json!({}))[..] else { panic!("it is asked") };
-    assert_eq!(device.link.reply(ticket, Reply::Status(StatusResult::default())), Ok(()));
+    assert_eq!(device.link.reply(ticket, Reply::Status(StatusResult::default()).by::<Everyone>()), Ok(()));
     assert_eq!(device.replies(id)[0].1["job"], json!(job));
     // Each is stopped by its own number, and Back stops all that a program has.
     assert_eq!(device.ask(id, 13, "job.stop", json!({ "job": 7 })), [Did::Stop(7)]);
@@ -1060,7 +1065,7 @@ fn a_job_of_the_person_has_a_number_like_any_other() {
     device.link.close(id);
     assert!(!device.settle().contains(&Did::Stop(job)));
 
-    device.link.end(job, End::Done, JobFound::default());
+    device.link.end(job, End::Done, Written::default());
     let id = device.paired();
     let [Did::Start(next)] = device.ask(id, 2, "signal.send", send_signal())[..] else { panic!("it starts") };
     assert_eq!(next, job + 1);
@@ -1110,10 +1115,10 @@ fn a_slow_program_gets_the_last_event_of_each_thing() {
 
     // So many jobs came and went that some are forgotten, and it hears that it missed them.
     device.ask(id, 4, "events.leave", json!({}));
-    device.link.end(1, End::Done, JobFound::Unknown);
+    device.link.end(1, End::Done, Written::default());
     for job in 2..=6 {
         assert_eq!(device.ask(id, 10 + job, "tag.read", json!({})), [Did::Start(job)]);
-        device.link.end(job, End::Done, JobFound::Unknown);
+        device.link.end(job, End::Done, Written::default());
         device.received(id);
     }
     device.ask(id, 20, "events.follow", json!({ "after": numbers.last() }));
@@ -1450,7 +1455,7 @@ fn the_record_has_what_was_done_and_not_what_was_read() {
     let did = device.send(id, old(5, Content::StorageReadRequest(storage::ReadRequest { path: "/ext/b".into() })));
     device.done(&did);
     device.ask(id, 6, "signal.send", json!({ "path": format!("/ext/subghz/{}gate.sub", "deep/".repeat(20)) }));
-    device.link.end(1, End::Failed(ProblemCode::NotFound), JobFound::Unknown);
+    device.link.end(1, End::Failed(ProblemCode::NotFound), Written::default());
     device.received(id);
     device.ask(id, 7, "history.read", json!({}));
     let page = &device.replies(id)[0].1;
@@ -1506,7 +1511,9 @@ fn a_status_says_what_the_link_knows() {
     let [Did::Do(ticket)] = did[..] else { panic!("{did:?}") };
     device.link.set_locked(true);
     assert_eq!(
-        device.link.reply(ticket, Reply::Status(StatusResult { battery_percent: 87, ..Default::default() })),
+        device
+            .link
+            .reply(ticket, Reply::Status(StatusResult { battery_percent: 87, ..Default::default() }).by::<Everyone>()),
         Ok(())
     );
     let status = &device.replies(id)[0].1;
@@ -1514,7 +1521,7 @@ fn a_status_says_what_the_link_knows() {
     let did = device.ask(id, 2, "status", json!({}));
     let [Did::Do(ticket)] = did[..] else { panic!("{did:?}") };
     let problem = Problem { code: ProblemCode::Failed, ..Default::default() };
-    assert_eq!(device.link.reply(ticket, Reply::Problem(problem)), Ok(()));
+    assert_eq!(device.link.reply(ticket, Reply::Problem(problem).by::<Everyone>()), Ok(()));
 }
 
 #[test]
@@ -1544,7 +1551,7 @@ fn a_locked_device_tells_nobody_what_goes_on() {
         let did = device.ask(id, 3, "status", json!({}));
         let [Did::Do(ticket)] = did[..] else { panic!("{did:?}") };
         let status = StatusResult { has_card: true, ..Default::default() };
-        assert_eq!(device.link.reply(ticket, Reply::Status(status)), Ok(()));
+        assert_eq!(device.link.reply(ticket, Reply::Status(status).by::<Everyone>()), Ok(()));
         let status = &device.replies(id)[0].1;
         assert_eq!((&status["job"], &status["has_card"]), (&json!(0), &json!(false)));
 
@@ -1678,7 +1685,7 @@ fn a_program_that_says_it_is_another_leaves_what_it_had() {
     device.received(id);
     let taken = [Did::Stop(1), Did::Release(InputKey::Ok)];
     assert_eq!(device.ask(id, 5, "hello", json!({ "program": "nobody" })), taken);
-    device.link.end(1, End::Stopped, JobFound::Unknown);
+    device.link.end(1, End::Stopped, Written::default());
     device.link.screen_changed(1);
     assert_eq!(device.events(id), []);
     assert!(!device.link.wants_picture());
@@ -1791,7 +1798,7 @@ fn what_is_too_long_is_cut_or_refused_and_never_waits_forever() {
     device.link.end(
         1,
         End::Done,
-        JobFound::TagRead(TagReadResult { kind: &kind, missing: &missing, ..Default::default() }),
+        JobFound::TagRead(TagReadResult { kind: &kind, missing: &missing, ..Default::default() }).by::<Everyone>(),
     );
     device.ask(id, 3, "job.get", json!({ "job": 1 }));
     let found = device.replies(id)[1].1["found"]["tag_read"].clone();
@@ -1814,14 +1821,14 @@ fn what_goes_wrong_later_comes_again_for_the_card() {
     device.ask(id, 2, "signal.send", send_signal());
     let first = *device.link.history(0).next().expect("an entry");
     assert_eq!(device.link.history(first.change).count(), 0);
-    device.link.end(1, End::Failed(ProblemCode::NotFound), JobFound::Unknown);
+    device.link.end(1, End::Failed(ProblemCode::NotFound), Written::default());
     let again = device.link.history(first.change).next().expect("the same entry");
     assert_eq!((again.number, again.problem), (first.number, ProblemCode::NotFound));
 
     // Whoever keeps them stops after any of them, and goes on from there.
     device.ask(id, 3, "signal.send", send_signal());
     device.does(id, delete(4, "/ext/a"));
-    device.link.end(2, End::Failed(ProblemCode::NotFound), JobFound::Unknown);
+    device.link.end(2, End::Failed(ProblemCode::NotFound), Written::default());
     let kept: Vec<_> = device.link.history(0).map(|entry| (entry.number, entry.change)).collect();
     assert_eq!(kept, [(1, 2), (3, 4), (2, 5)]);
 }
@@ -1851,7 +1858,7 @@ fn a_second_program_with_the_same_name_takes_the_place_of_the_first() {
         device.does(second, key(9, 4, 0));
         assert!(device.back());
         assert_eq!(device.settle(), [Did::Release(InputKey::Ok)]);
-        device.link.end(1, End::Stopped, JobFound::Unknown);
+        device.link.end(1, End::Stopped, Written::default());
         device.received(first);
         device.received(second);
         device.forgets_back(second);
@@ -1881,7 +1888,7 @@ fn back_stops_a_program_that_says_who_it_is_only_later() {
         }
         assert!(device.back());
         assert_eq!(device.settle(), [Did::Stop(1)]);
-        device.link.end(1, End::Stopped, JobFound::Unknown);
+        device.link.end(1, End::Stopped, Written::default());
         if drops {
             // It said who it is, so it is stopped wherever it comes by.
             id = device.link.open(ActorWay::Bluetooth, LETS_IN).expect("a free place");

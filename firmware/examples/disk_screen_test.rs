@@ -585,7 +585,7 @@ impl Wishes {
             defmt::unwrap!(bench.jobs.start_beside(0, job).ok());
         }
         if self.program.is_some()
-            && let JobFound::DiskLend(found) = shell.app().found()
+            && let JobFound::DiskLend(found) = shell.app().found().message
         {
             hears(bench, format_args!("{:?} {}", found.state, found.user));
         }

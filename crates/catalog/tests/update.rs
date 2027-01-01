@@ -194,7 +194,7 @@ impl<'r> Stage<'r> {
     }
 
     fn found(&self) -> JobFound<'_> {
-        self.device.shell.found()
+        self.device.shell.found().message
     }
 }
 

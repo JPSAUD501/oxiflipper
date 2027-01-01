@@ -6,7 +6,7 @@ use oxiflipper_design::{DELAY, Key, REPEAT, Touch};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
 use oxiflipper_ui::{
     App, Arrival, Backdrop, Beside as Lasting, Change, Device, Favorites, Groups, Guest as Card, Loading, Nature,
-    Place, SdCard, Settings, Shell, Shown, Spot, Told,
+    Place, SdCard, Settings, Shell, Shown, Spot, Told, Written,
 };
 
 use crate::visit::{News, Visit};
@@ -220,7 +220,7 @@ impl<A: App, D: Door> App for Beside<A, D> {
         self.system.is_done();
     }
 
-    fn gave<'a>(&self, found: &'a A::Found) -> JobFound<'a> {
+    fn gave<'a>(&self, found: &'a A::Found) -> Written<JobFound<'a>> {
         self.system.gave(found)
     }
 
@@ -284,11 +284,11 @@ impl<A: App, D: Door> App for Beside<A, D> {
         self.system.is_unsaved()
     }
 
-    fn found(&self) -> JobFound<'_> {
+    fn found(&self) -> Written<JobFound<'_>> {
         self.system.found()
     }
 
-    fn answer(&self, request: &Request<'_>, now: u32, give: &mut dyn FnMut(Reply<'_>)) -> bool {
+    fn answer(&self, request: &Request<'_>, now: u32, give: &mut dyn FnMut(Written<Reply<'_>>)) -> bool {
         self.system.answer(request, now, give)
     }
 }

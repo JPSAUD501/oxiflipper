@@ -8,7 +8,10 @@ use core::marker::PhantomData;
 
 use oxiflipper_app::Needs;
 use oxiflipper_design::{Text, Touch};
-use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Reply, Request};
+use oxiflipper_protocol::{
+    Written,
+    oxi::{Effect, JobFound, Knows, Operation, Problem, ProblemCode, Reply, Request},
+};
 use oxiflipper_stays::Stays;
 
 use crate::{
@@ -123,11 +126,11 @@ pub enum Asks<'a, 'o, C: Cases> {
     Show(&'o mut Shown<'o>, Looks<'o, C>),
     Fold(&'o mut Option<Spot>),
     IsUnsaved(&'o mut bool),
-    Found(&'o mut JobFound<'a>),
+    Found(&'o mut Written<JobFound<'a>>),
     Answer {
         request: &'o Request<'o>,
         now: u32,
-        give: &'o mut dyn FnMut(Reply<'_>),
+        give: &'o mut dyn FnMut(Written<Reply<'_>>),
         knows: &'o mut bool,
     },
     Backdrop(&'o mut Option<&'a dyn Backdrop>),
@@ -253,6 +256,14 @@ impl<A: Area, const AS_ONE: bool> Which<A> for Any<AS_ONE> {
 /// How many parts an area can have.
 const MOST: usize = 64;
 
+/// What an area knows of all that a program can ask for: what its card says. Only its own code reads those requests and
+/// writes their answers, and the program that carries them knows none.
+pub(crate) struct Of<A>(PhantomData<A>);
+
+impl<A: Area> Knows for Of<A> {
+    const OPERATIONS: &'static [Operation] = A::CARD.operations;
+}
+
 /// The [`Gate`] of a [`Door`].
 pub struct Gated<A, W> {
     which: W,
@@ -307,7 +318,9 @@ impl<A: Area, W: Which<A>, C: Cases> Gate<C> for Gated<A, W> {
         let door = self.which.door();
         match what {
             Asks::Part(part) => *part = door.part(area),
-            Asks::IsMeant(request, is_meant) => *is_meant = door.is_meant(area, request),
+            Asks::IsMeant(request, is_meant) => {
+                *is_meant = request.read_for::<Of<A>>().is_ok_and(|request| door.is_meant(area, &request));
+            }
             Asks::Nature(nature) => *nature = door.nature(area),
             Asks::Show(to, Looks { options, settings, favorites, known, cards }) => {
                 if let Some(options) = C::look::<A, sort::Options>(options) {
@@ -316,8 +329,17 @@ impl<A: Area, W: Which<A>, C: Cases> Gate<C> for Gated<A, W> {
             }
             Asks::Fold(spot) => *spot = door.fold(area),
             Asks::IsUnsaved(is_unsaved) => *is_unsaved = door.is_unsaved(area),
-            Asks::Found(found) => *found = door.found(area),
-            Asks::Answer { request, now, give, knows } => *knows = door.answer(area, request, now, give),
+            Asks::Found(found) => *found = door.found(area).by::<Of<A>>(),
+            Asks::Answer { request, now, give, knows } => match request.read_for::<Of<A>>() {
+                Ok(request) => {
+                    *knows = door.answer(area, &request, now, &mut |reply| give(reply.by::<Of<A>>()));
+                }
+                // No other area has a use for it either.
+                Err(_) => {
+                    *knows = true;
+                    give(Reply::Problem(Problem { code: ProblemCode::Invalid, ..Problem::default() }).by::<Of<A>>());
+                }
+            },
             Asks::Backdrop(backdrop) => *backdrop = door.backdrop(area),
             Asks::Work(give) => {
                 if let Some(work) = door.work(area) {
@@ -340,7 +362,12 @@ impl<A: Area, W: Which<A>, C: Cases> Gate<C> for Gated<A, W> {
         let (door, around) = (self.which.door(), &mut around);
         match what {
             Happens::Opens(to, is_open) => *is_open = door.open(area, to, around).is_some(),
-            Happens::Asked(request, answer) => *answer = door.ask(area, request, around),
+            Happens::Asked(request, answer) => {
+                *answer = match request.read_for::<Of<A>>() {
+                    Ok(request) => door.ask(area, &request, around),
+                    Err(_) => Err(ProblemCode::Invalid),
+                };
+            }
             Happens::Retreats(has_way) => *has_way = door.retreat(area, around),
             Happens::Touch(touch, is_ok) => return door.touch(area, touch, is_ok, around),
             Happens::End => return door.end(area, around),
@@ -367,7 +394,12 @@ impl<A: Area, W: Which<A>, C: Cases> Gate<C> for Gated<A, W> {
                     self.which.door().begins(area, work);
                 }
             }
-            Hears::Takes(request, answer) => *answer = self.which.door().takes(area, request),
+            Hears::Takes(request, answer) => {
+                *answer = match request.read_for::<Of<A>>() {
+                    Ok(request) => self.which.door().takes(area, &request),
+                    Err(_) => Some(Err(ProblemCode::Invalid)),
+                };
+            }
         }
     }
 }

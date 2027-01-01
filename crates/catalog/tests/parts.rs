@@ -285,7 +285,7 @@ fn a_part_that_is_damaged_after_the_repair_is_said_and_can_be_put_back_again() {
         package: "/ext/update/mine/update.fuf",
         problem: None,
     };
-    assert_eq!(stage.device.shell.found(), JobFound::PartsList(list));
+    assert_eq!(stage.device.shell.found().message, JobFound::PartsList(list));
     stage.press(&[Key::Ok, Key::Down, Key::Ok]);
     assert_eq!(stage.screen(), "parts.restart");
     drop(stage);

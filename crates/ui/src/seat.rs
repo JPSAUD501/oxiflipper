@@ -6,7 +6,10 @@
 use core::marker::PhantomData;
 
 use oxiflipper_app::Needs;
-use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Reply, Request};
+use oxiflipper_protocol::{
+    Written,
+    oxi::{JobFound, ProblemCode, Reply, Request},
+};
 use oxiflipper_stays::Stays;
 
 use crate::{
@@ -369,13 +372,13 @@ impl<R: Registry, M: Memory> Seat<R, M> {
         is_unsaved
     }
 
-    pub(crate) fn found(&self) -> JobFound<'_> {
-        let mut found = JobFound::Unknown;
+    pub(crate) fn found(&self) -> Written<JobFound<'_>> {
+        let mut found = Written::default();
         self.asks(Asks::Found(&mut found));
         found
     }
 
-    pub(crate) fn answer(&self, request: &Request<'_>, now: u32, give: &mut dyn FnMut(Reply<'_>)) -> bool {
+    pub(crate) fn answer(&self, request: &Request<'_>, now: u32, give: &mut dyn FnMut(Written<Reply<'_>>)) -> bool {
         let mut knows = false;
         self.asks(Asks::Answer { request, now, give, knows: &mut knows });
         knows

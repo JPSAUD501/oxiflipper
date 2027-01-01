@@ -340,7 +340,7 @@ fn a_program_never_takes_the_cable() {
         let order = port.device.ask(port.world.jobs, &request, None).expect("nothing is lent");
         start(&port.world.front, order, &mut port.device);
         port.wait(500);
-        let JobFound::DiskLend(found) = port.device.shell.app().found() else { panic!("it says how it is") };
+        let JobFound::DiskLend(found) = port.device.shell.app().found().message else { panic!("it says how it is") };
         (found.state, found.user.to_owned(), port.world.hardware.disk.lent())
     };
     assert_eq!(lend(Some("Agent")), (DiskLendResultState::Taken, "Agent".to_owned(), None));

@@ -29,7 +29,7 @@ use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request, ScreenCon
 use oxiflipper_ui::{
     App, Around, BadCard, Beside, By, Change, Code, Device, Ending, Favorites, Groups, Has, Kinds, Language, Lets,
     Nature, Needs, NoOptions, Order, Permit, Place, Problem, Reason, Says, SdCard, Settings, Shell, Shown, Spot,
-    Ticket, Told, Unchanged, Work as _,
+    Ticket, Told, Unchanged, Work as _, Written,
     options::Kind,
     settings::{self, LockAfter},
 };
@@ -226,7 +226,7 @@ impl App for Stage {
         self.system.open(name, file, device)
     }
 
-    fn found(&self) -> JobFound<'_> {
+    fn found(&self) -> Written<JobFound<'_>> {
         self.system.found()
     }
 

@@ -310,7 +310,7 @@ impl World<'_> {
             let is_over = matches!(told, Told::Over(_));
             device.shell.tell(number, told);
             if is_over && number == self.asked {
-                self.answer = Some(format!("{:?}", device.shell.found()));
+                self.answer = Some(format!("{:?}", device.shell.found().message));
             }
         }
     }

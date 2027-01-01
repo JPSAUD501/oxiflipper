@@ -282,7 +282,7 @@ impl<'r> Port<'r> {
         self.world.begin(&mut self.device, order);
 
         self.wait(milliseconds);
-        Ok(self.device.shell.found())
+        Ok(self.device.shell.found().message)
     }
 
     fn file(&self, path: &str) -> String {

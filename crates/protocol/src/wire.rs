@@ -3,7 +3,9 @@
 //! The bytes of protobuf. The generated types say which field has which number, and everything that is the same for all of
 //! them is here once: a message is read and written through a `dyn`, so another message costs its fields and nothing else.
 
-use core::iter::from_fn;
+use core::{fmt, iter::from_fn};
+
+use crate::messages::oxi::Operation;
 
 /// Why bytes are not a message that we can use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -310,6 +312,59 @@ impl<'b> Writer<'b> {
             _ => self.is_full = true,
         }
     }
+}
+
+/// An answer and what writes it. Each area has its own messages, and only it knows how they are written, so what carries
+/// them to a program has no code for any.
+#[derive(Clone, Copy)]
+pub struct Written<M> {
+    pub message: M,
+    write: fn(&M, &mut Writer<'_>),
+}
+
+impl<M> Written<M> {
+    pub(crate) const fn new(message: M, write: fn(&M, &mut Writer<'_>)) -> Self {
+        Self { message, write }
+    }
+}
+
+/// Nothing, which nobody has to write.
+impl<M: Default> Default for Written<M> {
+    fn default() -> Self {
+        Self::new(M::default(), |_, _| {})
+    }
+}
+
+impl<M> Write for Written<M> {
+    fn write(&self, to: &mut Writer<'_>) {
+        (self.write)(&self.message, to);
+    }
+}
+
+impl<M: fmt::Debug> fmt::Debug for Written<M> {
+    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.message.fmt(to)
+    }
+}
+
+impl<M: PartialEq> PartialEq for Written<M> {
+    fn eq(&self, other: &Self) -> bool {
+        self.message == other.message
+    }
+}
+
+impl<M: Eq> Eq for Written<M> {}
+
+/// Whether an operation is one of these.
+pub(crate) const fn has(operations: &[Operation], one: Operation) -> bool {
+    let mut at = 0;
+    while at < operations.len() {
+        if operations[at] as u16 == one as u16 {
+            return true;
+        }
+        at += 1;
+    }
+    false
 }
 
 /// A message with no fields.

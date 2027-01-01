@@ -21,7 +21,7 @@ use oxiflipper_protocol::{
     gui::{ScreenFrame, ScreenOrientation},
     oxi::{
         ActorWay, App, AppDeleteResult, AppExitResult, AppInstallResult, AppKind, AppListResult, AppStartResult,
-        AppStatusResult, AppStatusResultState, ConnectionForget, JobFound, ProblemCode, Reply, Request,
+        AppStatusResult, AppStatusResultState, ConnectionForget, Everyone, JobFound, ProblemCode, Reply, Request,
         ScreenImageResult, ScreenImageResultTurn, ScriptListResult, ScriptOutputResult, ScriptRunResult,
         ScriptRunResultEnd as ScriptEnd, SignalSendResult, StatusResult, TagReadResult, TagReadTechnology,
         UpdateInstallResult, UpdateLastResult, UpdateProblem,
@@ -402,7 +402,7 @@ impl<'r, 'b> Flipper<'r, 'b> {
             let link = link.get_mut();
             let Some(order) = link.next(now) else { return went_on };
             went_on = true;
-            match order {
+            match all_read(order) {
                 Order::Do { ticket, who, asked: Asked::Old(Heard::GuiStartVirtualDisplayRequest(asked)), .. } => {
                     let is_lent = inside.shell.lends(who.program.as_str(), who.way).is_ok();
                     let first = asked.first_frame.and_then(|frame| frame.data.try_into().ok());
@@ -606,7 +606,7 @@ impl<'r, 'b> Flipper<'r, 'b> {
     }
 
     fn has_asked(&mut self, job: u32, end: End) {
-        self.link.get_mut().end(job, end, JobFound::ConnectionForget);
+        self.link.get_mut().end(job, end, JobFound::ConnectionForget.by::<Everyone>());
         self.inside.notices.push(Notice::Ended { job });
     }
 
@@ -679,7 +679,7 @@ impl<'r, 'b> Flipper<'r, 'b> {
                     let Some(job) = self.job.take() else { return };
                     let found =
                         JobFound::UpdateInstall(UpdateInstallResult { problem, ..UpdateInstallResult::default() });
-                    self.link.get_mut().end(job.number, End::Done, found);
+                    self.link.get_mut().end(job.number, End::Done, found.by::<Everyone>());
                     return self.inside.notices.push(Notice::Ended { job: job.number });
                 }
                 Err(Refused::Failed(code)) => End::Failed(code),
@@ -699,7 +699,7 @@ impl<'r, 'b> Flipper<'r, 'b> {
         self.inside.notices.push(Notice::Ended { job: number });
         let (link, inside) = (self.link.get_mut(), &mut self.inside);
         let mut over = |end, found: JobFound<'_>| {
-            link.end(number, end, found);
+            link.end(number, end, found.by::<Everyone>());
         };
         let found = match job.kind {
             Kind::Install { path, group, may_be_unsigned } if end == End::Done => {
@@ -817,6 +817,21 @@ impl<'r, 'b> Flipper<'r, 'b> {
 }
 
 /// What a program hears of the apps. None runs here, and `open` is the job of the one that would.
+/// It plays all the parts of a device, so it reads the fields of every request. Of one that is broken it says what it does
+/// of one that it does not know.
+fn all_read(order: Order<'_>) -> Order<'_> {
+    fn read(request: Request<'_>) -> Request<'_> {
+        request.read_for::<Everyone>().unwrap_or(request)
+    }
+    match order {
+        Order::Do { ticket, who, asked: Asked::Ours(asked), has_more } => {
+            Order::Do { ticket, who, asked: Asked::Ours(read(asked)), has_more }
+        }
+        Order::Start { job, who, asked } => Order::Start { job, who, asked: read(asked) },
+        order => order,
+    }
+}
+
 fn of_apps(inside: &mut Inside<'_, '_>, open: Option<&Job>, asked: &Request<'_>) -> Option<Answer> {
     let reply = match asked {
         Request::AppList(asked) => {
@@ -895,8 +910,12 @@ impl Answer {
     fn say(&self, link: &mut Link<'static, SESSIONS>, ticket: Ticket, now: u64) -> Result<(), NotSaid> {
         match self {
             Self::Reply(reply) => link.reply_kept(ticket, KeptReply(reply)),
-            Self::Status(version, status) => link.reply(ticket, Reply::Status(StatusResult { version, ..*status })),
-            Self::Problem(code, detail) => link.reply(ticket, Reply::Problem(problem(*code).with(detail.get()))),
+            Self::Status(version, status) => {
+                link.reply(ticket, Reply::Status(StatusResult { version, ..*status }).by::<Everyone>())
+            }
+            Self::Problem(code, detail) => {
+                link.reply(ticket, Reply::Problem(problem(*code).with(detail.get())).by::<Everyone>())
+            }
             Self::People(first) => People::new(link, now).list(ticket, *first),
             Self::Old(status) => link.say(ticket, *status, Said::Empty, false),
         }

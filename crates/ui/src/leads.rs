@@ -4,7 +4,7 @@
 //! hear that it is not for it.
 
 use oxiflipper_ports::mods::is_for;
-use oxiflipper_protocol::oxi::{Operation, ProblemCode, Request, TagReadTechnology};
+use oxiflipper_protocol::oxi::{Knows, Operation, ProblemCode, Request, TagReadTechnology};
 
 use crate::{
     area::{Card, Errand},
@@ -80,6 +80,12 @@ impl Resident {
 #[derive(Clone, Copy)]
 pub(crate) struct Leads(pub &'static [Resident]);
 
+/// Those where more than their target says which part does it.
+impl Knows for Leads {
+    const OPERATIONS: &'static [Operation] =
+        &[Operation::TagRead, Operation::TagUse, Operation::TagCopy, Operation::SubghzKeep];
+}
+
 impl Leads {
     fn all(self) -> impl Iterator<Item = (u8, &'static Resident)> {
         (0..).zip(self.0).filter(|(_, one)| one.is_there())
@@ -109,6 +115,7 @@ impl Leads {
     /// with any.
     pub fn operation(self, request: &Request<'_>) -> Result<PartId, ProblemCode> {
         let operation = request.operation().ok_or(ProblemCode::Unsupported)?;
+        let request = &request.read_for::<Self>().map_err(|_| ProblemCode::Invalid)?;
         if let Request::TagRead(read) = request
             && read.technology != TagReadTechnology::Any
         {
@@ -137,7 +144,8 @@ impl Leads {
     /// The part of this area that does it, when it does.
     pub fn operation_in(self, area: u8, request: &Request<'_>) -> Option<PartId> {
         let (_, one) = self.all().find(|(number, _)| *number == area)?;
-        let (operation, target) = (request.operation()?, request.target());
+        let (operation, target) = (request.operation()?, request.target().ok()?);
+        let request = &request.read_for::<Self>().ok()?;
         let does = one.card.operations.contains(&operation) && (target.is_empty() || one.card.opens(target));
         does.then(|| PartId { area, part: one.of_operation(operation, request) })
     }
@@ -149,11 +157,11 @@ const fn is_from_file(request: &Request<'_>) -> bool {
 }
 
 /// The file that it is about, or the kind of card, tag or key when that is in no file.
-const fn about<'a>(request: &Request<'a>) -> (&'a str, &'a str) {
+fn about<'a>(request: &Request<'a>) -> (&'a str, &'a str) {
     match request {
         Request::TagUse(one) => (one.path, one.kind),
         Request::TagCopy(one) => (one.path, one.kind),
-        request => (request.target(), ""),
+        request => (request.target().unwrap_or_default(), ""),
     }
 }
 

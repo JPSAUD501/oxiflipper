@@ -9,7 +9,7 @@
 
 use oxiflipper_stays::Stays;
 
-use crate::wire::{Broken, Kept, Nothing, Read, Slot, Value, Write, Writer};
+use crate::wire::{Broken, Kept, Nothing, Read, Slot, Value, Write, Writer, Written, fields, has, read};
 
 pub mod pb {
     use super::*;
@@ -10547,7 +10547,7 @@ pub mod oxi {
         /// Nothing, or something that this device does not know.
         #[default]
         Unknown,
-        Reply(Reply<'a>),
+        Reply(Written<Reply<'a>>),
         Event(Event<'a>),
     }
 
@@ -10570,6 +10570,8 @@ pub mod oxi {
         /// Nothing, or something that this device does not know.
         #[default]
         Unknown,
+        /// One whose fields nobody read yet. See [`Request::read_for`].
+        Unread(Operation, &'a [u8]),
         Hello(Hello<'a>),
         Pair(Pair<'a>),
         Status,
@@ -10769,1231 +10771,10 @@ pub mod oxi {
 
     impl<'a> Read<'a> for Request<'a> {
         fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => {
-                    *self = Self::Hello(Default::default());
-                    match self {
-                        Self::Hello(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                2 => {
-                    *self = Self::Pair(Default::default());
-                    match self {
-                        Self::Pair(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                3 => {
-                    *self = Self::Status;
-                    Slot::Nothing
-                }
-                4 => {
-                    *self = Self::JobGet(Default::default());
-                    match self {
-                        Self::JobGet(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                5 => {
-                    *self = Self::JobStop(Default::default());
-                    match self {
-                        Self::JobStop(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                6 => {
-                    *self = Self::EventsFollow(Default::default());
-                    match self {
-                        Self::EventsFollow(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                7 => {
-                    *self = Self::EventsLeave;
-                    Slot::Nothing
-                }
-                8 => {
-                    *self = Self::HistoryRead(Default::default());
-                    match self {
-                        Self::HistoryRead(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                9 => {
-                    *self = Self::ScreenLook(Default::default());
-                    match self {
-                        Self::ScreenLook(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                10 => {
-                    *self = Self::ScreenImage;
-                    Slot::Nothing
-                }
-                11 => {
-                    *self = Self::ScreenChoose(Default::default());
-                    match self {
-                        Self::ScreenChoose(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                12 => {
-                    *self = Self::ScreenPress(Default::default());
-                    match self {
-                        Self::ScreenPress(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                13 => {
-                    *self = Self::TagRead(Default::default());
-                    match self {
-                        Self::TagRead(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                14 => {
-                    *self = Self::SignalSend(Default::default());
-                    match self {
-                        Self::SignalSend(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                15 => {
-                    *self = Self::CardFormat(Default::default());
-                    match self {
-                        Self::CardFormat(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                16 => {
-                    *self = Self::ScreenType(Default::default());
-                    match self {
-                        Self::ScreenType(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                20 => {
-                    *self = Self::FileFind(Default::default());
-                    match self {
-                        Self::FileFind(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                21 => {
-                    *self = Self::FileTree(Default::default());
-                    match self {
-                        Self::FileTree(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                22 => {
-                    *self = Self::FileCopy(Default::default());
-                    match self {
-                        Self::FileCopy(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                23 => {
-                    *self = Self::FileMove(Default::default());
-                    match self {
-                        Self::FileMove(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                24 => {
-                    *self = Self::FileUnpack(Default::default());
-                    match self {
-                        Self::FileUnpack(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                25 => {
-                    *self = Self::FileDelete(Default::default());
-                    match self {
-                        Self::FileDelete(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                26 => {
-                    *self = Self::TrashList(Default::default());
-                    match self {
-                        Self::TrashList(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                27 => {
-                    *self = Self::TrashRestore(Default::default());
-                    match self {
-                        Self::TrashRestore(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                28 => {
-                    *self = Self::TrashEmpty(Default::default());
-                    match self {
-                        Self::TrashEmpty(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                29 => {
-                    *self = Self::FilePack(Default::default());
-                    match self {
-                        Self::FilePack(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                30 => {
-                    *self = Self::DiskLend(Default::default());
-                    match self {
-                        Self::DiskLend(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                31 => {
-                    *self = Self::DiskMake(Default::default());
-                    match self {
-                        Self::DiskMake(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                40 => {
-                    *self = Self::LookThemes(Default::default());
-                    match self {
-                        Self::LookThemes(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                41 => {
-                    *self = Self::LookCheck(Default::default());
-                    match self {
-                        Self::LookCheck(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                42 => {
-                    *self = Self::LookUse(Default::default());
-                    match self {
-                        Self::LookUse(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                60 => {
-                    *self = Self::AppGet(Default::default());
-                    match self {
-                        Self::AppGet(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                61 => {
-                    *self = Self::AppInstall(Default::default());
-                    match self {
-                        Self::AppInstall(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                62 => {
-                    *self = Self::AppDelete(Default::default());
-                    match self {
-                        Self::AppDelete(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                80 => {
-                    *self = Self::ConnectionList(Default::default());
-                    match self {
-                        Self::ConnectionList(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                81 => {
-                    *self = Self::ConnectionLeave;
-                    Slot::Nothing
-                }
-                82 => {
-                    *self = Self::ConnectionForget(Default::default());
-                    match self {
-                        Self::ConnectionForget(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                120 => {
-                    *self = Self::UpdateList(Default::default());
-                    match self {
-                        Self::UpdateList(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                121 => {
-                    *self = Self::UpdateCheck(Default::default());
-                    match self {
-                        Self::UpdateCheck(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                122 => {
-                    *self = Self::UpdateInstall(Default::default());
-                    match self {
-                        Self::UpdateInstall(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                123 => {
-                    *self = Self::UpdateRepair(Default::default());
-                    match self {
-                        Self::UpdateRepair(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                124 => {
-                    *self = Self::UpdateLast;
-                    Slot::Nothing
-                }
-                125 => {
-                    *self = Self::SettingsSave(Default::default());
-                    match self {
-                        Self::SettingsSave(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                126 => {
-                    *self = Self::SettingsRestore(Default::default());
-                    match self {
-                        Self::SettingsRestore(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                127 => {
-                    *self = Self::DeviceRecovery(Default::default());
-                    match self {
-                        Self::DeviceRecovery(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                130 => {
-                    *self = Self::PartsList;
-                    Slot::Nothing
-                }
-                131 => {
-                    *self = Self::PartsRepair(Default::default());
-                    match self {
-                        Self::PartsRepair(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                140 => {
-                    *self = Self::FindRead;
-                    Slot::Nothing
-                }
-                141 => {
-                    *self = Self::FindStart;
-                    Slot::Nothing
-                }
-                142 => {
-                    *self = Self::FindStop;
-                    Slot::Nothing
-                }
-                143 => {
-                    *self = Self::FindSave(Default::default());
-                    match self {
-                        Self::FindSave(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                160 => {
-                    *self = Self::LoginRead;
-                    Slot::Nothing
-                }
-                161 => {
-                    *self = Self::LoginOpen;
-                    Slot::Nothing
-                }
-                180 => {
-                    *self = Self::BadusbCheck(Default::default());
-                    match self {
-                        Self::BadusbCheck(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                181 => {
-                    *self = Self::BadusbType(Default::default());
-                    match self {
-                        Self::BadusbType(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                182 => {
-                    *self = Self::BadusbLayouts;
-                    Slot::Nothing
-                }
-                183 => {
-                    *self = Self::BadusbAssign(Default::default());
-                    match self {
-                        Self::BadusbAssign(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                184 => {
-                    *self = Self::BadusbShuffle;
-                    Slot::Nothing
-                }
-                200 => {
-                    *self = Self::ScriptRun(Default::default());
-                    match self {
-                        Self::ScriptRun(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                201 => {
-                    *self = Self::ScriptTry(Default::default());
-                    match self {
-                        Self::ScriptTry(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                202 => {
-                    *self = Self::ScriptGoOn(Default::default());
-                    match self {
-                        Self::ScriptGoOn(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                203 => {
-                    *self = Self::ScriptEnd;
-                    Slot::Nothing
-                }
-                204 => {
-                    *self = Self::ScriptList(Default::default());
-                    match self {
-                        Self::ScriptList(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                205 => {
-                    *self = Self::ScriptCheck(Default::default());
-                    match self {
-                        Self::ScriptCheck(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                206 => {
-                    *self = Self::ScriptOutput;
-                    Slot::Nothing
-                }
-                220 => {
-                    *self = Self::ComputerConnect(Default::default());
-                    match self {
-                        Self::ComputerConnect(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                221 => {
-                    *self = Self::ComputerPress(Default::default());
-                    match self {
-                        Self::ComputerPress(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                222 => {
-                    *self = Self::ComputerType(Default::default());
-                    match self {
-                        Self::ComputerType(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                223 => {
-                    *self = Self::ComputerPoint(Default::default());
-                    match self {
-                        Self::ComputerPoint(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                224 => {
-                    *self = Self::ComputerClick(Default::default());
-                    match self {
-                        Self::ComputerClick(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                225 => {
-                    *self = Self::ComputerKeepAwake(Default::default());
-                    match self {
-                        Self::ComputerKeepAwake(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                226 => {
-                    *self = Self::MeetingPress(Default::default());
-                    match self {
-                        Self::MeetingPress(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                227 => {
-                    *self = Self::ComputerRead;
-                    Slot::Nothing
-                }
-                228 => {
-                    *self = Self::ComputerLeave;
-                    Slot::Nothing
-                }
-                240 => {
-                    *self = Self::PinsLook;
-                    Slot::Nothing
-                }
-                241 => {
-                    *self = Self::PinsSet(Default::default());
-                    match self {
-                        Self::PinsSet(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                242 => {
-                    *self = Self::PinsPower(Default::default());
-                    match self {
-                        Self::PinsPower(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                243 => {
-                    *self = Self::PinsWatch(Default::default());
-                    match self {
-                        Self::PinsWatch(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                244 => {
-                    *self = Self::SerialOpen(Default::default());
-                    match self {
-                        Self::SerialOpen(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                245 => {
-                    *self = Self::ChipsFind;
-                    Slot::Nothing
-                }
-                246 => {
-                    *self = Self::ChipsRead(Default::default());
-                    match self {
-                        Self::ChipsRead(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                247 => {
-                    *self = Self::ChipsWrite(Default::default());
-                    match self {
-                        Self::ChipsWrite(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                248 => {
-                    *self = Self::SfpRead;
-                    Slot::Nothing
-                }
-                249 => {
-                    *self = Self::DoorRead(Default::default());
-                    match self {
-                        Self::DoorRead(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                250 => {
-                    *self = Self::ModulesLook;
-                    Slot::Nothing
-                }
-                251 => {
-                    *self = Self::SerialWrite(Default::default());
-                    match self {
-                        Self::SerialWrite(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                252 => {
-                    *self = Self::SerialRead(Default::default());
-                    match self {
-                        Self::SerialRead(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                253 => {
-                    *self = Self::SerialPass(Default::default());
-                    match self {
-                        Self::SerialPass(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                260 => {
-                    *self = Self::SettingsList(Default::default());
-                    match self {
-                        Self::SettingsList(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                261 => {
-                    *self = Self::SettingsGet(Default::default());
-                    match self {
-                        Self::SettingsGet(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                262 => {
-                    *self = Self::SettingsSet(Default::default());
-                    match self {
-                        Self::SettingsSet(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                263 => {
-                    *self = Self::AlarmList;
-                    Slot::Nothing
-                }
-                264 => {
-                    *self = Self::AlarmSave(Default::default());
-                    match self {
-                        Self::AlarmSave(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                265 => {
-                    *self = Self::AlarmDelete(Default::default());
-                    match self {
-                        Self::AlarmDelete(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                266 => {
-                    *self = Self::AlarmAnswer(Default::default());
-                    match self {
-                        Self::AlarmAnswer(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                267 => {
-                    *self = Self::DeviceOff;
-                    Slot::Nothing
-                }
-                268 => {
-                    *self = Self::BatteryRead;
-                    Slot::Nothing
-                }
-                269 => {
-                    *self = Self::CardRead;
-                    Slot::Nothing
-                }
-                270 => {
-                    *self = Self::CardRelease;
-                    Slot::Nothing
-                }
-                271 => {
-                    *self = Self::CardUse;
-                    Slot::Nothing
-                }
-                272 => {
-                    *self = Self::CardMeasure;
-                    Slot::Nothing
-                }
-                273 => {
-                    *self = Self::DeviceReset;
-                    Slot::Nothing
-                }
-                274 => {
-                    *self = Self::DeviceWipe;
-                    Slot::Nothing
-                }
-                280 => {
-                    *self = Self::TagFacts(Default::default());
-                    match self {
-                        Self::TagFacts(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                281 => {
-                    *self = Self::TagSave(Default::default());
-                    match self {
-                        Self::TagSave(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                282 => {
-                    *self = Self::TagEdit(Default::default());
-                    match self {
-                        Self::TagEdit(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                283 => {
-                    *self = Self::TagContents(Default::default());
-                    match self {
-                        Self::TagContents(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                284 => {
-                    *self = Self::TagUse(Default::default());
-                    match self {
-                        Self::TagUse(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                285 => {
-                    *self = Self::TagCopy(Default::default());
-                    match self {
-                        Self::TagCopy(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                286 => {
-                    *self = Self::IbuttonKinds;
-                    Slot::Nothing
-                }
-                287 => {
-                    *self = Self::IbuttonSearch(Default::default());
-                    match self {
-                        Self::IbuttonSearch(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                288 => {
-                    *self = Self::RfidKinds(Default::default());
-                    match self {
-                        Self::RfidKinds(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                289 => {
-                    *self = Self::RfidUnlock(Default::default());
-                    match self {
-                        Self::RfidUnlock(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                290 => {
-                    *self = Self::RfidRecord(Default::default());
-                    match self {
-                        Self::RfidRecord(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                291 => {
-                    *self = Self::RfidSend(Default::default());
-                    match self {
-                        Self::RfidSend(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                292 => {
-                    *self = Self::RfidAnalyze(Default::default());
-                    match self {
-                        Self::RfidAnalyze(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                300 => {
-                    *self = Self::SubghzListen(Default::default());
-                    match self {
-                        Self::SubghzListen(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                301 => {
-                    *self = Self::SubghzFacts(Default::default());
-                    match self {
-                        Self::SubghzFacts(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                302 => {
-                    *self = Self::SubghzSave(Default::default());
-                    match self {
-                        Self::SubghzSave(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                303 => {
-                    *self = Self::SubghzEdit(Default::default());
-                    match self {
-                        Self::SubghzEdit(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                304 => {
-                    *self = Self::SubghzRecord(Default::default());
-                    match self {
-                        Self::SubghzRecord(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                305 => {
-                    *self = Self::SubghzDecode(Default::default());
-                    match self {
-                        Self::SubghzDecode(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                306 => {
-                    *self = Self::SubghzFrequencies(Default::default());
-                    match self {
-                        Self::SubghzFrequencies(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                310 => {
-                    *self = Self::SubghzFind(Default::default());
-                    match self {
-                        Self::SubghzFind(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                311 => {
-                    *self = Self::SubghzRepeat(Default::default());
-                    match self {
-                        Self::SubghzRepeat(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                312 => {
-                    *self = Self::SubghzStatus;
-                    Slot::Nothing
-                }
-                313 => {
-                    *self = Self::SubghzKinds(Default::default());
-                    match self {
-                        Self::SubghzKinds(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                314 => {
-                    *self = Self::SubghzCreate(Default::default());
-                    match self {
-                        Self::SubghzCreate(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                315 => {
-                    *self = Self::SubghzSteps(Default::default());
-                    match self {
-                        Self::SubghzSteps(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                316 => {
-                    *self = Self::SubghzRegion;
-                    Slot::Nothing
-                }
-                317 => {
-                    *self = Self::SubghzEncrypt(Default::default());
-                    match self {
-                        Self::SubghzEncrypt(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                318 => {
-                    *self = Self::SubghzKeep(Default::default());
-                    match self {
-                        Self::SubghzKeep(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                319 => {
-                    *self = Self::SubghzSend(Default::default());
-                    match self {
-                        Self::SubghzSend(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                320 => {
-                    *self = Self::RegistersRead(Default::default());
-                    match self {
-                        Self::RegistersRead(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                321 => {
-                    *self = Self::MemoryRead;
-                    Slot::Nothing
-                }
-                322 => {
-                    *self = Self::TasksRead(Default::default());
-                    match self {
-                        Self::TasksRead(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                323 => {
-                    *self = Self::LogRead(Default::default());
-                    match self {
-                        Self::LogRead(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                324 => {
-                    *self = Self::LightSet(Default::default());
-                    match self {
-                        Self::LightSet(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                325 => {
-                    *self = Self::VibrationSet(Default::default());
-                    match self {
-                        Self::VibrationSet(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                326 => {
-                    *self = Self::SoundPlay(Default::default());
-                    match self {
-                        Self::SoundPlay(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                327 => {
-                    *self = Self::KeysFollow(Default::default());
-                    match self {
-                        Self::KeysFollow(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                328 => {
-                    *self = Self::DisplayTest(Default::default());
-                    match self {
-                        Self::DisplayTest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                329 => {
-                    *self = Self::RadioListen(Default::default());
-                    match self {
-                        Self::RadioListen(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                330 => {
-                    *self = Self::RadioSend(Default::default());
-                    match self {
-                        Self::RadioSend(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                331 => {
-                    *self = Self::InfraredTest;
-                    Slot::Nothing
-                }
-                332 => {
-                    *self = Self::FieldSet(Default::default());
-                    match self {
-                        Self::FieldSet(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                333 => {
-                    *self = Self::UsbLook;
-                    Slot::Nothing
-                }
-                334 => {
-                    *self = Self::UsbSet(Default::default());
-                    match self {
-                        Self::UsbSet(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                335 => {
-                    *self = Self::CardFollow(Default::default());
-                    match self {
-                        Self::CardFollow(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                340 => {
-                    *self = Self::FavoritesList(Default::default());
-                    match self {
-                        Self::FavoritesList(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                341 => {
-                    *self = Self::FavoritesAdd(Default::default());
-                    match self {
-                        Self::FavoritesAdd(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                342 => {
-                    *self = Self::FavoritesMove(Default::default());
-                    match self {
-                        Self::FavoritesMove(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                343 => {
-                    *self = Self::FavoritesRemove(Default::default());
-                    match self {
-                        Self::FavoritesRemove(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                344 => {
-                    *self = Self::MenuList(Default::default());
-                    match self {
-                        Self::MenuList(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                345 => {
-                    *self = Self::MenuAdd(Default::default());
-                    match self {
-                        Self::MenuAdd(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                346 => {
-                    *self = Self::MenuMove(Default::default());
-                    match self {
-                        Self::MenuMove(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                347 => {
-                    *self = Self::MenuRemove(Default::default());
-                    match self {
-                        Self::MenuRemove(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                348 => {
-                    *self = Self::MenuReset(Default::default());
-                    match self {
-                        Self::MenuReset(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                349 => {
-                    *self = Self::ArrowsList;
-                    Slot::Nothing
-                }
-                350 => {
-                    *self = Self::ArrowsSet(Default::default());
-                    match self {
-                        Self::ArrowsSet(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                351 => {
-                    *self = Self::ArrowsReset;
-                    Slot::Nothing
-                }
-                352 => {
-                    *self = Self::HomeOpen(Default::default());
-                    match self {
-                        Self::HomeOpen(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                353 => {
-                    *self = Self::AppList(Default::default());
-                    match self {
-                        Self::AppList(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                354 => {
-                    *self = Self::AppFind(Default::default());
-                    match self {
-                        Self::AppFind(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                355 => {
-                    *self = Self::AppStart(Default::default());
-                    match self {
-                        Self::AppStart(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                356 => {
-                    *self = Self::AppStatus;
-                    Slot::Nothing
-                }
-                357 => {
-                    *self = Self::AppExit;
-                    Slot::Nothing
-                }
-                358 => {
-                    *self = Self::AppSignal(Default::default());
-                    match self {
-                        Self::AppSignal(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                359 => {
-                    *self = Self::LockRead;
-                    Slot::Nothing
-                }
-                360 => {
-                    *self = Self::LockNow(Default::default());
-                    match self {
-                        Self::LockNow(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                361 => {
-                    *self = Self::LockOpen;
-                    Slot::Nothing
-                }
-                362 => {
-                    *self = Self::DolphinRead;
-                    Slot::Nothing
-                }
-                363 => {
-                    *self = Self::DolphinSet(Default::default());
-                    match self {
-                        Self::DolphinSet(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                364 => {
-                    *self = Self::DolphinGoUp;
-                    Slot::Nothing
-                }
-                365 => {
-                    *self = Self::NoticeList;
-                    Slot::Nothing
-                }
-                366 => {
-                    *self = Self::CrashList(Default::default());
-                    match self {
-                        Self::CrashList(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                367 => {
-                    *self = Self::CrashRead(Default::default());
-                    match self {
-                        Self::CrashRead(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                368 => {
-                    *self = Self::CrashDelete(Default::default());
-                    match self {
-                        Self::CrashDelete(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                380 => {
-                    *self = Self::InfraredFacts(Default::default());
-                    match self {
-                        Self::InfraredFacts(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                381 => {
-                    *self = Self::InfraredSend(Default::default());
-                    match self {
-                        Self::InfraredSend(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                382 => {
-                    *self = Self::InfraredTry(Default::default());
-                    match self {
-                        Self::InfraredTry(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                383 => {
-                    *self = Self::InfraredListen(Default::default());
-                    match self {
-                        Self::InfraredListen(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                384 => {
-                    *self = Self::InfraredSave(Default::default());
-                    match self {
-                        Self::InfraredSave(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                385 => {
-                    *self = Self::InfraredEdit(Default::default());
-                    match self {
-                        Self::InfraredEdit(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                386 => {
-                    *self = Self::InfraredLibraries(Default::default());
-                    match self {
-                        Self::InfraredLibraries(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                420 => {
-                    *self = Self::NfcUndo(Default::default());
-                    match self {
-                        Self::NfcUndo(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                421 => {
-                    *self = Self::NfcKinds;
-                    Slot::Nothing
-                }
-                422 => {
-                    *self = Self::NfcEdit(Default::default());
-                    match self {
-                        Self::NfcEdit(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                423 => {
-                    *self = Self::NfcLog;
-                    Slot::Nothing
-                }
-                424 => {
-                    *self = Self::NfcOpen(Default::default());
-                    match self {
-                        Self::NfcOpen(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                425 => {
-                    *self = Self::NfcListen(Default::default());
-                    match self {
-                        Self::NfcListen(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                426 => {
-                    *self = Self::NfcScan(Default::default());
-                    match self {
-                        Self::NfcScan(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                427 => {
-                    *self = Self::NfcSend(Default::default());
-                    match self {
-                        Self::NfcSend(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                428 => {
-                    *self = Self::PageRead(Default::default());
-                    match self {
-                        Self::PageRead(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                429 => {
-                    *self = Self::PageWrite(Default::default());
-                    match self {
-                        Self::PageWrite(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
+            let Some(operation) = Operation::of(number) else { return Slot::Unknown };
+            *self = Self::Unread(operation, &[]);
+            match self {
+                Self::Unread(_, bytes) => Slot::Bytes(bytes, usize::MAX),
                 _ => Slot::Unknown,
             }
         }
@@ -12069,72 +10850,89 @@ pub mod oxi {
         NfcLog(NfcLogResult<'a>),
     }
 
-    impl Write for Reply<'_> {
-        fn write(&self, to: &mut Writer<'_>) {
+    impl<'a> Reply<'a> {
+        /// With what writes it, if `K` knows its operation. Nothing is written of another one.
+        pub const fn by<K: Knows>(self) -> Written<Self> {
+            Written::new(self, Self::write_for::<K>)
+        }
+
+        fn write_for<K: Knows>(&self, to: &mut Writer<'_>) {
             let (number, message): (u32, &dyn Write) = match self {
-                Self::Unknown => return,
-                Self::Hello(message) => (1, message),
-                Self::Pair(message) => (2, message),
-                Self::Status(message) => (3, message),
-                Self::JobGet(message) => (4, message),
-                Self::JobStop(message) => (5, message),
-                Self::EventsFollow(message) => (6, message),
-                Self::EventsLeave => (7, &Nothing),
-                Self::HistoryRead(message) => (8, message),
-                Self::ScreenLook(message) => (9, message),
-                Self::ScreenImage(message) => (10, message),
-                Self::ScreenChoose(message) => (11, message),
-                Self::ScreenPress(message) => (12, message),
-                Self::ScreenType(message) => (16, message),
-                Self::ConnectionList(message) => (80, message),
-                Self::ConnectionLeave => (81, &Nothing),
+                Self::Hello(message) if const { has(K::OPERATIONS, Operation::Hello) } => (1, message),
+                Self::Pair(message) if const { has(K::OPERATIONS, Operation::Pair) } => (2, message),
+                Self::Status(message) if const { has(K::OPERATIONS, Operation::Status) } => (3, message),
+                Self::JobGet(message) if const { has(K::OPERATIONS, Operation::JobGet) } => (4, message),
+                Self::JobStop(message) if const { has(K::OPERATIONS, Operation::JobStop) } => (5, message),
+                Self::EventsFollow(message) if const { has(K::OPERATIONS, Operation::EventsFollow) } => (6, message),
+                Self::EventsLeave if const { has(K::OPERATIONS, Operation::EventsLeave) } => (7, &Nothing),
+                Self::HistoryRead(message) if const { has(K::OPERATIONS, Operation::HistoryRead) } => (8, message),
+                Self::ScreenLook(message) if const { has(K::OPERATIONS, Operation::ScreenLook) } => (9, message),
+                Self::ScreenImage(message) if const { has(K::OPERATIONS, Operation::ScreenImage) } => (10, message),
+                Self::ScreenChoose(message) if const { has(K::OPERATIONS, Operation::ScreenChoose) } => (11, message),
+                Self::ScreenPress(message) if const { has(K::OPERATIONS, Operation::ScreenPress) } => (12, message),
+                Self::ScreenType(message) if const { has(K::OPERATIONS, Operation::ScreenType) } => (16, message),
+                Self::ConnectionList(message) if const { has(K::OPERATIONS, Operation::ConnectionList) } => {
+                    (80, message)
+                }
+                Self::ConnectionLeave if const { has(K::OPERATIONS, Operation::ConnectionLeave) } => (81, &Nothing),
                 Self::Problem(message) => (100, message),
                 Self::Job(message) => (101, message),
-                Self::FindRead(message) => (140, message),
-                Self::FindStart(message) => (141, message),
-                Self::FindStop(message) => (142, message),
-                Self::FindSave(message) => (143, message),
-                Self::LoginRead(message) => (160, message),
-                Self::LoginOpen(message) => (161, message),
-                Self::ScriptOutput(message) => (206, message),
-                Self::SerialPass(message) => (253, message),
-                Self::SettingsList(message) => (260, message),
-                Self::SettingsGet(message) => (261, message),
-                Self::SettingsSet(message) => (262, message),
-                Self::AlarmList(message) => (263, message),
-                Self::AlarmSave(message) => (264, message),
-                Self::AlarmDelete(message) => (265, message),
-                Self::AlarmAnswer(message) => (266, message),
-                Self::DeviceOff => (267, &Nothing),
-                Self::FavoritesList(message) => (340, message),
-                Self::FavoritesAdd(message) => (341, message),
-                Self::FavoritesMove(message) => (342, message),
-                Self::FavoritesRemove(message) => (343, message),
-                Self::MenuList(message) => (344, message),
-                Self::MenuAdd(message) => (345, message),
-                Self::MenuMove(message) => (346, message),
-                Self::MenuRemove(message) => (347, message),
-                Self::MenuReset(message) => (348, message),
-                Self::ArrowsList(message) => (349, message),
-                Self::ArrowsSet(message) => (350, message),
-                Self::ArrowsReset(message) => (351, message),
-                Self::HomeOpen(message) => (352, message),
-                Self::AppList(message) => (353, message),
-                Self::AppFind(message) => (354, message),
-                Self::AppStatus(message) => (356, message),
-                Self::AppExit(message) => (357, message),
-                Self::AppSignal(message) => (358, message),
-                Self::LockRead(message) => (359, message),
-                Self::LockNow(message) => (360, message),
-                Self::LockOpen(message) => (361, message),
-                Self::DolphinRead(message) => (362, message),
-                Self::DolphinSet(message) => (363, message),
-                Self::DolphinGoUp(message) => (364, message),
-                Self::NoticeList(message) => (365, message),
-                Self::CrashList(message) => (366, message),
-                Self::CrashRead(message) => (367, message),
-                Self::CrashDelete(message) => (368, message),
-                Self::NfcLog(message) => (423, message),
+                Self::FindRead(message) if const { has(K::OPERATIONS, Operation::FindRead) } => (140, message),
+                Self::FindStart(message) if const { has(K::OPERATIONS, Operation::FindStart) } => (141, message),
+                Self::FindStop(message) if const { has(K::OPERATIONS, Operation::FindStop) } => (142, message),
+                Self::FindSave(message) if const { has(K::OPERATIONS, Operation::FindSave) } => (143, message),
+                Self::LoginRead(message) if const { has(K::OPERATIONS, Operation::LoginRead) } => (160, message),
+                Self::LoginOpen(message) if const { has(K::OPERATIONS, Operation::LoginOpen) } => (161, message),
+                Self::ScriptOutput(message) if const { has(K::OPERATIONS, Operation::ScriptOutput) } => (206, message),
+                Self::SerialPass(message) if const { has(K::OPERATIONS, Operation::SerialPass) } => (253, message),
+                Self::SettingsList(message) if const { has(K::OPERATIONS, Operation::SettingsList) } => (260, message),
+                Self::SettingsGet(message) if const { has(K::OPERATIONS, Operation::SettingsGet) } => (261, message),
+                Self::SettingsSet(message) if const { has(K::OPERATIONS, Operation::SettingsSet) } => (262, message),
+                Self::AlarmList(message) if const { has(K::OPERATIONS, Operation::AlarmList) } => (263, message),
+                Self::AlarmSave(message) if const { has(K::OPERATIONS, Operation::AlarmSave) } => (264, message),
+                Self::AlarmDelete(message) if const { has(K::OPERATIONS, Operation::AlarmDelete) } => (265, message),
+                Self::AlarmAnswer(message) if const { has(K::OPERATIONS, Operation::AlarmAnswer) } => (266, message),
+                Self::DeviceOff if const { has(K::OPERATIONS, Operation::DeviceOff) } => (267, &Nothing),
+                Self::FavoritesList(message) if const { has(K::OPERATIONS, Operation::FavoritesList) } => {
+                    (340, message)
+                }
+                Self::FavoritesAdd(message) if const { has(K::OPERATIONS, Operation::FavoritesAdd) } => (341, message),
+                Self::FavoritesMove(message) if const { has(K::OPERATIONS, Operation::FavoritesMove) } => {
+                    (342, message)
+                }
+                Self::FavoritesRemove(message) if const { has(K::OPERATIONS, Operation::FavoritesRemove) } => {
+                    (343, message)
+                }
+                Self::MenuList(message) if const { has(K::OPERATIONS, Operation::MenuList) } => (344, message),
+                Self::MenuAdd(message) if const { has(K::OPERATIONS, Operation::MenuAdd) } => (345, message),
+                Self::MenuMove(message) if const { has(K::OPERATIONS, Operation::MenuMove) } => (346, message),
+                Self::MenuRemove(message) if const { has(K::OPERATIONS, Operation::MenuRemove) } => (347, message),
+                Self::MenuReset(message) if const { has(K::OPERATIONS, Operation::MenuReset) } => (348, message),
+                Self::ArrowsList(message) if const { has(K::OPERATIONS, Operation::ArrowsList) } => (349, message),
+                Self::ArrowsSet(message) if const { has(K::OPERATIONS, Operation::ArrowsSet) } => (350, message),
+                Self::ArrowsReset(message) if const { has(K::OPERATIONS, Operation::ArrowsReset) } => (351, message),
+                Self::HomeOpen(message) if const { has(K::OPERATIONS, Operation::HomeOpen) } => (352, message),
+                Self::AppList(message) if const { has(K::OPERATIONS, Operation::AppList) } => (353, message),
+                Self::AppFind(message) if const { has(K::OPERATIONS, Operation::AppFind) } => (354, message),
+                Self::AppStatus(message) if const { has(K::OPERATIONS, Operation::AppStatus) } => (356, message),
+                Self::AppExit(message) if const { has(K::OPERATIONS, Operation::AppExit) } => (357, message),
+                Self::AppSignal(message) if const { has(K::OPERATIONS, Operation::AppSignal) } => (358, message),
+                Self::LockRead(message) if const { has(K::OPERATIONS, Operation::LockRead) } => (359, message),
+                Self::LockNow(message) if const { has(K::OPERATIONS, Operation::LockNow) } => (360, message),
+                Self::LockOpen(message) if const { has(K::OPERATIONS, Operation::LockOpen) } => (361, message),
+                Self::DolphinRead(message) if const { has(K::OPERATIONS, Operation::DolphinRead) } => (362, message),
+                Self::DolphinSet(message) if const { has(K::OPERATIONS, Operation::DolphinSet) } => (363, message),
+                Self::DolphinGoUp(message) if const { has(K::OPERATIONS, Operation::DolphinGoUp) } => (364, message),
+                Self::NoticeList(message) if const { has(K::OPERATIONS, Operation::NoticeList) } => (365, message),
+                Self::CrashList(message) if const { has(K::OPERATIONS, Operation::CrashList) } => (366, message),
+                Self::CrashRead(message) if const { has(K::OPERATIONS, Operation::CrashRead) } => (367, message),
+                Self::CrashDelete(message) if const { has(K::OPERATIONS, Operation::CrashDelete) } => (368, message),
+                Self::NfcLog(message) if const { has(K::OPERATIONS, Operation::NfcLog) } => (423, message),
+                Self::Unknown => return,
+                _ => {
+                    debug_assert!(false, "whoever gave it does not say that it knows its operation");
+                    return;
+                }
             };
             to.message(number, message);
         }
@@ -12827,145 +11625,184 @@ pub mod oxi {
         PageWrite(PageResult<'a>),
     }
 
-    impl Write for JobFound<'_> {
-        fn write(&self, to: &mut Writer<'_>) {
+    impl<'a> JobFound<'a> {
+        /// With what writes it, if `K` knows its operation. Nothing is written of another one.
+        pub const fn by<K: Knows>(self) -> Written<Self> {
+            Written::new(self, Self::write_for::<K>)
+        }
+
+        fn write_for<K: Knows>(&self, to: &mut Writer<'_>) {
             let (number, message): (u32, &dyn Write) = match self {
+                Self::TagRead(message) if const { has(K::OPERATIONS, Operation::TagRead) } => (13, message),
+                Self::SignalSend(message) if const { has(K::OPERATIONS, Operation::SignalSend) } => (14, message),
+                Self::CardFormat(message) if const { has(K::OPERATIONS, Operation::CardFormat) } => (15, message),
+                Self::FileFind(message) if const { has(K::OPERATIONS, Operation::FileFind) } => (20, message),
+                Self::FileTree(message) if const { has(K::OPERATIONS, Operation::FileTree) } => (21, message),
+                Self::FileCopy(message) if const { has(K::OPERATIONS, Operation::FileCopy) } => (22, message),
+                Self::FileMove(message) if const { has(K::OPERATIONS, Operation::FileMove) } => (23, message),
+                Self::FileUnpack(message) if const { has(K::OPERATIONS, Operation::FileUnpack) } => (24, message),
+                Self::FileDelete(message) if const { has(K::OPERATIONS, Operation::FileDelete) } => (25, message),
+                Self::TrashList(message) if const { has(K::OPERATIONS, Operation::TrashList) } => (26, message),
+                Self::TrashRestore(message) if const { has(K::OPERATIONS, Operation::TrashRestore) } => (27, message),
+                Self::TrashEmpty(message) if const { has(K::OPERATIONS, Operation::TrashEmpty) } => (28, message),
+                Self::FilePack(message) if const { has(K::OPERATIONS, Operation::FilePack) } => (29, message),
+                Self::DiskLend(message) if const { has(K::OPERATIONS, Operation::DiskLend) } => (30, message),
+                Self::DiskMake(message) if const { has(K::OPERATIONS, Operation::DiskMake) } => (31, message),
+                Self::LookThemes(message) if const { has(K::OPERATIONS, Operation::LookThemes) } => (40, message),
+                Self::LookCheck(message) if const { has(K::OPERATIONS, Operation::LookCheck) } => (41, message),
+                Self::LookUse(message) if const { has(K::OPERATIONS, Operation::LookUse) } => (42, message),
+                Self::AppGet(message) if const { has(K::OPERATIONS, Operation::AppGet) } => (60, message),
+                Self::AppInstall(message) if const { has(K::OPERATIONS, Operation::AppInstall) } => (61, message),
+                Self::AppDelete(message) if const { has(K::OPERATIONS, Operation::AppDelete) } => (62, message),
+                Self::ConnectionForget if const { has(K::OPERATIONS, Operation::ConnectionForget) } => (82, &Nothing),
+                Self::UpdateList(message) if const { has(K::OPERATIONS, Operation::UpdateList) } => (120, message),
+                Self::UpdateCheck(message) if const { has(K::OPERATIONS, Operation::UpdateCheck) } => (121, message),
+                Self::UpdateInstall(message) if const { has(K::OPERATIONS, Operation::UpdateInstall) } => {
+                    (122, message)
+                }
+                Self::UpdateRepair(message) if const { has(K::OPERATIONS, Operation::UpdateRepair) } => (123, message),
+                Self::UpdateLast(message) if const { has(K::OPERATIONS, Operation::UpdateLast) } => (124, message),
+                Self::SettingsSave(message) if const { has(K::OPERATIONS, Operation::SettingsSave) } => (125, message),
+                Self::SettingsRestore(message) if const { has(K::OPERATIONS, Operation::SettingsRestore) } => {
+                    (126, message)
+                }
+                Self::DeviceRecovery if const { has(K::OPERATIONS, Operation::DeviceRecovery) } => (127, &Nothing),
+                Self::PartsList(message) if const { has(K::OPERATIONS, Operation::PartsList) } => (130, message),
+                Self::PartsRepair(message) if const { has(K::OPERATIONS, Operation::PartsRepair) } => (131, message),
+                Self::BadusbCheck(message) if const { has(K::OPERATIONS, Operation::BadusbCheck) } => (180, message),
+                Self::BadusbType(message) if const { has(K::OPERATIONS, Operation::BadusbType) } => (181, message),
+                Self::BadusbLayouts(message) if const { has(K::OPERATIONS, Operation::BadusbLayouts) } => {
+                    (182, message)
+                }
+                Self::BadusbAssign(message) if const { has(K::OPERATIONS, Operation::BadusbAssign) } => (183, message),
+                Self::BadusbShuffle(message) if const { has(K::OPERATIONS, Operation::BadusbShuffle) } => {
+                    (184, message)
+                }
+                Self::ScriptRun(message) if const { has(K::OPERATIONS, Operation::ScriptRun) } => (200, message),
+                Self::ScriptTry(message) if const { has(K::OPERATIONS, Operation::ScriptTry) } => (201, message),
+                Self::ScriptGoOn(message) if const { has(K::OPERATIONS, Operation::ScriptGoOn) } => (202, message),
+                Self::ScriptEnd(message) if const { has(K::OPERATIONS, Operation::ScriptEnd) } => (203, message),
+                Self::ScriptList(message) if const { has(K::OPERATIONS, Operation::ScriptList) } => (204, message),
+                Self::ScriptCheck(message) if const { has(K::OPERATIONS, Operation::ScriptCheck) } => (205, message),
+                Self::ComputerConnect(message) if const { has(K::OPERATIONS, Operation::ComputerConnect) } => {
+                    (220, message)
+                }
+                Self::ComputerPress(message) if const { has(K::OPERATIONS, Operation::ComputerPress) } => {
+                    (221, message)
+                }
+                Self::ComputerType(message) if const { has(K::OPERATIONS, Operation::ComputerType) } => (222, message),
+                Self::ComputerPoint if const { has(K::OPERATIONS, Operation::ComputerPoint) } => (223, &Nothing),
+                Self::ComputerClick(message) if const { has(K::OPERATIONS, Operation::ComputerClick) } => {
+                    (224, message)
+                }
+                Self::ComputerKeepAwake(message) if const { has(K::OPERATIONS, Operation::ComputerKeepAwake) } => {
+                    (225, message)
+                }
+                Self::MeetingPress if const { has(K::OPERATIONS, Operation::MeetingPress) } => (226, &Nothing),
+                Self::ComputerRead(message) if const { has(K::OPERATIONS, Operation::ComputerRead) } => (227, message),
+                Self::ComputerLeave if const { has(K::OPERATIONS, Operation::ComputerLeave) } => (228, &Nothing),
+                Self::PinsLook(message) if const { has(K::OPERATIONS, Operation::PinsLook) } => (240, message),
+                Self::PinsSet(message) if const { has(K::OPERATIONS, Operation::PinsSet) } => (241, message),
+                Self::PinsPower(message) if const { has(K::OPERATIONS, Operation::PinsPower) } => (242, message),
+                Self::PinsWatch(message) if const { has(K::OPERATIONS, Operation::PinsWatch) } => (243, message),
+                Self::SerialOpen(message) if const { has(K::OPERATIONS, Operation::SerialOpen) } => (244, message),
+                Self::ChipsFind(message) if const { has(K::OPERATIONS, Operation::ChipsFind) } => (245, message),
+                Self::ChipsRead(message) if const { has(K::OPERATIONS, Operation::ChipsRead) } => (246, message),
+                Self::ChipsWrite(message) if const { has(K::OPERATIONS, Operation::ChipsWrite) } => (247, message),
+                Self::SfpRead(message) if const { has(K::OPERATIONS, Operation::SfpRead) } => (248, message),
+                Self::DoorRead(message) if const { has(K::OPERATIONS, Operation::DoorRead) } => (249, message),
+                Self::ModulesLook(message) if const { has(K::OPERATIONS, Operation::ModulesLook) } => (250, message),
+                Self::SerialWrite(message) if const { has(K::OPERATIONS, Operation::SerialWrite) } => (251, message),
+                Self::SerialRead(message) if const { has(K::OPERATIONS, Operation::SerialRead) } => (252, message),
+                Self::BatteryRead(message) if const { has(K::OPERATIONS, Operation::BatteryRead) } => (268, message),
+                Self::CardRead(message) if const { has(K::OPERATIONS, Operation::CardRead) } => (269, message),
+                Self::CardRelease(message) if const { has(K::OPERATIONS, Operation::CardRelease) } => (270, message),
+                Self::CardUse(message) if const { has(K::OPERATIONS, Operation::CardUse) } => (271, message),
+                Self::CardMeasure(message) if const { has(K::OPERATIONS, Operation::CardMeasure) } => (272, message),
+                Self::DeviceReset if const { has(K::OPERATIONS, Operation::DeviceReset) } => (273, &Nothing),
+                Self::DeviceWipe if const { has(K::OPERATIONS, Operation::DeviceWipe) } => (274, &Nothing),
+                Self::TagFacts(message) if const { has(K::OPERATIONS, Operation::TagFacts) } => (280, message),
+                Self::TagSave(message) if const { has(K::OPERATIONS, Operation::TagSave) } => (281, message),
+                Self::TagEdit(message) if const { has(K::OPERATIONS, Operation::TagEdit) } => (282, message),
+                Self::TagContents(message) if const { has(K::OPERATIONS, Operation::TagContents) } => (283, message),
+                Self::TagUse(message) if const { has(K::OPERATIONS, Operation::TagUse) } => (284, message),
+                Self::TagCopy(message) if const { has(K::OPERATIONS, Operation::TagCopy) } => (285, message),
+                Self::IbuttonKinds(message) if const { has(K::OPERATIONS, Operation::IbuttonKinds) } => (286, message),
+                Self::IbuttonSearch(message) if const { has(K::OPERATIONS, Operation::IbuttonSearch) } => {
+                    (287, message)
+                }
+                Self::RfidKinds(message) if const { has(K::OPERATIONS, Operation::RfidKinds) } => (288, message),
+                Self::RfidUnlock(message) if const { has(K::OPERATIONS, Operation::RfidUnlock) } => (289, message),
+                Self::RfidRecord(message) if const { has(K::OPERATIONS, Operation::RfidRecord) } => (290, message),
+                Self::RfidSend(message) if const { has(K::OPERATIONS, Operation::RfidSend) } => (291, message),
+                Self::RfidAnalyze(message) if const { has(K::OPERATIONS, Operation::RfidAnalyze) } => (292, message),
+                Self::SubghzListen(message) if const { has(K::OPERATIONS, Operation::SubghzListen) } => (300, message),
+                Self::SubghzFacts(message) if const { has(K::OPERATIONS, Operation::SubghzFacts) } => (301, message),
+                Self::SubghzSave if const { has(K::OPERATIONS, Operation::SubghzSave) } => (302, &Nothing),
+                Self::SubghzEdit(message) if const { has(K::OPERATIONS, Operation::SubghzEdit) } => (303, message),
+                Self::SubghzRecord(message) if const { has(K::OPERATIONS, Operation::SubghzRecord) } => (304, message),
+                Self::SubghzDecode(message) if const { has(K::OPERATIONS, Operation::SubghzDecode) } => (305, message),
+                Self::SubghzFrequencies(message) if const { has(K::OPERATIONS, Operation::SubghzFrequencies) } => {
+                    (306, message)
+                }
+                Self::SubghzFind(message) if const { has(K::OPERATIONS, Operation::SubghzFind) } => (310, message),
+                Self::SubghzRepeat(message) if const { has(K::OPERATIONS, Operation::SubghzRepeat) } => (311, message),
+                Self::SubghzStatus(message) if const { has(K::OPERATIONS, Operation::SubghzStatus) } => (312, message),
+                Self::SubghzKinds(message) if const { has(K::OPERATIONS, Operation::SubghzKinds) } => (313, message),
+                Self::SubghzCreate(message) if const { has(K::OPERATIONS, Operation::SubghzCreate) } => (314, message),
+                Self::SubghzSteps(message) if const { has(K::OPERATIONS, Operation::SubghzSteps) } => (315, message),
+                Self::SubghzRegion(message) if const { has(K::OPERATIONS, Operation::SubghzRegion) } => (316, message),
+                Self::SubghzEncrypt(message) if const { has(K::OPERATIONS, Operation::SubghzEncrypt) } => {
+                    (317, message)
+                }
+                Self::SubghzKeep(message) if const { has(K::OPERATIONS, Operation::SubghzKeep) } => (318, message),
+                Self::SubghzSend(message) if const { has(K::OPERATIONS, Operation::SubghzSend) } => (319, message),
+                Self::RegistersRead(message) if const { has(K::OPERATIONS, Operation::RegistersRead) } => {
+                    (320, message)
+                }
+                Self::MemoryRead(message) if const { has(K::OPERATIONS, Operation::MemoryRead) } => (321, message),
+                Self::TasksRead(message) if const { has(K::OPERATIONS, Operation::TasksRead) } => (322, message),
+                Self::LogRead(message) if const { has(K::OPERATIONS, Operation::LogRead) } => (323, message),
+                Self::LightSet if const { has(K::OPERATIONS, Operation::LightSet) } => (324, &Nothing),
+                Self::VibrationSet if const { has(K::OPERATIONS, Operation::VibrationSet) } => (325, &Nothing),
+                Self::SoundPlay(message) if const { has(K::OPERATIONS, Operation::SoundPlay) } => (326, message),
+                Self::KeysFollow(message) if const { has(K::OPERATIONS, Operation::KeysFollow) } => (327, message),
+                Self::DisplayTest(message) if const { has(K::OPERATIONS, Operation::DisplayTest) } => (328, message),
+                Self::RadioListen(message) if const { has(K::OPERATIONS, Operation::RadioListen) } => (329, message),
+                Self::RadioSend(message) if const { has(K::OPERATIONS, Operation::RadioSend) } => (330, message),
+                Self::InfraredTest(message) if const { has(K::OPERATIONS, Operation::InfraredTest) } => (331, message),
+                Self::FieldSet(message) if const { has(K::OPERATIONS, Operation::FieldSet) } => (332, message),
+                Self::UsbLook(message) if const { has(K::OPERATIONS, Operation::UsbLook) } => (333, message),
+                Self::UsbSet(message) if const { has(K::OPERATIONS, Operation::UsbSet) } => (334, message),
+                Self::CardFollow(message) if const { has(K::OPERATIONS, Operation::CardFollow) } => (335, message),
+                Self::AppStart(message) if const { has(K::OPERATIONS, Operation::AppStart) } => (355, message),
+                Self::InfraredFacts(message) if const { has(K::OPERATIONS, Operation::InfraredFacts) } => {
+                    (380, message)
+                }
+                Self::InfraredSend(message) if const { has(K::OPERATIONS, Operation::InfraredSend) } => (381, message),
+                Self::InfraredTry(message) if const { has(K::OPERATIONS, Operation::InfraredTry) } => (382, message),
+                Self::InfraredListen(message) if const { has(K::OPERATIONS, Operation::InfraredListen) } => {
+                    (383, message)
+                }
+                Self::InfraredSave(message) if const { has(K::OPERATIONS, Operation::InfraredSave) } => (384, message),
+                Self::InfraredEdit(message) if const { has(K::OPERATIONS, Operation::InfraredEdit) } => (385, message),
+                Self::InfraredLibraries(message) if const { has(K::OPERATIONS, Operation::InfraredLibraries) } => {
+                    (386, message)
+                }
+                Self::NfcUndo(message) if const { has(K::OPERATIONS, Operation::NfcUndo) } => (420, message),
+                Self::NfcKinds(message) if const { has(K::OPERATIONS, Operation::NfcKinds) } => (421, message),
+                Self::NfcEdit(message) if const { has(K::OPERATIONS, Operation::NfcEdit) } => (422, message),
+                Self::NfcOpen(message) if const { has(K::OPERATIONS, Operation::NfcOpen) } => (424, message),
+                Self::NfcListen(message) if const { has(K::OPERATIONS, Operation::NfcListen) } => (425, message),
+                Self::NfcScan(message) if const { has(K::OPERATIONS, Operation::NfcScan) } => (426, message),
+                Self::NfcSend(message) if const { has(K::OPERATIONS, Operation::NfcSend) } => (427, message),
+                Self::PageRead(message) if const { has(K::OPERATIONS, Operation::PageRead) } => (428, message),
+                Self::PageWrite(message) if const { has(K::OPERATIONS, Operation::PageWrite) } => (429, message),
                 Self::Unknown => return,
-                Self::TagRead(message) => (13, message),
-                Self::SignalSend(message) => (14, message),
-                Self::CardFormat(message) => (15, message),
-                Self::FileFind(message) => (20, message),
-                Self::FileTree(message) => (21, message),
-                Self::FileCopy(message) => (22, message),
-                Self::FileMove(message) => (23, message),
-                Self::FileUnpack(message) => (24, message),
-                Self::FileDelete(message) => (25, message),
-                Self::TrashList(message) => (26, message),
-                Self::TrashRestore(message) => (27, message),
-                Self::TrashEmpty(message) => (28, message),
-                Self::FilePack(message) => (29, message),
-                Self::DiskLend(message) => (30, message),
-                Self::DiskMake(message) => (31, message),
-                Self::LookThemes(message) => (40, message),
-                Self::LookCheck(message) => (41, message),
-                Self::LookUse(message) => (42, message),
-                Self::AppGet(message) => (60, message),
-                Self::AppInstall(message) => (61, message),
-                Self::AppDelete(message) => (62, message),
-                Self::ConnectionForget => (82, &Nothing),
-                Self::UpdateList(message) => (120, message),
-                Self::UpdateCheck(message) => (121, message),
-                Self::UpdateInstall(message) => (122, message),
-                Self::UpdateRepair(message) => (123, message),
-                Self::UpdateLast(message) => (124, message),
-                Self::SettingsSave(message) => (125, message),
-                Self::SettingsRestore(message) => (126, message),
-                Self::DeviceRecovery => (127, &Nothing),
-                Self::PartsList(message) => (130, message),
-                Self::PartsRepair(message) => (131, message),
-                Self::BadusbCheck(message) => (180, message),
-                Self::BadusbType(message) => (181, message),
-                Self::BadusbLayouts(message) => (182, message),
-                Self::BadusbAssign(message) => (183, message),
-                Self::BadusbShuffle(message) => (184, message),
-                Self::ScriptRun(message) => (200, message),
-                Self::ScriptTry(message) => (201, message),
-                Self::ScriptGoOn(message) => (202, message),
-                Self::ScriptEnd(message) => (203, message),
-                Self::ScriptList(message) => (204, message),
-                Self::ScriptCheck(message) => (205, message),
-                Self::ComputerConnect(message) => (220, message),
-                Self::ComputerPress(message) => (221, message),
-                Self::ComputerType(message) => (222, message),
-                Self::ComputerPoint => (223, &Nothing),
-                Self::ComputerClick(message) => (224, message),
-                Self::ComputerKeepAwake(message) => (225, message),
-                Self::MeetingPress => (226, &Nothing),
-                Self::ComputerRead(message) => (227, message),
-                Self::ComputerLeave => (228, &Nothing),
-                Self::PinsLook(message) => (240, message),
-                Self::PinsSet(message) => (241, message),
-                Self::PinsPower(message) => (242, message),
-                Self::PinsWatch(message) => (243, message),
-                Self::SerialOpen(message) => (244, message),
-                Self::ChipsFind(message) => (245, message),
-                Self::ChipsRead(message) => (246, message),
-                Self::ChipsWrite(message) => (247, message),
-                Self::SfpRead(message) => (248, message),
-                Self::DoorRead(message) => (249, message),
-                Self::ModulesLook(message) => (250, message),
-                Self::SerialWrite(message) => (251, message),
-                Self::SerialRead(message) => (252, message),
-                Self::BatteryRead(message) => (268, message),
-                Self::CardRead(message) => (269, message),
-                Self::CardRelease(message) => (270, message),
-                Self::CardUse(message) => (271, message),
-                Self::CardMeasure(message) => (272, message),
-                Self::DeviceReset => (273, &Nothing),
-                Self::DeviceWipe => (274, &Nothing),
-                Self::TagFacts(message) => (280, message),
-                Self::TagSave(message) => (281, message),
-                Self::TagEdit(message) => (282, message),
-                Self::TagContents(message) => (283, message),
-                Self::TagUse(message) => (284, message),
-                Self::TagCopy(message) => (285, message),
-                Self::IbuttonKinds(message) => (286, message),
-                Self::IbuttonSearch(message) => (287, message),
-                Self::RfidKinds(message) => (288, message),
-                Self::RfidUnlock(message) => (289, message),
-                Self::RfidRecord(message) => (290, message),
-                Self::RfidSend(message) => (291, message),
-                Self::RfidAnalyze(message) => (292, message),
-                Self::SubghzListen(message) => (300, message),
-                Self::SubghzFacts(message) => (301, message),
-                Self::SubghzSave => (302, &Nothing),
-                Self::SubghzEdit(message) => (303, message),
-                Self::SubghzRecord(message) => (304, message),
-                Self::SubghzDecode(message) => (305, message),
-                Self::SubghzFrequencies(message) => (306, message),
-                Self::SubghzFind(message) => (310, message),
-                Self::SubghzRepeat(message) => (311, message),
-                Self::SubghzStatus(message) => (312, message),
-                Self::SubghzKinds(message) => (313, message),
-                Self::SubghzCreate(message) => (314, message),
-                Self::SubghzSteps(message) => (315, message),
-                Self::SubghzRegion(message) => (316, message),
-                Self::SubghzEncrypt(message) => (317, message),
-                Self::SubghzKeep(message) => (318, message),
-                Self::SubghzSend(message) => (319, message),
-                Self::RegistersRead(message) => (320, message),
-                Self::MemoryRead(message) => (321, message),
-                Self::TasksRead(message) => (322, message),
-                Self::LogRead(message) => (323, message),
-                Self::LightSet => (324, &Nothing),
-                Self::VibrationSet => (325, &Nothing),
-                Self::SoundPlay(message) => (326, message),
-                Self::KeysFollow(message) => (327, message),
-                Self::DisplayTest(message) => (328, message),
-                Self::RadioListen(message) => (329, message),
-                Self::RadioSend(message) => (330, message),
-                Self::InfraredTest(message) => (331, message),
-                Self::FieldSet(message) => (332, message),
-                Self::UsbLook(message) => (333, message),
-                Self::UsbSet(message) => (334, message),
-                Self::CardFollow(message) => (335, message),
-                Self::AppStart(message) => (355, message),
-                Self::InfraredFacts(message) => (380, message),
-                Self::InfraredSend(message) => (381, message),
-                Self::InfraredTry(message) => (382, message),
-                Self::InfraredListen(message) => (383, message),
-                Self::InfraredSave(message) => (384, message),
-                Self::InfraredEdit(message) => (385, message),
-                Self::InfraredLibraries(message) => (386, message),
-                Self::NfcUndo(message) => (420, message),
-                Self::NfcKinds(message) => (421, message),
-                Self::NfcEdit(message) => (422, message),
-                Self::NfcOpen(message) => (424, message),
-                Self::NfcListen(message) => (425, message),
-                Self::NfcScan(message) => (426, message),
-                Self::NfcSend(message) => (427, message),
-                Self::PageRead(message) => (428, message),
-                Self::PageWrite(message) => (429, message),
+                _ => {
+                    debug_assert!(false, "whoever gave it does not say that it knows its operation");
+                    return;
+                }
             };
             to.message(number, message);
         }
@@ -13386,7 +12223,471 @@ pub mod oxi {
         PageWrite,
     }
 
+    /// Whoever reads some of the requests and writes their answers. The code for the others is not there.
+    pub trait Knows {
+        const OPERATIONS: &'static [Operation];
+    }
+
+    /// All of them, for a computer that plays all the parts.
+    pub struct Everyone;
+
+    impl Knows for Everyone {
+        const OPERATIONS: &'static [Operation] = &[
+            Operation::Hello,
+            Operation::Pair,
+            Operation::Status,
+            Operation::JobGet,
+            Operation::JobStop,
+            Operation::EventsFollow,
+            Operation::EventsLeave,
+            Operation::HistoryRead,
+            Operation::ScreenLook,
+            Operation::ScreenImage,
+            Operation::ScreenChoose,
+            Operation::ScreenPress,
+            Operation::TagRead,
+            Operation::SignalSend,
+            Operation::CardFormat,
+            Operation::ScreenType,
+            Operation::FileFind,
+            Operation::FileTree,
+            Operation::FileCopy,
+            Operation::FileMove,
+            Operation::FileUnpack,
+            Operation::FileDelete,
+            Operation::TrashList,
+            Operation::TrashRestore,
+            Operation::TrashEmpty,
+            Operation::FilePack,
+            Operation::DiskLend,
+            Operation::DiskMake,
+            Operation::LookThemes,
+            Operation::LookCheck,
+            Operation::LookUse,
+            Operation::AppGet,
+            Operation::AppInstall,
+            Operation::AppDelete,
+            Operation::ConnectionList,
+            Operation::ConnectionLeave,
+            Operation::ConnectionForget,
+            Operation::UpdateList,
+            Operation::UpdateCheck,
+            Operation::UpdateInstall,
+            Operation::UpdateRepair,
+            Operation::UpdateLast,
+            Operation::SettingsSave,
+            Operation::SettingsRestore,
+            Operation::DeviceRecovery,
+            Operation::PartsList,
+            Operation::PartsRepair,
+            Operation::FindRead,
+            Operation::FindStart,
+            Operation::FindStop,
+            Operation::FindSave,
+            Operation::LoginRead,
+            Operation::LoginOpen,
+            Operation::BadusbCheck,
+            Operation::BadusbType,
+            Operation::BadusbLayouts,
+            Operation::BadusbAssign,
+            Operation::BadusbShuffle,
+            Operation::ScriptRun,
+            Operation::ScriptTry,
+            Operation::ScriptGoOn,
+            Operation::ScriptEnd,
+            Operation::ScriptList,
+            Operation::ScriptCheck,
+            Operation::ScriptOutput,
+            Operation::ComputerConnect,
+            Operation::ComputerPress,
+            Operation::ComputerType,
+            Operation::ComputerPoint,
+            Operation::ComputerClick,
+            Operation::ComputerKeepAwake,
+            Operation::MeetingPress,
+            Operation::ComputerRead,
+            Operation::ComputerLeave,
+            Operation::PinsLook,
+            Operation::PinsSet,
+            Operation::PinsPower,
+            Operation::PinsWatch,
+            Operation::SerialOpen,
+            Operation::ChipsFind,
+            Operation::ChipsRead,
+            Operation::ChipsWrite,
+            Operation::SfpRead,
+            Operation::DoorRead,
+            Operation::ModulesLook,
+            Operation::SerialWrite,
+            Operation::SerialRead,
+            Operation::SerialPass,
+            Operation::SettingsList,
+            Operation::SettingsGet,
+            Operation::SettingsSet,
+            Operation::AlarmList,
+            Operation::AlarmSave,
+            Operation::AlarmDelete,
+            Operation::AlarmAnswer,
+            Operation::DeviceOff,
+            Operation::BatteryRead,
+            Operation::CardRead,
+            Operation::CardRelease,
+            Operation::CardUse,
+            Operation::CardMeasure,
+            Operation::DeviceReset,
+            Operation::DeviceWipe,
+            Operation::TagFacts,
+            Operation::TagSave,
+            Operation::TagEdit,
+            Operation::TagContents,
+            Operation::TagUse,
+            Operation::TagCopy,
+            Operation::IbuttonKinds,
+            Operation::IbuttonSearch,
+            Operation::RfidKinds,
+            Operation::RfidUnlock,
+            Operation::RfidRecord,
+            Operation::RfidSend,
+            Operation::RfidAnalyze,
+            Operation::SubghzListen,
+            Operation::SubghzFacts,
+            Operation::SubghzSave,
+            Operation::SubghzEdit,
+            Operation::SubghzRecord,
+            Operation::SubghzDecode,
+            Operation::SubghzFrequencies,
+            Operation::SubghzFind,
+            Operation::SubghzRepeat,
+            Operation::SubghzStatus,
+            Operation::SubghzKinds,
+            Operation::SubghzCreate,
+            Operation::SubghzSteps,
+            Operation::SubghzRegion,
+            Operation::SubghzEncrypt,
+            Operation::SubghzKeep,
+            Operation::SubghzSend,
+            Operation::RegistersRead,
+            Operation::MemoryRead,
+            Operation::TasksRead,
+            Operation::LogRead,
+            Operation::LightSet,
+            Operation::VibrationSet,
+            Operation::SoundPlay,
+            Operation::KeysFollow,
+            Operation::DisplayTest,
+            Operation::RadioListen,
+            Operation::RadioSend,
+            Operation::InfraredTest,
+            Operation::FieldSet,
+            Operation::UsbLook,
+            Operation::UsbSet,
+            Operation::CardFollow,
+            Operation::FavoritesList,
+            Operation::FavoritesAdd,
+            Operation::FavoritesMove,
+            Operation::FavoritesRemove,
+            Operation::MenuList,
+            Operation::MenuAdd,
+            Operation::MenuMove,
+            Operation::MenuRemove,
+            Operation::MenuReset,
+            Operation::ArrowsList,
+            Operation::ArrowsSet,
+            Operation::ArrowsReset,
+            Operation::HomeOpen,
+            Operation::AppList,
+            Operation::AppFind,
+            Operation::AppStart,
+            Operation::AppStatus,
+            Operation::AppExit,
+            Operation::AppSignal,
+            Operation::LockRead,
+            Operation::LockNow,
+            Operation::LockOpen,
+            Operation::DolphinRead,
+            Operation::DolphinSet,
+            Operation::DolphinGoUp,
+            Operation::NoticeList,
+            Operation::CrashList,
+            Operation::CrashRead,
+            Operation::CrashDelete,
+            Operation::InfraredFacts,
+            Operation::InfraredSend,
+            Operation::InfraredTry,
+            Operation::InfraredListen,
+            Operation::InfraredSave,
+            Operation::InfraredEdit,
+            Operation::InfraredLibraries,
+            Operation::NfcUndo,
+            Operation::NfcKinds,
+            Operation::NfcEdit,
+            Operation::NfcLog,
+            Operation::NfcOpen,
+            Operation::NfcListen,
+            Operation::NfcScan,
+            Operation::NfcSend,
+            Operation::PageRead,
+            Operation::PageWrite,
+        ];
+    }
+
     impl Operation {
+        /// By the number of its request, which its answer has too.
+        pub const fn of(number: u32) -> Option<Self> {
+            Some(match number {
+                1 => Self::Hello,
+                2 => Self::Pair,
+                3 => Self::Status,
+                4 => Self::JobGet,
+                5 => Self::JobStop,
+                6 => Self::EventsFollow,
+                7 => Self::EventsLeave,
+                8 => Self::HistoryRead,
+                9 => Self::ScreenLook,
+                10 => Self::ScreenImage,
+                11 => Self::ScreenChoose,
+                12 => Self::ScreenPress,
+                13 => Self::TagRead,
+                14 => Self::SignalSend,
+                15 => Self::CardFormat,
+                16 => Self::ScreenType,
+                20 => Self::FileFind,
+                21 => Self::FileTree,
+                22 => Self::FileCopy,
+                23 => Self::FileMove,
+                24 => Self::FileUnpack,
+                25 => Self::FileDelete,
+                26 => Self::TrashList,
+                27 => Self::TrashRestore,
+                28 => Self::TrashEmpty,
+                29 => Self::FilePack,
+                30 => Self::DiskLend,
+                31 => Self::DiskMake,
+                40 => Self::LookThemes,
+                41 => Self::LookCheck,
+                42 => Self::LookUse,
+                60 => Self::AppGet,
+                61 => Self::AppInstall,
+                62 => Self::AppDelete,
+                80 => Self::ConnectionList,
+                81 => Self::ConnectionLeave,
+                82 => Self::ConnectionForget,
+                120 => Self::UpdateList,
+                121 => Self::UpdateCheck,
+                122 => Self::UpdateInstall,
+                123 => Self::UpdateRepair,
+                124 => Self::UpdateLast,
+                125 => Self::SettingsSave,
+                126 => Self::SettingsRestore,
+                127 => Self::DeviceRecovery,
+                130 => Self::PartsList,
+                131 => Self::PartsRepair,
+                140 => Self::FindRead,
+                141 => Self::FindStart,
+                142 => Self::FindStop,
+                143 => Self::FindSave,
+                160 => Self::LoginRead,
+                161 => Self::LoginOpen,
+                180 => Self::BadusbCheck,
+                181 => Self::BadusbType,
+                182 => Self::BadusbLayouts,
+                183 => Self::BadusbAssign,
+                184 => Self::BadusbShuffle,
+                200 => Self::ScriptRun,
+                201 => Self::ScriptTry,
+                202 => Self::ScriptGoOn,
+                203 => Self::ScriptEnd,
+                204 => Self::ScriptList,
+                205 => Self::ScriptCheck,
+                206 => Self::ScriptOutput,
+                220 => Self::ComputerConnect,
+                221 => Self::ComputerPress,
+                222 => Self::ComputerType,
+                223 => Self::ComputerPoint,
+                224 => Self::ComputerClick,
+                225 => Self::ComputerKeepAwake,
+                226 => Self::MeetingPress,
+                227 => Self::ComputerRead,
+                228 => Self::ComputerLeave,
+                240 => Self::PinsLook,
+                241 => Self::PinsSet,
+                242 => Self::PinsPower,
+                243 => Self::PinsWatch,
+                244 => Self::SerialOpen,
+                245 => Self::ChipsFind,
+                246 => Self::ChipsRead,
+                247 => Self::ChipsWrite,
+                248 => Self::SfpRead,
+                249 => Self::DoorRead,
+                250 => Self::ModulesLook,
+                251 => Self::SerialWrite,
+                252 => Self::SerialRead,
+                253 => Self::SerialPass,
+                260 => Self::SettingsList,
+                261 => Self::SettingsGet,
+                262 => Self::SettingsSet,
+                263 => Self::AlarmList,
+                264 => Self::AlarmSave,
+                265 => Self::AlarmDelete,
+                266 => Self::AlarmAnswer,
+                267 => Self::DeviceOff,
+                268 => Self::BatteryRead,
+                269 => Self::CardRead,
+                270 => Self::CardRelease,
+                271 => Self::CardUse,
+                272 => Self::CardMeasure,
+                273 => Self::DeviceReset,
+                274 => Self::DeviceWipe,
+                280 => Self::TagFacts,
+                281 => Self::TagSave,
+                282 => Self::TagEdit,
+                283 => Self::TagContents,
+                284 => Self::TagUse,
+                285 => Self::TagCopy,
+                286 => Self::IbuttonKinds,
+                287 => Self::IbuttonSearch,
+                288 => Self::RfidKinds,
+                289 => Self::RfidUnlock,
+                290 => Self::RfidRecord,
+                291 => Self::RfidSend,
+                292 => Self::RfidAnalyze,
+                300 => Self::SubghzListen,
+                301 => Self::SubghzFacts,
+                302 => Self::SubghzSave,
+                303 => Self::SubghzEdit,
+                304 => Self::SubghzRecord,
+                305 => Self::SubghzDecode,
+                306 => Self::SubghzFrequencies,
+                310 => Self::SubghzFind,
+                311 => Self::SubghzRepeat,
+                312 => Self::SubghzStatus,
+                313 => Self::SubghzKinds,
+                314 => Self::SubghzCreate,
+                315 => Self::SubghzSteps,
+                316 => Self::SubghzRegion,
+                317 => Self::SubghzEncrypt,
+                318 => Self::SubghzKeep,
+                319 => Self::SubghzSend,
+                320 => Self::RegistersRead,
+                321 => Self::MemoryRead,
+                322 => Self::TasksRead,
+                323 => Self::LogRead,
+                324 => Self::LightSet,
+                325 => Self::VibrationSet,
+                326 => Self::SoundPlay,
+                327 => Self::KeysFollow,
+                328 => Self::DisplayTest,
+                329 => Self::RadioListen,
+                330 => Self::RadioSend,
+                331 => Self::InfraredTest,
+                332 => Self::FieldSet,
+                333 => Self::UsbLook,
+                334 => Self::UsbSet,
+                335 => Self::CardFollow,
+                340 => Self::FavoritesList,
+                341 => Self::FavoritesAdd,
+                342 => Self::FavoritesMove,
+                343 => Self::FavoritesRemove,
+                344 => Self::MenuList,
+                345 => Self::MenuAdd,
+                346 => Self::MenuMove,
+                347 => Self::MenuRemove,
+                348 => Self::MenuReset,
+                349 => Self::ArrowsList,
+                350 => Self::ArrowsSet,
+                351 => Self::ArrowsReset,
+                352 => Self::HomeOpen,
+                353 => Self::AppList,
+                354 => Self::AppFind,
+                355 => Self::AppStart,
+                356 => Self::AppStatus,
+                357 => Self::AppExit,
+                358 => Self::AppSignal,
+                359 => Self::LockRead,
+                360 => Self::LockNow,
+                361 => Self::LockOpen,
+                362 => Self::DolphinRead,
+                363 => Self::DolphinSet,
+                364 => Self::DolphinGoUp,
+                365 => Self::NoticeList,
+                366 => Self::CrashList,
+                367 => Self::CrashRead,
+                368 => Self::CrashDelete,
+                380 => Self::InfraredFacts,
+                381 => Self::InfraredSend,
+                382 => Self::InfraredTry,
+                383 => Self::InfraredListen,
+                384 => Self::InfraredSave,
+                385 => Self::InfraredEdit,
+                386 => Self::InfraredLibraries,
+                420 => Self::NfcUndo,
+                421 => Self::NfcKinds,
+                422 => Self::NfcEdit,
+                423 => Self::NfcLog,
+                424 => Self::NfcOpen,
+                425 => Self::NfcListen,
+                426 => Self::NfcScan,
+                427 => Self::NfcSend,
+                428 => Self::PageRead,
+                429 => Self::PageWrite,
+                _ => return None,
+            })
+        }
+
+        /// Which field of the request says what it acts on. 0 when none does.
+        const fn target(self) -> u32 {
+            match self {
+                Self::SignalSend
+                | Self::FileTree
+                | Self::FileCopy
+                | Self::FileMove
+                | Self::FileUnpack
+                | Self::FileDelete
+                | Self::FilePack
+                | Self::DiskLend
+                | Self::DiskMake
+                | Self::LookCheck
+                | Self::LookUse
+                | Self::UpdateCheck
+                | Self::UpdateInstall
+                | Self::FindSave
+                | Self::BadusbCheck
+                | Self::BadusbAssign
+                | Self::ScriptRun
+                | Self::ScriptTry
+                | Self::ScriptGoOn
+                | Self::ScriptCheck
+                | Self::SettingsSet
+                | Self::TagFacts
+                | Self::TagSave
+                | Self::TagEdit
+                | Self::TagContents
+                | Self::RfidRecord
+                | Self::RfidSend
+                | Self::RfidAnalyze
+                | Self::SubghzFacts
+                | Self::SubghzSave
+                | Self::SubghzEdit
+                | Self::SubghzRecord
+                | Self::SubghzDecode
+                | Self::SubghzCreate
+                | Self::SubghzSteps
+                | Self::SubghzEncrypt
+                | Self::SubghzKeep
+                | Self::AppStart
+                | Self::InfraredFacts
+                | Self::InfraredTry
+                | Self::InfraredSave
+                | Self::InfraredEdit
+                | Self::NfcUndo
+                | Self::NfcEdit
+                | Self::NfcListen => 1,
+                Self::FavoritesAdd | Self::MenuAdd | Self::HomeOpen => 2,
+                Self::BadusbType => 5,
+                _ => 0,
+            }
+        }
+
         /// Such as "tag.read".
         pub const fn name(self) -> &'static str {
             match self {
@@ -13934,6 +13235,7 @@ pub mod oxi {
         pub const fn operation(&self) -> Option<Operation> {
             Some(match self {
                 Self::Unknown => return None,
+                Self::Unread(operation, _) => *operation,
                 Self::Hello(_) => Operation::Hello,
                 Self::Pair(_) => Operation::Pair,
                 Self::Status => Operation::Status,
@@ -14132,60 +13434,1072 @@ pub mod oxi {
             })
         }
 
-        /// What it acts on, for the record of what was done.
-        pub const fn target(&self) -> &'a str {
-            match self {
-                Self::SignalSend(request) => request.path,
-                Self::FileTree(request) => request.folder,
-                Self::FileCopy(request) => request.path,
-                Self::FileMove(request) => request.path,
-                Self::FileUnpack(request) => request.path,
-                Self::FileDelete(request) => request.path,
-                Self::FilePack(request) => request.path,
-                Self::DiskLend(request) => request.path,
-                Self::DiskMake(request) => request.path,
-                Self::LookCheck(request) => request.name,
-                Self::LookUse(request) => request.name,
-                Self::UpdateCheck(request) => request.path,
-                Self::UpdateInstall(request) => request.path,
-                Self::FindSave(request) => request.path,
-                Self::BadusbCheck(request) => request.path,
-                Self::BadusbType(request) => request.path,
-                Self::BadusbAssign(request) => request.path,
-                Self::ScriptRun(request) => request.path,
-                Self::ScriptTry(request) => request.line,
-                Self::ScriptGoOn(request) => request.path,
-                Self::ScriptCheck(request) => request.path,
-                Self::SettingsSet(request) => request.key,
-                Self::TagFacts(request) => request.path,
-                Self::TagSave(request) => request.path,
-                Self::TagEdit(request) => request.path,
-                Self::TagContents(request) => request.path,
-                Self::RfidRecord(request) => request.path,
-                Self::RfidSend(request) => request.path,
-                Self::RfidAnalyze(request) => request.path,
-                Self::SubghzFacts(request) => request.path,
-                Self::SubghzSave(request) => request.path,
-                Self::SubghzEdit(request) => request.path,
-                Self::SubghzRecord(request) => request.path,
-                Self::SubghzDecode(request) => request.path,
-                Self::SubghzCreate(request) => request.path,
-                Self::SubghzSteps(request) => request.path,
-                Self::SubghzEncrypt(request) => request.path,
-                Self::SubghzKeep(request) => request.path,
-                Self::FavoritesAdd(request) => request.to,
-                Self::MenuAdd(request) => request.to,
-                Self::HomeOpen(request) => request.to,
-                Self::AppStart(request) => request.name,
-                Self::InfraredFacts(request) => request.path,
-                Self::InfraredTry(request) => request.path,
-                Self::InfraredSave(request) => request.path,
-                Self::InfraredEdit(request) => request.path,
-                Self::NfcUndo(request) => request.path,
-                Self::NfcEdit(request) => request.path,
-                Self::NfcListen(request) => request.path,
-                _ => "",
+        /// What it acts on, for the record of what was done. It also says whether all of the message is sound.
+        pub fn target(&self) -> Result<&'a str, Broken> {
+            let (operation, bytes) = match self {
+                Self::Unread(operation, bytes) => (operation, bytes),
+                Self::SignalSend(request) => return Ok(request.path),
+                Self::FileTree(request) => return Ok(request.folder),
+                Self::FileCopy(request) => return Ok(request.path),
+                Self::FileMove(request) => return Ok(request.path),
+                Self::FileUnpack(request) => return Ok(request.path),
+                Self::FileDelete(request) => return Ok(request.path),
+                Self::FilePack(request) => return Ok(request.path),
+                Self::DiskLend(request) => return Ok(request.path),
+                Self::DiskMake(request) => return Ok(request.path),
+                Self::LookCheck(request) => return Ok(request.name),
+                Self::LookUse(request) => return Ok(request.name),
+                Self::UpdateCheck(request) => return Ok(request.path),
+                Self::UpdateInstall(request) => return Ok(request.path),
+                Self::FindSave(request) => return Ok(request.path),
+                Self::BadusbCheck(request) => return Ok(request.path),
+                Self::BadusbType(request) => return Ok(request.path),
+                Self::BadusbAssign(request) => return Ok(request.path),
+                Self::ScriptRun(request) => return Ok(request.path),
+                Self::ScriptTry(request) => return Ok(request.line),
+                Self::ScriptGoOn(request) => return Ok(request.path),
+                Self::ScriptCheck(request) => return Ok(request.path),
+                Self::SettingsSet(request) => return Ok(request.key),
+                Self::TagFacts(request) => return Ok(request.path),
+                Self::TagSave(request) => return Ok(request.path),
+                Self::TagEdit(request) => return Ok(request.path),
+                Self::TagContents(request) => return Ok(request.path),
+                Self::RfidRecord(request) => return Ok(request.path),
+                Self::RfidSend(request) => return Ok(request.path),
+                Self::RfidAnalyze(request) => return Ok(request.path),
+                Self::SubghzFacts(request) => return Ok(request.path),
+                Self::SubghzSave(request) => return Ok(request.path),
+                Self::SubghzEdit(request) => return Ok(request.path),
+                Self::SubghzRecord(request) => return Ok(request.path),
+                Self::SubghzDecode(request) => return Ok(request.path),
+                Self::SubghzCreate(request) => return Ok(request.path),
+                Self::SubghzSteps(request) => return Ok(request.path),
+                Self::SubghzEncrypt(request) => return Ok(request.path),
+                Self::SubghzKeep(request) => return Ok(request.path),
+                Self::FavoritesAdd(request) => return Ok(request.to),
+                Self::MenuAdd(request) => return Ok(request.to),
+                Self::HomeOpen(request) => return Ok(request.to),
+                Self::AppStart(request) => return Ok(request.name),
+                Self::InfraredFacts(request) => return Ok(request.path),
+                Self::InfraredTry(request) => return Ok(request.path),
+                Self::InfraredSave(request) => return Ok(request.path),
+                Self::InfraredEdit(request) => return Ok(request.path),
+                Self::NfcUndo(request) => return Ok(request.path),
+                Self::NfcEdit(request) => return Ok(request.path),
+                Self::NfcListen(request) => return Ok(request.path),
+                _ => return Ok(""),
+            };
+            let mut target = "";
+            for field in fields(bytes) {
+                let (number, value) = field?;
+                if number == operation.target() {
+                    target = value.text(usize::MAX)?;
+                }
             }
+            Ok(target)
+        }
+
+        /// Reads the fields of one that `K` knows. Another one stays as it is, and so does one that was read.
+        pub fn read_for<K: Knows>(self) -> Result<Self, Broken> {
+            let Self::Unread(operation, bytes) = self else { return Ok(self) };
+            let mut request = self;
+            if let Some(message) = request.begin::<K>(operation) {
+                read(bytes, message)?;
+            }
+            Ok(request)
+        }
+
+        /// An empty one of this operation, and its message when it has one.
+        fn begin<K: Knows>(&mut self, operation: Operation) -> Option<&mut dyn Read<'a>> {
+            match operation {
+                Operation::Hello if const { has(K::OPERATIONS, Operation::Hello) } => {
+                    *self = Self::Hello(Default::default());
+                    if let Self::Hello(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::Pair if const { has(K::OPERATIONS, Operation::Pair) } => {
+                    *self = Self::Pair(Default::default());
+                    if let Self::Pair(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::Status if const { has(K::OPERATIONS, Operation::Status) } => *self = Self::Status,
+                Operation::JobGet if const { has(K::OPERATIONS, Operation::JobGet) } => {
+                    *self = Self::JobGet(Default::default());
+                    if let Self::JobGet(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::JobStop if const { has(K::OPERATIONS, Operation::JobStop) } => {
+                    *self = Self::JobStop(Default::default());
+                    if let Self::JobStop(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::EventsFollow if const { has(K::OPERATIONS, Operation::EventsFollow) } => {
+                    *self = Self::EventsFollow(Default::default());
+                    if let Self::EventsFollow(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::EventsLeave if const { has(K::OPERATIONS, Operation::EventsLeave) } => {
+                    *self = Self::EventsLeave
+                }
+                Operation::HistoryRead if const { has(K::OPERATIONS, Operation::HistoryRead) } => {
+                    *self = Self::HistoryRead(Default::default());
+                    if let Self::HistoryRead(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::ScreenLook if const { has(K::OPERATIONS, Operation::ScreenLook) } => {
+                    *self = Self::ScreenLook(Default::default());
+                    if let Self::ScreenLook(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::ScreenImage if const { has(K::OPERATIONS, Operation::ScreenImage) } => {
+                    *self = Self::ScreenImage
+                }
+                Operation::ScreenChoose if const { has(K::OPERATIONS, Operation::ScreenChoose) } => {
+                    *self = Self::ScreenChoose(Default::default());
+                    if let Self::ScreenChoose(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::ScreenPress if const { has(K::OPERATIONS, Operation::ScreenPress) } => {
+                    *self = Self::ScreenPress(Default::default());
+                    if let Self::ScreenPress(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::TagRead if const { has(K::OPERATIONS, Operation::TagRead) } => {
+                    *self = Self::TagRead(Default::default());
+                    if let Self::TagRead(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::SignalSend if const { has(K::OPERATIONS, Operation::SignalSend) } => {
+                    *self = Self::SignalSend(Default::default());
+                    if let Self::SignalSend(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::CardFormat if const { has(K::OPERATIONS, Operation::CardFormat) } => {
+                    *self = Self::CardFormat(Default::default());
+                    if let Self::CardFormat(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::ScreenType if const { has(K::OPERATIONS, Operation::ScreenType) } => {
+                    *self = Self::ScreenType(Default::default());
+                    if let Self::ScreenType(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::FileFind if const { has(K::OPERATIONS, Operation::FileFind) } => {
+                    *self = Self::FileFind(Default::default());
+                    if let Self::FileFind(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::FileTree if const { has(K::OPERATIONS, Operation::FileTree) } => {
+                    *self = Self::FileTree(Default::default());
+                    if let Self::FileTree(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::FileCopy if const { has(K::OPERATIONS, Operation::FileCopy) } => {
+                    *self = Self::FileCopy(Default::default());
+                    if let Self::FileCopy(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::FileMove if const { has(K::OPERATIONS, Operation::FileMove) } => {
+                    *self = Self::FileMove(Default::default());
+                    if let Self::FileMove(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::FileUnpack if const { has(K::OPERATIONS, Operation::FileUnpack) } => {
+                    *self = Self::FileUnpack(Default::default());
+                    if let Self::FileUnpack(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::FileDelete if const { has(K::OPERATIONS, Operation::FileDelete) } => {
+                    *self = Self::FileDelete(Default::default());
+                    if let Self::FileDelete(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::TrashList if const { has(K::OPERATIONS, Operation::TrashList) } => {
+                    *self = Self::TrashList(Default::default());
+                    if let Self::TrashList(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::TrashRestore if const { has(K::OPERATIONS, Operation::TrashRestore) } => {
+                    *self = Self::TrashRestore(Default::default());
+                    if let Self::TrashRestore(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::TrashEmpty if const { has(K::OPERATIONS, Operation::TrashEmpty) } => {
+                    *self = Self::TrashEmpty(Default::default());
+                    if let Self::TrashEmpty(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::FilePack if const { has(K::OPERATIONS, Operation::FilePack) } => {
+                    *self = Self::FilePack(Default::default());
+                    if let Self::FilePack(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::DiskLend if const { has(K::OPERATIONS, Operation::DiskLend) } => {
+                    *self = Self::DiskLend(Default::default());
+                    if let Self::DiskLend(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::DiskMake if const { has(K::OPERATIONS, Operation::DiskMake) } => {
+                    *self = Self::DiskMake(Default::default());
+                    if let Self::DiskMake(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::LookThemes if const { has(K::OPERATIONS, Operation::LookThemes) } => {
+                    *self = Self::LookThemes(Default::default());
+                    if let Self::LookThemes(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::LookCheck if const { has(K::OPERATIONS, Operation::LookCheck) } => {
+                    *self = Self::LookCheck(Default::default());
+                    if let Self::LookCheck(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::LookUse if const { has(K::OPERATIONS, Operation::LookUse) } => {
+                    *self = Self::LookUse(Default::default());
+                    if let Self::LookUse(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::AppGet if const { has(K::OPERATIONS, Operation::AppGet) } => {
+                    *self = Self::AppGet(Default::default());
+                    if let Self::AppGet(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::AppInstall if const { has(K::OPERATIONS, Operation::AppInstall) } => {
+                    *self = Self::AppInstall(Default::default());
+                    if let Self::AppInstall(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::AppDelete if const { has(K::OPERATIONS, Operation::AppDelete) } => {
+                    *self = Self::AppDelete(Default::default());
+                    if let Self::AppDelete(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::ConnectionList if const { has(K::OPERATIONS, Operation::ConnectionList) } => {
+                    *self = Self::ConnectionList(Default::default());
+                    if let Self::ConnectionList(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::ConnectionLeave if const { has(K::OPERATIONS, Operation::ConnectionLeave) } => {
+                    *self = Self::ConnectionLeave
+                }
+                Operation::ConnectionForget if const { has(K::OPERATIONS, Operation::ConnectionForget) } => {
+                    *self = Self::ConnectionForget(Default::default());
+                    if let Self::ConnectionForget(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::UpdateList if const { has(K::OPERATIONS, Operation::UpdateList) } => {
+                    *self = Self::UpdateList(Default::default());
+                    if let Self::UpdateList(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::UpdateCheck if const { has(K::OPERATIONS, Operation::UpdateCheck) } => {
+                    *self = Self::UpdateCheck(Default::default());
+                    if let Self::UpdateCheck(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::UpdateInstall if const { has(K::OPERATIONS, Operation::UpdateInstall) } => {
+                    *self = Self::UpdateInstall(Default::default());
+                    if let Self::UpdateInstall(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::UpdateRepair if const { has(K::OPERATIONS, Operation::UpdateRepair) } => {
+                    *self = Self::UpdateRepair(Default::default());
+                    if let Self::UpdateRepair(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::UpdateLast if const { has(K::OPERATIONS, Operation::UpdateLast) } => {
+                    *self = Self::UpdateLast
+                }
+                Operation::SettingsSave if const { has(K::OPERATIONS, Operation::SettingsSave) } => {
+                    *self = Self::SettingsSave(Default::default());
+                    if let Self::SettingsSave(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::SettingsRestore if const { has(K::OPERATIONS, Operation::SettingsRestore) } => {
+                    *self = Self::SettingsRestore(Default::default());
+                    if let Self::SettingsRestore(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::DeviceRecovery if const { has(K::OPERATIONS, Operation::DeviceRecovery) } => {
+                    *self = Self::DeviceRecovery(Default::default());
+                    if let Self::DeviceRecovery(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::PartsList if const { has(K::OPERATIONS, Operation::PartsList) } => *self = Self::PartsList,
+                Operation::PartsRepair if const { has(K::OPERATIONS, Operation::PartsRepair) } => {
+                    *self = Self::PartsRepair(Default::default());
+                    if let Self::PartsRepair(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::FindRead if const { has(K::OPERATIONS, Operation::FindRead) } => *self = Self::FindRead,
+                Operation::FindStart if const { has(K::OPERATIONS, Operation::FindStart) } => *self = Self::FindStart,
+                Operation::FindStop if const { has(K::OPERATIONS, Operation::FindStop) } => *self = Self::FindStop,
+                Operation::FindSave if const { has(K::OPERATIONS, Operation::FindSave) } => {
+                    *self = Self::FindSave(Default::default());
+                    if let Self::FindSave(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::LoginRead if const { has(K::OPERATIONS, Operation::LoginRead) } => *self = Self::LoginRead,
+                Operation::LoginOpen if const { has(K::OPERATIONS, Operation::LoginOpen) } => *self = Self::LoginOpen,
+                Operation::BadusbCheck if const { has(K::OPERATIONS, Operation::BadusbCheck) } => {
+                    *self = Self::BadusbCheck(Default::default());
+                    if let Self::BadusbCheck(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::BadusbType if const { has(K::OPERATIONS, Operation::BadusbType) } => {
+                    *self = Self::BadusbType(Default::default());
+                    if let Self::BadusbType(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::BadusbLayouts if const { has(K::OPERATIONS, Operation::BadusbLayouts) } => {
+                    *self = Self::BadusbLayouts
+                }
+                Operation::BadusbAssign if const { has(K::OPERATIONS, Operation::BadusbAssign) } => {
+                    *self = Self::BadusbAssign(Default::default());
+                    if let Self::BadusbAssign(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::BadusbShuffle if const { has(K::OPERATIONS, Operation::BadusbShuffle) } => {
+                    *self = Self::BadusbShuffle
+                }
+                Operation::ScriptRun if const { has(K::OPERATIONS, Operation::ScriptRun) } => {
+                    *self = Self::ScriptRun(Default::default());
+                    if let Self::ScriptRun(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::ScriptTry if const { has(K::OPERATIONS, Operation::ScriptTry) } => {
+                    *self = Self::ScriptTry(Default::default());
+                    if let Self::ScriptTry(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::ScriptGoOn if const { has(K::OPERATIONS, Operation::ScriptGoOn) } => {
+                    *self = Self::ScriptGoOn(Default::default());
+                    if let Self::ScriptGoOn(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::ScriptEnd if const { has(K::OPERATIONS, Operation::ScriptEnd) } => *self = Self::ScriptEnd,
+                Operation::ScriptList if const { has(K::OPERATIONS, Operation::ScriptList) } => {
+                    *self = Self::ScriptList(Default::default());
+                    if let Self::ScriptList(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::ScriptCheck if const { has(K::OPERATIONS, Operation::ScriptCheck) } => {
+                    *self = Self::ScriptCheck(Default::default());
+                    if let Self::ScriptCheck(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::ScriptOutput if const { has(K::OPERATIONS, Operation::ScriptOutput) } => {
+                    *self = Self::ScriptOutput
+                }
+                Operation::ComputerConnect if const { has(K::OPERATIONS, Operation::ComputerConnect) } => {
+                    *self = Self::ComputerConnect(Default::default());
+                    if let Self::ComputerConnect(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::ComputerPress if const { has(K::OPERATIONS, Operation::ComputerPress) } => {
+                    *self = Self::ComputerPress(Default::default());
+                    if let Self::ComputerPress(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::ComputerType if const { has(K::OPERATIONS, Operation::ComputerType) } => {
+                    *self = Self::ComputerType(Default::default());
+                    if let Self::ComputerType(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::ComputerPoint if const { has(K::OPERATIONS, Operation::ComputerPoint) } => {
+                    *self = Self::ComputerPoint(Default::default());
+                    if let Self::ComputerPoint(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::ComputerClick if const { has(K::OPERATIONS, Operation::ComputerClick) } => {
+                    *self = Self::ComputerClick(Default::default());
+                    if let Self::ComputerClick(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::ComputerKeepAwake if const { has(K::OPERATIONS, Operation::ComputerKeepAwake) } => {
+                    *self = Self::ComputerKeepAwake(Default::default());
+                    if let Self::ComputerKeepAwake(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::MeetingPress if const { has(K::OPERATIONS, Operation::MeetingPress) } => {
+                    *self = Self::MeetingPress(Default::default());
+                    if let Self::MeetingPress(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::ComputerRead if const { has(K::OPERATIONS, Operation::ComputerRead) } => {
+                    *self = Self::ComputerRead
+                }
+                Operation::ComputerLeave if const { has(K::OPERATIONS, Operation::ComputerLeave) } => {
+                    *self = Self::ComputerLeave
+                }
+                Operation::PinsLook if const { has(K::OPERATIONS, Operation::PinsLook) } => *self = Self::PinsLook,
+                Operation::PinsSet if const { has(K::OPERATIONS, Operation::PinsSet) } => {
+                    *self = Self::PinsSet(Default::default());
+                    if let Self::PinsSet(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::PinsPower if const { has(K::OPERATIONS, Operation::PinsPower) } => {
+                    *self = Self::PinsPower(Default::default());
+                    if let Self::PinsPower(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::PinsWatch if const { has(K::OPERATIONS, Operation::PinsWatch) } => {
+                    *self = Self::PinsWatch(Default::default());
+                    if let Self::PinsWatch(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::SerialOpen if const { has(K::OPERATIONS, Operation::SerialOpen) } => {
+                    *self = Self::SerialOpen(Default::default());
+                    if let Self::SerialOpen(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::ChipsFind if const { has(K::OPERATIONS, Operation::ChipsFind) } => *self = Self::ChipsFind,
+                Operation::ChipsRead if const { has(K::OPERATIONS, Operation::ChipsRead) } => {
+                    *self = Self::ChipsRead(Default::default());
+                    if let Self::ChipsRead(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::ChipsWrite if const { has(K::OPERATIONS, Operation::ChipsWrite) } => {
+                    *self = Self::ChipsWrite(Default::default());
+                    if let Self::ChipsWrite(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::SfpRead if const { has(K::OPERATIONS, Operation::SfpRead) } => *self = Self::SfpRead,
+                Operation::DoorRead if const { has(K::OPERATIONS, Operation::DoorRead) } => {
+                    *self = Self::DoorRead(Default::default());
+                    if let Self::DoorRead(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::ModulesLook if const { has(K::OPERATIONS, Operation::ModulesLook) } => {
+                    *self = Self::ModulesLook
+                }
+                Operation::SerialWrite if const { has(K::OPERATIONS, Operation::SerialWrite) } => {
+                    *self = Self::SerialWrite(Default::default());
+                    if let Self::SerialWrite(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::SerialRead if const { has(K::OPERATIONS, Operation::SerialRead) } => {
+                    *self = Self::SerialRead(Default::default());
+                    if let Self::SerialRead(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::SerialPass if const { has(K::OPERATIONS, Operation::SerialPass) } => {
+                    *self = Self::SerialPass(Default::default());
+                    if let Self::SerialPass(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::SettingsList if const { has(K::OPERATIONS, Operation::SettingsList) } => {
+                    *self = Self::SettingsList(Default::default());
+                    if let Self::SettingsList(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::SettingsGet if const { has(K::OPERATIONS, Operation::SettingsGet) } => {
+                    *self = Self::SettingsGet(Default::default());
+                    if let Self::SettingsGet(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::SettingsSet if const { has(K::OPERATIONS, Operation::SettingsSet) } => {
+                    *self = Self::SettingsSet(Default::default());
+                    if let Self::SettingsSet(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::AlarmList if const { has(K::OPERATIONS, Operation::AlarmList) } => *self = Self::AlarmList,
+                Operation::AlarmSave if const { has(K::OPERATIONS, Operation::AlarmSave) } => {
+                    *self = Self::AlarmSave(Default::default());
+                    if let Self::AlarmSave(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::AlarmDelete if const { has(K::OPERATIONS, Operation::AlarmDelete) } => {
+                    *self = Self::AlarmDelete(Default::default());
+                    if let Self::AlarmDelete(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::AlarmAnswer if const { has(K::OPERATIONS, Operation::AlarmAnswer) } => {
+                    *self = Self::AlarmAnswer(Default::default());
+                    if let Self::AlarmAnswer(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::DeviceOff if const { has(K::OPERATIONS, Operation::DeviceOff) } => *self = Self::DeviceOff,
+                Operation::BatteryRead if const { has(K::OPERATIONS, Operation::BatteryRead) } => {
+                    *self = Self::BatteryRead
+                }
+                Operation::CardRead if const { has(K::OPERATIONS, Operation::CardRead) } => *self = Self::CardRead,
+                Operation::CardRelease if const { has(K::OPERATIONS, Operation::CardRelease) } => {
+                    *self = Self::CardRelease
+                }
+                Operation::CardUse if const { has(K::OPERATIONS, Operation::CardUse) } => *self = Self::CardUse,
+                Operation::CardMeasure if const { has(K::OPERATIONS, Operation::CardMeasure) } => {
+                    *self = Self::CardMeasure
+                }
+                Operation::DeviceReset if const { has(K::OPERATIONS, Operation::DeviceReset) } => {
+                    *self = Self::DeviceReset
+                }
+                Operation::DeviceWipe if const { has(K::OPERATIONS, Operation::DeviceWipe) } => {
+                    *self = Self::DeviceWipe
+                }
+                Operation::TagFacts if const { has(K::OPERATIONS, Operation::TagFacts) } => {
+                    *self = Self::TagFacts(Default::default());
+                    if let Self::TagFacts(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::TagSave if const { has(K::OPERATIONS, Operation::TagSave) } => {
+                    *self = Self::TagSave(Default::default());
+                    if let Self::TagSave(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::TagEdit if const { has(K::OPERATIONS, Operation::TagEdit) } => {
+                    *self = Self::TagEdit(Default::default());
+                    if let Self::TagEdit(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::TagContents if const { has(K::OPERATIONS, Operation::TagContents) } => {
+                    *self = Self::TagContents(Default::default());
+                    if let Self::TagContents(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::TagUse if const { has(K::OPERATIONS, Operation::TagUse) } => {
+                    *self = Self::TagUse(Default::default());
+                    if let Self::TagUse(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::TagCopy if const { has(K::OPERATIONS, Operation::TagCopy) } => {
+                    *self = Self::TagCopy(Default::default());
+                    if let Self::TagCopy(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::IbuttonKinds if const { has(K::OPERATIONS, Operation::IbuttonKinds) } => {
+                    *self = Self::IbuttonKinds
+                }
+                Operation::IbuttonSearch if const { has(K::OPERATIONS, Operation::IbuttonSearch) } => {
+                    *self = Self::IbuttonSearch(Default::default());
+                    if let Self::IbuttonSearch(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::RfidKinds if const { has(K::OPERATIONS, Operation::RfidKinds) } => {
+                    *self = Self::RfidKinds(Default::default());
+                    if let Self::RfidKinds(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::RfidUnlock if const { has(K::OPERATIONS, Operation::RfidUnlock) } => {
+                    *self = Self::RfidUnlock(Default::default());
+                    if let Self::RfidUnlock(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::RfidRecord if const { has(K::OPERATIONS, Operation::RfidRecord) } => {
+                    *self = Self::RfidRecord(Default::default());
+                    if let Self::RfidRecord(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::RfidSend if const { has(K::OPERATIONS, Operation::RfidSend) } => {
+                    *self = Self::RfidSend(Default::default());
+                    if let Self::RfidSend(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::RfidAnalyze if const { has(K::OPERATIONS, Operation::RfidAnalyze) } => {
+                    *self = Self::RfidAnalyze(Default::default());
+                    if let Self::RfidAnalyze(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::SubghzListen if const { has(K::OPERATIONS, Operation::SubghzListen) } => {
+                    *self = Self::SubghzListen(Default::default());
+                    if let Self::SubghzListen(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::SubghzFacts if const { has(K::OPERATIONS, Operation::SubghzFacts) } => {
+                    *self = Self::SubghzFacts(Default::default());
+                    if let Self::SubghzFacts(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::SubghzSave if const { has(K::OPERATIONS, Operation::SubghzSave) } => {
+                    *self = Self::SubghzSave(Default::default());
+                    if let Self::SubghzSave(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::SubghzEdit if const { has(K::OPERATIONS, Operation::SubghzEdit) } => {
+                    *self = Self::SubghzEdit(Default::default());
+                    if let Self::SubghzEdit(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::SubghzRecord if const { has(K::OPERATIONS, Operation::SubghzRecord) } => {
+                    *self = Self::SubghzRecord(Default::default());
+                    if let Self::SubghzRecord(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::SubghzDecode if const { has(K::OPERATIONS, Operation::SubghzDecode) } => {
+                    *self = Self::SubghzDecode(Default::default());
+                    if let Self::SubghzDecode(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::SubghzFrequencies if const { has(K::OPERATIONS, Operation::SubghzFrequencies) } => {
+                    *self = Self::SubghzFrequencies(Default::default());
+                    if let Self::SubghzFrequencies(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::SubghzFind if const { has(K::OPERATIONS, Operation::SubghzFind) } => {
+                    *self = Self::SubghzFind(Default::default());
+                    if let Self::SubghzFind(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::SubghzRepeat if const { has(K::OPERATIONS, Operation::SubghzRepeat) } => {
+                    *self = Self::SubghzRepeat(Default::default());
+                    if let Self::SubghzRepeat(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::SubghzStatus if const { has(K::OPERATIONS, Operation::SubghzStatus) } => {
+                    *self = Self::SubghzStatus
+                }
+                Operation::SubghzKinds if const { has(K::OPERATIONS, Operation::SubghzKinds) } => {
+                    *self = Self::SubghzKinds(Default::default());
+                    if let Self::SubghzKinds(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::SubghzCreate if const { has(K::OPERATIONS, Operation::SubghzCreate) } => {
+                    *self = Self::SubghzCreate(Default::default());
+                    if let Self::SubghzCreate(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::SubghzSteps if const { has(K::OPERATIONS, Operation::SubghzSteps) } => {
+                    *self = Self::SubghzSteps(Default::default());
+                    if let Self::SubghzSteps(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::SubghzRegion if const { has(K::OPERATIONS, Operation::SubghzRegion) } => {
+                    *self = Self::SubghzRegion
+                }
+                Operation::SubghzEncrypt if const { has(K::OPERATIONS, Operation::SubghzEncrypt) } => {
+                    *self = Self::SubghzEncrypt(Default::default());
+                    if let Self::SubghzEncrypt(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::SubghzKeep if const { has(K::OPERATIONS, Operation::SubghzKeep) } => {
+                    *self = Self::SubghzKeep(Default::default());
+                    if let Self::SubghzKeep(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::SubghzSend if const { has(K::OPERATIONS, Operation::SubghzSend) } => {
+                    *self = Self::SubghzSend(Default::default());
+                    if let Self::SubghzSend(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::RegistersRead if const { has(K::OPERATIONS, Operation::RegistersRead) } => {
+                    *self = Self::RegistersRead(Default::default());
+                    if let Self::RegistersRead(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::MemoryRead if const { has(K::OPERATIONS, Operation::MemoryRead) } => {
+                    *self = Self::MemoryRead
+                }
+                Operation::TasksRead if const { has(K::OPERATIONS, Operation::TasksRead) } => {
+                    *self = Self::TasksRead(Default::default());
+                    if let Self::TasksRead(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::LogRead if const { has(K::OPERATIONS, Operation::LogRead) } => {
+                    *self = Self::LogRead(Default::default());
+                    if let Self::LogRead(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::LightSet if const { has(K::OPERATIONS, Operation::LightSet) } => {
+                    *self = Self::LightSet(Default::default());
+                    if let Self::LightSet(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::VibrationSet if const { has(K::OPERATIONS, Operation::VibrationSet) } => {
+                    *self = Self::VibrationSet(Default::default());
+                    if let Self::VibrationSet(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::SoundPlay if const { has(K::OPERATIONS, Operation::SoundPlay) } => {
+                    *self = Self::SoundPlay(Default::default());
+                    if let Self::SoundPlay(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::KeysFollow if const { has(K::OPERATIONS, Operation::KeysFollow) } => {
+                    *self = Self::KeysFollow(Default::default());
+                    if let Self::KeysFollow(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::DisplayTest if const { has(K::OPERATIONS, Operation::DisplayTest) } => {
+                    *self = Self::DisplayTest(Default::default());
+                    if let Self::DisplayTest(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::RadioListen if const { has(K::OPERATIONS, Operation::RadioListen) } => {
+                    *self = Self::RadioListen(Default::default());
+                    if let Self::RadioListen(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::RadioSend if const { has(K::OPERATIONS, Operation::RadioSend) } => {
+                    *self = Self::RadioSend(Default::default());
+                    if let Self::RadioSend(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::InfraredTest if const { has(K::OPERATIONS, Operation::InfraredTest) } => {
+                    *self = Self::InfraredTest
+                }
+                Operation::FieldSet if const { has(K::OPERATIONS, Operation::FieldSet) } => {
+                    *self = Self::FieldSet(Default::default());
+                    if let Self::FieldSet(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::UsbLook if const { has(K::OPERATIONS, Operation::UsbLook) } => *self = Self::UsbLook,
+                Operation::UsbSet if const { has(K::OPERATIONS, Operation::UsbSet) } => {
+                    *self = Self::UsbSet(Default::default());
+                    if let Self::UsbSet(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::CardFollow if const { has(K::OPERATIONS, Operation::CardFollow) } => {
+                    *self = Self::CardFollow(Default::default());
+                    if let Self::CardFollow(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::FavoritesList if const { has(K::OPERATIONS, Operation::FavoritesList) } => {
+                    *self = Self::FavoritesList(Default::default());
+                    if let Self::FavoritesList(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::FavoritesAdd if const { has(K::OPERATIONS, Operation::FavoritesAdd) } => {
+                    *self = Self::FavoritesAdd(Default::default());
+                    if let Self::FavoritesAdd(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::FavoritesMove if const { has(K::OPERATIONS, Operation::FavoritesMove) } => {
+                    *self = Self::FavoritesMove(Default::default());
+                    if let Self::FavoritesMove(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::FavoritesRemove if const { has(K::OPERATIONS, Operation::FavoritesRemove) } => {
+                    *self = Self::FavoritesRemove(Default::default());
+                    if let Self::FavoritesRemove(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::MenuList if const { has(K::OPERATIONS, Operation::MenuList) } => {
+                    *self = Self::MenuList(Default::default());
+                    if let Self::MenuList(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::MenuAdd if const { has(K::OPERATIONS, Operation::MenuAdd) } => {
+                    *self = Self::MenuAdd(Default::default());
+                    if let Self::MenuAdd(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::MenuMove if const { has(K::OPERATIONS, Operation::MenuMove) } => {
+                    *self = Self::MenuMove(Default::default());
+                    if let Self::MenuMove(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::MenuRemove if const { has(K::OPERATIONS, Operation::MenuRemove) } => {
+                    *self = Self::MenuRemove(Default::default());
+                    if let Self::MenuRemove(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::MenuReset if const { has(K::OPERATIONS, Operation::MenuReset) } => {
+                    *self = Self::MenuReset(Default::default());
+                    if let Self::MenuReset(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::ArrowsList if const { has(K::OPERATIONS, Operation::ArrowsList) } => {
+                    *self = Self::ArrowsList
+                }
+                Operation::ArrowsSet if const { has(K::OPERATIONS, Operation::ArrowsSet) } => {
+                    *self = Self::ArrowsSet(Default::default());
+                    if let Self::ArrowsSet(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::ArrowsReset if const { has(K::OPERATIONS, Operation::ArrowsReset) } => {
+                    *self = Self::ArrowsReset
+                }
+                Operation::HomeOpen if const { has(K::OPERATIONS, Operation::HomeOpen) } => {
+                    *self = Self::HomeOpen(Default::default());
+                    if let Self::HomeOpen(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::AppList if const { has(K::OPERATIONS, Operation::AppList) } => {
+                    *self = Self::AppList(Default::default());
+                    if let Self::AppList(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::AppFind if const { has(K::OPERATIONS, Operation::AppFind) } => {
+                    *self = Self::AppFind(Default::default());
+                    if let Self::AppFind(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::AppStart if const { has(K::OPERATIONS, Operation::AppStart) } => {
+                    *self = Self::AppStart(Default::default());
+                    if let Self::AppStart(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::AppStatus if const { has(K::OPERATIONS, Operation::AppStatus) } => *self = Self::AppStatus,
+                Operation::AppExit if const { has(K::OPERATIONS, Operation::AppExit) } => *self = Self::AppExit,
+                Operation::AppSignal if const { has(K::OPERATIONS, Operation::AppSignal) } => {
+                    *self = Self::AppSignal(Default::default());
+                    if let Self::AppSignal(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::LockRead if const { has(K::OPERATIONS, Operation::LockRead) } => *self = Self::LockRead,
+                Operation::LockNow if const { has(K::OPERATIONS, Operation::LockNow) } => {
+                    *self = Self::LockNow(Default::default());
+                    if let Self::LockNow(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::LockOpen if const { has(K::OPERATIONS, Operation::LockOpen) } => *self = Self::LockOpen,
+                Operation::DolphinRead if const { has(K::OPERATIONS, Operation::DolphinRead) } => {
+                    *self = Self::DolphinRead
+                }
+                Operation::DolphinSet if const { has(K::OPERATIONS, Operation::DolphinSet) } => {
+                    *self = Self::DolphinSet(Default::default());
+                    if let Self::DolphinSet(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::DolphinGoUp if const { has(K::OPERATIONS, Operation::DolphinGoUp) } => {
+                    *self = Self::DolphinGoUp
+                }
+                Operation::NoticeList if const { has(K::OPERATIONS, Operation::NoticeList) } => {
+                    *self = Self::NoticeList
+                }
+                Operation::CrashList if const { has(K::OPERATIONS, Operation::CrashList) } => {
+                    *self = Self::CrashList(Default::default());
+                    if let Self::CrashList(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::CrashRead if const { has(K::OPERATIONS, Operation::CrashRead) } => {
+                    *self = Self::CrashRead(Default::default());
+                    if let Self::CrashRead(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::CrashDelete if const { has(K::OPERATIONS, Operation::CrashDelete) } => {
+                    *self = Self::CrashDelete(Default::default());
+                    if let Self::CrashDelete(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::InfraredFacts if const { has(K::OPERATIONS, Operation::InfraredFacts) } => {
+                    *self = Self::InfraredFacts(Default::default());
+                    if let Self::InfraredFacts(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::InfraredSend if const { has(K::OPERATIONS, Operation::InfraredSend) } => {
+                    *self = Self::InfraredSend(Default::default());
+                    if let Self::InfraredSend(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::InfraredTry if const { has(K::OPERATIONS, Operation::InfraredTry) } => {
+                    *self = Self::InfraredTry(Default::default());
+                    if let Self::InfraredTry(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::InfraredListen if const { has(K::OPERATIONS, Operation::InfraredListen) } => {
+                    *self = Self::InfraredListen(Default::default());
+                    if let Self::InfraredListen(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::InfraredSave if const { has(K::OPERATIONS, Operation::InfraredSave) } => {
+                    *self = Self::InfraredSave(Default::default());
+                    if let Self::InfraredSave(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::InfraredEdit if const { has(K::OPERATIONS, Operation::InfraredEdit) } => {
+                    *self = Self::InfraredEdit(Default::default());
+                    if let Self::InfraredEdit(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::InfraredLibraries if const { has(K::OPERATIONS, Operation::InfraredLibraries) } => {
+                    *self = Self::InfraredLibraries(Default::default());
+                    if let Self::InfraredLibraries(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::NfcUndo if const { has(K::OPERATIONS, Operation::NfcUndo) } => {
+                    *self = Self::NfcUndo(Default::default());
+                    if let Self::NfcUndo(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::NfcKinds if const { has(K::OPERATIONS, Operation::NfcKinds) } => *self = Self::NfcKinds,
+                Operation::NfcEdit if const { has(K::OPERATIONS, Operation::NfcEdit) } => {
+                    *self = Self::NfcEdit(Default::default());
+                    if let Self::NfcEdit(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::NfcLog if const { has(K::OPERATIONS, Operation::NfcLog) } => *self = Self::NfcLog,
+                Operation::NfcOpen if const { has(K::OPERATIONS, Operation::NfcOpen) } => {
+                    *self = Self::NfcOpen(Default::default());
+                    if let Self::NfcOpen(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::NfcListen if const { has(K::OPERATIONS, Operation::NfcListen) } => {
+                    *self = Self::NfcListen(Default::default());
+                    if let Self::NfcListen(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::NfcScan if const { has(K::OPERATIONS, Operation::NfcScan) } => {
+                    *self = Self::NfcScan(Default::default());
+                    if let Self::NfcScan(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::NfcSend if const { has(K::OPERATIONS, Operation::NfcSend) } => {
+                    *self = Self::NfcSend(Default::default());
+                    if let Self::NfcSend(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::PageRead if const { has(K::OPERATIONS, Operation::PageRead) } => {
+                    *self = Self::PageRead(Default::default());
+                    if let Self::PageRead(message) = self {
+                        return Some(message);
+                    }
+                }
+                Operation::PageWrite if const { has(K::OPERATIONS, Operation::PageWrite) } => {
+                    *self = Self::PageWrite(Default::default());
+                    if let Self::PageWrite(message) = self {
+                        return Some(message);
+                    }
+                }
+                _ => {}
+            }
+            None
         }
     }
 

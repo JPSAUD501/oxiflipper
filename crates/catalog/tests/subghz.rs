@@ -317,7 +317,7 @@ fn a_file_of_a_sensor_shows_what_it_says_and_a_wrong_sum_is_told() {
     assert!(port.air.sent.is_empty(), "nobody can send it");
 
     port.ask(&Request::SubghzFacts(SubghzFacts { path: SENSOR })).expect("it opens");
-    let JobFound::SubghzFacts(result) = port.device.shell.found() else { panic!("it has no answer") };
+    let JobFound::SubghzFacts(result) = port.device.shell.found().message else { panic!("it has no answer") };
     let SubghzReport::Weather(weather) = result.report else { panic!("{result:?}") };
     assert_eq!((weather.temperature.map(|it| it.celsius), weather.humidity), (Some(440), Some(25)));
     assert!(weather.is_wrong);
@@ -691,7 +691,7 @@ fn a_program_hears_a_remote_saves_it_and_sends_it() {
     port.find(heard(0, 0x3F01));
     port.find(Found::Opened(opened()));
     port.end(Ending::Done);
-    let JobFound::SubghzListen(result) = port.device.shell.found() else { panic!("it has no answer") };
+    let JobFound::SubghzListen(result) = port.device.shell.found().message else { panic!("it has no answer") };
     let signal = result.signal.expect("it heard one");
     let (key, bits, pulse) = (signal.key.to_vec(), signal.bits, signal.pulse);
     assert_eq!((signal.protocol, &key[..]), ("Princeton", &[0, 0, 0, 0, 0, 0x5C, 0x3F, 0x01][..]));
@@ -755,7 +755,7 @@ fn a_program_chooses_a_new_remote_from_what_can_be_made() {
     let mut port = Port::new();
     port.ask(&Request::SubghzKinds(SubghzKinds { maker: "" })).expect("it reads");
     port.end(Ending::Done);
-    let JobFound::SubghzKinds(SubghzKindsResult::Makers(makers)) = port.device.shell.found() else {
+    let JobFound::SubghzKinds(SubghzKindsResult::Makers(makers)) = port.device.shell.found().message else {
         panic!("it has no answer")
     };
     assert!(makers.makers.iter().any(|maker| maker.name == "CAME"));
@@ -764,7 +764,7 @@ fn a_program_chooses_a_new_remote_from_what_can_be_made() {
     port.ask(&Request::SubghzKinds(SubghzKinds { maker: "CAME" })).expect("it reads");
     port.find(Found::Known(0b0111_1111));
     port.end(Ending::Done);
-    let JobFound::SubghzKinds(SubghzKindsResult::OfMaker(of)) = port.device.shell.found() else {
+    let JobFound::SubghzKinds(SubghzKindsResult::OfMaker(of)) = port.device.shell.found().message else {
         panic!("it has no answer")
     };
     let missing: Vec<_> = of.missing.iter().map(|missing| of.kinds[missing.row as usize].kind).collect();
@@ -789,7 +789,9 @@ fn a_program_chooses_a_new_remote_from_what_can_be_made() {
     port.ask(&Request::SubghzCreate(gate)).expect("it makes one");
     port.find(is_taken.clone());
     port.end(Ending::Failed(ProblemCode::Exists));
-    let JobFound::SubghzCreate(result) = port.device.shell.found() else { panic!("it does not say what is free") };
+    let JobFound::SubghzCreate(result) = port.device.shell.found().message else {
+        panic!("it does not say what is free")
+    };
     assert_eq!((result.path, result.signal), (free, None));
 
     let mut port = Port::new();
@@ -799,7 +801,7 @@ fn a_program_chooses_a_new_remote_from_what_can_be_made() {
     let kind = Kind::Code { code, means, mode: 0 };
     port.find(Found::Opened(Opened { kind, ..opened() }));
     port.end(Ending::Done);
-    let JobFound::SubghzCreate(result) = port.device.shell.found() else { panic!("it has no answer") };
+    let JobFound::SubghzCreate(result) = port.device.shell.found().message else { panic!("it has no answer") };
     let signal = result.signal.expect("it is there");
     assert_eq!((result.path, signal.counter, signal.seed), (free, 2, Some(7)));
     assert_eq!(result.lesson.expect("a receiver learns it").ways.len(), 2);
@@ -811,7 +813,7 @@ fn a_program_gets_the_steps_as_data_and_the_limits_only_to_read() {
     port.air.code = Some(rolling());
     let steps = |way| Request::SubghzSteps(SubghzSteps { path: GATE, way });
     port.ask(&steps("remote")).expect("it reads");
-    let JobFound::SubghzSteps(result) = port.device.shell.found() else { panic!("it has no answer") };
+    let JobFound::SubghzSteps(result) = port.device.shell.found().message else { panic!("it has no answer") };
     let lesson = result.lesson.expect("it is taught");
     let does: Vec<_> = lesson.steps.iter().map(|step| (step.name, step.does)).collect();
     assert_eq!(lesson.ways.iter().map(|way| way.name).collect::<Vec<_>>(), ["box", "remote"]);
@@ -828,7 +830,7 @@ fn a_program_gets_the_steps_as_data_and_the_limits_only_to_read() {
     port.find(Found::Region(Some(Region { country: *b"PT", bands })));
     port.find(Found::Waits([12, 0, 0, 0, 0, 0]));
     port.end(Ending::Done);
-    let JobFound::SubghzRegion(result) = port.device.shell.found() else { panic!("it has no answer") };
+    let JobFound::SubghzRegion(result) = port.device.shell.found().message else { panic!("it has no answer") };
     let [band] = result.bands else { panic!("{result:?}") };
     assert_eq!((result.country, result.limits, band.duty, band.minutes), ("PT", "region", 1, 12));
 }
