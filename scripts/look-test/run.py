@@ -2,11 +2,11 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Runs firmware/examples/look_test.rs in the emulator, and uses the themes and the first screen as a person does.
 
-    cargo cut --example look_test
-    run.py [--stops N] [--pulls N] [--seed N] target/cut/look_test/look_test EMULATOR
+    cargo firmware --example look_test
+    run.py [--stops N] [--pulls N] [--seed N] target/thumbv7em-none-eabihf/release/examples/look_test EMULATOR
 
 EMULATOR is a folder where scripts/emulator/setup.sh built one. The card is made by card.py, with themes and animations of
-our own, and with the code that `cargo cut` puts beside the program. It needs mkfs.vfat and mcopy.
+our own, and with the code that `cargo firmware` puts beside the program. It needs mkfs.vfat and mcopy.
 
 What it presses goes through the shell, the works of the areas `look` and `home`, the card and the flash, all of them the
 ones of the firmware. It ends with 0 when all is right, 1 when something is not, and 4 when the emulator did not run.
@@ -358,7 +358,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="look-") as scratch:
         try:
             image = Path(scratch) / "card.img"
-            code = given.firmware.parent / "card" / "oxiflipper"
+            code = Path(f"{given.firmware}.pieces")
             cards.make(image, code)
             with Device(given.firmware, given.emulator, image) as device:
                 person = Person(device, image, code)
