@@ -54,7 +54,7 @@ pub fn start(
 
 #[embassy_executor::task]
 async fn run(roles: &'static Roles, giver: Giver, store: &'static Store, mut desk: OwnDesk, clock: &'static dyn Clock) {
-    roles.run(giver, Shelf::new(store, desk.card()), || clock.date()).await
+    roles.run(giver, Shelf::new(store, desk.card()), &|| clock.date()).await
 }
 
 /// What its owner was told last.

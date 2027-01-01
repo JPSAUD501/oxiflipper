@@ -7,6 +7,7 @@ use core::{
     cell::{Cell, RefCell},
     future::pending,
     ops::Deref,
+    pin::pin,
     ptr::NonNull,
     task::{Context, Poll},
 };
@@ -19,24 +20,21 @@ use oxiflipper_app_cable::{
 use oxiflipper_hid::UsbIdentity;
 use oxiflipper_kit::{By, Refusal};
 use oxiflipper_ports::disk::{self, Disk, Image};
-use oxiflipper_usb::{By as For, Cards, Desk, KNOWN_READER, LAST_WORDS, Lender, Shape, State, User};
+use oxiflipper_usb::{
+    By as For, Cards, Desk, KNOWN_READER, Keyboard, KeyboardState, LAST_WORDS, Lender, Own, OwnState, Serial,
+    SerialState, Shape, State, User,
+};
 
 use crate::{
     arena::{Arena, Block},
     placed::Placed,
-    platform::cable::{Claim, Guest, Role, Stage, Users},
+    platform::cable::{Claim, CommandLine, Guest, Role, Stage, Users},
     ports::{
         card_reader::{self, CardRole},
         disk::DiskRole,
     },
     usb,
 };
-
-/// The command line, for a role that has it on the first of two ports.
-pub trait CommandLine {
-    /// Goes on for as long as a program has the port open, and may be dropped wherever it is.
-    async fn session(&self, port: &mut usb::Serial<'_>, guest: &Guest<'_>);
-}
 
 /// What the device is at the cable for the app that is open. There is one, for as long as the device is on.
 ///
@@ -136,7 +134,7 @@ impl<C: CommandLine + 'static> AppCableRole<C> {
 }
 
 impl<C: CommandLine> Role for AppCableRole<C> {
-    fn play<'s>(&'s self, mut stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
+    fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
         let Some(work) = self.parts.work.borrow().clone() else {
             // It was given back since the owner looked, and he hears of that next.
             return Placed::new(arena, pending);
@@ -145,38 +143,39 @@ impl<C: CommandLine> Role for AppCableRole<C> {
         match &work.kind {
             Kind::Controls(_) => Placed::new(arena, || async move {
                 let Work { kind: Kind::Controls(identity), desk } = &*work else { return };
-                let users = stage.users;
-                usb::keyboard(&mut stage, identity, async |mut keys: usb::Keyboard<'_>| {
-                    select(users.recalled(), desk.serve_keyboard(&mut keys)).await;
+                let room = stage.room(KeyboardState::new(identity));
+                let job = async {
+                    let mut keys = Keyboard::new(&room);
+                    select(stage.users.recalled(), desk.serve_keyboard(&mut keys)).await;
                     select(keys.let_go(), Timer::after(LAST_WORDS)).await;
-                })
-                .await;
+                };
+                stage.play(&room, pin!(job)).await;
             }),
-            Kind::Ports { is_two: false } => Placed::new(arena, || async move {
-                let users = stage.users;
-                usb::serial(&mut stage, self.parts.name, async |[mut first, second]: [usb::Serial<'_>; 2]| {
-                    let console = usb::beside(users, &mut first, async |port: &mut usb::Serial<'_>, guest: &_| {
+            Kind::Ports { .. } => Placed::new(arena, || async move {
+                let Work { kind: Kind::Ports { is_two }, desk } = &*work else { return };
+                let room = stage.room(SerialState::new(self.parts.name, true));
+                let job = async {
+                    let (mut ports, users) = (Serial::both(&room), stage.users);
+                    let (first, apps) = ports.split_at_mut(if *is_two { 0 } else { 1 });
+                    let session = async |port: &mut Serial<'_>, guest: &Guest<'_>| {
                         self.command_line.session(port, guest).await;
-                    });
-                    select(console, work.desk.serve_ports(&mut [second])).await;
-                })
-                .await;
-            }),
-            Kind::Ports { is_two: true } => Placed::new(arena, || async move {
-                let users = stage.users;
-                usb::serial(&mut stage, self.parts.name, async |mut ports: [usb::Serial<'_>; 2]| {
-                    select(users.recalled(), work.desk.serve_ports(&mut ports)).await;
-                })
-                .await;
+                    };
+                    select(desk.serve_ports(apps), usb::beside(users, first.first_mut(), session)).await;
+                    usb::settle(&mut ports).await;
+                };
+                stage.play(&room, pin!(job)).await;
             }),
             Kind::Own(_) => Placed::new(arena, || async move {
                 let Work { kind: Kind::Own(shape), desk } = &*work else { return };
-                let users = stage.users;
-                usb::own(&mut stage, shape, desk, users.recalled()).await;
+                let room = stage.room(OwnState::new(shape, desk));
+                let job = async {
+                    select(stage.users.recalled(), Own::new(&room).serve()).await;
+                };
+                stage.play(&room, pin!(job)).await;
             }),
             Kind::Card(_) => Placed::new(arena, || async move {
                 let Kind::Card(identity) = &work.kind else { return };
-                card_reader::read(&mut stage, identity, self.parts.card.cards()).await;
+                card_reader::read(&stage, identity, self.parts.card.cards()).await;
             }),
         }
     }

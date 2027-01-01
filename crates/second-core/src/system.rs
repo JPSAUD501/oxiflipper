@@ -25,26 +25,34 @@ pub enum System {
 }
 
 impl System {
-    pub fn packet(self) -> Packet {
-        match self {
+    pub fn write(self, packet: &mut Packet) {
+        let (number, slot) = match self {
             Self::Pairings { address } => {
                 const TO_SHARED_MEMORY: u8 = 1;
                 const TELL_CHANGES: u8 = 1 << 1;
-                Packet::new(0xFC75).bytes(&[15, TO_SHARED_MEMORY, TELL_CHANGES, 0]).long(address).long(0).long(0)
+                packet.start(0xFC75).bytes(&[15, TO_SHARED_MEMORY, TELL_CHANGES, 0]).long(address).bytes(&[0; 8]);
+                return;
             }
-            Self::Start => start(),
-            Self::AskForTheFlash => Packet::new(0xFC73).byte(1),
-            Self::Erasing(is_on) => Packet::new(0xFC69).byte(is_on.into()),
-            Self::LoadKey(slot) => Packet::new(0xFC59).byte(slot),
-            Self::UnloadKey(slot) => Packet::new(0xFC5E).byte(slot),
-            Self::Restart => Packet::new(0xFC6F),
-        }
+            Self::Start => {
+                packet.start(0xFC66).bytes(&START);
+                return;
+            }
+            Self::Restart => {
+                packet.start(0xFC6F);
+                return;
+            }
+            Self::AskForTheFlash => (0xFC73, 1),
+            Self::Erasing(is_on) => (0xFC69, is_on.into()),
+            Self::LoadKey(slot) => (0xFC59, slot),
+            Self::UnloadKey(slot) => (0xFC5E, slot),
+        };
+        packet.start(number).byte(slot);
     }
 }
 
 /// What Bluetooth gets of the second core's memory, and how it keeps time. All as upstream has it, so that what fits
 /// there fits here.
-fn start() -> Packet {
+const START: [u8; 46] = {
     /// The most bytes in one packet (MTU).
     const PACKET: u16 = 414;
     const LINKS: u8 = 2;
@@ -56,23 +64,35 @@ fn start() -> Packet {
     const OPTIONS: u8 = 1 << 2 | 1 << 3 | 1 << 4;
     const FROM_THE_SLOW_CRYSTAL: u8 = 1;
     const BLUETOOTH_5_4: u8 = 13;
+    const PLACES: [u8; 2] = 68_u16.to_le_bytes();
+    const SERVICES: [u8; 2] = 8_u16.to_le_bytes();
+    const VALUES: [u8; 2] = 1344_u16.to_le_bytes();
+    const LONGEST: [u8; 2] = PACKET.to_le_bytes();
+    /// The clock is off by this many millionths at most.
+    const OFF_BY: [u8; 2] = 500_u16.to_le_bytes();
+    /// The fast crystal needs this long to start, in units of 2.44 us.
+    const CRYSTAL: [u8; 2] = 0x148_u16.to_le_bytes();
+    const LONGEST_SIGNAL: [u8; 2] = 1650_u16.to_le_bytes();
 
-    Packet::new(0xFC66)
-        .bytes(&[0; 8])
-        .word(68) // places in the table of services
-        .word(8) // services
-        .word(1344) // bytes of all their values
-        .bytes(&[LINKS, 1, PIECES, BLOCKS])
-        .word(PACKET)
-        .word(500) // the clock is off by this many millionths at most
-        .bytes(&[0, FROM_THE_SLOW_CRYSTAL])
-        .long(u32::MAX) // a meeting of the two may last as long as there is something to say
-        .word(0x148) // the fast crystal needs this long to start, in units of 2.44 us
-        .bytes(&[1, OPTIONS, 0, 32, 0, 0, 1, 1])
-        .word(1650)
-        .bytes(&[0; 4])
-        .bytes(&[BLUETOOTH_5_4, 0])
-}
+    #[rustfmt::skip]
+    let bytes = [
+        0, 0, 0, 0, 0, 0, 0, 0,
+        PLACES[0], PLACES[1], // in the table of services
+        SERVICES[0], SERVICES[1],
+        VALUES[0], VALUES[1], // bytes of all of them
+        LINKS, 1, PIECES, BLOCKS,
+        LONGEST[0], LONGEST[1],
+        OFF_BY[0], OFF_BY[1],
+        0, FROM_THE_SLOW_CRYSTAL,
+        0xFF, 0xFF, 0xFF, 0xFF, // a meeting of the two may last as long as there is something to say
+        CRYSTAL[0], CRYSTAL[1],
+        1, OPTIONS, 0, 32, 0, 0, 1, 1,
+        LONGEST_SIGNAL[0], LONGEST_SIGNAL[1],
+        0, 0, 0, 0,
+        BLUETOOTH_5_4, 0,
+    ];
+    bytes
+};
 
 /// Where the second core says what it does without being asked.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

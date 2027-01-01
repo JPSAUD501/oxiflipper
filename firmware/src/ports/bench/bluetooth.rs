@@ -97,7 +97,7 @@ impl Radio {
                 match select4(self.wanted.wait(), count, strength, bluetooth.test_refused.wait()).await {
                     Either4::First(test) => {
                         self.count.set(None);
-                        bluetooth.order(Order::Test(test)).await;
+                        bluetooth.order(Order::Test(test));
                     }
                     Either4::Second(count) => {
                         self.count.set(Some(count));

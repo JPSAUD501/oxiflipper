@@ -14,6 +14,7 @@ use oxiflipper_packages::Own as Chosens;
 use oxiflipper_parts::identity::Identity;
 use oxiflipper_ports::{Asking, KeyDesk, Keys, Links, Pool, disk::Disk, mods::Shelf};
 use oxiflipper_theme::ThemeName;
+use oxiflipper_usb::Serial;
 
 use crate::{
     arena::Arena,
@@ -22,7 +23,7 @@ use crate::{
     platform::{
         self,
         beacon::Finder,
-        cable::{Guest, Role, Users},
+        cable::{CommandLine, Guest, Role, Users},
         commands::{self, Code, Drivers},
         console::{Console, Doors, Memory},
         home::{Home, Why},
@@ -35,7 +36,7 @@ use crate::{
     },
     ports::{
         bench::cable::PlugRole,
-        bridge::{Adapter, CommandLine},
+        bridge::Adapter,
         card_reader::CardRole,
         device::{Files, Own},
         disk::DiskRole,
@@ -53,7 +54,6 @@ use crate::{
     },
     rooms::Shelves,
     shared::Shared,
-    usb::Serial,
 };
 
 macro_rules! lasting {

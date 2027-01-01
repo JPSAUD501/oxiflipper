@@ -1,18 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::task::{Context, Poll};
+use core::{
+    pin::pin,
+    task::{Context, Poll},
+};
 
 use embassy_futures::select::select;
 use oxiflipper_ports::{self as ports, CableLost, NoComputer, User};
 use oxiflipper_u2f::{Hid, Packet};
-use oxiflipper_usb::{By, Gone, LoginDesk, State, User as OnCable};
+use oxiflipper_usb::{By, Gone, LoginDesk, SecurityKey, SecurityKeyState, State, User as OnCable};
 
 use crate::{
     arena::Arena,
     kept::Kept,
     placed::Placed,
     platform::cable::{Claim, Role, Stage, Users},
-    usb,
 };
 
 /// For a program on the cable that did not say its name. It is the same word in both languages.
@@ -44,13 +46,13 @@ impl LoginKey {
 
 impl Role for LoginKey {
     /// It leaves at once when it is recalled: whoever answered is gone, and the end of an answer would never come.
-    fn play<'s>(&'s self, mut stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
-        let users = stage.users;
+    fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
         Placed::new(arena, || async move {
-            let move_packets = async |key: usb::SecurityKey<'_>| {
-                select(users.recalled(), self.0.play(key, |endpoint| usb::is_empty(endpoint.index()))).await;
+            let room = stage.room(SecurityKeyState);
+            let move_packets = async {
+                select(stage.users.recalled(), self.0.play(SecurityKey::new(&room))).await;
             };
-            usb::security_key(&mut stage, move_packets).await;
+            stage.play(&room, pin!(move_packets)).await;
         })
     }
 }

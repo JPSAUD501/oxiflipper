@@ -55,7 +55,7 @@ use oxiflipper_ui::{
     Ending, Needs, Order, Place, SdCard, Settings, Shell, Ticket, Told, Work as _,
     settings::{LockAfter, StaysLit},
 };
-use oxiflipper_usb::By;
+use oxiflipper_usb::{By, Serial};
 use panic_probe as _;
 
 #[path = "../src/arena.rs"]
@@ -171,9 +171,9 @@ use header::{
 use in_flash::{InFlash, in_flash};
 use keys::Keys;
 use placed::Placed;
-use platform::cable::{Claim, Guest, Role, Stage, Users};
+use platform::cable::{Claim, CommandLine, Guest, Role, Stage, Users};
 use ports::{
-    bridge::{Adapter, CommandLine, Wired as Bridges},
+    bridge::{Adapter, Wired as Bridges},
     clock::Ticking,
     files::{Desks, OwnDesk},
     modules::Plugged,
@@ -436,14 +436,14 @@ async fn look_for_cables(users: &'static Users, shared: &'static Shared) {
 struct Quiet;
 
 impl CommandLine for Quiet {
-    async fn session(&self, _: &mut usb::Serial<'_>, _: &Guest<'_>) {
+    async fn session(&self, _: &mut Serial<'_>, _: &Guest<'_>) {
         pending().await
     }
 }
 
 impl Role for Quiet {
     fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
-        let session = async |port: &mut usb::Serial<'_>, guest: &Guest<'_>| self.session(port, guest).await;
+        let session = async |port: &mut Serial<'_>, guest: &Guest<'_>| self.session(port, guest).await;
         Placed::new(arena, || usb::command_line(stage, DEVICE, session))
     }
 }

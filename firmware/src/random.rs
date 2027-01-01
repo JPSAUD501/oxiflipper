@@ -6,11 +6,11 @@
 use embassy_futures::yield_now;
 use embassy_stm32::{Peri, pac, peripherals::RNG, rcc};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
-use embassy_time::{Duration, Timer, with_timeout};
+use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_bluetooth::RootKeys;
 use oxiflipper_second_core::Code;
 
-use crate::semaphore::{Held, Semaphore};
+use crate::semaphore::Semaphore;
 
 /// The second core needs it for a few numbers at a time, which takes microseconds. A starting point.
 const FREE_WITHIN: Duration = Duration::from_secs(1);
@@ -47,11 +47,25 @@ impl Random {
     /// After a fault, what is there is not random, or not all of it.
     pub async fn fill(&self, bytes: &mut [u8]) -> Result<(), Fault> {
         let _turn = self.0.lock().await;
-        let _held = with_timeout(FREE_WITHIN, semaphore()).await.map_err(|_| Fault::Busy)?;
+        let until = Instant::now() + FREE_WITHIN;
+        let _held = loop {
+            match Semaphore::Random.try_take() {
+                Some(held) => break held,
+                None if Instant::now() >= until => return Err(Fault::Busy),
+                None => Timer::after_millis(1).await,
+            }
+        };
         let _on = On;
         pac::RNG.cr().modify(|w| w.set_rngen(true));
         for chunk in bytes.chunks_mut(4) {
-            let word = with_timeout(WORD_WITHIN, word()).await.map_err(|_| Fault::NoNoise)?;
+            let until = Instant::now() + WORD_WITHIN;
+            let word = loop {
+                match word() {
+                    Some(word) => break word,
+                    None if Instant::now() >= until => return Err(Fault::NoNoise),
+                    None => yield_now().await,
+                }
+            };
             chunk.copy_from_slice(&word.to_le_bytes()[..chunk.len()]);
         }
         Ok(())
@@ -77,36 +91,22 @@ impl Random {
     }
 }
 
-async fn semaphore() -> Held {
-    loop {
-        match Semaphore::Random.try_take() {
-            Some(held) => return held,
-            None => Timer::after_millis(1).await,
-        }
-    }
-}
-
-async fn word() -> u32 {
+/// None when there is none yet.
+fn word() -> Option<u32> {
     /// What upstream throws away after the noise was not good enough, as it read in RM0434.
     const STALE: usize = 12;
-    loop {
-        let status = pac::RNG.sr().read();
-        if status.cecs() || status.seis() || status.secs() {
-            // A flag goes away when a zero is written there.
-            pac::RNG.sr().modify(|w| {
-                w.set_ceis(false);
-                w.set_seis(false);
-            });
-            for _ in 0..STALE {
-                pac::RNG.dr().read();
-            }
-        } else if status.drdy() {
-            let word = pac::RNG.dr().read();
-            // One that is zero is most likely one that was not ready.
-            if word != 0 {
-                return word;
-            }
+    let status = pac::RNG.sr().read();
+    if status.cecs() || status.seis() || status.secs() {
+        // A flag goes away when a zero is written there.
+        pac::RNG.sr().modify(|w| {
+            w.set_ceis(false);
+            w.set_seis(false);
+        });
+        for _ in 0..STALE {
+            pac::RNG.dr().read();
         }
-        yield_now().await;
+        return None;
     }
+    // One that is zero is most likely one that was not ready.
+    Some(status).filter(|status| status.drdy()).map(|_| pac::RNG.dr().read()).filter(|word| *word != 0)
 }

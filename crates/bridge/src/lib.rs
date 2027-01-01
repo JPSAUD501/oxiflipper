@@ -16,46 +16,42 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-mod from_pin;
+mod adapter;
 mod line;
 mod own;
 mod tally;
-mod to_pin;
 
-use embassy_futures::select::{Either, Either3, select, select3};
+use core::{
+    future::poll_fn,
+    task::{Context, Poll},
+};
+
 use oxiflipper_header::Line;
 use oxiflipper_ports::Bridge;
-use oxiflipper_usb::{Driver, Raised, Serial, Signals};
+use oxiflipper_usb::{Raised, Serial};
 
-use from_pin::FromPin;
+pub use adapter::MOST;
+use adapter::{Adapter, FromPin, ToPin};
 pub use line::chosen;
-use line::line;
 pub use own::Own;
 pub use tally::{Lost, Tally};
-pub use to_pin::MOST;
-use to_pin::ToPin;
 
-/// The serial port on the pins. It starts as [`START`].
+/// The pins: a serial port that starts as [`START`], and RTS and DTR.
 pub trait Wire {
-    type Hears: Hears;
-    type Speaks: Speaks;
+    /// The next thing. Nothing is lost when nobody asks again.
+    fn poll_hear(&mut self, cx: &mut Context<'_>, room: &mut [u8]) -> Poll<Came>;
 
-    fn halves(&mut self) -> (&mut Self::Hears, &mut Self::Speaks);
+    /// Sends the first of these, and says how many. The ones before are on the wire already, up to their last bit.
+    fn say(&mut self, bytes: &[u8]) -> usize;
+
+    /// Ready once they are.
+    fn poll_said(&mut self, cx: &mut Context<'_>) -> Poll<()>;
 
     /// A line that the port cannot have changes nothing.
     fn change(&mut self, line: Line);
-}
 
-#[expect(async_fn_in_trait, reason = "all of it runs on one executor")]
-pub trait Hears {
-    /// Waits for the next thing. Nothing is lost when this is dropped.
-    async fn hear(&mut self, room: &mut [u8]) -> Came;
-}
-
-#[expect(async_fn_in_trait, reason = "all of it runs on one executor")]
-pub trait Speaks {
-    /// Until the last bit is on the wire.
-    async fn say(&mut self, bytes: &[u8]);
+    /// RTS and DTR go where the program at the computer wants them.
+    fn raise(&mut self, raised: Raised);
 }
 
 /// What came of listening to the pins.
@@ -70,55 +66,16 @@ pub enum Came {
 
 pub const START: Line = Line::at(115_200);
 
-/// Is the adapter until it is dropped. The computer sees `port`, and `raise` puts RTS and DTR where they go.
-pub async fn run<'d, D: Driver<'d>>(
-    port: &mut Serial<'d, D>,
-    wire: &mut impl Wire,
-    mut raise: impl FnMut(Raised),
-    how: &Bridge,
-    tally: &Tally,
-    own: &Own,
-) -> ! {
+/// Is the adapter until it is dropped. The computer sees `port`.
+pub async fn run(port: &mut Serial<'_>, wire: &mut dyn Wire, how: &Bridge, tally: &Tally, own: &Own) -> ! {
     let _open = own.open(tally);
-    let Serial { reader, writer, signals } = port;
-    let signals = *signals;
-    let lines = signals.follow_raised(|raised| {
-        raise(raised);
-        tally.raised(raised);
-    });
-    let speed = async {
-        loop {
-            let wanted = signals.wanted();
-            tally.asked_for(wanted.coding.data_rate());
-            signals.other_than(wanted).await;
-        }
-    };
-    let bytes = async {
-        let (mut to_pin, mut from_pin) = (ToPin::new(tally), FromPin::new(tally));
-        let mut asked = Some(START);
-        loop {
-            let (hears, speaks) = wire.halves();
-            let changed = async || until_other(&signals, how, asked).await;
-            match select(to_pin.pass(reader, speaks, &signals, own, changed), from_pin.pass(hears, writer)).await {
-                Either::First(()) => {}
-                Either::Second(never) => never,
-            }
-            asked = line(how, signals.wanted().coding);
-            if let Some(line) = asked {
-                wire.change(line);
-            }
-        }
-    };
-    // The lines come first, so that a board that starts over does so before it hears anything.
-    match select3(lines, speed, bytes).await {
-        Either3::First(never) | Either3::Second(never) | Either3::Third(never) => never,
-    }
-}
-
-/// Waits until the computer asks for another line than this. One that asks for the same again disturbs nothing.
-async fn until_other(signals: &Signals<'_>, how: &Bridge, asked: Option<Line>) {
-    let mut known = signals.wanted();
-    while line(how, known.coding) == asked {
-        known = signals.other_than(known).await;
-    }
+    let raised = port.signals.raised();
+    wire.raise(raised);
+    tally.raised(raised);
+    let mut adapter = Adapter { port, wire, how, tally, own, to_pin: ToPin::new(), from_pin: FromPin::new() };
+    poll_fn(|cx| {
+        adapter.go_on(cx);
+        Poll::Pending
+    })
+    .await
 }

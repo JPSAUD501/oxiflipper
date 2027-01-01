@@ -2,7 +2,6 @@
 
 use core::{
     cell::Cell,
-    future::poll_fn,
     task::{Context, Poll},
 };
 
@@ -21,9 +20,9 @@ pub struct Own {
 }
 
 #[derive(Clone, Copy)]
-struct Said {
-    bytes: [u8; Own::MOST],
-    count: usize,
+pub(crate) struct Said {
+    pub bytes: [u8; Own::MOST],
+    pub count: usize,
 }
 
 impl Default for Own {
@@ -58,18 +57,13 @@ impl Own {
         Poll::Ready(said.count)
     }
 
-    pub(crate) async fn next(&self, room: &mut [u8; Self::MOST]) -> usize {
-        let Said { bytes, count } = poll_fn(|context| match self.said.take() {
-            Some(said) => Poll::Ready(said),
-            None => {
-                self.came.register(context.waker());
-                Poll::Pending
-            }
-        })
-        .await;
-        *room = bytes;
+    pub(crate) fn poll_next(&self, context: &mut Context<'_>) -> Poll<Said> {
+        let Some(said) = self.said.take() else {
+            self.came.register(context.waker());
+            return Poll::Pending;
+        };
         self.left.wake();
-        count
+        Poll::Ready(said)
     }
 
     /// For as long as an adapter works.

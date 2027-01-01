@@ -248,24 +248,17 @@ impl Step {
     }
 }
 
-fn with_uuid(packet: Packet, uuid: Uuid) -> Packet {
-    match uuid {
-        Uuid::Short(number) => packet.byte(1).word(number),
-        Uuid::Long(number) => packet.byte(2).bytes(&number.to_le_bytes()),
-    }
-}
-
 /// Changes a value that fits in one command.
-pub(crate) fn update(handles: Handles, value: &[u8]) -> Packet {
-    Packet::new(0xFD06).word(handles.service).word(handles.characteristic).byte(0).counted(value)
+pub(crate) fn update(packet: &mut Packet, handles: Handles, value: &[u8]) {
+    packet.start(0xFD06).word(handles.service).word(handles.characteristic).byte(0).counted(value);
 }
 
-pub(crate) fn power(step: u8) -> Packet {
-    Packet::new(0xFC0F).byte(1).byte(step)
+pub(crate) fn power(packet: &mut Packet, step: u8) {
+    packet.start(0xFC0F).byte(1).byte(step);
 }
 
-fn configure(place: u8, value: &[u8]) -> Packet {
-    Packet::new(0xFC0C).byte(place).counted(value)
+fn configure(packet: &mut Packet, place: u8, value: &[u8]) {
+    packet.start(0xFC0C).byte(place).counted(value);
 }
 
 impl Setup {
@@ -300,47 +293,50 @@ impl Setup {
 
     /// The next one that has something to say.
     pub fn after(&self, step: Step) -> Option<Step> {
+        let mut nobody_reads_it = Packet::EMPTY;
         let mut step = step.after(self)?;
-        while self.command(step).is_none() {
+        while self.command(step, &mut nobody_reads_it).is_none() {
             step = step.after(self)?;
         }
         Some(step)
     }
 
-    pub fn command(&self, step: Step) -> Option<Packet> {
+    /// Writes what this step says. None when that is nothing.
+    #[inline(never)]
+    pub fn command(&self, step: Step, packet: &mut Packet) -> Option<()> {
         let profile = self.role.profile();
         let name = profile.map_or("", |profile| profile.name.as_str()).as_bytes();
         let [device, name_place, appearance_place] = self.device;
-        Some(match step {
+        match step {
             Step::Address => {
                 let address = profile.map_or(Address::of_chip(self.chip), |profile| profile.address);
-                configure(0x00, &address.reversed())
+                configure(packet, 0x00, &address.reversed());
             }
             Step::PassingAddress => {
                 let [a, b, c, d] = self.chip.to_le_bytes();
-                configure(0x2E, &[a, b, c, d, 0x6E, 0xED])
+                configure(packet, 0x2E, &[a, b, c, d, 0x6E, 0xED]);
             }
-            Step::IdentityKey => configure(0x18, &self.keys.identity),
-            Step::EncryptionKey => configure(0x08, &self.keys.encryption),
-            Step::Power => power(USUAL_POWER),
-            Step::Services => Packet::new(0xFD01),
+            Step::IdentityKey => configure(packet, 0x18, &self.keys.identity),
+            Step::EncryptionKey => configure(packet, 0x08, &self.keys.encryption),
+            Step::Power => power(packet, USUAL_POWER),
+            Step::Services => _ = packet.start(0xFD01),
             Step::Device => {
                 const OTHERS_CONNECT_TO_IT: u8 = 1;
-                Packet::new(0xFC8A).byte(OTHERS_CONNECT_TO_IT).byte(0).byte(name.len() as u8)
+                packet.start(0xFC8A).bytes(&[OTHERS_CONNECT_TO_IT, 0, name.len() as u8]);
             }
             Step::Name => {
                 profile?;
-                update(Handles { service: device, characteristic: name_place }, name)
+                update(packet, Handles { service: device, characteristic: name_place }, name);
             }
             Step::Appearance => {
                 let appearance = profile?.appearance.to_le_bytes();
-                update(Handles { service: device, characteristic: appearance_place }, &appearance)
+                update(packet, Handles { service: device, characteristic: appearance_place }, &appearance);
             }
             // Twice as fast, when the other side can too.
-            Step::Speeds => Packet::new(0x2031).bytes(&[0, 2, 2]),
+            Step::Speeds => _ = packet.start(0x2031).bytes(&[0, 2, 2]),
             Step::Keys => {
                 let has_answer = profile?.pairing != Pairing::ShowCode;
-                Packet::new(0xFC85).byte(has_answer.into())
+                packet.start(0xFC85).byte(has_answer.into());
             }
             Step::Pairing => {
                 let Profile { pairing, keeps_devices, .. } = profile?;
@@ -348,21 +344,20 @@ impl Setup {
                 let has_answer = *pairing != Pairing::ShowCode;
                 const NEW_WAY_IF_BOTH_CAN: u8 = 1;
                 const KEY_BYTES: u8 = 16;
-                Packet::new(0xFC86)
+                packet
+                    .start(0xFC86)
                     .bytes(&[(*keeps_devices).into(), is_proven.into(), NEW_WAY_IF_BOTH_CAN, has_answer.into()])
                     // Never a code that is always the same.
-                    .bytes(&[KEY_BYTES, KEY_BYTES, is_proven.into()])
-                    .long(0)
-                    .byte(0)
+                    .bytes(&[KEY_BYTES, KEY_BYTES, is_proven.into(), 0, 0, 0, 0, 0]);
             }
             Step::Known => {
                 profile?;
-                Packet::new(0xFC92)
+                packet.start(0xFC92);
             }
             Step::Service(table) => {
                 const PRIMARY: u8 = 1;
                 let (uuid, places, _) = self.table(table)?.service(&self.layout);
-                with_uuid(Packet::new(0xFD02), uuid).byte(PRIMARY).byte(places)
+                packet.start(0xFD02).uuid(uuid).bytes(&[PRIMARY, places]);
             }
             Step::Characteristic(table, part) => {
                 let (_, characteristic) = self.part(table, part)?;
@@ -372,30 +367,37 @@ impl Setup {
                     Security::Authenticated => (0x01, 0x08),
                 };
                 let service = self.services.get(table).copied().unwrap_or(0);
-                with_uuid(Packet::new(0xFD04).word(service), characteristic.uuid)
-                    .word(characteristic.size.longest())
-                    .byte(characteristic.properties.bits())
-                    .byte(if is_written { read | write } else { read })
-                    // Tells when it is written.
-                    .byte(is_written.into())
-                    .byte(LEAST_KEY_BYTES)
-                    .byte(matches!(characteristic.size, Size::UpTo(_)).into())
+                packet.start(0xFD04).word(service).uuid(characteristic.uuid).word(characteristic.size.longest()).bytes(
+                    &[
+                        characteristic.properties.bits(),
+                        if is_written { read | write } else { read },
+                        // Tells when it is written.
+                        is_written.into(),
+                        LEAST_KEY_BYTES,
+                        matches!(characteristic.size, Size::UpTo(_)).into(),
+                    ],
+                );
             }
             Step::Reference(table, part) => {
                 const READ_AND_WRITE: u8 = 3;
                 let (_, characteristic) = self.part(table, part)?;
                 let value = characteristic.report?.bytes();
                 let Handles { service, characteristic } = self.handles_at(table, part);
-                with_uuid(Packet::new(0xFD05).word(service).word(characteristic), Uuid::REPORT_REFERENCE)
+                packet
+                    .start(0xFD05)
+                    .word(service)
+                    .word(characteristic)
+                    .uuid(Uuid::REPORT_REFERENCE)
                     .byte(value.len() as u8)
                     .counted(&value)
-                    .bytes(&[0, READ_AND_WRITE, 0, LEAST_KEY_BYTES, 0])
+                    .bytes(&[0, READ_AND_WRITE, 0, LEAST_KEY_BYTES, 0]);
             }
             Step::Value(table, part) => {
                 let (name, _) = self.part(table, part)?;
-                update(self.handles_at(table, part), self.role.first_value(name)?)
+                update(packet, self.handles_at(table, part), self.role.first_value(name)?);
             }
-        })
+        }
+        Some(())
     }
 
     /// Takes the numbers from the answer to a step.
@@ -418,21 +420,28 @@ impl Setup {
         Handles { service: self.services.get(table).copied().unwrap_or(0), characteristic }
     }
 
-    fn all(&self) -> impl Iterator<Item = (Part, Handles)> {
-        self.tables().iter().enumerate().flat_map(move |(table, name)| {
-            let parts = (0..).map_while(move |part| Some((part, name.part(&self.layout, part)?.0)));
-            parts.map(move |(part, name)| (name, self.handles_at(table, part)))
-        })
+    /// The first of all of them that is the one.
+    fn find(&self, is_it: &dyn Fn(Part, Handles) -> bool) -> Option<(Part, Handles)> {
+        for (table, name) in self.tables().iter().enumerate() {
+            for part in 0.. {
+                let Some((name, _)) = name.part(&self.layout, part) else { break };
+                let handles = self.handles_at(table, part);
+                if is_it(name, handles) {
+                    return Some((name, handles));
+                }
+            }
+        }
+        None
     }
 
     /// None when this role does not have it.
     pub fn handles(&self, part: Part) -> Option<Handles> {
-        self.all().find(|(name, _)| *name == part).map(|(_, handles)| handles)
+        self.find(&|name, _| name == part).map(|(_, handles)| handles)
     }
 
     /// Whose value is in this place of the table.
     pub fn part_at(&self, place: u16) -> Option<Part> {
-        self.all().find(|(_, handles)| handles.characteristic + 1 == place).map(|(name, _)| name)
+        self.find(&|_, handles| handles.characteristic + 1 == place).map(|(name, _)| name)
     }
 }
 

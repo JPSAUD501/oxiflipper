@@ -6,7 +6,7 @@
 #![no_std]
 #![no_main]
 
-use core::{alloc::Layout, array, cell::Cell, cell::RefCell, fmt::Write as _, future::poll_fn};
+use core::{alloc::Layout, array, cell::Cell, cell::RefCell, fmt::Write as _, future::poll_fn, pin::pin};
 
 use cortex_m::{asm, singleton};
 use defmt_rtt as _;
@@ -17,12 +17,16 @@ use embassy_stm32::{
     interrupt::{InterruptExt, Priority},
 };
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
-use embassy_time::{Duration, Instant, Timer};
+use embassy_time::{Duration, Timer};
 use heapless::String;
 use oxiflipper_hid::{DiskIdentity, Key, Keyboard as Keys, Name, Report, UsbIdentity};
 use oxiflipper_parts::charger::{self, ADDRESS, Change, STATE};
 use oxiflipper_ports::{Permit, bench::Reader as _};
-use oxiflipper_usb::{AsyncBlockDevice, By, CardPort, CardRooms, Gone, Plug, State, Unsent};
+use oxiflipper_storage::Error as StorageError;
+use oxiflipper_usb::{
+    BLOCK, Blocks, By, CardPort, CardRooms, Disk, DiskState, Gone, Keyboard, KeyboardState, Plug, Reader, SecurityKey,
+    SecurityKeyState, Serial, SerialState, State, Unsent, Writer,
+};
 use panic_probe as _;
 
 #[path = "../src/arena.rs"]
@@ -78,12 +82,11 @@ use bus::{Bus, Error};
 use placed::Placed;
 use platform::cable::{Claim, Guest, Role, Stage, Users};
 use ports::card_reader::CardRole;
-use usb::{Cable, Disk, Keyboard, Reader, SecurityKey, Serial, Wires, Writer};
+use usb::{Cable, Wires};
 
 const NAME: Option<&str> = Some("usbmom-1");
 /// In beats of the core, 60 ms. The computer in the emulator asks something every 54.
 const STILL: u32 = 64_000 * 60;
-const BLOCK: usize = 512;
 const BLOCKS: usize = 48;
 
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
@@ -158,8 +161,7 @@ fn LCD() {
 fn main() -> ! {
     let (peripherals, _) = clock::start();
     time::start(peripherals.LPTIM1, |_| {});
-    let wires =
-        Wires { port: peripherals.USB, minus: peripherals.PA11, plus: peripherals.PA12, quiet_since: Instant::now() };
+    let wires = Wires::new(peripherals.USB, peripherals.PA11, peripherals.PA12);
     let bus = bus::Wires { i2c: peripherals.I2C1, clock: peripherals.PA9, data: peripherals.PA10 };
 
     for number in [interrupt::USB_LP, interrupt::I2C1_EV, interrupt::I2C1_ER] {
@@ -224,7 +226,7 @@ async fn start_charger(bus: &Bus) -> Result<(), Error> {
 }
 
 impl Role for Played {
-    fn play<'s>(&'s self, mut stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
+    fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
         let bench = self.bench;
         match self.kind {
             Kind::CommandLine => Placed::new(arena, || {
@@ -232,24 +234,34 @@ impl Role for Played {
                     let _: Result<(), Gone> = echo(bench, port, guest).await;
                 })
             }),
-            Kind::TwoPorts => Placed::new(arena, || async move { usb::serial(&mut stage, NAME, cross).await }),
+            Kind::TwoPorts => Placed::new(arena, || async move {
+                let room = stage.room(SerialState::new(NAME, true));
+                stage.play(&room, pin!(cross(Serial::both(&room)))).await;
+            }),
             Kind::Keyboard => Placed::new(arena, || async move {
-                usb::keyboard(&mut stage, &UsbIdentity::default(), type_until_caps_lock).await;
+                let identity = UsbIdentity::default();
+                let room = stage.room(KeyboardState::new(&identity));
+                stage.play(&room, pin!(type_until_caps_lock(Keyboard::new(&room)))).await;
             }),
             Kind::Named => Placed::new(arena, || async move {
                 let (manufacturer, name) = (Name::new("Made By"), Name::new("A Keyboard"));
                 let identity = UsbIdentity { vendor: 0x1234, product: 0x5678, manufacturer, name };
-                usb::keyboard(&mut stage, &identity, type_until_caps_lock).await;
+                let room = stage.room(KeyboardState::new(&identity));
+                stage.play(&room, pin!(type_until_caps_lock(Keyboard::new(&room)))).await;
             }),
-            Kind::SecurityKey => Placed::new(arena, || async move { usb::security_key(&mut stage, answer).await }),
+            Kind::SecurityKey => Placed::new(arena, || async move {
+                let room = stage.room(SecurityKeyState);
+                stage.play(&room, pin!(answer(SecurityKey::new(&room)))).await;
+            }),
             Kind::Disk => Placed::new(arena, || async move {
-                let serve = async |mut disk: Disk<'_>| {
-                    let ended = disk.serve(&mut &bench.image, &mut [0; 4 * BLOCK]).await;
-                    defmt::info!("the disk ended: {}", defmt::Debug2Format(&ended));
-                };
                 let mut identity = DiskIdentity::default();
                 identity.usb.name = Name::new("usbmom-1");
-                usb::disk(&mut stage, &identity, &Name::new("small"), serve).await;
+                let room = stage.room(DiskState::new(identity, Name::new("small")));
+                let serve = async {
+                    let ended = Disk::new(&room).serve(&mut &bench.image, &mut [0; 4 * BLOCK]).await;
+                    defmt::info!("the disk ended: {}", defmt::Debug2Format(&ended));
+                };
+                stage.play(&room, pin!(serve)).await;
             }),
         }
     }
@@ -388,7 +400,7 @@ async fn press_and_release(keyboard: &mut Keyboard<'_>) -> Result<(), Unsent> {
 }
 
 /// Sends every packet back with its bytes turned round. One that starts with a 0 is the last.
-async fn answer(mut key: SecurityKey<'_>) {
+async fn answer(key: SecurityKey<'_>) {
     key.line().here().await;
     while let Ok(question) = key.read().await {
         let answer = array::from_fn(|at| !question[at]);
@@ -429,30 +441,24 @@ async fn be_a_card(bench: &Bench, port: &mut CardPort<'_, &'static dyn Role>, al
 
 struct Image(RefCell<[u8; BLOCK * BLOCKS]>);
 
-impl AsyncBlockDevice for &Image {
-    type Error = ();
-
-    fn block_size(&self) -> u32 {
-        BLOCK as u32
-    }
-
-    fn block_count(&self) -> u32 {
+impl Blocks for &Image {
+    fn count(&self) -> u32 {
         BLOCKS as u32
     }
 
-    async fn read_blocks(&mut self, first: u32, room: &mut [u8]) -> Result<(), ()> {
+    fn is_read_only(&self) -> bool {
+        false
+    }
+
+    async fn read(&mut self, first: u32, room: &mut [u8]) -> Result<(), StorageError> {
         let from = first as usize * BLOCK;
-        room.copy_from_slice(self.0.borrow().get(from..from + room.len()).ok_or(())?);
+        room.copy_from_slice(self.0.borrow().get(from..from + room.len()).ok_or(StorageError::Damaged)?);
         Ok(())
     }
 
-    async fn write_blocks(&mut self, first: u32, data: &[u8]) -> Result<(), ()> {
+    async fn write(&mut self, first: u32, data: &[u8]) -> Result<(), StorageError> {
         let from = first as usize * BLOCK;
-        self.0.borrow_mut().get_mut(from..from + data.len()).ok_or(())?.copy_from_slice(data);
-        Ok(())
-    }
-
-    async fn flush(&mut self) -> Result<(), ()> {
+        self.0.borrow_mut().get_mut(from..from + data.len()).ok_or(StorageError::Damaged)?.copy_from_slice(data);
         Ok(())
     }
 }

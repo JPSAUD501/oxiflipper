@@ -2,16 +2,17 @@
 
 //! A reader of smart cards at the cable, with a card in it that is a program.
 
+use core::pin::pin;
+
 use embassy_futures::select::select;
 use embassy_time::Timer;
 use oxiflipper_hid::UsbIdentity;
-use oxiflipper_usb::{CardPort, CardRooms, Cards, Commands, KNOWN_READER, LAST_WORDS};
+use oxiflipper_usb::{CardPort, CardReader, CardReaderState, CardRooms, Cards, Commands, KNOWN_READER, LAST_WORDS};
 
 use crate::{
     arena::Arena,
     placed::Placed,
     platform::cable::{Role, Stage, Users},
-    usb,
 };
 
 /// By this name others hear of it when they want the cable. It is what Momentum calls the reader, in any language.
@@ -36,21 +37,22 @@ impl CardRole {
 }
 
 impl Role for CardRole {
-    fn play<'s>(&'s self, mut stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
-        Placed::new(arena, || async move { read(&mut stage, &KNOWN_READER, &self.0).await })
+    fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
+        Placed::new(arena, || async move { read(&stage, &KNOWN_READER, &self.0).await })
     }
 }
 
 /// Is this reader until the cable is somebody else's.
-pub async fn read(stage: &mut Stage<'_>, identity: &UsbIdentity, cards: &Cards) {
-    let users = stage.users;
-    usb::card_reader(stage, identity, cards, async |mut reader: usb::CardReader<'_>| {
+pub async fn read(stage: &Stage<'_>, identity: &UsbIdentity, cards: &Cards) {
+    let room = stage.room(CardReaderState::new(identity, cards));
+    let job = async {
+        let mut reader = CardReader::new(&room);
         // The last answer, and that the card is out.
         let ends = async {
-            users.recalled().await;
+            stage.users.recalled().await;
             Timer::after(LAST_WORDS).await;
         };
         select(ends, reader.serve()).await;
-    })
-    .await;
+    };
+    stage.play(&room, pin!(job)).await;
 }

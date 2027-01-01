@@ -302,7 +302,7 @@ def remote_at_cable(flipper: Flipper) -> None:
         computer.line.tell(0x21, 9, 0x0201, 0, b"\1\2")
         flipper.wait(lambda now: now.has_caps_lock == 1)
         flipper.press("right")
-        assert flipper.report().script == REFUSED
+        flipper.wait(lambda now: now.script == REFUSED)
         time.sleep(1)
         assert flipper.report().link == AT_CABLE and not flipper.is_in_the_air()
 

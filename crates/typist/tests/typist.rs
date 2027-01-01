@@ -52,10 +52,6 @@ impl<T> Watched<T> {
         self.wakers.borrow_mut().push(cx.waker().clone());
         Poll::Pending
     }
-
-    async fn until(&self, is_so: impl Fn(&T) -> bool) {
-        poll_fn(|cx| self.poll(cx, &is_so)).await;
-    }
 }
 
 #[derive(Default)]
@@ -75,36 +71,34 @@ type Shared = Rc<Watched<Line>>;
 struct FakeWire(Shared);
 
 impl Wire for FakeWire {
-    async fn here(&self) {
-        self.0.until(|line| line.is_here).await;
-    }
-
-    async fn gone(&self) {
-        self.0.until(|line| !line.is_here).await;
+    fn is_here(&mut self, cx: &mut Context<'_>) -> bool {
+        // It wakes at any change.
+        let _: Poll<()> = self.0.poll(cx, |_| false);
+        self.0.value.borrow().is_here
     }
 
     fn is_asleep(&self) -> bool {
         self.0.value.borrow().is_asleep
     }
 
-    async fn wake(&self) {
+    fn wake(&self) {
         self.0.change(|line| (line.is_here, line.is_asleep) = (line.may_wake, !line.may_wake));
     }
 
-    async fn send(&mut self, report: Report) -> Result<(), Gone> {
-        self.0.until(|line| !line.is_here || !line.is_stuck).await;
-        self.0.change(|line| {
-            let is_here = line.is_here;
-            line.heard.extend(is_here.then_some(report));
-            is_here.then_some(()).ok_or(Gone)
-        })
+    fn poll_send(&mut self, _: &mut Context<'_>, report: Report) -> Poll<Result<(), Gone>> {
+        if self.0.value.borrow().is_stuck {
+            return Poll::Pending;
+        }
+        self.0.change(|line| line.heard.push(report));
+        Poll::Ready(Ok(()))
     }
 
-    async fn settle(&mut self) {}
+    fn poll_settle(&mut self, _: &mut Context<'_>) -> Poll<()> {
+        Poll::Ready(())
+    }
 
-    async fn lamps(&self, known: Option<Lamps>) -> Lamps {
-        self.0.until(|line| line.lamps.is_some() && line.lamps != known).await;
-        self.0.value.borrow().lamps.unwrap_or_default()
+    fn lamps(&mut self, _: &mut Context<'_>) -> Option<Lamps> {
+        self.0.value.borrow().lamps
     }
 }
 
