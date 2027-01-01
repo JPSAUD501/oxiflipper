@@ -6,7 +6,7 @@
 //! They have memory of the arena only while one of them runs, and for a moment before that, to read its line. All that a
 //! driver needs beside the bench is there too, such as the rings of the DMA.
 
-use core::{alloc::Layout, cell::Cell, future::pending, pin::pin, sync::atomic::AtomicU32};
+use core::{alloc::Layout, cell::Cell, future::pending, marker::PhantomData, sync::atomic::AtomicU32};
 
 use embassy_futures::{
     join::join_array,
@@ -23,7 +23,7 @@ use oxiflipper_operations::{
     PinsDrivers, RfidDrivers, SubGhzDrivers, UnpackDrivers, Unpacking, UpdateDrivers, Wanted, serve_updates,
 };
 use oxiflipper_parts::identity::Identity;
-use oxiflipper_ports::{Air, Antenna as From, Card, Pool};
+use oxiflipper_ports::{Air, Antenna as From, Card, Pool, Stop};
 use oxiflipper_storage::Error;
 use oxiflipper_update::Workspace;
 use oxiflipper_whole::Kind;
@@ -32,20 +32,21 @@ use crate::{
     arena::{Arena, Block},
     card::Keeper,
     kept::Kept,
-    loader::Loaded,
-    platform::{ending, guise, rooms::OnCard},
+    loader::{Doing, Loaded},
+    platform::{
+        ending, guise,
+        rooms::OnCard,
+        sets::{self, Lacks, Sets},
+    },
     ports::{
         antenna::Antenna,
         app_air::{Choices, ForApps},
         buzzer::Buzzer,
         clock::Ticking,
         codes::Codes,
-        coil::{self, RfidCoil},
-        contact::IButton,
         ear::InfraredEar,
         emitter::{self, Lamp, ModulePin},
         files::{self, OwnDesk},
-        key_pins::KeyPins,
         makers::Makers,
         near,
         offer::Offer,
@@ -54,12 +55,11 @@ use crate::{
         store::Store,
         tester::{Tester, Testing},
         update::Updates,
-        wires::{self, TwoWires},
     },
     power,
     rooms::Shelves,
     shared::Shared,
-    signals::{Dma, Ear, Lane, Rings, ibutton::Wire},
+    signals::{Dma, Lane, Rings},
     speaker::Tones,
     wait_room::{self, WaitRoom},
 };
@@ -67,8 +67,6 @@ use crate::{
 /// How many places the [`Rings`] of a receiver have. A signal of infrared with the shortest pulses, which are of 50 us,
 /// takes 25 ms to fill them, a key that talks by itself 30 ms, and the pauses of a reader of ISO15693 10 ms.
 const SHORT: usize = 512;
-/// A card of 125 kHz that turns the phase of the field asks for the most: one for each 16 us.
-const LONG: usize = 1024;
 
 /// The two channels that every radio but Sub-GHz has, with their rings.
 macro_rules! dma {
@@ -170,7 +168,7 @@ async fn bring(With((code, drivers, wanted)): With<Asked<'_>>, (): ()) -> Absent
             Family::NfcScan => nfc::<modules::NfcScan>(code, drivers, wanted).await,
             Family::NfcPages => nfc::<modules::NfcPages>(code, drivers, wanted).await,
             Family::Buzzer => buzzer(code, drivers, wanted).await,
-            Family::Pins => pins(code, wanted).await,
+            Family::Pins => pins(code, drivers, wanted).await,
             Family::Bluetooth => bluetooth(code, drivers).await,
             Family::Subghz => subghz::<modules::Subghz>(code, drivers, wanted).await,
             Family::SubghzSends => subghz::<modules::SubghzSends>(code, drivers, wanted).await,
@@ -208,20 +206,28 @@ async fn unpack(With((code, unpacking, card)): With<(Code, &Unpacking, &dyn Card
 impl Code {
     /// Has them there until this is dropped, or says why it cannot.
     async fn serve<F: Serves + 'static>(self, drivers: F::Drivers<'_>) -> Absent {
-        match self.begin::<F>(drivers).await {
+        match self.ready::<F>().await {
             Err(absent) => absent,
-            Ok(never) => never,
+            Ok(ready) => {
+                ready.begin(drivers).await;
+                Absent::Unread
+            }
         }
     }
 
-    async fn begin<F: Serves + 'static>(self, drivers: F::Drivers<'_>) -> Result<Absent, Absent> {
+    /// Their code is there, and only waits for the drivers.
+    async fn ready<F: Serves + 'static>(self) -> Result<Ready<F>, Absent> {
         let shelves = &self.shelves.0;
         let part = shelves.find(F::FILE).ok_or(Absent::NoFile)?;
         let loaded = shelves.code_beside(part, async || Ok(OnCard(files::turn(self.keeper).await?))).await;
         let loaded: Loaded = loaded.map_err(why)?;
         let place = loaded.room_for::<F>().and_then(|room| shelves.block_now(room)).ok_or(Absent::NoRoom)?;
-        loaded.visit::<F>(place, Visit { calls: self.calls, drivers }).await;
-        Ok(Absent::Unread)
+        Ok(Ready { loaded, place, calls: self.calls, _of: PhantomData })
+    }
+
+    fn sets(self, drivers: &Drivers) -> Sets {
+        let Self { shelves, arena, keeper, .. } = self;
+        Sets { shared: drivers.shared, shelves, arena, keeper, random: drivers.random }
     }
 
     /// The 37 KB to read an archive.
@@ -234,6 +240,31 @@ impl Code {
         let mut block = self.shelves.0.block_now(Layout::new::<Both<PLACES>>())?;
         block.bytes().fill(0);
         Some(Space(block))
+    }
+}
+
+/// Commands that are in memory, with the place for one visit of them.
+struct Ready<F> {
+    loaded: Loaded,
+    place: Block<'static>,
+    calls: &'static Calls,
+    _of: PhantomData<F>,
+}
+
+impl<F: Serves + 'static> Ready<F> {
+    fn begin(self, drivers: F::Drivers<'_>) -> Doing<'_> {
+        let Self { loaded, place, calls, .. } = self;
+        loaded.visit::<F>(place, Visit { calls, drivers })
+    }
+}
+
+/// How commands are gone that had a set of drivers.
+fn over(done: sets::Done) -> Absent {
+    match done {
+        Ok(_) => Absent::Unread,
+        Err(Lacks::Room) => Absent::NoRoom,
+        Err(Lacks::Turn | Lacks::Pin) => Absent::Busy,
+        Err(Lacks::Code(refusal)) => why(refusal),
     }
 }
 
@@ -306,50 +337,36 @@ where
     if wanted.begins.is_none() {
         return code.serve::<F>(None).await;
     }
-    let Some(mut space) = code.rings::<LONG>() else { return Absent::NoRoom };
-    let mut bench = drivers.shared.bench.take().await;
-    let bench = &mut *bench;
-    let lane = Lane::new(dma!(bench, space));
-    let parts = coil::Parts {
-        timer_1: bench.timer_1.reborrow(),
-        timer_2: bench.timer_2.reborrow(),
-        out: &mut bench.rfid_out,
-        pull: bench.nfc_or_rfid.reborrow(),
-        contact: bench.ibutton.reborrow(),
-        clock: bench.rfid_carrier.reborrow(),
-        comparator: bench.rfid_comparator.reborrow(),
-        input: bench.rfid_in.reborrow(),
+    let mut ready = match code.ready::<F>().await {
+        Ok(ready) => Some(ready),
+        Err(absent) => return absent,
     };
-    let mut coil = RfidCoil::new(parts, &lane);
+    let sets = code.sets(drivers);
     let (card, random) = (drivers.desk.card(), drivers.random);
-    code.serve::<F>(Some(RfidDrivers { card, coil: &mut coil, random, clock: &Ticking })).await
+    let done = sets
+        .rfid(&Stop::new(), &mut |sets::Rfid { coil, .. }| {
+            Some(ready.take()?.begin(Some(RfidDrivers { card, coil, random, clock: &Ticking })))
+        })
+        .await;
+    over(done)
 }
 
 async fn ibutton(code: Code, drivers: &mut Drivers, wanted: Wanted) -> Absent {
     if wanted.begins.is_none() {
         return code.serve::<modules::Ibutton>(None).await;
     }
-    let Some(mut space) = code.rings::<SHORT>() else { return Absent::NoRoom };
-    let mut bench = drivers.shared.bench.take().await;
-    let bench = &mut *bench;
-    let ear = Ear {
-        timer: bench.timer_2.reborrow(),
-        dma: dma!(bench, space),
-        comparator: bench.rfid_comparator.reborrow(),
-        pin: bench.rfid_in.reborrow(),
+    let mut ready = match code.ready::<modules::Ibutton>().await {
+        Ok(ready) => Some(ready),
+        Err(absent) => return absent,
     };
-    let wire = Wire {
-        contact: bench.ibutton.reborrow(),
-        line: bench.line_14.reborrow(),
-        edge: &mut bench.line_14_interrupt,
-        timer: bench.timer_1.reborrow(),
-        alarm: &mut bench.timer_1_round,
-        pull: bench.nfc_or_rfid.reborrow(),
-    };
-    let Some(mut pins) = KeyPins::new(IButton::new(wire, ear), code.arena) else { return Absent::NoRoom };
-    let mut power = Given::to_person(drivers.shared);
-    let (card, contact) = (drivers.desk.card(), &mut (&mut pins as &mut dyn oxiflipper_firmware_modules::KeyPins));
-    code.serve::<modules::Ibutton>(Some(ContactsDrivers { card, contact, power: &mut power, clock: &Ticking })).await
+    let sets = code.sets(drivers);
+    let card = drivers.desk.card();
+    let done = sets
+        .ibutton(&Stop::new(), &mut |sets::Ibutton { contact, power, .. }| {
+            Some(ready.take()?.begin(Some(ContactsDrivers { card, contact, power, clock: &Ticking })))
+        })
+        .await;
+    over(done)
 }
 
 async fn nfc<F>(code: Code, drivers: &mut Drivers, wanted: Wanted) -> Absent
@@ -471,12 +488,19 @@ async fn buzzer(code: Code, drivers: &mut Drivers, wanted: Wanted) -> Absent {
 }
 
 /// The pins themselves are with who keeps them, and stay as they are when their command is over.
-async fn pins(code: Code, wanted: Wanted) -> Absent {
+async fn pins(code: Code, drivers: &mut Drivers, wanted: Wanted) -> Absent {
     if wanted.needs.is_none() {
         return code.serve::<modules::Pins>(None).await;
     }
-    let desk = wires::Desk::new();
-    let room = pin!(None);
-    let mut wires = TwoWires::new(&desk, room, wires::work);
-    code.serve::<modules::Pins>(Some(PinsDrivers { wires: &mut wires, clock: &Ticking })).await
+    let mut ready = match code.ready::<modules::Pins>().await {
+        Ok(ready) => Some(ready),
+        Err(absent) => return absent,
+    };
+    let sets = code.sets(drivers);
+    let done = sets
+        .chips(&Stop::new(), &mut |sets::Chips { wires, .. }| {
+            Some(ready.take()?.begin(Some(PinsDrivers { wires, clock: &Ticking })))
+        })
+        .await;
+    over(done)
 }

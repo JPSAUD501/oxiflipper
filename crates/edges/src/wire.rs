@@ -192,7 +192,7 @@ impl<K: Key> Responder<K> {
         let is_over = |now: u32, since: u32, time: u32| now.wrapping_sub(since) >= time * PER_MICRO;
         let start = wire.now();
         let mut moved = start;
-        let mut alarm = None;
+        let (mut alarm, mut is_fast) = (None, true);
         loop {
             match action {
                 Action::None => {}
@@ -203,12 +203,13 @@ impl<K: Key> Responder<K> {
                     alarm = Some((wire.now(), time));
                 }
             }
-            let is_fast = self.is_fast();
             action = loop {
                 let now = wire.now();
                 if let Some(is_high) = wire.moved() {
                     moved = now;
-                    break self.moved(is_high, now);
+                    let action = self.moved(is_high, now);
+                    is_fast = self.is_fast();
+                    break action;
                 }
                 match alarm {
                     Some((since, time)) if is_over(now, since, time) => {

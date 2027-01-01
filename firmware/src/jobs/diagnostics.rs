@@ -24,7 +24,7 @@ use crate::{
     platform::{cable::Users, roles::Roles},
     ports::{
         bench::{
-            NAME, Nothing,
+            NAME,
             air::{self, Radio},
             bluetooth,
             body::Parts as Body,
@@ -37,6 +37,7 @@ use crate::{
         clock::Ticking,
         ear::InfraredEar,
         emitter::{InfraredLight, Lamp, ModulePin},
+        nothing::Nothing,
         radio::{
             half::{Half, Side},
             wire::{DataWire, Outlets},

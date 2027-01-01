@@ -164,7 +164,7 @@ mod watch;
 
 use arena::Arena;
 use header::{
-    five_volts, modules,
+    edges, five_volts, modules,
     owner::{Ask, Brings, Loan, Wish},
     serial::Which,
 };
@@ -500,12 +500,15 @@ async fn front(room: &'static Room, desk: OwnDesk, adapter: &'static Adapter<Qui
         } else {
             let chips = wires::Desk::new();
             let work_of_chips = pin!(None);
+            let news = edges::News::new();
+            // SAFETY: both are of this work, which drops them.
+            let mut reader = unsafe { DoorPort::new(brings, &news) };
             let parts = WiredParts {
                 power: &mut power,
                 wires: &mut TwoWires::new(&chips, work_of_chips, wires::work),
                 bridge: &mut bridge,
                 ear: &mut Ear::default(),
-                reader: &mut DoorPort::new(brings),
+                reader: &mut reader,
                 files: Files::new(desk.card()),
                 clock: &Ticking,
                 change: &|| None,

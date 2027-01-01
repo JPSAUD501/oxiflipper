@@ -3,12 +3,13 @@
 use core::task::{Context, Poll};
 
 use oxiflipper_ports::{
-    Ear, Emitter, Heard, Late, Permit,
+    DoorNews, DoorReader, Ear, Emitter, Heard, HeardByte, Late, NoAnswer, Permit, SerialEar, SerialLine, Taken, Wires,
     bench::{Air, Body, Cable, Coil, Field, Look, Panel, Plug, Reader, Refused, Rgb, Sample, Wave},
 };
 use oxiflipper_signal::{Carrier, Pulse};
 
 /// The parts that a work does not use. It hears nothing, does nothing, and says no to all that can be refused.
+#[derive(Clone, Copy)]
 pub struct Nothing;
 
 impl Body for Nothing {
@@ -111,6 +112,48 @@ impl Emitter for Nothing {
 
     fn poll_left(&mut self, _: &mut Context<'_>, _: u32) -> Poll<Result<(), Late>> {
         Poll::Ready(Err(Late))
+    }
+
+    fn rest(&mut self) {}
+}
+
+impl Wires for Nothing {
+    fn take(&mut self, _: bool) -> Result<(), Taken> {
+        Err(Taken::default())
+    }
+
+    fn poll_talk(&mut self, _: &mut Context<'_>, _: u8, _: &[u8], _: &mut [u8]) -> Poll<Result<(), NoAnswer>> {
+        Poll::Ready(Err(NoAnswer::Nobody))
+    }
+
+    fn rest(&mut self) {}
+}
+
+impl SerialEar for Nothing {
+    fn begin(&mut self, _: &SerialLine, _: bool) -> Result<(), Taken> {
+        Err(Taken::default())
+    }
+
+    fn poll_hear(&mut self, _: &mut Context<'_>, _: &mut [u8]) -> Poll<HeardByte> {
+        Poll::Pending
+    }
+
+    fn poll_send(&mut self, _: &mut Context<'_>, _: &[u8]) -> Poll<Result<usize, Taken>> {
+        Poll::Pending
+    }
+
+    fn tell(&mut self, _: bool, _: bool) {}
+
+    fn rest(&mut self) {}
+}
+
+impl DoorReader for Nothing {
+    fn begin(&mut self, _: bool) -> Result<(), Taken> {
+        Err(Taken::default())
+    }
+
+    fn poll_news(&mut self, _: &mut Context<'_>) -> Poll<DoorNews> {
+        Poll::Pending
     }
 
     fn rest(&mut self) {}

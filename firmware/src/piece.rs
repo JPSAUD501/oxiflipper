@@ -5,9 +5,11 @@
 //! out of one program, and what belongs in a piece, is in docs/architecture/pieces.md.
 //!
 //! Only a [`Loaded`] runs one, and only [`load`] gives that. The firmware leads to a piece in no other way, so the linker
-//! leaves it out.
+//! leaves it out. A program that `cargo cut` does not make has no files for its pieces, so there they are in the flash.
 
-use core::{alloc::Layout, arch::asm, future::Future, marker::PhantomData, mem, ptr::NonNull};
+#![cfg_attr(not(cut), allow(dead_code, reason = "what reads a piece is only for a program that has them on the card"))]
+
+use core::{alloc::Layout, arch::asm, future::Future, mem, ptr::NonNull};
 
 use oxiflipper_firmware_modules::Begun;
 use oxiflipper_modules::{ALIGN, Build, Listed, Manifest, Refusal};
@@ -36,8 +38,12 @@ pub unsafe trait Piece: Cut {
 }
 
 /// That it is a piece of its own, which [`piece!`] says.
-pub trait Cut: 'static {
+pub trait Cut: Sized + 'static {
     fn record() -> &'static Record;
+    #[cfg(not(cut))]
+    fn head() -> &'static Head<Self>
+    where
+        Self: Piece;
 }
 
 /// What the flash has of a piece. `cargo cut` writes the numbers once the program is linked. Without that they are all 0, and
@@ -114,6 +120,11 @@ macro_rules! piece {
                 static RECORD: $crate::piece::Record = $crate::piece::Record::empty($name);
                 &RECORD
             }
+
+            #[cfg(not(cut))]
+            fn head() -> &'static $crate::piece::Head<Self> {
+                const { &$crate::piece::Head::new() }
+            }
         }
 
         const _: () = {
@@ -146,23 +157,34 @@ macro_rules! piece {
 pub(crate) use piece;
 
 /// A piece that is in memory, checked and ready to run once.
-pub struct Loaded<P> {
+pub struct Loaded<P: Piece> {
+    head: NonNull<Head<P>>,
     code: Code,
-    _piece: PhantomData<fn() -> P>,
 }
 
 struct Code {
     // It goes before the memory does.
-    _noted: Noted,
+    _noted: Option<Noted>,
     block: Block<'static>,
     /// Where the errand goes in the block, behind the code.
     place: usize,
 }
 
 /// Brings one from the card. It is at the far end of the arena, beside what is open.
+#[cfg(cut)]
 pub async fn load<P: Piece>(arena: &'static Arena, keeper: &'static Keeper) -> Result<Loaded<P>, Refusal<Error>> {
     let code = begin_to_bring(as_it_is(P::record()), arena, keeper).ok_or(Refusal::NoRoom)?.pinned().await?;
-    Ok(Loaded { code, _piece: PhantomData })
+    // What `cargo cut` puts first is the head of `P`.
+    Ok(Loaded { head: code.block.start().cast(), code })
+}
+
+/// Only has the memory for the errand.
+#[cfg(not(cut))]
+pub async fn load<P: Piece>(arena: &'static Arena, _: &'static Keeper) -> Result<Loaded<P>, Refusal<Error>> {
+    let head = P::head();
+    let room = Layout::from_size_align(head.size, head.align).map_err(|_| Refusal::NoRoom)?;
+    let block = arena.block_beside(room).ok_or(Refusal::NoRoom)?;
+    Ok(Loaded { head: NonNull::from(head), code: Code { _noted: None, block, place: 0 } })
 }
 
 /// This is the same for all of them, so the flash has it once. What it takes meanwhile is in the arena too, or each task with
@@ -196,7 +218,7 @@ async fn bring(
     let manifest = Manifest { build: *as_it_is(&BUILD), lent: &[], modules: &[] };
     read_code(&manifest, listed, &mut file, block.bytes(), start).await?;
     let noted = Noted::new(listed, start.addr().get() as u32);
-    Ok(Code { _noted: noted, block, place })
+    Ok(Code { _noted: Some(noted), block, place })
 }
 
 impl<P: Piece> Loaded<P> {
@@ -204,13 +226,12 @@ impl<P: Piece> Loaded<P> {
     pub async fn perform(self, job: P::Job<'_>) -> P::Done {
         // SAFETY: only the lifetime is another one, and `Begun` has the right one again.
         let job = unsafe { extend::<P>(job) };
-        let start = self.code.block.start();
-        // SAFETY: `load` compared all bytes with what `cargo cut` made of this same program, and that puts the head of `P`
-        // first. It stays there for as long as `self`.
-        let head = unsafe { start.cast::<Head<P>>().as_ref() };
+        // SAFETY: `load` compared all bytes with what `cargo cut` made of this same program, and said where the head is. It
+        // stays there for as long as `self`.
+        let head = unsafe { self.head.as_ref() };
         // SAFETY: the record has the size that the head says, and nobody else has that place. Both stay until `self` is
         // dropped, which is after this.
-        let begun = unsafe { Begun::new((head.begin)(start.add(self.code.place), job)) };
+        let begun = unsafe { Begun::new((head.begin)(self.code.block.start().add(self.code.place), job)) };
         begun.await
     }
 }

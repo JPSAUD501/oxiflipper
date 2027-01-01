@@ -30,6 +30,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo::rustc-link-arg=--icf=all");
     println!("cargo::rustc-link-arg=--ignore-data-address-equality");
     silence();
+    // `cargo cut` asks for a program whose pieces it takes out.
+    println!("cargo::rustc-check-cfg=cfg(cut)");
+    println!("cargo::rerun-if-env-changed=OXIFLIPPER_CUT_INDEX");
+    if env::var_os("OXIFLIPPER_CUT_INDEX").is_some() {
+        println!("cargo::rustc-cfg=cut");
+    }
 
     fs::write(Path::new(&folder).join("built.rs"), built()?)?;
 

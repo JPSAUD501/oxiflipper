@@ -130,7 +130,9 @@ impl<'b> Rises<'b> {
             EXTI.pr(0).write_value(Lines(1 << LINE));
             EXTI.cpu(0).imr(0).modify(|w| w.set_line(LINE, true));
         });
-        Self { clock, _running: interrupt.run(note), _line: line, _pin: pin }
+        // SAFETY: `note` only has what is a `static`, so nothing of it is ever gone.
+        let running = unsafe { interrupt.run(&(), |()| note()) };
+        Self { clock, _running: running, _line: line, _pin: pin }
     }
 }
 

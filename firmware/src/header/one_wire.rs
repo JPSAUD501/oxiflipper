@@ -117,8 +117,9 @@ impl<'h> Answerer<'h> {
         let there = There::put(Device::new(chip, contact));
         // SAFETY: the claim to it is there once.
         let timer = unsafe { TIM1::steal() };
-        let alarm = Alarm::new(timer, || {
-            Direct::<TIM1_UP_TIM16>::new().run_alone(|| {
+        // SAFETY: whoever forgets what this gives leaves the chip there for good, and that is a `static`.
+        let alarm = Alarm::new(timer, || unsafe {
+            Direct::<TIM1_UP_TIM16>::new().run_alone(&(), |()| {
                 if Alarm::has_rung() {
                     There::answer(Device::ring);
                 }

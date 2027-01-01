@@ -96,20 +96,25 @@ impl Shelves {
 /// What is said of it to a person or to a program.
 fn code(trouble: Trouble<Error>) -> ProblemCode {
     match trouble {
-        Trouble::Code(refusal) => match refusal {
-            Refusal::Unknown => ProblemCode::NotFound,
-            Refusal::OtherBuild(_) => ProblemCode::Unsupported,
-            Refusal::Cut => ProblemCode::Damaged,
-            Refusal::Changed => ProblemCode::Changed,
-            Refusal::NoRoom => ProblemCode::Failed,
-            Refusal::Unread(error) => card_code(error),
-        },
+        Trouble::Code(refusal) => refused(refusal),
         // It is no part that is missing or damaged, so nothing can be put back.
         Trouble::Room(Refusal::Unread(error)) => match card_code(error) {
             ProblemCode::NotFound | ProblemCode::Changed | ProblemCode::Exists => ProblemCode::Failed,
             code => code,
         },
         Trouble::Room(_) => ProblemCode::Failed,
+    }
+}
+
+/// The same for code that did not come.
+pub fn refused(refusal: Refusal<Error>) -> ProblemCode {
+    match refusal {
+        Refusal::Unknown => ProblemCode::NotFound,
+        Refusal::OtherBuild(_) => ProblemCode::Unsupported,
+        Refusal::Cut => ProblemCode::Damaged,
+        Refusal::Changed => ProblemCode::Changed,
+        Refusal::NoRoom => ProblemCode::Failed,
+        Refusal::Unread(error) => card_code(error),
     }
 }
 

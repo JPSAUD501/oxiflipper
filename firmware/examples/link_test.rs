@@ -105,6 +105,8 @@ mod light;
 mod loader;
 #[path = "../src/log.rs"]
 mod log;
+#[path = "../src/piece.rs"]
+mod piece;
 #[path = "../src/placed.rs"]
 mod placed;
 #[path = "../src/platform"]
@@ -122,6 +124,7 @@ mod platform {
     pub mod region;
     pub mod roles;
     pub mod rooms;
+    pub mod sets;
     pub mod trash;
 }
 #[path = "../src/ports"]
@@ -149,6 +152,8 @@ mod ports {
     pub mod power;
     pub mod radio;
     pub mod random;
+    pub mod reader;
+    pub mod serial_ear;
     pub mod store;
     pub mod tester;
     pub mod update;

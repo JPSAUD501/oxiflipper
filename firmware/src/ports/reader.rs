@@ -13,6 +13,7 @@ use oxiflipper_ports::{DoorCode, DoorNews, DoorReader, Taken, Unread};
 use crate::header::{
     Refusal,
     door::{Door, Said, WIRES},
+    edges::News,
     owner::{self, Ask, Brings, Loan, Wish},
     serial::AWAY,
 };
@@ -31,6 +32,7 @@ const FEWEST: u8 = 4;
 pub struct DoorPort<'b> {
     /// The bench, which has the contact.
     brings: Option<Brings<'b>>,
+    news: &'b News,
     stage: Stage<'b>,
     /// Somebody took the pins away, and the job does not know it yet.
     is_lost: bool,
@@ -53,8 +55,11 @@ enum Stage<'b> {
 
 impl<'b> DoorPort<'b> {
     /// Without the bench nobody can listen, so a job of another tool needs none for this.
-    pub const fn new(brings: Option<Brings<'b>>) -> Self {
-        Self { brings, stage: Stage::Rests, is_lost: false, wrong: None }
+    ///
+    /// # Safety
+    /// It is dropped and never forgotten, or the interrupts go on with what is no longer there.
+    pub const unsafe fn new(brings: Option<Brings<'b>>, news: &'b News) -> Self {
+        Self { brings, news, stage: Stage::Rests, is_lost: false, wrong: None }
     }
 
     /// Gets the pins as soon as they are free. Until then the waker hears when to look again.
@@ -73,7 +78,9 @@ impl<'b> DoorPort<'b> {
                     let Poll::Ready(loan) = wish.look(waker) else { return Ok(()) };
                     self.stage = away();
                     if let (Ok(loan), Some(brings)) = (loan, self.brings) {
-                        self.stage = Stage::Hears { door: Door::new(&loan.with(brings))?, loan };
+                        // SAFETY: whoever made this drops it, with the door.
+                        let door = unsafe { Door::new(&loan.with(brings), self.news) }?;
+                        self.stage = Stage::Hears { door, loan };
                     }
                 }
                 Stage::Hears { loan, .. } if loan.look(waker).is_ready() => (self.stage, self.is_lost) = (away(), true),

@@ -3,19 +3,23 @@
 """Runs firmware/examples/ibutton_test.rs in the emulator, presses the keys of the device, holds keys and readers to its
 pins, and says whether the area of the contact keys did what its screens say.
 
-    cargo firmware --example ibutton_test
-    run.py target/thumbv7em-none-eabihf/release/examples/ibutton_test EMULATOR [PART...]
+    OXIFLIPPER_LARGE_EXAMPLE=1 cargo cut --example ibutton_test
+    run.py target/cut/ibutton_test/ibutton_test EMULATOR [PART...]
 
 EMULATOR is a folder where scripts/emulator/setup.sh built one, with our patches: a memory key can be written there, and
 one can want the 5 V. The keys are those of crates/golden, and what the device keeps of them has to be the files that
 Momentum wrote. The readers are those of scripts/emulator/signals.py. It ends with 0 when all was right, 1 when it was
 not, and 4 when the emulator did not run.
+
+The code of the driver is a file on the card, which `cargo cut` puts beside the program. A program of `cargo firmware` has it
+in itself: all but `pull-the-card` can be tried with that too.
 """
 
 import argparse
 import importlib.util
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -76,7 +80,7 @@ SENT = "Cyfral 1234", "Metakom 12355678", "Cyfral FFFF"
 class Keys(signals.Signals):
     def __init__(self, firmware: Path, emulator: Path, card: Path):
         super().__init__(firmware, emulator, card=card)
-        self.card = card
+        self.image = card
         self.lines: list[tuple[int, str]] = []
         self.length, self.rest_of_line = 0, ""
 
@@ -103,10 +107,13 @@ class Keys(signals.Signals):
         return len(self.lines)
 
     def wait(self, pattern: str, since: int) -> tuple[int, str]:
-        """The first line with this from this one on, and at which microsecond it came."""
-        end = time.monotonic() + PATIENCE
+        """The first line with this from this one on, and at which microsecond it came. It may take long, as long as
+        something is said."""
+        end, seen = time.monotonic() + PATIENCE, 0
         while time.monotonic() < end:
             self.read_on()
+            if len(self.lines) > seen:
+                end, seen = time.monotonic() + PATIENCE, len(self.lines)
             for micros, text in self.lines[since:]:
                 if re.search(pattern, text):
                     return micros, text
@@ -221,7 +228,7 @@ class Keys(signals.Signals):
         """What is in the file that a key has until it gets a name."""
         job = self.wait("begins: ibutton.keep", since)[1].split()[1]
         self.wait(f"^job {job} is over: Done", since)
-        call = ["mcopy", "-n", "-i", str(self.card), "::ibutton/.draft.ibtn", "-"]
+        call = ["mcopy", "-n", "-i", str(self.image), "::ibutton/.draft.ibtn", "-"]
         return subprocess.run(call, capture_output=True, text=True, check=True).stdout
 
     # ------------------------------------------------------------------- the parts
@@ -447,6 +454,46 @@ class Keys(signals.Signals):
         since = self.press("ok", "begins: ibutton.use")
         self.tell("and OK begins again", True, self.screen("use", "Its pins to the reader", since))
 
+    def pull_the_card(self) -> None:
+        """Before, while and after the code of the driver is read."""
+        self.card_goes(False)
+        since = self.open_read()
+        self.tell("without the card there is no driver", True, self.wait("has no contact: ", since)[1])
+        self.wait("is at rest$", since)
+        self.home()
+        self.card_goes(True)
+        for millis in range(0, 60, 6):
+            since = self.open_read()
+            self.wait("begins: ibutton.read", since)
+            self.pass_by(millis)
+            self.card(False)
+            came = self.wait("has (the|no) contact", since)[1]
+            self.home()
+            self.wait("is at rest$", since)
+            self.tell(f"all is at rest when it goes {millis} ms after the beginning", True, came)
+            self.card_goes(True)
+        since = self.open_read()
+        self.wait("has the contact", since)
+        self.card_goes(False)
+        since = self.now()
+        self.hold_file(FILES["a DS1992"])
+        self.tell("a driver that is there stays without the card", True, self.screen("found", "", since))
+        self.home()
+        self.card_goes(True)
+        self.open_key("a DS1990")
+        since = self.press("ok", "begins: ibutton.use")
+        self.screen("use", "Its pins to the reader", since)
+        since = self.now()
+        self.card_goes(False)
+        self.wait("is at rest$", since)
+        self.tell("a key from the card is gone with it", not self.is_answered())
+        self.card_goes(True)
+
+    def card_goes(self, is_in: bool) -> None:
+        """Until the device has seen it."""
+        self.card(is_in)
+        self.pass_by(1500)
+
     TRIED = {
         "read": read,
         "read-badly": read_badly,
@@ -457,6 +504,7 @@ class Keys(signals.Signals):
         "copy-memory": copy_memory,
         "be-a-key": be_a_key,
         "be-a-key-that-talks": be_a_key_that_talks,
+        "pull-the-card": pull_the_card,
     }
 
     def try_all(self, parts: list[str]) -> None:
@@ -468,8 +516,10 @@ class Keys(signals.Signals):
         self.check()
 
 
-def fill(folder: Path, emulator: Path) -> Path:
-    """The card with the keys."""
+def fill(folder: Path, emulator: Path, code: Path) -> Path:
+    """The card with the keys, and the code that is not in the program."""
+    if code.is_dir():
+        shutil.copytree(code, folder / "files")
     keys = folder / "files/ibutton"
     keys.mkdir(parents=True)
     for name, file in FILES.items():
@@ -494,7 +544,7 @@ def main() -> int:
         folder = Path(name)
         os.environ["OXIFLIPPER_TIMER_TRACE"] = str(folder / "trace")
         try:
-            with Keys(given.firmware.resolve(), emulator, fill(folder, emulator)) as trial:
+            with Keys(given.firmware.resolve(), emulator, fill(folder, emulator, given.firmware.parent / "card")) as trial:
                 trial.try_all(parts)
                 return 0 if trial.right else 1
         except signals.Stuck as stuck:
