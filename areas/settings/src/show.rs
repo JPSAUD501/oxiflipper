@@ -3,18 +3,21 @@
 //! The screens that are no list: what is known, what is asked, what goes on and what went wrong.
 
 use oxiflipper_design::{
-    Act, Action, Commands, Content, Details, Dial, Dialing, Fact, Icon, Journey, Keyboard, List, Message, Name,
-    Page as Text, Picture, Progress, Question, Row, Scroll, Turn, View,
+    Act, Action, Commands, Content, Details, Dial, Dialing, Fact, Icon, Journey, Keyboard, List, Message, Page as Text,
+    Picture, Progress, Row, Scroll, Turn, View,
 };
 use oxiflipper_ports::machine::{CardIs, Case, Charging, Power, Speeds, Start, Trouble};
 use oxiflipper_ui::{
-    Language, Now, Settings as Device, Shown, Sight, Sign, keys,
+    Language, Now, Settings as Device, Shown, Sight, Sign,
     options::NoOptions,
     settings::{Alarm, Hours},
 };
 
 use crate::{
     Asks, Does, INTRO, Known, Lack, Screen, Settings, What,
+    asked::{Asked, FORMATS, Over, RESETS, WIPES, all_of_it},
+    passcode::{IS_REMOVED, IS_SAVED},
+    restart,
     rows::{Page, Rows, Seen, name},
     say::{self, NOTHING, Short, short},
     words::*,
@@ -28,43 +31,10 @@ const FAST_ENOUGH: u32 = 80_000;
 /// Amazon.
 const VERSION_NAME: &str = "Boto";
 
-/// A question, for the person here and for one that a program asked for.
-pub(crate) struct Asked {
-    title: Word,
-    icon: Icon,
-    no: Word,
-    yes: Word,
-}
-
-pub(crate) static FORMATS: Asked = Asked { title: FORMAT_FOR_GOOD, icon: Icon::SdCard, no: KEEP, yes: FORMAT };
-pub(crate) static RESETS: Asked = Asked { title: RESET_THEM, icon: Icon::Warning, no: KEEP, yes: RESET_SHORT };
-pub(crate) static WIPES: Asked = Asked { title: FOR_GOOD, icon: Icon::Trash, no: KEEP, yes: DELETE_ALL };
-static DELETES_ALARM: Asked = Asked { title: FOR_GOOD, icon: Icon::Trash, no: KEEP, yes: DELETE };
-static OPENS_USB: Asked = Asked { title: USE_WHILE_LOCKED, icon: Icon::Usb, no: NO, yes: ALLOW };
-static OPENS_BLUETOOTH: Asked = Asked { title: USE_WHILE_LOCKED, icon: Icon::Bluetooth, no: NO, yes: ALLOW };
-static ERASES_AFTER_TEN: Asked = Asked { title: DELETE_AT_10_WRONG, icon: Icon::Warning, no: NO, yes: TURN_ON };
-
-/// What a question is about, and who wants it when that is a program.
-#[derive(Default)]
-pub(crate) struct Over<'a> {
-    pub thing: &'a str,
-    pub words: &'a str,
-    pub by: &'a str,
-}
-
-impl Asked {
-    pub fn show(&self, screen: &'static str, over: &Over<'_>, selected: usize, to: &mut Shown<'_>, language: Language) {
-        let answers = [Action::press(self.no.of(language)), Action::press(self.yes.of(language)).commits()];
-        let Over { thing, words, by } = *over;
-        let question = Question { icon: self.icon, thing: Name(thing), words, by, answers: &answers, selected };
-        to.view(screen, &View::new(self.title.of(language), Content::Question(question)));
-    }
-}
-
-/// All of a card, as the question says it.
-pub(crate) fn all_of_it(kilobytes: u64, language: Language) -> Short {
-    short!("{}: {}", ALL_OF_IT_GOES.of(language), say::size(kilobytes, language).as_str())
-}
+static DELETES_ALARM: Asked<Word> = Asked { title: FOR_GOOD, icon: Icon::Trash, no: KEEP, yes: DELETE };
+static OPENS_USB: Asked<Word> = Asked { title: USE_WHILE_LOCKED, icon: Icon::Usb, no: NO, yes: ALLOW };
+static OPENS_BLUETOOTH: Asked<Word> = Asked { title: USE_WHILE_LOCKED, icon: Icon::Bluetooth, no: NO, yes: ALLOW };
+static ERASES_AFTER_TEN: Asked<Word> = Asked { title: DELETE_AT_10_WRONG, icon: Icon::Warning, no: NO, yes: TURN_ON };
 
 /// A message that says what is there and what to do.
 pub(crate) type Notice = oxiflipper_ui::Note<Word>;
@@ -119,15 +89,6 @@ const fn trouble(does: Does, trouble: Trouble) -> Result<&'static Notice, Start>
     })
 }
 
-fn show_not_restarted(start: Start, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-    let turn = sight.settings.turn;
-    let picture = keys::held_to_restart(turn);
-    let (heading, body) = (sight.say(NOT_RESTARTED), sight.say(keys::hold_to_restart(turn)));
-    let message = Message { picture: Picture::Large(&picture), heading, body, progress: None };
-    let title = if start == Start::Again { BATTERY } else { RECOVERY };
-    to.view("restart.failed", &View::new(sight.say(title), Content::Message(message)));
-}
-
 static NOT_MEASURED_SO_FAR: Notice =
     Notice::new("card.speed", Sign::Icon(Icon::SdCard), SPEED, NOT_MEASURED_YET, WRITES_ONE_FILE).commits(MEASURE);
 static MEASURES: Notice =
@@ -138,11 +99,6 @@ static IS_READY_AND_BARE: Notice =
     Notice::new("card.ready", Sign::Icon(Icon::Check), FORMAT, READY, FILES_MISSING).commits(INSTALL);
 static WHAT_IT_IS: Notice =
     Notice::new("lock.passcode.about", Sign::Icon(Icon::Lock), PASSCODE, ARROWS_AND_OK, FORGOT_IT).ok(NEXT).more(MORE);
-static IS_SAVED: Notice =
-    Notice::new("lock.passcode.done", Sign::Icon(Icon::Check), PASSCODE, PASSCODE_SAVED, REMEMBER_IT).ok(GOT_IT);
-static IS_REMOVED: Notice =
-    Notice::new("lock.passcode.removed", Sign::Icon(Icon::Check), PASSCODE, PASSCODE_REMOVED, NOTHING_MORE);
-
 /// A clock on the display, with what can be typed in it.
 pub(crate) fn dial(hour: u8, minute: u8, settings: &Device) -> Dial {
     match settings.clock.hours {
@@ -431,15 +387,9 @@ impl Settings {
                 return to.view("wiping", &View::new("", Content::Journey(journey)));
             }
             Screen::Goes(Does::Reset | Does::Restart(_) | Does::Card | Does::Measure, _) => {
-                return to.view("restarting", &View::new("", Content::Loading(say(RESTARTING))));
+                return restart::show_restarting(to, sight);
             }
-            Screen::Recovery(scroll) => {
-                let turn = sight.settings.turn;
-                let action = Some(Action::hold(say(RESTART)));
-                let page = Content::Page(Text::new(sight.say(keys::in_the_recovery(turn)), scroll));
-                let title = say(if turn == Turn::Portrait { RECOVERY_SHORT } else { RECOVERY });
-                return to.view("recovery", &View { action, ..View::new(title, page) });
-            }
+            Screen::Recovery(scroll) => return restart::show_recovery(scroll, to, sight),
             Screen::Rules(scroll) => {
                 let action = Some(Action::press(say(NEXT)));
                 let page = Content::Page(Text::new(say(GUIDE), scroll));
@@ -456,11 +406,13 @@ impl Settings {
             Screen::Ready { puts_back } => (if *puts_back { &IS_READY_AND_BARE } else { &IS_READY }, None),
             Screen::Trouble(does, why) => match trouble(*does, *why) {
                 Ok(notice) => (notice, None),
-                Err(start) => return show_not_restarted(start, to, sight),
+                Err(start) => return restart::show_failed(start, to, sight),
             },
             Screen::Guide => (&WHAT_IT_IS, None),
-            Screen::Saved => (&IS_SAVED, None),
-            Screen::Removed => (&IS_REMOVED, None),
+            Screen::Saved => return IS_SAVED.show(&Now::default(), to, language),
+            Screen::Removed => return IS_REMOVED.show(&Now::default(), to, language),
+            // The other part has it.
+            Screen::Plain(_) => return,
         };
         let progress = percent.map(Progress::Known);
         notice.show(&Now { progress, ..Now::default() }, to, language);
@@ -519,13 +471,16 @@ impl Settings {
                     Some(CardIs::NotRead) => Over { thing: say(CARD), ..Over::default() },
                     _ => return to.view("card.format", &View::new(say(FORMAT), Content::Loading(say(READING)))),
                 };
-                (&FORMATS, "card.format", over)
+                return FORMATS.show("card.format", &over, selected, to, language);
             }
-            Asks::Reset => (&RESETS, "reset", Over { thing, words: say(ALL_BUT_CARD), by: "" }),
+            Asks::Reset => {
+                let over = Over { thing, words: say(ALL_BUT_CARD), by: "" };
+                return RESETS.show("reset", &over, selected, to, language);
+            }
             Asks::Wipe => {
                 let has_no_card = self.known.card == Some(CardIs::None);
                 let words = say(if has_no_card { ALL_WITHOUT_CARD } else { ALL_AND_CARD });
-                (&WIPES, "wipe", Over { thing, words, by: "" })
+                return WIPES.show("wipe", &Over { thing, words, by: "" }, selected, to, language);
             }
             Asks::Usb => (&OPENS_USB, "lock.link", Over { thing: say(USB), words: say(WORKS_WHILE_LOCKED), by: "" }),
             Asks::Bluetooth => {

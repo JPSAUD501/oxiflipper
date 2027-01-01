@@ -63,6 +63,7 @@ oxiflipper-area-login = { path = "../areas/login" }
 oxiflipper-area-look = { path = "../areas/look" }
 oxiflipper-area-nfc = { path = "../areas/nfc" }
 oxiflipper-area-rfid = { path = "../areas/rfid" }
+oxiflipper-area-settings = { path = "../areas/settings" }
 oxiflipper-area-update = { path = "../areas/update" }
 oxiflipper-bluetooth = { path = "../protocols/bluetooth" }
 oxiflipper-bridge.workspace = true
@@ -134,7 +135,6 @@ oxiflipper-area-mods = { path = "../areas/mods" }
 oxiflipper-area-parts = { path = "../areas/parts" }
 oxiflipper-area-pins = { path = "../areas/pins" }
 oxiflipper-area-scripts = { path = "../areas/scripts" }
-oxiflipper-area-settings = { path = "../areas/settings" }
 oxiflipper-area-subghz = { path = "../areas/subghz" }
 oxiflipper-badusb = { path = "../protocols/badusb" }
 oxiflipper-barcode = { path = "../apps/barcode" }

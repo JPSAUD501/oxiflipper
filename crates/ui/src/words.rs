@@ -280,13 +280,14 @@ pub const LANGUAGE: Both = Both("Language", "Idioma");
 pub(crate) const QUICK: Both = Both("Shortcuts", "Atalhos");
 pub(crate) const LOCK: Both = Both("Lock", "Bloquear");
 pub(crate) const TURN: Both = Both("Turn", "Girar tela");
-pub(crate) const SOUND: Both = Both("Sound", "Som");
-pub(crate) const VOLUME: Both = Both("Volume", "Volume");
-pub(crate) const DISPLAY_LIGHT: Both = Both("Display light", "Luz da tela");
+pub const SOUND: Both = Both("Sound", "Som");
+pub const VIBRATION: Both = Both("Vibration", "Vibração");
+pub const VOLUME: Both = Both("Volume", "Volume");
+pub const DISPLAY_LIGHT: Both = Both("Display light", "Luz da tela");
 pub(crate) const SETTINGS: Both = Both("Settings", "Ajustes");
 /// The same beside its bar.
 pub(crate) const LIGHT: Both = Both("Light", "Luz");
-pub(crate) const BLUETOOTH: Both = Both("Bluetooth", "Bluetooth");
+pub const BLUETOOTH: Both = Both("Bluetooth", "Bluetooth");
 /// The mod or the script that is open.
 pub(crate) const CLOSE: Both = Both("Close", "Fechar");
 pub const TURN_OFF: Both = Both("Turn off", "Desligar");

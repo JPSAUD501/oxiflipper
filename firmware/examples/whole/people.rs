@@ -13,6 +13,7 @@ use oxiflipper_operations::{Calls, Unpacking};
 use oxiflipper_packages::Own as Chosens;
 use oxiflipper_parts::identity::Identity;
 use oxiflipper_ports::{Asking, KeyDesk, Keys, Links, Pool, disk::Disk, mods::Shelf};
+use oxiflipper_programs::Answers;
 use oxiflipper_theme::ThemeName;
 use oxiflipper_usb::Serial;
 
@@ -22,6 +23,7 @@ use crate::{
     handed, pieces,
     platform::{
         self,
+        answers::{self, Counter},
         beacon::Finder,
         cable::{CommandLine, Guest, Role, Users},
         commands::{self, Code, Drivers},
@@ -236,8 +238,11 @@ pub fn start(tasks: Spawner, lent: &crate::works::Lent) {
     };
     let guests = platform::home::Guests { crash, hardware: &home::OTHER_VERSION, keys: &home::NO_KEYS };
     let home = platform::home::start(tasks, keeper, handed(), Keys::new(world.keys), world.identity, guests);
+    let counter = lasting!(Counter, Counter::new());
+    tasks.spawn(defmt::unwrap!(answers::run(counter, world.sessions.news(), arena, keeper)));
     let host = defmt::unwrap!(cortex_m::singleton!(
-        : Host<crate::areas::App> = Host::new(world.sessions, world.console, world.links, &home::ALARM)
+        : Host<crate::areas::App> =
+            Host::new(world.sessions, world.console, world.links, &home::ALARM, Answers::FromCard(counter))
     ));
     let notices =
         platform::notices::Guests { low: &home::BATTERY_LOW, empty: &home::BATTERY_EMPTY, alarm: &home::ALARM };

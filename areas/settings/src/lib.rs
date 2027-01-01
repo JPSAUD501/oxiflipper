@@ -13,15 +13,21 @@ use oxiflipper_ports::machine::{CardIs, Facts, Power, Speeds, Start, Trouble};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{
-    Area, At, Card, CardProblem, Change, Code, End, Ending, Entry, Language, Nature, NoOptions, Returned, Route, Says,
-    SdCard, Settings as Device, Shown, Sight, Spot, Stays, Step, To, Told, Wish, Words,
+    Area, At, Card, CardProblem, Change, Code, Door, End, Ending, Entry, Language, Nature, NoOptions, Returned, Route,
+    Says, SdCard, Settings as Device, Shown, Sight, Spot, Stays, Step, To, Told, Whole, Wish, Words,
     settings::{Alarm, Alarms, DateOrder, Days, OwnName},
 };
 
 mod agent;
+mod always;
+mod answers;
+mod asked;
+mod counter;
 mod guests;
 mod news;
 mod passcode;
+mod plain;
+mod restart;
 mod ringer;
 mod rows;
 mod say;
@@ -33,16 +39,18 @@ mod work;
 pub use guests::{ASKS, Asks as CardAsks, UNREADABLE, not_saved, wiped};
 
 use agent::Wanted;
-pub use agent::answer;
+pub use answers::answer;
+pub use counter::{Answer, Answers, Counter, answer_at_once, is_for_counter};
 pub use guests::question;
 pub use news::{Changed, News};
 use passcode::{After, Asking, Given};
+use plain::{PLAIN, Plain, Small};
 pub use ringer::Ringer;
 use rows::{Item, Named, Page, Seen};
 use say::short;
 pub use unkept::UNKEPT;
 use words::*;
-pub use work::{Found, Topic, Work, run};
+pub use work::{Found, Topic, Work, restart, run};
 
 type Around<'a, 'b> = oxiflipper_ui::Around<'a, 'b, NoOptions>;
 
@@ -85,6 +93,8 @@ struct Known {
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the keyboard in")]
 #[derive(Stays)]
 enum Screen {
+    /// Without a card, and only in the part that stays.
+    Plain(Plain),
     List(Page, Item),
     Time {
         dial: Dial,
@@ -264,6 +274,7 @@ impl Settings {
         let clock = if entered == Some(Page::FirstClock.name()) { Page::FirstClock } else { Page::Clock };
         let lock = (Page::Lock, Item::Passcode);
         Some(match &self.screen {
+            Screen::Plain(_) => return None,
             Screen::List(page, _) => match page {
                 // These two are a part of how the device looks, and are opened from there.
                 Page::Index | Page::Line | Page::Dolphin => return None,
@@ -678,7 +689,7 @@ impl Settings {
         let now = around.now;
         let (stay, top) = (Change::Stay.into(), Scroll::default());
         match &mut self.screen {
-            Screen::List(..) => stay,
+            Screen::List(..) | Screen::Plain(_) => stay,
             Screen::Time { dial, began, what } => {
                 if let (true, Some(at)) = (is_ok, show::read(dial)) {
                     if *began == Some(at) {
@@ -961,10 +972,20 @@ impl Area for Settings {
             &UNKEPT,
         ],
     };
+    const PARTS: u8 = 2;
+    const RESIDENT: Option<u8> = Some(PLAIN);
     type Options = NoOptions;
     type Work = Work;
     type Found = Found;
     type Held = ();
+
+    fn part(&self) -> u8 {
+        if let Screen::Plain(_) = self.screen { PLAIN } else { 0 }
+    }
+
+    fn code(part: u8) -> &'static dyn Door<Self> {
+        if part == PLAIN { &Small } else { &Whole }
+    }
 
     fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_>) -> Option<()> {
         let To::Screen(At { entry, about, row }) = to else { return None };
@@ -1138,6 +1159,7 @@ impl Area for Settings {
 /// Each page once, and each way that it can be another one, with made-up things in it. What only comes with another
 /// setting of the device is in the tests, because a scene has none of its own.
 fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
+    plain::scenes(give);
     let list = |page: Page| Settings::new(Screen::List(page, page.first(&Device::default())));
     let on = |page: Page, item: Item| Settings::new(Screen::List(page, item));
     let known = |settings: Settings| Settings { known: made_up(), ..settings };

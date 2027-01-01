@@ -9,7 +9,7 @@ cargo cut --example theme_test      # the program and the files of its pieces, i
 cargo cut --whole                   # the finished firmware, only to count
 ```
 
-The first one is the theme: reading one from the card and writing it into the flash. What is always there only waits for somebody who chooses another.
+The first one is the theme: reading one from the card and writing it into the flash. What is always there only waits for somebody who chooses another. The settings of a card are one too, and so are [the answers about the settings](../../firmware/src/platform/answers.rs): that one lends a function for as long as it is there, because whoever has the shell calls it and waits for nothing.
 
 **No firmware for a person has one yet.** `cargo firmware`, `cargo bundle` and the package for an update know nothing of pieces. A program with a piece that was built by them has the gate and not the file: it says that the code cannot be used, and goes on.
 

@@ -3,7 +3,7 @@
 use oxiflipper_stays::Stays;
 
 use crate::{
-    options::{Counts, Described, Kind, Options, Page, Plain, Row, Table},
+    options::{Counts, Described, Kind, Options, Page, Plain, Row, Table, Words},
     words::Both,
 };
 
@@ -157,9 +157,8 @@ impl Described for Alarms {
         rows: &{
             let mut rows = [Row {
                 key: "",
-                words: Both("Alarm", "Alarme"),
                 kind: &Kind::Number { least: 0, most: ALARMS, step: 1 },
-                is_only_for_person: false,
+                asks: None,
                 counts: Counts::AtOnce,
             }; Self::MOST];
             let mut at = 0;
@@ -171,6 +170,8 @@ impl Described for Alarms {
         },
         first: &Self([None; Self::MOST]),
     };
+
+    const WORDS: &'static [Words] = &[Words::of(Both("Alarm", "Alarme")); Self::MOST];
 }
 
 impl Options for Alarms {

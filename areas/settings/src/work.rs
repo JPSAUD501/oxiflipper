@@ -138,17 +138,22 @@ const OFTEN: u64 = 2_000;
 /// With a clock on it.
 const EACH_SECOND: u64 = 1_000;
 
+/// Starts the device again. This alone needs nothing from a card, so the page that is there without one can do it.
+pub async fn restart(start: Start, machine: &dyn Machine, stop: &Stop, tell: &mut dyn FnMut(Told<Found>)) -> Ending {
+    ended(ask(Ask::Restart(start), &Whole::new(machine), stop, tell).await, tell)
+}
+
 /// Does one work. Whoever has the drivers calls this for each [`Order`](oxiflipper_ui::Order) of this area, passes what
 /// it tells to the shell, and then how it ended.
 pub async fn run(
-    work: Work,
-    permit: Option<oxiflipper_ui::Permit>,
+    work: &Work,
+    permit: Option<&oxiflipper_ui::Permit>,
     (clock, machine, files): (&dyn Clock, &dyn Machine, &mut Files<'_>),
     stop: &Stop,
     tell: &mut dyn FnMut(Told<Found>),
 ) -> Ending {
     let whole = Whole::new(machine);
-    let ending = match work {
+    let ending = match *work {
         Work::Watch(first, second) => watch([Some(first), second], clock, &whole, stop, tell).await,
         Work::Read(Topic::Card) => {
             let mut is_in_use = false;
@@ -175,18 +180,22 @@ pub async fn run(
         Work::Release => ask(Ask::Release, &whole, stop, tell).await,
         Work::TakeBack => ask(Ask::TakeBack, &whole, stop, tell).await,
         Work::Measure => ask(Ask::Measure, &whole, stop, tell).await,
-        Work::Restart(start) => ask(Ask::Restart(start), &whole, stop, tell).await,
+        Work::Restart(start) => return restart(start, machine, stop, tell).await,
         Work::Format { serial } => {
             // How much was free until now is told first.
             let mut progress = |_, _| {};
             if let Ok(Answer::Card(card)) = whole.ask(Ask::Card, &mut progress).await {
                 tell(Told::Found(Found::Card(card)));
             }
-            erase(Erase::Card { serial }, permit.as_ref(), &whole, tell).await
+            erase(Erase::Card { serial }, permit, &whole, tell).await
         }
-        Work::Reset => erase(Erase::Settings, permit.as_ref(), &whole, tell).await,
-        Work::Wipe => erase(Erase::Everything, permit.as_ref(), &whole, tell).await,
+        Work::Reset => erase(Erase::Settings, permit, &whole, tell).await,
+        Work::Wipe => erase(Erase::Everything, permit, &whole, tell).await,
     };
+    ended(ending, tell)
+}
+
+fn ended(ending: Result<Ending, Trouble>, tell: &mut dyn FnMut(Told<Found>)) -> Ending {
     match ending {
         Ok(ending) => ending,
         Err(trouble) => {

@@ -3,8 +3,8 @@
 """Runs firmware/examples/settings_test.rs in the emulator with a card that comes from Momentum, and says whether the
 device has its settings.
 
-    cargo firmware --example settings_test
-    run.py target/thumbv7em-none-eabihf/release/examples/settings_test
+    cargo cut --example settings_test
+    run.py target/cut/settings_test/settings_test
 
 The card gets the files that Momentum's own code read and wrote, from crates/golden. Then
 
@@ -14,6 +14,8 @@ The card gets the files that Momentum's own code read and wrote, from crates/gol
     country   the file of the phone on that card, and the two switches, are what the radio asks: another file counts at
               once, a damaged one leaves it as it is, and none gives it back to the factory
     again     after a restart the settings are there, and the old files, which say something else by now, are not read
+    asked     a program gets a setting again and again, each time by code that came from the card, and without the card it
+              hears that there is none
     pulled    a new device, whose card goes at any moment while it is read, has them all in the end, N times (6)
 
 It needs mtools and dosfstools, and OXIFLIPPER_EMULATOR says which emulator. It ends with 0 when all of that held, 1 when
@@ -37,7 +39,7 @@ sys.path.insert(0, str(ROOT / "scripts/emulator"))
 import boot  # noqa: E402
 
 RECORDED = ROOT / "crates/golden/recorded/old-settings"
-MARK = b"oxi settings 2\0\0"
+MARK = b"oxi settings 3\0\0"
 PATIENCE = 60  # seconds
 REMOTE = "apps_data/hid_ble/.bt_hid.cfg"
 DAMAGED = ".int/.desktop.settings"
@@ -110,6 +112,8 @@ class Report(NamedTuple):
     country: int
     switches: int
     unkept: int
+    answers: int
+    refusals: int
     lines: frozenset[str]
 
 
@@ -160,8 +164,8 @@ class Device(boot.Flipper):
         at = ram.find(MARK)
         if at < 0:
             return None
-        *numbers, length = struct.unpack_from("<5I", ram, at + len(MARK))
-        return Report(*numbers, lines(ram[at + len(MARK) + 20 :][:length]))
+        *numbers, length = struct.unpack_from("<7I", ram, at + len(MARK))
+        return Report(*numbers, lines(ram[at + len(MARK) + 28 :][:length]))
 
     def until(self, what: str, is_right: Callable[[Report], bool]) -> Report:
         end = time.monotonic() + PATIENCE
@@ -196,8 +200,14 @@ def from_momentum() -> dict[str, bytes]:
     return files
 
 
+def pieces(firmware: Path) -> dict[str, bytes]:
+    """The code that `cargo cut` put beside the program."""
+    card = firmware.parent / "card"
+    return {str(path.relative_to(card)): path.read_bytes() for path in card.rglob("*.piece")}
+
+
 def walk(firmware: Path, folder: Path) -> None:
-    card = Card(folder / "card", from_momentum())
+    card = Card(folder / "card", from_momentum() | pieces(firmware))
     device = Device(firmware, card.path, [], PATIENCE)
     try:
         device.connect()
@@ -249,6 +259,15 @@ def walk(firmware: Path, folder: Path) -> None:
         time.sleep(2)
         report = device.until("came back", lambda report: report.lines == before)
         print(f"  again: {len(report.lines)} lines, and none is another one", flush=True)
+
+        answers = report.answers
+        device.until("answered three times", lambda report: report.answers >= answers + 3)
+        device.card(False)
+        refusals = device.until("went on", lambda report: True).refusals
+        report = device.until("said that there is no card", lambda report: report.refusals > refusals)
+        device.card(True)
+        device.until("answered again", lambda after: after.answers > report.answers)
+        print(f"  asked: {report.answers} answers, and a refusal without the card", flush=True)
     finally:
         device.close()
 
@@ -256,7 +275,7 @@ def walk(firmware: Path, folder: Path) -> None:
 def pulled(firmware: Path, folder: Path, count: int) -> None:
     halfway = 0
     for _ in range(count):
-        card = Card(folder / "card", from_momentum())
+        card = Card(folder / "card", from_momentum() | pieces(firmware))
         device = Device(firmware, card.path, [], PATIENCE)
         try:
             device.connect()

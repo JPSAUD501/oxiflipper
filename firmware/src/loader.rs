@@ -20,9 +20,23 @@ use oxiflipper_firmware_modules::{
     commands::{Serves, Visit},
 };
 use oxiflipper_modules::{ALIGN, Bytes, Ground, Listed, Manifest, Refusal, read};
-use oxiflipper_ui::{Area, Ending, Gate};
+use oxiflipper_storage::Error;
+use oxiflipper_ui::{Area, Ending, Gate, card_code, oxi::ProblemCode};
 
 use crate::arena::{Arena, Block, Noted};
+
+/// What is said to a person or to a program of code that did not come from the card.
+#[allow(dead_code, reason = "a trial can have nobody who says it")]
+pub const fn why_not(refusal: Refusal<Error>) -> ProblemCode {
+    match refusal {
+        Refusal::Unknown => ProblemCode::NotFound,
+        Refusal::OtherBuild(_) => ProblemCode::Unsupported,
+        Refusal::Cut => ProblemCode::Damaged,
+        Refusal::Changed => ProblemCode::Changed,
+        Refusal::NoRoom => ProblemCode::Failed,
+        Refusal::Unread(error) => card_code(error),
+    }
+}
 
 /// A part that is in memory, checked and ready to run. It knows nothing of when the same part was there before. It is the
 /// [`Gate`] of that part.

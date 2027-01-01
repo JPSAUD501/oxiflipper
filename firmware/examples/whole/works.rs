@@ -10,8 +10,8 @@ use oxiflipper_app::{Changes, Hears, Tell};
 use oxiflipper_area_ibutton::Shelf as KeyShelf;
 use oxiflipper_area_infrared::{Light, Out};
 use oxiflipper_firmware_modules::{
-    BadusbPorts, ComputerPorts, FilesPorts, FindPorts, IbuttonPorts, InfraredPorts, Job, LoginChip, LoginPorts,
-    LookPorts, ModsPorts, NfcPorts, PinsPorts, RfidPorts, SubghzPorts, UpdatePorts, Works,
+    BadusbPorts, ComputerPorts, ConnectionPorts, FilesPorts, FindPorts, IbuttonPorts, InfraredPorts, Job, LoginChip,
+    LoginPorts, LookPorts, ModsPorts, NfcPorts, PinsPorts, RfidPorts, SettingsPorts, SubghzPorts, UpdatePorts, Works,
 };
 use oxiflipper_packages::Asker;
 use oxiflipper_ports::{
@@ -220,10 +220,15 @@ pub async fn work(running: &Running<'_>, order: &Order<Work>, held: Option<&mut 
     on_card!(Find, |doing| find(doing, card));
     on_card!(Look, |doing| look(doing, card));
     on_card!(Update, |doing| update(doing, card));
+    // The settings that are there without a card do no more than this.
+    if let Some(oxiflipper_area_settings::Work::Restart(start)) = order.work.look::<area::Settings>() {
+        let telling = order.work.telling::<area::Settings>(running.tell());
+        return placed(arena, || restart(*start, stop, Tell::new(&telling), world)).await;
+    }
+    on_card!(Settings, |doing| settings(doing, card));
+    on_card!(Connection, |doing| connection(doing));
     on_card!(Diagnostics, |doing| crate::diagnostics::work(doing, card));
     here!(Home, |work, tell| home(work, &changes, stop, tell, world, card));
-    here!(Settings, |work, tell| settings(work, stop, tell, world, card));
-    here!(Connection, |work, tell| connection(work, permit, stop, tell, world));
     here!(Parts, |work, tell| parts(work, permit, stop, tell, world, card));
     #[cfg(feature = "scripts")]
     here!(Scripts, |work, tell| crate::scripts::work(work, permit, &changes, stop, tell, world, card));
@@ -570,7 +575,7 @@ async fn update(mut doing: Doing<'_, area::Update>, card: &dyn Card) -> Ending {
     doing.go(ports).await
 }
 
-/// How many things at once the first screen, the settings and the connections find.
+/// How many things at once the first screen finds.
 const AT_ONCE: usize = 8;
 
 async fn home(
@@ -606,37 +611,33 @@ fn catalog_has(name: &str) -> bool {
     oxiflipper_shortcuts::find(name).is_some()
 }
 
-async fn settings(
-    work: &oxiflipper_area_settings::Work,
+async fn settings(mut doing: Doing<'_, area::Settings>, card: &dyn Card) -> Ending {
+    let machine = doing.world.machine;
+    doing.go(SettingsPorts { files: Files::new(card), clock: &Ticking, machine }).await
+}
+
+async fn restart(
+    start: oxiflipper_ports::machine::Start,
     stop: &Stop,
     tell: Tell<'_, oxiflipper_area_settings::Found>,
     world: &World,
-    card: &dyn Card,
 ) -> Ending {
-    let outbox = oxiflipper_app::Outbox::<_, AT_ONCE>::new();
-    let mut put = |told| match told {
-        oxiflipper_ui::Told::Found(found) => outbox.put(found),
-        oxiflipper_ui::Told::Progress { done, total } => tell.progress(done, total),
-        oxiflipper_ui::Told::Over(_) => {}
+    let mut trouble = None;
+    let mut put = |told| {
+        if let oxiflipper_ui::Told::Found(found) = told {
+            trouble = Some(found);
+        }
     };
-    // It wants the permit itself, and an order only lends it.
-    let tools: (&dyn oxiflipper_ports::Clock, &dyn oxiflipper_ports::machine::Machine, _) =
-        (&Ticking, world.machine, &mut Files::new(card));
-    let does = oxiflipper_area_settings::run(work.clone(), handed(), tools, stop, &mut put);
-    outbox.empty_into(&tell, does).await
+    let ending = oxiflipper_area_settings::restart(start, world.machine, stop, &mut put).await;
+    if let Some(found) = trouble {
+        tell.fact(found).await;
+    }
+    ending
 }
 
-async fn connection(
-    work: &oxiflipper_area_connection::Work,
-    permit: Option<&Permit>,
-    stop: &Stop,
-    tell: Tell<'_, oxiflipper_area_connection::Found>,
-    world: &World,
-) -> Ending {
-    let permit = permit.map(|permit| permit as &dyn Allows);
-    let found = async |found| tell.fact(found).await;
-    let does = oxiflipper_area_connection::work(work, permit, world.links, &Ticking, found);
-    stop.race(|| does).await.unwrap_or(Ending::Stopped)
+async fn connection(mut doing: Doing<'_, area::Connection>) -> Ending {
+    let links = doing.world.links;
+    doing.go(ConnectionPorts { links, clock: &Ticking }).await
 }
 
 async fn parts(
