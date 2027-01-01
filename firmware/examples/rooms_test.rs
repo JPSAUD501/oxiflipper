@@ -4,9 +4,10 @@
 //! room for it, and what is said when it does not come. scripts/rooms-test/run.py runs it in the emulator, and pulls the
 //! card out when this asks for that.
 //!
-//! It is the shell, the shelves and the card of the firmware, without its display and its keys. No work of an area is done:
-//! each is said to go on until it is stopped, but for the key that an iButton reader is said to have found. It writes on the
-//! card, so it must not run on a device whose card somebody needs.
+//! It is the shell, the shelves and the card of the firmware, without its display and its keys. What an update left to be
+//! read comes from the card by the code of its part. No other work of an area is done: each is said to go on until it is
+//! stopped, but for the key that an iButton reader is said to have found. It writes on the card, so it must not run on a
+//! device whose card somebody needs.
 
 #![no_std]
 #![no_main]
@@ -15,9 +16,11 @@
 
 use core::{
     alloc::Layout,
+    cell::RefCell,
     hint::black_box,
     mem::MaybeUninit,
     sync::atomic::{AtomicU32, Ordering::Relaxed},
+    task::{Context, Poll},
 };
 
 use cortex_m::asm;
@@ -26,19 +29,24 @@ use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_futures::select::{Either, select};
 use embassy_stm32::{interrupt, interrupt::InterruptExt};
 use embassy_time::{Duration, Instant, Timer};
+use oxiflipper_app::{Hears, Progress, Tell};
 use oxiflipper_area_home as home;
 use oxiflipper_area_ibutton as ibutton;
 use oxiflipper_card::Seen;
 use oxiflipper_catalog::System;
 use oxiflipper_design::{Action, Content, Icon, Key, Message, Picture, Text, View};
+use oxiflipper_firmware_modules::{Errand, Marked, MinePorts};
 use oxiflipper_hash::Sha256;
 use oxiflipper_ibutton::{Dallas, Rom};
 use oxiflipper_modules::FOLDER;
+use oxiflipper_ports::{Files, Stop, mods};
 use oxiflipper_protocol::oxi::ScreenContent;
 use oxiflipper_storage::Error;
 use oxiflipper_ui::{
-    Arrival, Ending, Guest, Language, Order, Rank, SdCard, Settings, Shell, Shown, Spot, Told, settings::LockAfter,
+    Arrival, Cases as _, Ending, Guest, Language, Order, Rank, SdCard, Settings, Shell, Shown, Spot, Told,
+    settings::LockAfter, sort,
 };
+use oxiflipper_update::UNTOLD;
 use panic_probe as _;
 
 #[path = "../src/arena.rs"]
@@ -86,8 +94,14 @@ mod loader;
 mod log;
 #[path = "../src/platform"]
 mod platform {
+    pub mod card;
     pub mod rooms;
     pub mod trash;
+}
+#[path = "../src/ports"]
+mod ports {
+    pub mod clock;
+    pub mod files;
 }
 #[path = "../src/placed.rs"]
 mod placed;
@@ -134,9 +148,11 @@ mod made {
 
 use arena::Arena;
 use platform::rooms::Slot;
+use ports::{clock::Ticking, files::OwnDesk};
 use report::Findings;
 use rooms::{Rooms, Shelves};
 use shared::Shared;
+use slips::{Found, OnLine, Work};
 
 /// The card is to be out while this is 1. run.py sees to that.
 #[repr(C)]
@@ -171,6 +187,9 @@ const AREAS: [&str; 14] = [
 const LARGE: &str = "rfid";
 /// Another one, where the person has something that is not saved.
 const UNSAVED: &str = "ibutton";
+
+/// What an update left to be read, which run.py put on the card.
+const NEWS: &str = "mine.news";
 
 /// Whole copies of the parts. The ones that the firmware reads are made from these, and spoiled.
 const SPARE: &str = "spare";
@@ -255,7 +274,8 @@ async fn begin(parts: Parts) {
     let shelves = Shelves::start(arena, &made::MANIFEST);
     tasks.spawn(defmt::unwrap!(platform::rooms::run(shelves, keeper)));
     tasks.spawn(defmt::unwrap!(says_of_trash(keeper)));
-    tasks.spawn(defmt::unwrap!(walk(shelves, keeper)));
+    let desk = platform::card::start(tasks, keeper, &Ticking).front;
+    tasks.spawn(defmt::unwrap!(walk(shelves, keeper, desk)));
 }
 
 /// Whoever reads the settings says it in the firmware. No card here has anything in its trash.
@@ -270,12 +290,14 @@ async fn says_of_trash(keeper: &'static card::Keeper) {
 }
 
 #[embassy_executor::task]
-async fn walk(shelves: &'static Shelves, keeper: &'static card::Keeper) {
-    let mut person = person(shelves, keeper);
+async fn walk(shelves: &'static Shelves, keeper: &'static card::Keeper, desk: OwnDesk) {
+    let mut person = person(shelves, keeper, desk);
     person.until_card(true).await;
     let mut found = Findings;
     let free = shelves.0.ground.free() as u32;
 
+    person.reads_the_news(&mut found).await;
+    person.home().await;
     person.goes_everywhere(&mut found).await;
     person.home().await;
     person.has_two_parts(&mut found).await;
@@ -293,7 +315,7 @@ async fn walk(shelves: &'static Shelves, keeper: &'static card::Keeper) {
 
 /// Not in the task, which would need the room for it on the stack each time that it runs.
 #[inline(never)]
-fn person(shelves: &'static Shelves, keeper: &'static card::Keeper) -> Person {
+fn person(shelves: &'static Shelves, keeper: &'static card::Keeper, desk: OwnDesk) -> Person {
     let mut settings = Settings::default();
     settings.lock.after = LockAfter::Never;
     let place = defmt::unwrap!(cortex_m::singleton!(: MaybeUninit<Shell<System<Rooms>>> = MaybeUninit::uninit()));
@@ -303,6 +325,7 @@ fn person(shelves: &'static Shelves, keeper: &'static card::Keeper) -> Person {
         shell,
         shelves,
         keeper,
+        desk,
         slot,
         card: SdCard::Reading,
         now,
@@ -317,6 +340,7 @@ struct Person {
     shell: &'static mut Shell<System<Rooms>>,
     shelves: &'static Shelves,
     keeper: &'static card::Keeper,
+    desk: OwnDesk,
     slot: Slot,
     card: SdCard,
     now: Instant,
@@ -327,6 +351,34 @@ struct Person {
     drawn: Instant,
     /// What the largest area leaves of the arena when it is alone.
     left: usize,
+}
+
+/// Tells the shell at once what a part found.
+struct Ear<'s> {
+    shell: RefCell<&'s mut Shell<System<Rooms>>>,
+    number: u32,
+}
+
+impl Hears<Found> for Ear<'_> {
+    fn poll_fact(&self, _: &mut Context<'_>, fact: &mut Option<Found>) -> Poll<()> {
+        if let Some(found) = fact.take() {
+            self.shell.borrow_mut().tell(self.number, Told::Found(found));
+        }
+        Poll::Ready(())
+    }
+
+    fn progress(&self, _: Progress) {}
+}
+
+/// Nobody installs a mod here.
+struct NoMods;
+
+impl mods::Shelf for NoMods {
+    fn poll_ask(&self, _: &mut Context<'_>, _: &mut mods::Ask<'_>) -> Poll<Result<mods::Answer, mods::Trouble>> {
+        Poll::Ready(Err(mods::Trouble::NotFound))
+    }
+
+    fn give_up(&self) {}
 }
 
 /// The screen that is on, its title and its selected row.
@@ -376,31 +428,55 @@ impl Person {
             }
             None => {}
         }
-        self.answer();
+        self.answer().await;
         if self.shell.picture().is_some() {
             self.drawn = Instant::now();
         }
     }
 
     /// Whoever does the works.
+    async fn answer(&mut self) {
+        if let Some((number, work)) = self.next() {
+            let ending = self.does(number, &work).await;
+            self.shell.tell(number, Told::Over(ending));
+        }
+    }
+
+    /// By the code of its part, while nobody presses a key.
+    async fn does(&mut self, number: u32, work: &Work) -> Ending {
+        let (Some(part), Some(seen)) = (work.part(), work.seen()) else { return Ending::Stopped };
+        let ear = Ear { shell: RefCell::new(&mut *self.shell), number };
+        let (stop, mut held) = (Stop::new(), ());
+        let line = OnLine { work, tell: Tell::new(&ear), change: &|| None };
+        let held = Marked::lend::<home::Mine, sort::Held>(&mut held);
+        let errand = Errand { work: seen, held, permit: None, stop: &stop, line: &line };
+        let ports = MinePorts { files: Files::new(self.desk.card()), shelf: &NoMods, has: &|_| true };
+        let begun = self.shelves.begin::<home::Mine>(part.part, errand, ports);
+        defmt::unwrap!(begun, "there is no memory for the work").await
+    }
+
+    /// The one that a part does. All others are over, or go on, with this.
     #[inline(never)]
-    fn answer(&mut self) {
+    fn next(&mut self) -> Option<(u32, Work)> {
         if let Some(number) = self.going.take_if(|number| !self.shell.wants(*number)) {
             self.shell.tell(number, Told::Over(Ending::Stopped));
         }
         if self.going.is_some() {
-            return;
+            return None;
         }
         let number = self.orders + 1;
-        let Some(order) = self.shell.order(|_| Some(number)) else { return };
+        let order = self.shell.order(|_| Some(number))?;
         self.orders = number;
         let work = match self.shell.whole(order) {
             Ok(Order { work, .. }) => work,
             Err(ending) => {
                 self.shell.tell(number, Told::Over(ending));
-                return;
+                return None;
             }
         };
+        if work.look::<home::Mine>().is_some() {
+            return Some((number, work));
+        }
         let found = if let Some(of_home) = work.look::<home::Home>() {
             work.found::<home::Home>(match of_home {
                 home::Work::Things => home::Found::Things(false),
@@ -412,12 +488,14 @@ impl Person {
             work.found::<ibutton::Ibutton>(key)
         } else {
             // It goes on until somebody stops it.
-            return self.going = Some(number);
+            self.going = Some(number);
+            return None;
         };
         if let Some(found) = found {
             self.shell.tell(number, Told::Found(found));
         }
         self.shell.tell(number, Told::Over(Ending::Done));
+        None
     }
 
     fn is_opening(&self) -> bool {
@@ -514,6 +592,17 @@ impl Person {
         }
     }
 
+    /// The words come from the card by the code of a part that came from there too.
+    async fn reads_the_news(&mut self, found: &mut Findings) {
+        let went = self.goes(NEWS).await;
+        found.note("the news, from OK to their picture, ms", went.took);
+        found.is("the news are there", went.sees.screen.as_str() == NEWS && went.sees.title.as_str().ends_with(" 0.2"));
+        found.keep(&self.shell.draw());
+        found.is("they stay for who did not read them", self.has(UNTOLD).await);
+        self.press(Key::Ok).await;
+        found.is("without pictures that is all", self.is_at("home"));
+    }
+
     /// Each area by itself from the card, and once more while its code is still there.
     async fn goes_everywhere(&mut self, found: &mut Findings) {
         for place in AREAS {
@@ -556,7 +645,7 @@ impl Person {
         let start = Instant::now();
         self.now = start;
         self.shell.down(Key::Down, millis(start));
-        self.answer();
+        self.answer().await;
         while self.shell.picture().is_none() {
             self.turn().await;
         }
