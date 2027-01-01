@@ -11,8 +11,10 @@
 //! - `default-uwtable` is there. Without it a function that never returns does not save who called it, and a crash finds
 //!   its callers in the stack. The tables themselves are not linked.
 //!
-//! `core` comes compiled only for the targets of Rust, so it is compiled here too, for size as all the rest. Its own
-//! `optimize_for_size` is off: that sorts three things as if they were a thousand, which a picture of triangles notices.
+//! `core` comes compiled only for the targets of Rust, so it is compiled here too. In the firmware it is made to be quick, for
+//! 1 KB of the whole: a picture of triangles sorts and compares with it, and would be slower than with the one of Rust. Its
+//! own `optimize_for_size` is off for the same reason. What is loaded into memory has it small. Cargo.toml cannot say that, as
+//! every other command would then ask where `core` is.
 //!
 //! All of this is unstable in cargo and in rustc, and `RUSTC_BOOTSTRAP` is what lets a stable release take it. That holds
 //! because `rust-toolchain.toml` names one release. Whoever changes it compares our target with what the new one says of its
@@ -34,6 +36,9 @@ pub const TARGET: &str = "thumbv7em-none-eabihf";
 /// Has this cargo do a `command` that compiles, such as `build`, for the chip. `root` is where our repository is.
 pub fn for_chip(cargo: &mut Command, root: &Path, command: &str) {
     cargo.env("RUSTC_BOOTSTRAP", "1").arg(command);
-    cargo.args(["-Zjson-target-spec", "-Zbuild-std=core", "--target"]);
-    cargo.arg(root.join("firmware").join(TARGET).with_extension("json"));
+    cargo.args(["-Zjson-target-spec", "-Zbuild-std=core"]);
+    for (profile, level) in [("release", "2"), ("parts", "'z'"), ("apps", "'z'"), ("rescue", "'z'")] {
+        cargo.arg("--config").arg(format!("profile.{profile}.package.core.opt-level={level}"));
+    }
+    cargo.arg("--target").arg(root.join("firmware").join(TARGET).with_extension("json"));
 }
