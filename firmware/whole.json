@@ -1,7 +1,7 @@
 {
   "Beside the second core": 18072,
-  "Flash": 2497680,
-  "Memory, only what is always there": 94056,
-  "Memory, with its guard and 14 KB of stack": 109568,
+  "Flash": 2206968,
+  "Memory, only what is always there": 86632,
+  "Memory, with its guard and 14 KB of stack": 102400,
   "The second half of that": 12924
 }
