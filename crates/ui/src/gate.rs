@@ -239,6 +239,18 @@ impl<A: Area, const NUMBER: u8> Which<A> for Part<NUMBER> {
     }
 }
 
+/// The part that [stays in the program](Area::RESIDENT) where the others come from the card.
+#[derive(Default)]
+struct Resident;
+
+impl<A: Area> Which<A> for Resident {
+    #[inline(always)]
+    fn door(&self) -> &'static dyn Door<A> {
+        // Nobody asks an area that has none.
+        A::code(const { if let Some(part) = A::RESIDENT { part } else { 0 } })
+    }
+}
+
 /// Whichever part has this number, for a program that has the area. With `AS_ONE` it has [all of it once](Area::whole_code)
 /// and not each part by itself.
 pub struct Any<const AS_ONE: bool>(u8);
@@ -285,6 +297,13 @@ impl<A: Area, const AS_ONE: bool> Gated<A, Any<AS_ONE>> {
 #[doc(hidden)]
 pub fn gate_of<A: Area, C: Cases, const AS_ONE: bool>(part: u8) -> Option<&'static dyn Gate<C>> {
     Gated::<A, Any<AS_ONE>>::of(part).map(|gate| gate as &dyn Gate<C>)
+}
+
+/// The code of this part, when it is the one that is always in the program.
+#[doc(hidden)]
+pub fn resident_gate_of<A: Area, C: Cases>(part: u8) -> Option<&'static dyn Gate<C>> {
+    let gate: &'static Gated<A, Resident> = &Gated { which: Resident, _area: PhantomData };
+    (A::RESIDENT == Some(part)).then_some(gate as &dyn Gate<C>)
 }
 
 impl<'a, 'b, C: Cases> Within<'a, 'b, C> {

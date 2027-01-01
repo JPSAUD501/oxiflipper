@@ -1,30 +1,47 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Puts the script engine on trial as it is on the device: its halves are files, and take turns in one place.
-//! `cargo modules --example script_test` builds it, and scripts/script-test/run.py runs it in the emulator.
+//! Puts scripts on trial as they are on the device: the engine of the area on its own stack, its halves and its modules as
+//! files that come when they are needed, and a card with the script. `cargo modules --example script_test` builds it, and
+//! scripts/script-test/run.py runs it in the emulator.
 //!
-//! The modules of scripts are not there yet. So a made-up `event_loop` and `gui` answer from here, and blocks that nobody
-//! uses take the memory that the real ones will need. The files are in flash, because this has no driver of the card.
+//! The card is made up, in the memory, and so are the pins. The code is in the flash, as if the card took no time.
 
 #![no_std]
 #![no_main]
 
-#[path = "script_test/host.rs"]
-mod host;
-
-use core::{alloc::Layout, convert::Infallible};
+use core::{
+    cell::{Cell, RefCell},
+    convert::Infallible,
+    mem::MaybeUninit,
+    pin::pin,
+    task::{Context, Poll},
+};
 
 use cortex_m::asm;
 use defmt_rtt as _;
 use embassy_executor::InterruptExecutor;
-use embassy_futures::yield_now;
+use embassy_futures::select::{Either, select};
 use embassy_stm32::{
     interrupt,
     interrupt::{InterruptExt, Priority},
 };
-use embassy_time::{Duration, Instant};
-use oxiflipper_modules::{Bytes, Refusal};
-use oxiflipper_script::{CallId, Classes, Language, Object, PAGE, Part, Reading};
+use embassy_sync::blocking_mutex::CriticalSectionMutex;
+use embassy_time::{Instant, Timer};
+use oxiflipper_app::{Hears, Progress, Tell};
+use oxiflipper_area_scripts::{
+    END, Found, Run, Said, Scripts, Uses, Work, Wrong,
+    engine::{Console, Drivers, Engine, PATHS, Ports},
+};
+use oxiflipper_design::{Line, Signal};
+use oxiflipper_modules::{Bytes, Listed};
+use oxiflipper_ports::{
+    Battery, Charge, Clock, Desk, Drives, Files, Folder, Holder, ImageSlot, NoneLeft, Permit, Person, Pin, PinSet,
+    Pins, Pull, Random, Sheet, Sign, Stand, Stop, Taken, Use, serve,
+};
+use oxiflipper_protocol::oxi::ProblemCode;
+use oxiflipper_services::calendar::Stamp;
+use oxiflipper_storage::{BLOCK, Block as OnCard, Blocks, Fault, Storage};
+use oxiflipper_ui::{Ending, Language};
 use panic_probe as _;
 
 #[path = "../src/arena.rs"]
@@ -43,44 +60,69 @@ mod report;
 #[allow(dead_code, reason = "nobody asks who has it here")]
 #[path = "../src/semaphore.rs"]
 mod semaphore;
+#[path = "../src/stand.rs"]
+mod stand;
 #[path = "../src/time.rs"]
 mod time;
 
-use arena::{Arena, Block};
-use engine::{Engine, reader_for};
-use host::{Host, Stop};
+use arena::Arena;
+use engine::{InArena, Shelf};
 use report::Findings;
+use stand::Stack;
 
 mod made {
     include!(concat!(env!("OUT_DIR"), "/modules.rs"));
 }
 
-/// What the page of a script has in memory while it runs.
-const AREA: usize = 10_000;
-/// The modules that `gui.js` loads, with all its views, as they were measured with another engine.
-const MODULES: usize = 28_700;
-/// What a script printed, when there is little room for it.
-const PRINTED: usize = 2_000;
-/// The least that `gui.js` may get.
-const LEAST: usize = 16_000;
-/// For a script that uses four parts of the library, which take 14 KB of it.
-const WITH_LIBRARY: usize = 20_000;
+/// What a script printed, and the stack of its engine, as the firmware has them.
+const PRINTED: usize = 4 * 1024;
+const STACK: usize = 6 * 1024 / 4;
+
+/// Who has what in the arena.
+type Shelves = oxiflipper_modules::Shelf<{ arena::MOST }>;
+
+/// What else is in the arena: the rooms of Home and of the area, and the session of a program that is connected.
+const HOME: usize = 5_148;
+const AREA: usize = size_of::<Scripts>();
+const SESSION: usize = 16_794;
 
 /// The files of the made-up card.
-pub const SCRIPTS: &[(&str, &str)] = &[
-    ("gui.js", include_str!("../../crates/script/tests/scripts/modules/gui.js")),
-    ("loads.js", include_str!("script_test/loads.js")),
-    ("part.js", include_str!("script_test/part.js")),
-    ("library.js", include_str!("script_test/library.js")),
+const SCRIPTS: &[(&str, &str)] = &[
     ("codes.js", include_str!("script_test/codes.js")),
     ("curves.js", include_str!("script_test/curves.js")),
-    ("typed.ts", include_str!("script_test/typed.ts")),
+    ("files.js", include_str!("script_test/files.js")),
+    ("gui.js", include_str!("../../crates/script/tests/scripts/modules/gui.js")),
+    ("library.js", include_str!("script_test/library.js")),
+    ("loads.js", include_str!("script_test/loads.js")),
     ("mixed.js", include_str!("script_test/mixed.js")),
+    ("part.js", include_str!("script_test/part.js")),
     ("part.ts", include_str!("script_test/part.ts")),
+    ("pins.js", include_str!("script_test/pins.js")),
+    ("typed.ts", include_str!("script_test/typed.ts")),
+    ("endless.js", "while (true) {}"),
+    ("display.js", "require(\"gui\"); delay(60000);"),
+    ("radio.js", "require(\"subghz\"); delay(60000);"),
+    ("serial.js", "require(\"serial\"); delay(60000);"),
+    ("held.js", "require(\"gpio\"); delay(60000);"),
+    ("storage.js", "require(\"storage\"); delay(60000);"),
 ];
 
-/// The steps of the engine before everything else gets a turn.
-const STEPS: u32 = 50;
+/// Each of these runs to its end, and this is what it says.
+const SAYS: &[(&str, &str)] = &[
+    ("library.js", "1,4,9 007 6 done"),
+    ("typed.ts", "a2,b4"),
+    ("mixed.js", "42 8"),
+    ("loads.js", "5050 25 three"),
+    ("files.js", "101 99 290 false"),
+    ("pins.js", "500 of 1000"),
+];
+
+/// The code that these need beside them is so much that they only run while nothing else is in the arena.
+const LARGE: &[(&str, &str)] =
+    &[("codes.js", "12 <Garage>; <Gate> 3"), ("curves.js", "0.49999999999999994 1.4142135623730951")];
+
+/// Each of these waits, with the module that it asked for.
+const WAITS: &[&str] = &["display.js", "held.js", "serial.js", "radio.js", "storage.js", "gui.js"];
 
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 
@@ -104,274 +146,282 @@ fn main() -> ! {
 
 #[embassy_executor::task]
 async fn run() {
+    let arena: &'static Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    let desks: &'static [Desk; 1] = defmt::unwrap!(cortex_m::singleton!(: [Desk; 1] = [Desk::new()]));
+    let sheet: &'static Sheet = defmt::unwrap!(cortex_m::singleton!(: Sheet = Sheet::new()));
+    // It is made where it stays, because there is no room on the stack to move it.
+    let mut storage = RefCell::new(Storage::new(&CARD));
+    defmt::unwrap!(storage.get_mut().format("TRIAL", 1, &mut |_| {}).await.ok());
+    let served = [&desks[0]];
+    let card = serve(async || storage.borrow_mut(), &served, sheet, &Ticking);
+    select(all(arena, &desks[0]), card).await;
+}
+
+/// How a script came to its end.
+struct Came {
+    ending: Ending,
+    wrong: bool,
+    /// How often a file with code was opened.
+    opened: u32,
+}
+
+struct Trial {
+    engine: &'static mut Engine<'static, InArena<InFlash>>,
+    stack: &'static mut Stack<STACK>,
+    console: &'static Console,
+    images: ImageSlot<'static>,
+    desk: &'static Desk,
+    told: Told,
+    turn: u32,
+}
+
+async fn all(arena: &'static Arena, desk: &'static Desk) {
     let mut found = Findings;
-    let arena = defmt::unwrap!(Arena::take());
-    let all = arena.free();
-    let area = block(&arena, AREA);
-    gui(&arena, &mut found).await;
-    loads(&arena, &mut found).await;
-    library(&arena, &mut found).await;
-    expressions(&arena, &mut found).await;
-    curves(&arena, &mut found).await;
-    types(&arena, &mut found).await;
-    drop(area);
-    found.check("bytes free after all of it", arena.free() as u32, all as u32);
+    for (name, text) in SCRIPTS {
+        defmt::unwrap!(put(desk, name, text.as_bytes()).await.ok());
+    }
+    let printed = lasting(arena, || [0; PRINTED]);
+    let stack = lasting(arena, Stack::<STACK>::new);
+    let machine = InArena::new(arena, &made::MANIFEST, InFlash);
+    let engine = lasting(arena, || Engine::new(machine, &DEVICE, printed));
+    let console = lasting(arena, Console::default);
+    let mut trial = Trial { engine, stack, console, images: ImageSlot::new(), desk, told: Told::default(), turn: 0 };
+
+    for (name, says) in LARGE {
+        found.is(name, trial.says(name, says).await.is_some());
+    }
+    let _others = defmt::unwrap!(arena.block(layout(HOME + AREA)));
+    let free = arena.free();
+    found.note("bytes of the arena for a script and its engine", free as u32);
+    for (name, says) in SAYS {
+        let opened = trial.says(name, says).await;
+        found.is(name, opened.is_some());
+        if *name == "pins.js" {
+            found.check("files of code for 1000 reads of a pin", opened.unwrap_or(0), 3);
+        }
+        found.check("bytes free after it", arena.free() as u32, free as u32);
+    }
+
+    let start = Instant::now();
+    let came = trial.runs("endless.js", 300).await;
+    found.is("a script that never ends is stopped", came.ending == Ending::Stopped);
+    found.is("at once", start.elapsed().as_millis() < 350);
+    trial.ends().await;
+
+    waits(&mut trial, arena, &mut found).await;
+    let session = arena.block(layout(SESSION));
+    found.is("there is room for a program", session.is_some());
+    waits(&mut trial, arena, &mut found).await;
+    drop(session);
+
+    trial.is_dropped("loads.js").await;
+    found.check("bytes free after one that was dropped", arena.free() as u32, free as u32);
+    let came = trial.runs("loads.js", 60_000).await;
+    found.is("the next one runs", came.ending == Ending::Done && trial.printed().await.as_str() == "5050 25 three");
+
+    let left = trial.stack.left();
+    found.note("bytes of the stack that were never used", left as u32);
+    found.is("the stack has some left", left >= 256);
     found.end();
 }
 
-/// `gui.js` goes through all its screens in the least memory that it may get, beside everything that it needs.
-async fn gui(arena: &Arena, found: &mut Findings) {
-    let free = arena.free();
-    let mut engine = defmt::unwrap!(Engine::take(arena, &made::MANIFEST, Language::JavaScript));
-    note(found, "bytes of the block while files are read", engine.size());
-    let mut times = Times::default();
-    let start = Instant::now();
-    times.read(&mut engine, Read { name: "gui.js", names: None, is_first: true }).await;
-    note(found, "ms to load the reader and to read gui.js", start.elapsed().as_millis() as usize);
-    found.is("the block gets smaller", engine.shrink(LEAST));
-    let modules = block(arena, MODULES);
-    let printed = block(arena, PRINTED);
-    note(found, "bytes that nobody needs then", arena.free());
-
-    let mut host = Host::new(host::GUI);
-    let is_over = run_to_end(&mut engine, &mut host, &mut times).await;
-    found.is("gui.js comes to its end", is_over);
-    found.is("it goes through all its screens", host.shown() == host::SCREENS);
-    found.is("the dialog has what the last screen said", host.text() == b"You typed 137");
-    note(found, "ms to load the runner", times.runner.as_millis() as usize);
-    note(found, "us of its longest turn", times.longest.as_micros() as usize);
-    drop((modules, printed, engine));
-    found.check("bytes free after gui.js", arena.free() as u32, free as u32);
-}
-
-/// A function that the event loop calls loads another file each time. For that the reader comes, and the runner after it.
-async fn loads(arena: &Arena, found: &mut Findings) {
-    let mut engine = defmt::unwrap!(Engine::take(arena, &made::MANIFEST, Language::JavaScript));
-    let mut times = Times::default();
-    times.read(&mut engine, Read { name: "loads.js", names: None, is_first: true }).await;
-    found.is("a script is not cut", !engine.shrink(1_000));
-    found.is("the block gets smaller", engine.shrink(8_000));
-    let mut host = Host::new(&[]);
-    let is_over = run_to_end(&mut engine, &mut host, &mut times).await;
-    found.is("loads.js comes to its end", is_over);
-    found.check("files that it loaded", times.loads, 100);
-    found.is("nothing was lost", host.text() == b"5050 25 three");
-    note(found, "ms from load() to the script going on, the longest", times.swap.as_millis() as usize);
-    let mut cut = Stored { file: &Stored::reader(Language::JavaScript).file[..5_000], at: 0 };
-    let refused = matches!(engine.reader(Language::JavaScript, &mut cut).await, Err(Refusal::Cut));
-    found.is("a half that is cut is refused", refused);
-    let mut runner = defmt::unwrap!(engine.runner(&mut Stored::new("script_runner")).await.ok());
-    let classes = Classes::new(host::CLASSES);
-    found.is("the script is still there after that", runner.resume(&classes).is_some());
-}
-
-/// A script uses methods that are in files of our own, which come when it needs them.
-async fn library(arena: &Arena, found: &mut Findings) {
-    let mut engine = defmt::unwrap!(Engine::take(arena, &made::MANIFEST, Language::JavaScript));
-    let mut times = Times::default();
-    times.read(&mut engine, Read { name: "library.js", names: None, is_first: true }).await;
-    found.is("the block gets smaller", engine.shrink(WITH_LIBRARY));
-    let mut host = Host::new(&[]);
-    let is_over = run_to_end(&mut engine, &mut host, &mut times).await;
-    found.is("library.js comes to its end", is_over);
-    found.is("the methods do what they say", host.text() == b"1,4,9 007 6 done");
-    note(found, "ms for a part of the library, the longest", times.part.as_millis() as usize);
-}
-
-/// A script uses code for the chip that is a file of its own. It comes beside a block that had all the memory.
-async fn expressions(arena: &Arena, found: &mut Findings) {
-    let mut engine = defmt::unwrap!(Engine::take(arena, &made::MANIFEST, Language::JavaScript));
-    let mut times = Times::default();
-    times.read(&mut engine, Read { name: "codes.js", names: None, is_first: true }).await;
-    let whole = engine.size();
-    let mut host = Host::new(&[]);
-    let is_over = run_to_end(&mut engine, &mut host, &mut times).await;
-    found.is("codes.js comes to its end", is_over);
-    found.is("the expressions find what they should", host.text() == b"12 <Garage>; <Gate> 3");
-    note(found, "bytes that the code of the expressions took", whole - engine.size());
-}
-
-async fn curves(arena: &Arena, found: &mut Findings) {
-    let mut engine = defmt::unwrap!(Engine::take(arena, &made::MANIFEST, Language::JavaScript));
-    let mut times = Times::default();
-    times.read(&mut engine, Read { name: "curves.js", names: None, is_first: true }).await;
-    let whole = engine.size();
-    let mut host = Host::new(&[]);
-    let is_over = run_to_end(&mut engine, &mut host, &mut times).await;
-    found.is("curves.js comes to its end", is_over);
-    found.is("the curves and the dates are right", host.text() == b"0.5 1.4142135623730951 2026-12-26 10");
-    note(found, "bytes that the code of the curves took", whole - engine.size());
-}
-
-/// Each language has a reader of its own. A script of one can load a file of the other, whichever it is.
-async fn types(arena: &Arena, found: &mut Findings) {
-    let mut engine = defmt::unwrap!(Engine::take(arena, &made::MANIFEST, Language::TypeScript));
-    note(found, "bytes of the block with types", engine.size());
-    let mut times = Times::default();
-    times.read(&mut engine, Read { name: "typed.ts", names: None, is_first: true }).await;
-    let mut host = Host::new(&[]);
-    let is_over = run_to_end(&mut engine, &mut host, &mut times).await;
-    found.is("typed.ts comes to its end", is_over);
-    found.is("types change nothing", host.text() == b"a2,b4");
-    drop(engine);
-
-    let mut engine = defmt::unwrap!(Engine::take(arena, &made::MANIFEST, Language::JavaScript));
-    times.read(&mut engine, Read { name: "mixed.js", names: None, is_first: true }).await;
-    let mut host = Host::new(&[]);
-    let is_over = run_to_end(&mut engine, &mut host, &mut times).await;
-    found.is("mixed.js comes to its end", is_over);
-    found.is("it uses a file with types", host.text() == b"42 8");
-}
-
-/// A file that a script wants.
-struct Read<'n> {
-    name: &'n str,
-    names: Option<Object>,
-    is_first: bool,
-}
-
-/// How long some things took, at the longest.
-#[derive(Default)]
-struct Times {
-    runner: Duration,
-    longest: Duration,
-    swap: Duration,
-    part: Duration,
-    loads: u32,
-}
-
-impl Times {
-    async fn read(&mut self, engine: &mut Engine<'_>, wanted: Read<'_>) {
-        let language = Language::of(wanted.name.as_bytes());
-        let mut reader = defmt::unwrap!(engine.reader(language, &mut Stored::reader(language)).await.ok());
-        if wanted.is_first {
-            defmt::unwrap!(reader.prepare().ok());
-        }
-        let source = SCRIPTS.iter().find(|(name, _)| *name == wanted.name).map_or(&[][..], |file| file.1.as_bytes());
-        let mut file = defmt::unwrap!(reader.open(wanted.name.as_bytes(), wanted.names));
-        loop {
-            match file.door().read(STEPS) {
-                Reading::Paused => yield_now().await,
-                Reading::Page(at) => {
-                    let rest = source.get(at as usize..).unwrap_or_default();
-                    file.door().give(&rest[..rest.len().min(PAGE)]);
-                }
-                Reading::Done => break,
-            }
-        }
+/// Says how much memory each script has, beside all that it asked for.
+async fn waits(trial: &mut Trial, arena: &'static Arena, found: &mut Findings) {
+    for name in WAITS {
+        let before = arena.look(|shelf: &Shelves| shelf.taken().len());
+        let came = trial.runs(name, 500).await;
+        // What is taken first is the block of the script.
+        let block = arena.look(|shelf: &Shelves| shelf.taken().get(before).map_or(0, ExactSizeIterator::len));
+        let is_there = came.ending == Ending::Stopped && !came.wrong;
+        found.note(name, if is_there { block as u32 } else { 0 });
+        trial.ends().await;
     }
 }
 
-/// What the runner begins with.
-enum Next {
-    /// The first file.
-    Start,
-    /// A file that this call waits for.
-    File(CallId),
-    /// Where the script was.
-    On,
+impl Trial {
+    /// Does this, for as many milliseconds at most.
+    async fn does(&mut self, work: Work, most: u64) -> Ending {
+        let Self { engine, stack, console, images, desk, told, .. } = self;
+        let (stop, mut pins) = (Stop::new(), Steps::default());
+        let does = stack.run(|here| {
+            let mut ports = Ports {
+                files: Files::new(*desk),
+                images,
+                clock: &Ticking,
+                paths: PATHS,
+                battery: &Full,
+                random: &Dice,
+                person: &Nobody,
+                name: "Oxi",
+                language: Language::English,
+                console,
+                here: Stand::new(here, &stop),
+                drivers: Drivers { permit: Some(&Yes), pins: Some(&mut pins), ..Drivers::default() },
+            };
+            engine.work(&work, &mut ports, &|| None, &Tell::new(&*told))
+        });
+        let mut does = pin!(does);
+        match select(&mut does, Timer::after_millis(most)).await {
+            Either::First(ending) => ending,
+            Either::Second(()) => {
+                stop.stop();
+                does.await
+            }
+        }
+    }
+
+    async fn runs(&mut self, name: &str, most: u64) -> Came {
+        self.told.wrong.take();
+        OPENED.lock(|opened| opened.set(0));
+        let work = self.next(name);
+        let ending = self.does(work, most).await;
+        let wrong = self.told.wrong.take();
+        if let Some(wrong) = &wrong {
+            defmt::warn!("{=str}: line {=u32}", name, wrong.line);
+        }
+        Came { ending, wrong: wrong.is_some(), opened: OPENED.lock(|opened| opened.get()) }
+    }
+
+    /// How many files with code it took, if it came to its end and printed this.
+    async fn says(&mut self, name: &str, says: &str) -> Option<u32> {
+        let came = self.runs(name, 60_000).await;
+        let is_done = came.ending == Ending::Done && !came.wrong && self.printed().await.as_str() == says;
+        // One that did not get there would still have the engine.
+        self.ends().await;
+        is_done.then_some(came.opened)
+    }
+
+    fn next(&mut self, name: &str) -> Work {
+        self.turn += 1;
+        let mut path = Line::default();
+        _ = core::fmt::Write::write_fmt(&mut path, format_args!("/ext/{name}"));
+        Work::Run(Run {
+            path,
+            turn: self.turn,
+            is_new: true,
+            is_sure: true,
+            uses: Uses::ALL,
+            said: Said::default(),
+            typed: Line::default(),
+            look: END,
+        })
+    }
+
+    async fn ends(&mut self) {
+        self.does(Work::End, 1_000).await;
+    }
+
+    /// The task goes away in the middle of it.
+    async fn is_dropped(&mut self, name: &str) {
+        let work = self.next(name);
+        select(self.does(work, 60_000), Timer::after_millis(50)).await;
+        self.ends().await;
+    }
+
+    /// All that the last script printed.
+    async fn printed(&mut self) -> Line {
+        self.told.text.take();
+        self.does(Work::Printed { from: END }, 1_000).await;
+        self.told.text.take()
+    }
 }
 
-/// Runs the script whose first file was read. It says whether it came to its end without an error.
-async fn run_to_end(engine: &mut Engine<'_>, host: &mut Host, times: &mut Times) -> bool {
-    let classes = Classes::new(host::CLASSES);
-    classes.use_device(&host::DEVICE);
-    let mut next = Next::Start;
-    let mut since = Instant::now();
-    loop {
-        let start = Instant::now();
-        let mut runner = defmt::unwrap!(engine.runner(&mut Stored::new("script_runner")).await.ok());
-        times.runner = times.runner.max(start.elapsed());
-        let mut opened = defmt::unwrap!(runner.resume(&classes));
-        let script = opened.door();
-        match next {
-            Next::Start => {
-                for part in Part::ALL {
-                    script.offer(part, true);
-                }
-                script.start();
-            }
-            Next::File(call) => {
-                let file = script.start();
-                host.loads(file, call);
-                times.swap = times.swap.max(since.elapsed());
-            }
-            Next::On => {}
-        }
-        let stop = loop {
-            let start = Instant::now();
-            let stop = host.turn(script, STEPS);
-            times.longest = times.longest.max(start.elapsed());
-            match stop {
-                Stop::Paused => yield_now().await,
-                Stop::Needs(part) => {
-                    let start = Instant::now();
-                    loop {
-                        match engine::bring_part(&made::MANIFEST, script, part, &mut Stored::new(part.file())).await {
-                            Ok(true) => break,
-                            Ok(false) => _ = script.run(STEPS),
-                            Err(_) => return false,
-                        }
-                    }
-                    times.part = times.part.max(start.elapsed());
-                }
-                stop => break stop,
-            }
-        };
-        if !matches!(stop, Stop::Load(..) | Stop::NeedsCode(_)) {
-            return matches!(stop, Stop::Over);
-        }
-        while !script.ready_to_read() {
-            script.run(STEPS);
-        }
-        let names = script.values().and_then(|values| values.argument(1).ok());
-        drop(opened);
-        match stop {
-            Stop::Load(name, call) => {
-                times.loads += 1;
-                since = Instant::now();
-                times.read(engine, Read { name, names, is_first: false }).await;
-                next = Next::File(call);
-            }
-            Stop::NeedsCode(code) => {
-                if engine.bring(code, &mut Stored::new(code.module())).await.is_err() {
-                    return false;
-                }
-                next = Next::On;
-            }
+fn layout(size: usize) -> core::alloc::Layout {
+    defmt::unwrap!(core::alloc::Layout::from_size_align(size, 8).ok())
+}
+
+/// Memory that never goes back, as whoever starts the jobs has it.
+#[allow(clippy::mut_from_ref, reason = "each call takes a block of its own")]
+fn lasting<T>(arena: &'static Arena, make: impl FnOnce() -> T) -> &'static mut T {
+    let place = defmt::unwrap!(arena.block(core::alloc::Layout::new::<T>())).keep().cast::<MaybeUninit<T>>();
+    // SAFETY: the block is as large as this and lies as it has to, and it never goes back.
+    unsafe { &mut *place.as_ptr() }.write(make())
+}
+
+async fn put(desk: &'static Desk, name: &str, bytes: &[u8]) -> Result<(), oxiflipper_storage::Error> {
+    let mut files = Files::new(desk);
+    let mut saving = files.save(Folder::CARD.path(name)?).await?;
+    for piece in bytes.chunks(256) {
+        saving.write(piece).await?;
+    }
+    saving.finish().await
+}
+
+/// What the engine told.
+#[derive(Default)]
+struct Told {
+    wrong: RefCell<Option<Wrong>>,
+    text: RefCell<Line>,
+}
+
+impl Hears<Found> for Told {
+    fn poll_fact(&self, _: &mut Context<'_>, fact: &mut Option<Found>) -> Poll<()> {
+        match fact.take() {
+            Some(Found::Wrong(wrong)) => _ = self.wrong.replace(Some(wrong)),
+            Some(Found::Text(piece)) => _ = core::fmt::Write::write_str(&mut *self.text.borrow_mut(), piece.as_str()),
             _ => {}
         }
+        Poll::Ready(())
+    }
+
+    fn progress(&self, _: Progress) {}
+}
+
+/// Only the files of the engine, because all of them together are larger than the flash.
+static ENGINE: [(&str, &[u8]); count()] = {
+    let (mut all, mut at, mut count) = ([("", [].as_slice()); count()], 0, 0);
+    while at < made::FILES.len() {
+        if is_of_engine(made::FILES[at].0) {
+            all[count] = made::FILES[at];
+            count += 1;
+        }
+        at += 1;
+    }
+    all
+};
+
+const fn count() -> usize {
+    let (mut at, mut count) = (0, 0);
+    while at < made::FILES.len() {
+        count += is_of_engine(made::FILES[at].0) as usize;
+        at += 1;
+    }
+    count
+}
+
+/// Nothing here asks for those that are left out.
+const fn is_of_engine(name: &str) -> bool {
+    match name.as_bytes() {
+        b"script_blebeacon"
+        | b"script_i2c"
+        | b"script_notification"
+        | b"script_tests"
+        | b"script_badusb"
+        | b"script_usbdisk" => false,
+        name => matches!(
+            name,
+            [b's', b'c', b'r', b'i', b'p', b't', b'_', ..] | [.., b'.', b'j', b's', b'.', b'm', b'o', b'd']
+        ),
     }
 }
 
-fn block(arena: &Arena, size: usize) -> Block<'_> {
-    defmt::unwrap!(Layout::from_size_align(size, 8).ok().and_then(|layout| arena.block(layout)))
-}
+/// The code, which is there at once, however much of it is asked for.
+struct InFlash;
 
-/// A number to read, and not to judge.
-fn note(found: &mut Findings, what: &str, number: usize) {
-    found.check(what, number as u32, number as u32);
-}
-
-/// A file that is there at once, however much of it is asked for.
 struct Stored {
     file: &'static [u8],
     at: usize,
 }
 
-impl Stored {
-    fn new(name: &str) -> Self {
-        Self {
-            file: made::FILES
-                .iter()
-                .find(|(other, _)| other.strip_suffix(".mod") == Some(name))
-                .map_or(&[], |(_, file)| file),
-            at: 0,
-        }
-    }
+static OPENED: CriticalSectionMutex<Cell<u32>> = CriticalSectionMutex::new(Cell::new(0));
 
-    fn reader(language: Language) -> Self {
-        Self::new(reader_for(language))
+impl Shelf for InFlash {
+    type File = Stored;
+
+    async fn open(&self, listed: &'static Listed) -> Result<Stored, ProblemCode> {
+        OPENED.lock(|opened| opened.set(opened.get() + 1));
+        let file = ENGINE.iter().find(|(name, _)| *name == listed.name).ok_or(ProblemCode::NotFound)?.1;
+        Ok(Stored { file, at: 0 })
     }
 }
 
@@ -385,4 +435,174 @@ impl Bytes for Stored {
         self.at += count;
         Ok(count)
     }
+}
+
+/// A card that only has the blocks in which there is something.
+struct Sparse {
+    numbers: [Option<u32>; Self::MOST],
+    blocks: [OnCard; Self::MOST],
+}
+
+impl Sparse {
+    const MOST: usize = 52;
+    /// 64 MB.
+    const COUNT: u32 = 128 * 1024;
+
+    const fn new() -> Self {
+        Self { numbers: [None; Self::MOST], blocks: [[0; BLOCK]; Self::MOST] }
+    }
+
+    fn write_one(&mut self, number: u32, block: &OnCard) -> Result<(), Fault> {
+        let there = self.numbers.iter().position(|one| *one == Some(number));
+        if *block == [0; BLOCK] {
+            if let Some(at) = there {
+                self.numbers[at] = None;
+            }
+            return Ok(());
+        }
+        let at = there.or_else(|| self.numbers.iter().position(Option::is_none)).ok_or(Fault::Damaged)?;
+        (self.numbers[at], self.blocks[at]) = (Some(number), *block);
+        Ok(())
+    }
+}
+
+struct Shared(CriticalSectionMutex<RefCell<Sparse>>);
+
+static CARD: Shared = Shared(CriticalSectionMutex::new(RefCell::new(Sparse::new())));
+
+impl Blocks for &Shared {
+    async fn start(&mut self) -> Result<(), Fault> {
+        Ok(())
+    }
+
+    fn count(&self) -> u32 {
+        Sparse::COUNT
+    }
+
+    async fn read(&mut self, first: u32, into: &mut [OnCard]) -> Result<(), Fault> {
+        for (number, place) in (first..).zip(into) {
+            self.0.lock(|card| {
+                let card = card.borrow();
+                let there = card.numbers.iter().position(|one| *one == Some(number));
+                *place = there.map_or([0; BLOCK], |at| card.blocks[at]);
+            });
+        }
+        Ok(())
+    }
+
+    async fn write(&mut self, first: u32, from: &[OnCard]) -> Result<(), Fault> {
+        (first..)
+            .zip(from)
+            .try_for_each(|(number, block)| self.0.lock(|card| card.borrow_mut().write_one(number, block)))
+    }
+
+    async fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault> {
+        self.0.lock(|card| {
+            for number in &mut card.borrow_mut().numbers {
+                number.take_if(|number| (first..first + count).contains(number));
+            }
+        });
+        Ok(())
+    }
+}
+
+/// It is always the same moment here, three hours before that in UTC.
+static DEVICE: oxiflipper_script::Device =
+    oxiflipper_script::Device { random: || 7, now: || Some(1_798_292_730_007), ahead: |_| -180 };
+
+struct Ticking;
+
+impl Clock for Ticking {
+    fn now(&self) -> u64 {
+        Instant::now().as_millis()
+    }
+
+    fn date(&self) -> Stamp {
+        Stamp::EARLIEST
+    }
+
+    fn poll_until(&self, cx: &mut Context<'_>, moment: u64) -> Poll<()> {
+        if Clock::now(self) >= moment {
+            return Poll::Ready(());
+        }
+        let moment = Instant::from_millis(moment) + embassy_time::Duration::from_ticks(1);
+        embassy_time_driver::schedule_wake(moment.as_ticks(), cx.waker());
+        Poll::Pending
+    }
+}
+
+struct Yes;
+
+impl Permit for Yes {}
+
+struct Full;
+
+impl Battery for Full {
+    fn charge(&self) -> Charge {
+        Charge { percent: Some(100), is_charging: false }
+    }
+}
+
+struct Dice;
+
+impl Random for Dice {
+    fn fill(&self, bytes: &mut [u8]) -> Result<(), NoneLeft> {
+        bytes.fill(4);
+        Ok(())
+    }
+}
+
+struct Nobody;
+
+impl Person for Nobody {
+    fn signal(&self, _: Signal) {}
+
+    fn own(&self, _: Sign) {}
+
+    fn quiet(&self) {}
+}
+
+/// Pins whose level is another one each time that somebody looks.
+#[derive(Default)]
+struct Steps(Cell<u32>);
+
+impl Pins for Steps {
+    fn uses(&self) -> [Use; Pin::PLACES] {
+        [Use::Free; Pin::PLACES]
+    }
+
+    fn user(&self) -> Option<Holder> {
+        None
+    }
+
+    fn take(&mut self, _: PinSet, _: bool) -> Result<(), Taken> {
+        Ok(())
+    }
+
+    fn drive(&mut self, _: Pin, _: Drives) {}
+
+    fn listen(&mut self, _: Pin, _: Pull) {}
+
+    fn is_high(&self, _: Pin) -> bool {
+        self.0.set(self.0.get() + 1);
+        self.0.get().is_multiple_of(2)
+    }
+
+    fn changes(&self, _: Pin) -> u32 {
+        0
+    }
+
+    fn stays(&mut self, _: Pin, _: &mut [u32]) -> usize {
+        0
+    }
+
+    fn poll_volts(&mut self, _: &mut Context<'_>, _: Pin) -> Poll<Option<u16>> {
+        Poll::Ready(None)
+    }
+
+    fn lost(&self) -> Option<Taken> {
+        None
+    }
+
+    fn rest(&mut self) {}
 }

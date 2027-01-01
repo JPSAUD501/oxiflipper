@@ -6,7 +6,6 @@
 use oxiflipper_design::Icon;
 use oxiflipper_script::{Choice, ClassId, Classes, Member};
 
-use super::checks::Check;
 use super::devices::Which;
 use super::things::things;
 
@@ -55,12 +54,13 @@ pub enum Call {
 
     Math(fn(f64) -> f64),
     MathOfTwo(fn(f64, f64) -> f64),
+    /// The one with this number of the engine's own [curves](oxiflipper_script::Curves), and how many values it takes.
+    Curve(u8, u8),
     IsEqual,
     Random,
 
     /// This function of this class of it.
     Device(Which, u8, u8),
-    Check(Check),
 
     /// The next line that the person types, and what came of it: see [`CONSOLE`].
     NextLine,
@@ -117,27 +117,27 @@ things! {
     Math {
         "isEqual": Call::IsEqual,
         "abs": Call::Math(libm::fabs),
-        "acos": Call::Math(libm::acos),
-        "acosh": Call::Math(libm::acosh),
-        "asin": Call::Math(libm::asin),
-        "asinh": Call::Math(libm::asinh),
-        "atan": Call::Math(libm::atan),
-        "atan2": Call::MathOfTwo(libm::atan2),
-        "atanh": Call::Math(libm::atanh),
-        "cbrt": Call::Math(libm::cbrt),
+        "acos": Call::Curve(5, 1),
+        "acosh": Call::Curve(18, 1),
+        "asin": Call::Curve(4, 1),
+        "asinh": Call::Curve(17, 1),
+        "atan": Call::Curve(6, 1),
+        "atan2": Call::Curve(7, 2),
+        "atanh": Call::Curve(19, 1),
+        "cbrt": Call::Curve(16, 1),
         "ceil": Call::Math(libm::ceil),
         "clz32": Call::Math(|number| f64::from((number as i64 as u32).leading_zeros())),
-        "cos": Call::Math(libm::cos),
-        "exp": Call::Math(libm::exp),
+        "cos": Call::Curve(2, 1),
+        "exp": Call::Curve(8, 1),
         "floor": Call::Math(libm::floor),
-        "log": Call::Math(libm::log),
+        "log": Call::Curve(9, 1),
         "max": Call::MathOfTwo(f64::max),
         "min": Call::MathOfTwo(f64::min),
-        "pow": Call::MathOfTwo(libm::pow),
+        "pow": Call::Curve(0, 2),
         "random": Call::Random,
         "sign": Call::Math(|number| if number == 0.0 || number.is_nan() { number } else { number.signum() }),
-        "sin": Call::Math(libm::sin),
-        "sqrt": Call::Math(libm::sqrt),
+        "sin": Call::Curve(1, 1),
+        "sqrt": Call::Curve(15, 1),
         "trunc": Call::Math(libm::trunc),
         ;
         "PI" = Member::Number(core::f64::consts::PI),
@@ -153,11 +153,6 @@ things! {
         // Scripts ask for it to know what they can use, and that is what Momentum has.
         "firmwareVendor" = Member::Text("momentum"),
         "firmwareName" = Member::Text("Oxiflipper"),
-    }
-    Tests {
-        "fail": Call::Check(Check::Fail),
-        "assert_eq": Call::Check(Check::IsEqual),
-        "assert_float_close": Call::Check(Check::IsClose),
     }
     /// Who types the lines of "Try code".
     Prompt { "next": Call::NextLine, "said": Call::SaidLine, "wrong": Call::WrongLine, }
@@ -194,7 +189,6 @@ pub enum Module {
     Picker,
     Math,
     Flipper,
-    Tests,
     Device(Which),
 }
 
@@ -206,7 +200,7 @@ pub fn plain(name: &str) -> &str {
 
 impl Module {
     /// How many there are, with one for all of the views.
-    pub const COUNT: usize = 7 + Sort::ALL.len() + Which::ALL.len();
+    pub const COUNT: usize = 6 + Sort::ALL.len() + Which::ALL.len();
 
     pub fn find(name: &str) -> Option<Self> {
         Some(match name {
@@ -216,7 +210,6 @@ impl Module {
             "gui/file_picker" => Self::Picker,
             "math" => Self::Math,
             "flipper" => Self::Flipper,
-            "tests" => Self::Tests,
             _ => match name.strip_prefix("gui/") {
                 Some(view) => Self::Views(Sort::ALL.into_iter().find(|sort| sort.traits().name == view)?),
                 None => Self::Device(Which::find(name)?),
@@ -232,9 +225,8 @@ impl Module {
             Self::Picker => 3,
             Self::Math => 4,
             Self::Flipper => 5,
-            Self::Tests => 6,
-            Self::Views(sort) => 7 + sort as usize,
-            Self::Device(which) => 7 + Sort::ALL.len() + which as usize,
+            Self::Views(sort) => 6 + sort as usize,
+            Self::Device(which) => 6 + Sort::ALL.len() + which as usize,
         }
     }
 }

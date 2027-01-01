@@ -5,9 +5,11 @@
 use std::cell::{Cell, RefCell};
 
 use oxiflipper_archive::WINDOW;
-use oxiflipper_ports::{Desk, Files, Slot, Stop, serve};
-use oxiflipper_pretend::{Device, Tasks};
+use oxiflipper_design::Text;
+use oxiflipper_ports::{Desk, Files, Missed, Path, PlainFiles, Slot, Stand, Stop, serve};
+use oxiflipper_pretend::{Device, Tasks, standing};
 use oxiflipper_storage::{Error, Fault, Stamp, Storage};
+use oxiflipper_trash::plain::{self, Gone};
 use oxiflipper_trash::{
     Back, Between, End, MOST, Measured, Over, Put, Watch, Who, clear, copy, empty, measure, merge, pack, page, put,
     read, restore, totals, unpack, unpacked_size,
@@ -57,6 +59,10 @@ fn thing<'a>(path: &'a str, parts: &'a [&'a str], bytes: u64) -> Put<'a> {
     Put { path, parts, with: None, who: &Who::Person, when: NOW, bytes, favorite: Some(3) }
 }
 
+fn path_of(path: &str) -> Path<'_> {
+    Path::named(path).expect("a path")
+}
+
 fn ids(room: &Room) -> Vec<u32> {
     room.run(async |files| {
         let mut ids = [0; 5];
@@ -83,6 +89,35 @@ fn a_thing_with_two_files_comes_back_whole_beside_the_one_that_took_its_name() {
     assert_eq!(room.names("nfc/home"), ["Casa 2.nfc", "Casa 2.shd", "casa.shd"]);
     assert_eq!(room.device.card.file("nfc/home/Casa 2.shd").as_deref(), Some(&b"shadow"[..]));
     assert_eq!(room.names(".trash"), [""; 0]);
+}
+
+/// A program puts things there with code of its own, and the person takes them back with the other.
+#[test]
+fn what_a_program_deletes_is_there_as_any_other_thing() {
+    let files: &[(&str, &[u8])] =
+        &[("nfc/old.nfc", b"old"), ("nfc/home/a.nfc", b"card"), ("nfc/home/in/b.nfc", b"other")];
+    let room: &'static Room = Box::leak(Box::new(Room::new(files)));
+    let delete = |path: &'static str, most| {
+        room.run(async |_| {
+            let work = move |here: &dyn oxiflipper_ports::Here| {
+                let stop = Stop::new();
+                let files = PlainFiles::new(&room.desk, Stand::new(here, &stop));
+                let bytes = plain::weigh(files, path).or_else(|_| files.stat(path_of(path)).map(|info| info.size))?;
+                plain::put(files, Gone { path, who: "x.js", when: NOW, bytes }, most)
+            };
+            standing(work).await
+        })
+    };
+    assert_eq!(delete("/ext/nfc/old.nfc", ROOM), Ok(()));
+    assert_eq!(delete("/ext/nfc/home", 8), Err(Missed::Card(Error::TooLarge)));
+    // The oldest thing goes, because there is no room for both.
+    assert_eq!(delete("/ext/nfc/home", 10), Ok(()));
+    assert_eq!((ids(room), room.names(".trash")), (vec![2], vec!["2".into(), "2-9.txt".into()]));
+    let kept = room.run(async |files| read(files, 2).await).expect("it is there");
+    assert_eq!((kept.who, kept.when, kept.bytes), (Who::Program(Text::of("x.js")), Some(NOW), Some(9)));
+    let back = room.run(async |files| restore(files, 2).await).expect("it is there");
+    assert_eq!((back.path.as_str(), back.is_folder), ("/ext/nfc/home", true));
+    assert_eq!(room.device.card.file("nfc/home/in/b.nfc").as_deref(), Some(&b"other"[..]));
 }
 
 /// The card goes out after each block that is written, one after the other, and the person asks for the thing again.

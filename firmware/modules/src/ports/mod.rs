@@ -17,6 +17,7 @@ pub mod mods;
 pub mod nfc;
 pub mod pins;
 pub mod rfid;
+pub mod scripts;
 pub mod subghz;
 pub mod update;
 

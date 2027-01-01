@@ -108,7 +108,7 @@ impl<const MOST: usize> Shelf<MOST> {
         starts.zip(ends).map(|(start, end)| start..end)
     }
 
-    fn taken(&self) -> &[Range<usize>] {
+    pub fn taken(&self) -> &[Range<usize>] {
         &self.taken[..self.count]
     }
 }

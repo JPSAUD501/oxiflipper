@@ -3,23 +3,27 @@
 //! The module `storage`, as Momentum's scripts know it. What a function needs of the card is an [`Errand`], and the files
 //! themselves are in [`store`](super::store).
 //!
+//! What a script does with the files that it has open is in its module. What it does with folders, with paths and with a disk
+//! image comes beside that the first time, as [`folders`], because most scripts do none of it.
+//!
 //! What does not work gives what Momentum gives then: `false`, `undefined` or nothing. Why, is in `storage.lastError`. Only
 //! the functions of a disk image throw, as they do there.
 
 use core::ops::ControlFlow;
 
 use oxiflipper_design::Text as Written;
-use oxiflipper_script::{
-    Bytes, CallId, Choice, Class, Fault, Kept, List, Object, OneOf, ScriptDoor, Text, Value, Values,
-};
+use oxiflipper_ports::{Stand, Stop, Stopped};
+use oxiflipper_script::{Bytes, Choice, Fault, Kept, List, Object, OneOf, Text, Value, Values};
 use oxiflipper_storage::{Error, Info, Place, Stamp};
 use oxiflipper_trash::join;
 
 use super::Ports;
-use super::devices::{Called, Device, Needs, Which};
+use super::chores::Chore;
+use super::devices::{self, Called, Device, Job as Any, Needs, State, States, Which};
 use super::life::{Reply, refuse};
-use super::paths::Where;
+use super::paths::{Paths, Where};
 use super::store::{Access, Cards, How, PIECE, Store, Why};
+use super::texts::utf8;
 use super::things::things;
 use crate::work::Refusal;
 
@@ -129,55 +133,116 @@ impl Choice for As {
     const CHOICES: &'static [(&'static str, Self)] = &[("ascii", Self::Text), ("binary", Self::Bytes)];
 }
 
-/// What a call of the script needs of the card. A file is its place among the open ones.
-enum Job {
-    Open(Where, Access, How),
-    Close(u8),
-    /// So many bytes, of which some are in a value already that has room for all.
-    Read {
-        file: u8,
-        to: As,
-        count: usize,
-        done: usize,
-        made: Option<Value>,
-    },
-    Write {
-        file: u8,
-        done: usize,
-    },
-    Grow(u8, u64),
-    Cut(u8),
-    CopyTo {
-        from: u8,
-        to: u8,
-        left: u64,
-    },
-    Look(Where),
-    List {
-        folder: Where,
-        next: Place,
-        made: Option<List>,
-    },
-    MakeFolder(Where),
-    Remove(Where),
-    Rename(Where, Where),
-    Copy(Where, Where),
-    Space(Where),
-    NextName {
-        folder: Where,
-        number: u32,
-    },
-    Init(Where),
-    Mount,
-    Quit,
-}
-
-struct Errand {
-    call: CallId,
+/// What a call of the script needs of the card. Which of it means something is in what the function does.
+pub struct Errand {
     does: Does,
-    job: Job,
+    /// The paths that it was given.
+    places: [Where; 2],
+    /// The file that it was called on, and the one that it writes to, by their places among the open ones.
+    file: u8,
+    other: u8,
+    access: Access,
+    how: How,
+    to: As,
+    /// So many bytes, or how long the file gets.
+    count: u64,
+    /// How many of them, or how many names were tried.
+    done: u64,
+    /// Where the next part of a folder is.
+    next: Place,
+    /// A value that has room for all of it.
+    made: Option<Value>,
     /// The card may have done it already, when nobody was there to hear so.
     is_tried: bool,
+    /// It is a [`Chore::Files`].
+    is_chore: bool,
+    /// How that ended, or what the [`folders`] did. What came of it is in `made`.
+    end: Option<Result<(), Why>>,
+}
+
+impl Errand {
+    pub fn needs(&self, values: Option<&dyn Values>) -> Needs {
+        let room = match self.does {
+            Does::Read if self.made.is_none() => (128 + self.count as usize, 8),
+            Does::List => {
+                let list =
+                    values.zip(self.made).and_then(|(values, made)| Some((values, values.read_as::<List>(made)?)));
+                let there = list.map_or(0, |(values, list)| values.length(list));
+                (2048 + 2 * NAMES + ENTRIES * self.places[0].as_str().len() + 16 * there, 48)
+            }
+            _ => (512, 16),
+        };
+        Needs { room, is_long: matches!(self.does, Does::Remove(_) | Does::Copy | Does::Space) }
+    }
+
+    /// Whether the next part of it is for the [`folders`].
+    pub const fn is_of_folders(&self) -> bool {
+        let is_one = matches!(
+            self.does,
+            Does::List
+                | Does::MakeFolder
+                | Does::Stat
+                | Does::Remove(_)
+                | Does::Rename
+                | Does::Space
+                | Does::NextName
+                | Does::Init
+                | Does::Mount
+                | Does::Quit
+        );
+        is_one && !self.is_chore && self.end.is_none()
+    }
+
+    fn new(does: Does) -> Self {
+        Self {
+            does,
+            places: [const { Where::NOWHERE }; 2],
+            file: 0,
+            other: 0,
+            access: Access { reads: false, writes: false },
+            how: How::Existing,
+            to: As::Text,
+            count: 0,
+            done: 0,
+            next: Place::START,
+            made: None,
+            is_tried: false,
+            is_chore: matches!(does, Does::Copy),
+            end: None,
+        }
+    }
+}
+
+/// What a function may do with a path.
+struct Rule {
+    /// It changes all that is there, so nothing in there may be a secret. Else the place itself may be none.
+    is_whole: bool,
+    /// What is open there is in its way: a file that is written, or any.
+    in_use: Option<bool>,
+}
+
+impl Does {
+    /// How many paths it is given.
+    const fn paths(self) -> usize {
+        match self {
+            Self::Rename | Self::Copy | Self::IsSame | Self::IsInside => 2,
+            Self::Mount | Self::Quit => 0,
+            _ => 1,
+        }
+    }
+
+    /// The rule for the path at this place. Without one, what it says tells nothing.
+    fn rule(self, at: usize, errand: &Errand) -> Option<Rule> {
+        let (is_whole, in_use) = match (self, at) {
+            (Self::Open, _) => (false, Some(errand.access.writes || errand.how == How::Emptied)),
+            (Self::Exists(_) | Self::Stat | Self::List | Self::MakeFolder, _) => (false, None),
+            (Self::Copy, 0) => (true, Some(false)),
+            (Self::Copy, _) => (false, Some(true)),
+            (Self::Remove(_) | Self::Rename | Self::Init, _) => (true, Some(true)),
+            _ => return None,
+        };
+        Some(Rule { is_whole, in_use })
+    }
 }
 
 /// Why a part of an errand was the last one.
@@ -199,6 +264,12 @@ impl From<Error> for Halt {
     }
 }
 
+impl From<Stopped> for Halt {
+    fn from(stopped: Stopped) -> Self {
+        Self::Why(stopped.into())
+    }
+}
+
 impl From<Fault> for Halt {
     fn from(fault: Fault) -> Self {
         Self::Fault(fault)
@@ -206,39 +277,37 @@ impl From<Fault> for Halt {
 }
 
 /// How a call goes on.
-#[allow(clippy::large_enum_variant, reason = "there is no heap to put the paths in")]
 enum Begun {
     Is(Value),
-    Needs(Job),
+    /// The card has to do something.
+    Needs,
     /// A file that no script reaches any more may be in the way, and nobody looked for one yet.
     Tidies,
 }
 
 /// The files of a script, and what it waits for of them.
+#[derive(Default)]
 pub struct Storage {
     /// The name of the script, for the trash.
     script: Written<32>,
     /// What the script got with `require`, which says what went wrong.
     module: Option<Kept>,
     store: Store,
-    errand: Option<Errand>,
 }
 
 /// How many things of a folder are looked at in one part, and how long their names can be together.
 const ENTRIES: usize = 4;
 const NAMES: usize = 256;
 
-impl Device for Storage {
-    const CLASSES: &'static [Class] = CLASSES;
-    /// What is open can be opened again by its path, so a job has nothing that somebody else could want.
-    type Held<'p> = ();
-
-    fn holds<'p>(_: &mut Ports<'p>) {}
-
-    fn new(script: &str) -> Self {
-        Self { script: Written::of(script), module: None, store: Store::new(), errand: None }
+impl State for Storage {
+    /// Where it is, because its files are more than the stack has room for.
+    fn begin(&mut self) {
+        self.module = None;
+        self.store.begin();
     }
+}
 
+impl Device for Storage {
     fn module(&mut self, values: &mut dyn Values) -> Result<Value, Fault> {
         // It has a field that changes.
         let module = values.new_handle(Thing::Storage.id(), 0)?;
@@ -246,186 +315,183 @@ impl Device for Storage {
         Ok(module.into())
     }
 
-    fn call(&mut self, values: &mut dyn Values, called: Called, (): &mut ()) -> Result<Reply, Fault> {
+    fn call(
+        &mut self,
+        values: &mut dyn Values,
+        called: Called,
+        job: &mut Option<Any>,
+        ports: &mut Ports<'_>,
+    ) -> Result<Reply, Fault> {
         let does = find(called.class, called.item).ok_or(Refusal::Later.fault())?;
-        match self.begin(values, does, called.is_tidy) {
+        let Any::Storage(errand) = job.insert(Any::Storage(Errand::new(does))) else { return Ok(Reply::Later) };
+        let begun = if called.class == 0 {
+            self.begin(values, errand, ports.paths, called.is_tidy)
+        } else {
+            self.begin_with_file(values, errand)
+        };
+        if let Ok(Begun::Needs) = begun {
+            return Ok(Reply::Later);
+        }
+        *job = None;
+        match begun {
             Ok(Begun::Is(value)) => Ok(value.into()),
-            Ok(Begun::Needs(job)) => {
-                self.errand = Some(Errand { call: called.id, does, job, is_tried: false });
-                Ok(Reply::Later)
-            }
-            Ok(Begun::Tidies) => Ok(Reply::Tidies),
+            Ok(_) => Ok(Reply::Tidies),
             Err(Halt::Why(why)) => failed(values, does, 0, why, self.module.as_ref()).map(Reply::Value),
             Err(Halt::Fault(fault)) => Err(fault),
         }
     }
 
-    fn gone(&mut self, number: u32) {
-        self.store.gone(number);
+    fn needs(&self, job: &Any, values: Option<&dyn Values>) -> Option<Needs> {
+        let Any::Storage(errand) = job else { return None };
+        Some(errand.needs(values))
     }
 
-    fn left(&mut self, call: CallId) {
-        self.errand.take_if(|errand| errand.call == call);
+    fn chore(&self, job: &Any) -> Option<Chore> {
+        let Any::Storage(Errand { is_chore: true, end: None, .. }) = job else { return None };
+        Some(Chore::Files)
     }
 
-    fn needs(&self, values: Option<&dyn Values>) -> Option<Needs> {
-        if self.store.has_left() {
-            return Some(Needs { room: None, is_long: false });
-        }
-        let job = &self.errand.as_ref()?.job;
-        let room = match job {
-            Job::Read { made: None, count, .. } => (128 + count, 8),
-            Job::List { made, folder, .. } => {
-                let there = values.zip(*made).map_or(0, |(values, list)| values.length(list));
-                (2048 + 2 * NAMES + ENTRIES * folder.as_str().len() + 16 * there, 48)
+    fn does(
+        &mut self,
+        values: &mut dyn Values,
+        job: &mut Any,
+        ports: &mut Ports<'_>,
+    ) -> Result<Option<Value>, devices::Halt> {
+        let Any::Storage(errand) = job else { return Err(Refusal::Later.into()) };
+        match errand.part(&mut self.store, values, Cards::new(ports, self.script.as_str())) {
+            Ok(answer) => Ok(answer),
+            Err(Halt::Why(Why::Stopped)) => Err(devices::Halt::Stopped),
+            Err(Halt::Why(why)) => {
+                let written = if errand.does == Does::Write { errand.done as usize } else { 0 };
+                Ok(failed(values, errand.does, written, why, self.module.as_ref()).map(Some)?)
             }
-            _ => (512, 16),
-        };
-        Some(Needs { room: Some(room), is_long: matches!(job, Job::Remove(_) | Job::Copy(..) | Job::Space(_)) })
-    }
-
-    async fn does(&mut self, script: &mut dyn ScriptDoor, _: &mut Self::Held<'_>, ports: &mut Ports<'_>) {
-        let mut cards = Cards::new(ports, &self.script);
-        if self.store.has_left() {
-            return self.store.close_left(&mut cards).await;
+            Err(Halt::Fault(fault)) => Err(fault.into()),
         }
-        let Some(errand) = &mut self.errand else { return };
-        let Some(values) = script.values() else { return };
-        let end = match errand.part(&mut self.store, values, &mut cards).await {
-            Ok(None) => return,
-            Ok(Some(value)) => Ok(value),
-            Err(Halt::Why(why)) => failed(values, errand.does, errand.written(), why, self.module.as_ref()),
-            Err(Halt::Fault(fault)) => Err(fault),
-        };
-        let call = errand.call;
-        self.errand = None;
-        match end {
-            Ok(value) => script.answer(call, value),
-            Err(fault) => script.fail(call, fault),
-        };
     }
 
-    fn gives_up(&mut self) -> Option<CallId> {
-        self.errand.take().map(|errand| errand.call)
+    fn has_left(&self) -> bool {
+        self.store.has_left()
     }
 
-    async fn rests(&mut self, ports: &mut Ports<'_>) {
+    fn tidies(&mut self, ports: &mut Ports<'_>) {
+        self.store.close_left(Cards::new(ports, self.script.as_str()));
+    }
+
+    fn rests(&mut self, ports: &mut Ports<'_>) {
+        let stop = Stop::new();
         // What was written is on the card already.
-        _ = self.store.rests(&mut Cards::new(ports, &self.script)).await;
+        _ = self.store.rests(Cards::new(ports, self.script.as_str()).until(&stop));
     }
 
-    async fn ends(&mut self, has_failed: bool, ports: &mut Ports<'_>) {
-        let half = self.errand.take().and_then(|errand| match errand.job {
-            Job::Write { file, .. } | Job::Grow(file, _) | Job::CopyTo { to: file, .. } => Some(file),
+    fn ends(&mut self, has_failed: bool, job: Option<&Any>, ports: &mut Ports<'_>) {
+        let half = match job {
+            Some(Any::Storage(Errand { does: Does::Write | Does::Seek(_), file, .. })) => Some(*file),
+            Some(Any::Storage(Errand { does: Does::CopyTo, other, .. })) => Some(*other),
             _ => None,
-        });
-        self.store.end(has_failed, half, &mut Cards::new(ports, &self.script)).await;
+        };
+        let stop = Stop::new();
+        self.store.end(has_failed, half, Cards::new(ports, self.script.as_str()).until(&stop));
     }
 }
 
 impl Storage {
-    /// Another module made this for the script.
-    pub fn made(&mut self, place: &Where) {
-        self.store.made(place);
+    /// It is of the script with this name.
+    pub fn is_of(&mut self, script: &str) {
+        self.script = Written::of(script);
     }
 
-    fn begin(&mut self, values: &mut dyn Values, does: Does, is_tidy: bool) -> Result<Begun, Halt> {
-        let job = match does {
+    /// As [`Store::gone`].
+    pub fn gone(&mut self, number: u32) {
+        self.store.gone(number);
+    }
+
+    /// As [`Store::has_to_end`].
+    pub const fn has_to_end(&self) -> bool {
+        self.store.has_to_end()
+    }
+
+    /// Another module made what has this [number](super::store::number) for the script.
+    pub fn made(&mut self, number: u64) {
+        self.store.add(number);
+    }
+
+    #[inline(never)]
+    fn begin(
+        &mut self,
+        values: &mut dyn Values,
+        errand: &mut Errand,
+        paths: &dyn Paths,
+        is_tidy: bool,
+    ) -> Result<Begun, Halt> {
+        let (does, has_image) = (errand.does, self.store.has_image());
+        match does {
+            Does::Init if has_image => return Err(Why::HasImage.into()),
+            Does::Mount | Does::Quit if !has_image => return Err(Why::NoImage.into()),
+            _ => {}
+        }
+        // That an argument is no text is an error of the script, and that it is no path is not.
+        let mut wrong = None;
+        for (at, place) in (0..).zip(errand.places.iter_mut().take(does.paths())) {
+            let path: Text = values.argument(at)?;
+            if let Err(why) = paths.set(place, values.text(path)) {
+                wrong = wrong.or(Some(why));
+            }
+        }
+        match does {
             Does::Open => {
-                let place = place(values, 0)?;
-                let access: OneOf<Access> = values.argument(1)?;
-                let how: OneOf<How> = values.argument(2)?;
-                let place = open_to_scripts(place?)?;
-                let is_in_use = self.store.is_in_use(&place, access.0.writes || how.0 == How::Emptied);
-                match is_in_use || !self.store.has_place() {
-                    true if !is_tidy => return Ok(Begun::Tidies),
-                    true if is_in_use => return Err(Why::InUse.into()),
-                    true => return Err(Why::TooManyOpen.into()),
-                    false => Job::Open(place, access.0, how.0),
-                }
+                errand.access = values.argument::<OneOf<Access>>(1)?.0;
+                errand.how = values.argument::<OneOf<How>>(2)?.0;
             }
-            Does::Exists(_) | Does::Stat => Job::Look(open_to_scripts(place(values, 0)??)?),
-            Does::List => Job::List { folder: open_to_scripts(place(values, 0)??)?, next: Place::START, made: None },
-            Does::MakeFolder => Job::MakeFolder(open_to_scripts(place(values, 0)??)?),
-            Does::Remove(_) => match self.whole(place(values, 0)??, is_tidy)? {
-                Some(place) => Job::Remove(place),
-                None => return Ok(Begun::Tidies),
-            },
-            Does::Rename => {
-                let (from, to) = (place(values, 0)?, place(values, 1)?);
-                let (from, to) = (self.whole(from?, is_tidy)?, self.whole(to?, is_tidy)?);
-                let Some((from, to)) = from.zip(to) else { return Ok(Begun::Tidies) };
-                if from.on != to.on {
-                    return Err(Why::OtherDisk.into());
-                }
-                Job::Rename(from, to)
-            }
-            Does::Copy => {
-                let (from, to) = (place(values, 0)?, place(values, 1)?);
-                let (from, to) = (from?, open_to_scripts(to?)?);
-                if from.has_secrets() {
-                    return Err(Why::Secret.into());
-                }
-                match self.store.is_in_use(&from, false) || self.store.is_in_use(&to, true) {
-                    true if !is_tidy => return Ok(Begun::Tidies),
-                    true => return Err(Why::InUse.into()),
-                    false => Job::Copy(from, to),
-                }
-            }
-            Does::Space => Job::Space(place(values, 0)??),
             Does::NextName => {
-                let folder = place(values, 0)?;
                 let _: (Text, Text, u32) = (values.argument(1)?, values.argument(2)?, values.argument(3)?);
-                Job::NextName { folder: folder?, number: 0 }
             }
-            Does::IsSame => return Ok(Begun::Is(Value::bool(place(values, 0)??.is(&place(values, 1)??)))),
-            Does::IsInside => {
-                let (folder, one) = (place(values, 0)?, place(values, 1)?);
-                let (folder, one) = (folder?, one?);
-                // Momentum says so of a folder and itself, too.
-                return Ok(Begun::Is(Value::bool(one.is(&folder) || one.is_inside(&folder))));
+            _ => {}
+        }
+        if let Some(why) = wrong {
+            return Err(why.into());
+        }
+        let [one, other] = &errand.places;
+        let (mut is_in_use, mut is_full) = (false, does == Does::Open && !self.store.has_place());
+        for (at, place) in errand.places.iter().enumerate() {
+            let Some(rule) = does.rule(at, errand).filter(|_| at < does.paths()) else { continue };
+            // All of a disk image can be copied.
+            let is_root = place.is_root() && does != Does::Copy;
+            if if rule.is_whole { is_root || paths.has_secrets(place) } else { paths.is_secret(place) } {
+                return Err(Why::Secret.into());
             }
-
-            Does::Init if self.store.has_image() => return Err(Why::HasImage.into()),
-            Does::Init => match self.whole(place(values, 0)??, is_tidy)? {
-                Some(place) => Job::Init(place),
-                None => return Ok(Begun::Tidies),
-            },
-            Does::Mount | Does::Quit if !self.store.has_image() => return Err(Why::NoImage.into()),
-            Does::Mount => Job::Mount,
-            Does::Quit => Job::Quit,
-
-            _ => return self.begin_with_file(values, does),
-        };
-        Ok(Begun::Needs(job))
+            is_in_use |= rule.in_use.is_some_and(|changes| self.store.is_in_use(place, changes, paths));
+        }
+        is_full |= is_in_use;
+        match does {
+            _ if is_full && !is_tidy => return Ok(Begun::Tidies),
+            _ if is_in_use => return Err(Why::InUse.into()),
+            _ if is_full => return Err(Why::TooManyOpen.into()),
+            Does::Rename if one.on != other.on => return Err(Why::OtherDisk.into()),
+            Does::IsSame => return Ok(Begun::Is(Value::bool(paths.is(one, other)))),
+            // Momentum says so of a folder and itself, too.
+            Does::IsInside => return Ok(Begun::Is(Value::bool(paths.is(other, one) || paths.is_inside(other, one)))),
+            _ => {}
+        }
+        Ok(Begun::Needs)
     }
 
-    /// A place that nothing else uses, for what changes all of it. None is for one that has to be tidied up first.
-    fn whole(&self, place: Where, is_tidy: bool) -> Result<Option<Where>, Halt> {
-        if place.is_root() || place.has_secrets() {
-            return Err(Why::Secret.into());
-        }
-        match self.store.is_in_use(&place, true) {
-            true if is_tidy => Err(Why::InUse.into()),
-            is_in_use => Ok((!is_in_use).then_some(place)),
-        }
-    }
-
-    fn begin_with_file(&mut self, values: &mut dyn Values, does: Does) -> Result<Begun, Halt> {
+    #[inline(never)]
+    fn begin_with_file(&mut self, values: &mut dyn Values, errand: &mut Errand) -> Result<Begun, Halt> {
+        let does = errand.does;
         let this = self.store.find(values.this(Thing::File.id())?);
         // The values that it gets are wrong or right, whether it is open or not.
-        let (mut to, mut count, mut offset, mut other) = (As::Text, 0, 0.0, None);
+        let (mut offset, mut other) = (0.0, None);
         match does {
             Does::Read => {
-                let (how, bytes): (OneOf<As>, u32) = (values.argument(0)?, values.argument(1)?);
-                (to, count) = (how.0, u64::from(bytes));
+                errand.to = values.argument::<OneOf<As>>(0)?.0;
+                errand.count = values.argument::<u32>(1)?.into();
             }
-            Does::Write => count = given_bytes(values)?.len() as u64,
+            Does::Write => _ = given_bytes(values)?,
             Does::Seek(_) => offset = libm::trunc(values.argument::<f64>(0)?),
             Does::CopyTo => {
                 let target = values.given(0).and_then(|target| values.handle(target, Thing::File.id()));
-                other = Some(self.store.find(target.ok_or(Fault::BadArgument(0))?));
-                count = u64::from(values.argument::<u32>(1)?);
+                other = self.store.find(target.ok_or(Fault::BadArgument(0))?);
+                errand.count = values.argument::<u32>(1)?.into();
             }
             _ => {}
         }
@@ -433,16 +499,14 @@ impl Storage {
             return Ok(Begun::Is(Value::bool(this.is_some())));
         }
         let file = this.ok_or(Why::Closed)?;
+        errand.file = file;
         if does == Does::Close {
-            return Ok(if self.store.close(file) { Begun::Is(Value::TRUE) } else { Begun::Needs(Job::Close(file)) });
+            return Ok(if self.store.close(file) { Begun::Is(Value::TRUE) } else { Begun::Needs });
         }
         let one = self.store.get(file)?;
         match does {
             Does::Read | Does::CopyTo if !one.access.reads => return Err(Why::NotToRead.into()),
             Does::Write | Does::Cut if !one.access.writes => return Err(Why::NotToWrite.into()),
-            _ => {}
-        }
-        let job = match does {
             Does::Tell => return Ok(Begun::Is(values.new_number(one.at as f64)?)),
             Does::Size => return Ok(Begun::Is(values.new_number(one.size as f64)?)),
             Does::IsAtEnd => return Ok(Begun::Is(Value::bool(one.at >= one.size))),
@@ -451,221 +515,266 @@ impl Storage {
                 if to.is_nan() || to < 0.0 {
                     return Err(Why::BeforeStart.into());
                 }
-                let to = to as u64;
-                if one.access.writes && to > one.size {
-                    Job::Grow(file, to)
-                } else {
-                    one.at = to.min(one.size);
+                errand.count = to as u64;
+                if !one.access.writes || errand.count <= one.size {
+                    one.at = errand.count.min(one.size);
                     return Ok(Begun::Is(Value::TRUE));
                 }
             }
-            Does::Read => {
-                let count = count.min(one.size.saturating_sub(one.at)) as usize;
-                Job::Read { file, to, count, done: 0, made: None }
-            }
-            Does::Write => Job::Write { file, done: 0 },
-            Does::Cut => Job::Cut(file),
-            _ => {
-                let to = other.flatten().ok_or(Why::Closed)?;
-                if to == file {
+            Does::Read => errand.count = errand.count.min(one.size.saturating_sub(one.at)),
+            Does::CopyTo => {
+                errand.other = other.ok_or(Why::Closed)?;
+                if errand.other == file {
                     return Err(Why::InUse.into());
                 }
-                if !self.store.get(to)?.access.writes {
+                if !self.store.get(errand.other)?.access.writes {
                     return Err(Why::NotToWrite.into());
                 }
-                Job::CopyTo { from: file, to, left: count }
             }
-        };
-        Ok(Begun::Needs(job))
+            _ => {}
+        }
+        Ok(Begun::Needs)
     }
 }
 
-impl Errand {
-    /// How many bytes were written before something went wrong.
-    const fn written(&self) -> usize {
-        match self.job {
-            Job::Write { done, .. } => done,
-            _ => 0,
-        }
+/// What [`Chore::Files`] does.
+pub fn moves(states: &mut States, job: &mut Any, ports: &mut Ports<'_>, here: Stand<'_>) -> Result<(), Stopped> {
+    let Any::Storage(errand) = job else { return Ok(()) };
+    let Storage { store, script, .. } = &mut states.storage;
+    let (cards, [from, to]) = (Cards::at(here, ports, script.as_str()), &errand.places);
+    let end = match errand.does {
+        Does::Copy => store.copy(from, to, &mut errand.is_tried, cards),
+        _ => store.throw_away(from, cards),
+    };
+    if end == Err(Why::Stopped) {
+        return Err(Stopped);
     }
+    errand.end = Some(end);
+    Ok(())
+}
 
+/// The code for what is not in the module of a script that only has files open.
+pub type Folders = fn(&mut States, &mut dyn Values, &mut Any, &mut Ports<'_>) -> Result<(), devices::Halt>;
+
+/// Does one part. After the last one the errand says how it ended, and the module answers the script.
+pub fn folders(
+    states: &mut States,
+    values: &mut dyn Values,
+    job: &mut Any,
+    ports: &mut Ports<'_>,
+) -> Result<(), devices::Halt> {
+    let Any::Storage(errand) = job else { return Ok(()) };
+    let Storage { store, script, .. } = &mut states.storage;
+    let end = match errand.folders(store, values, Cards::new(ports, script.as_str())) {
+        Ok(false) => return Ok(()),
+        Ok(true) => Ok(()),
+        Err(Halt::Why(Why::Stopped)) => return Err(devices::Halt::Stopped),
+        Err(Halt::Why(why)) => Err(why),
+        Err(Halt::Fault(fault)) => return Err(fault.into()),
+    };
+    errand.end = Some(end);
+    Ok(())
+}
+
+impl Errand {
     /// Does one part, and gives the answer when it was the last one.
-    async fn part(
-        &mut self,
-        store: &mut Store,
-        values: &mut dyn Values,
-        cards: &mut Cards<'_>,
-    ) -> Result<Option<Value>, Halt> {
-        let is_tried = &mut self.is_tried;
-        match &mut self.job {
-            Job::Open(place, access, how) => {
-                let at = store.open(place, *access, *how, is_tried, cards).await?;
+    fn part(&mut self, store: &mut Store, values: &mut dyn Values, cards: Cards<'_>) -> Result<Option<Value>, Halt> {
+        let (place, file) = (&self.places[0], self.file);
+        match self.does {
+            Does::Open => {
+                let at = store.open(place, self.access, self.how, &mut self.is_tried, cards)?;
                 let number = store.number(at).unwrap_or_default();
                 return Ok(Some(values.new_handle(Thing::File.id(), number)?.into()));
             }
-            Job::Close(file) => store.put_in_place(*file, is_tried, cards).await?,
-            Job::Read { file, to, count, done, made } => {
-                let mut piece = [0; PIECE];
-                let room = PIECE.min(*count - *done);
-                let read = store.read(*file, *done as u64, &mut piece[..room], cards).await?;
-                if read < room {
-                    return Err(Error::Changed.into());
-                }
-                let whole = if *count <= PIECE {
-                    match to {
-                        As::Text => values.new_text(&piece[..read])?,
-                        As::Bytes => values.new_buffer(&piece[..read])?,
-                    }
-                } else {
-                    let whole = match *made {
-                        Some(made) => made,
-                        None => values.new_space(*to == As::Text, *count)?,
-                    };
-                    values.fill(whole, *done, &piece[..read]);
-                    *made = Some(whole);
-                    whole
-                };
-                *done += read;
-                if done < count {
-                    return Ok(None);
-                }
-                store.get(*file)?.at += *count as u64;
-                return Ok(Some(whole));
-            }
-            Job::Write { file, done } => {
+            Does::Close => store.put_in_place(file, &mut self.is_tried, cards)?,
+            Does::Read => return self.reads(store, values, cards),
+            Does::Write => {
                 let bytes = given_bytes(values)?;
-                let rest = bytes.get(*done..).unwrap_or_default();
+                let rest = bytes.get(self.done as usize..).unwrap_or_default();
                 let piece = rest.get(..PIECE).unwrap_or(rest);
-                store.write(*file, piece, cards).await?;
-                *done += piece.len();
-                let (done, whole) = (*done, bytes.len());
-                return Ok(if done < whole { None } else { Some(values.new_number(whole as f64)?) });
+                store.write(file, piece, cards)?;
+                self.done += piece.len() as u64;
+                let whole = bytes.len() as u64;
+                return Ok(if self.done < whole { None } else { Some(values.new_number(whole as f64)?) });
             }
-            Job::Grow(file, to) => {
-                if !store.grow(*file, *to, cards).await? {
+            Does::Seek(_) => {
+                if !store.grow(file, self.count, cards)? {
                     return Ok(None);
                 }
             }
-            Job::Cut(file) => store.cut(*file, cards).await?,
-            Job::CopyTo { from, to, left } => {
-                let mut piece = [0; PIECE];
-                let room = (*left).min(PIECE as u64) as usize;
-                let read = store.read(*from, 0, &mut piece[..room], cards).await?;
-                store.write(*to, &piece[..read], cards).await?;
-                store.get(*from)?.at += read as u64;
-                *left -= read as u64;
-                if read < room {
-                    return Err(Why::EndsBefore.into());
-                }
-                if *left > 0 {
+            Does::Cut => store.cut(file, cards)?,
+            Does::CopyTo => {
+                if !self.goes_over(store, cards)? {
                     return Ok(None);
                 }
             }
-            Job::Look(place) => {
-                let info = store.look(place, cards).await?;
-                return match self.does {
-                    Does::Exists(sort) => Ok(Some(Value::bool(info.is_some_and(|info| match sort {
-                        Sort::File => !info.is_folder,
-                        Sort::Folder => info.is_folder,
-                        Sort::Any => true,
-                    })))),
-                    _ => {
-                        let info = info.ok_or(Error::NotFound)?;
-                        let named = values.given(0).unwrap_or(Value::UNDEFINED);
-                        let whole = values.new_text(place.shown().as_str().as_bytes())?;
-                        Ok(Some(entry(values, named, whole, info)?.into()))
-                    }
-                };
+            Does::Exists(sort) => {
+                let info = store.look(place, cards)?;
+                return Ok(Some(Value::bool(info.is_some_and(|info| match sort {
+                    Sort::File => !info.is_folder,
+                    Sort::Folder => info.is_folder,
+                    Sort::Any => true,
+                }))));
             }
-            Job::List { folder, next, made } => {
-                let list = match *made {
-                    Some(list) => list,
-                    None => *made.insert(values.new_list()?),
-                };
-                let mut names = Written::<NAMES>::default();
-                let mut found = [None; ENTRIES];
-                let mut count = 0;
-                let each = |listed: oxiflipper_ports::Listed<'_>| {
-                    // Nothing opens one with such a name.
-                    if listed.is_cut {
-                        return ControlFlow::Continue(());
-                    }
-                    let start = names.as_str().len();
-                    let end = start + listed.name.len();
-                    let Some(place) = found.get_mut(count).filter(|_| end <= NAMES) else {
-                        return ControlFlow::Break(());
-                    };
-                    listed.name.chars().for_each(|letter| _ = names.push(letter));
-                    *place = Some((start, end, listed.info));
-                    count += 1;
-                    ControlFlow::Continue(())
-                };
-                let rest = store.list(folder, *next, each, cards).await?;
-                for (start, end, info) in found.into_iter().flatten() {
-                    let name = names.as_str().get(start..end).unwrap_or_default();
-                    let whole = match join(folder.shown().as_str(), name) {
-                        Some(whole) => values.new_text(whole.as_str().as_bytes())?,
-                        None => Value::UNDEFINED,
-                    };
-                    let name = values.new_text(name.as_bytes())?;
-                    let one = entry(values, name, whole, info)?;
-                    let time = values.get(one, "accessTime")?;
-                    values.set(one, "timestamp", time)?;
-                    values.append(list, one.into())?;
-                }
-                return Ok(match rest {
-                    Some(place) => {
-                        *next = place;
-                        None
-                    }
-                    None => Some(list.into()),
-                });
+            // Others did it, or it needed nothing of the card.
+            _ => self.end.take().unwrap_or(Ok(()))?,
+        }
+        Ok(Some(self.made.unwrap_or(match self.does {
+            Does::Init | Does::Mount | Does::Quit => Value::UNDEFINED,
+            _ => Value::TRUE,
+        })))
+    }
+
+    /// The same for what the [`folders`] do. Says whether it was the last one.
+    fn folders(&mut self, store: &mut Store, values: &mut dyn Values, cards: Cards<'_>) -> Result<bool, Halt> {
+        let place = &self.places[0];
+        match self.does {
+            Does::List => return self.lists(store, values, cards),
+            Does::NextName => return self.names(store, values, cards),
+            Does::Stat => {
+                let info = store.look(place, cards)?.ok_or(Error::NotFound)?;
+                let named = values.given(0).unwrap_or(Value::UNDEFINED);
+                let whole = values.new_text(place.shown().as_str().as_bytes())?;
+                self.made = Some(entry(values, named, whole, info)?.into());
             }
-            Job::MakeFolder(place) => store.make_folder(place, cards).await?,
-            Job::Remove(place) => store.remove(place, self.does == Does::Remove(true), cards).await?,
-            Job::Rename(from, to) => store.rename(from, to, is_tried, cards).await?,
-            Job::Copy(from, to) => store.copy(from, to, is_tried, cards).await?,
-            Job::Space(place) => {
-                let space = store.space(place.on, cards).await?;
+            Does::Space => {
+                let space = store.space(place.on, cards)?;
                 let object = values.new_object()?;
                 for (name, bytes) in [("totalSpace", space.total), ("freeSpace", space.free)] {
                     let bytes = values.new_number(bytes as f64)?;
                     values.set(object, name, bytes)?;
                 }
-                return Ok(Some(object.into()));
+                self.made = Some(object.into());
             }
-            Job::NextName { folder, number } => {
-                let name = next_name(values, *number)?;
-                let end = values.argument::<Text>(2)?;
-                let end: Written<NAMES> = super::texts::cut(values.text(end));
-                let place = Written::<NAMES>::from_format(format_args!("{}{}", name.as_str(), end.as_str()));
-                let place = join(folder.shown().as_str(), place.as_str()).ok_or(Error::BadName)?;
-                if store.look(&Where::new(place.as_str().as_bytes())?, cards).await?.is_some() {
-                    *number += 1;
-                    return Ok(None);
-                }
-                return Ok(Some(values.new_text(name.as_str().as_bytes())?));
+            Does::Remove(with_all) => {
+                self.is_chore = !store.remove(place, with_all, cards)?;
+                return Ok(!self.is_chore);
             }
-            Job::Init(place) => store.init(place, cards).await?,
-            Job::Mount => store.mount(cards).await?,
-            Job::Quit => store.quit(cards).await?,
+            Does::MakeFolder => store.make_folder(place, cards)?,
+            Does::Rename => store.rename(place, &self.places[1], &mut self.is_tried, cards)?,
+            Does::Init => store.init(place, cards)?,
+            Does::Mount => store.mount(cards)?,
+            Does::Quit => store.quit(cards)?,
+            _ => {}
         }
-        Ok(Some(if matches!(self.does, Does::Init | Does::Mount | Does::Quit) {
-            Value::UNDEFINED
-        } else {
-            Value::TRUE
-        }))
+        Ok(true)
     }
-}
 
-/// The place that an argument names. That it is no text is an error of the script, and that it is no path is not.
-fn place(values: &dyn Values, index: u8) -> Result<Result<Where, Why>, Fault> {
-    let path: Text = values.argument(index)?;
-    Ok(Where::new(values.text(path)))
-}
+    // Each of these has something large on the stack.
 
-fn open_to_scripts(place: Where) -> Result<Where, Why> {
-    if place.is_secret() { Err(Why::Secret) } else { Ok(place) }
+    #[inline(never)]
+    fn reads(&mut self, store: &mut Store, values: &mut dyn Values, cards: Cards<'_>) -> Result<Option<Value>, Halt> {
+        let (count, is_text) = (self.count as usize, self.to == As::Text);
+        let mut piece = [0; PIECE];
+        let room = PIECE.min(count - self.done as usize);
+        let read = store.read(self.file, self.done, &mut piece[..room], cards)?;
+        if read < room {
+            return Err(Error::Changed.into());
+        }
+        let bytes = &piece[..read];
+        let whole = match self.made {
+            Some(made) => made,
+            None if count > PIECE => values.new_space(is_text, count)?,
+            None if is_text => values.new_text(bytes)?,
+            None => values.new_buffer(bytes)?,
+        };
+        if count > PIECE {
+            values.fill(whole, self.done as usize, bytes);
+            self.made = Some(whole);
+        }
+        self.done += read as u64;
+        if self.done < self.count {
+            return Ok(None);
+        }
+        store.get(self.file)?.at += self.count;
+        Ok(Some(whole))
+    }
+
+    /// From one file into another. Says whether all of it is there.
+    #[inline(never)]
+    fn goes_over(&mut self, store: &mut Store, cards: Cards<'_>) -> Result<bool, Halt> {
+        let mut piece = [0; PIECE];
+        let room = (self.count - self.done).min(PIECE as u64) as usize;
+        let read = store.read(self.file, 0, &mut piece[..room], cards)?;
+        store.write(self.other, &piece[..read], cards)?;
+        store.get(self.file)?.at += read as u64;
+        self.done += read as u64;
+        if read < room { Err(Why::EndsBefore.into()) } else { Ok(self.done == self.count) }
+    }
+
+    #[inline(never)]
+    fn lists(&mut self, store: &mut Store, values: &mut dyn Values, cards: Cards<'_>) -> Result<bool, Halt> {
+        let folder = &self.places[0];
+        let list = match self.made {
+            Some(made) => values.read_as::<List>(made).ok_or(Fault::Busy)?,
+            None => values.new_list()?,
+        };
+        self.made = Some(list.into());
+        let mut names = Written::<NAMES>::default();
+        let mut found = [None; ENTRIES];
+        let mut count = 0;
+        let mut each = |listed: oxiflipper_ports::Listed<'_>| {
+            // Nothing opens one with such a name.
+            if listed.is_cut {
+                return ControlFlow::Continue(());
+            }
+            let start = names.as_str().len();
+            let end = start + listed.name.len();
+            let Some(place) = found.get_mut(count).filter(|_| end <= NAMES) else {
+                return ControlFlow::Break(());
+            };
+            _ = names.push_all(listed.name);
+            *place = Some((start, end, listed.info));
+            count += 1;
+            ControlFlow::Continue(())
+        };
+        let rest = store.list(folder, self.next, &mut each, cards)?;
+        for (start, end, info) in found.into_iter().flatten() {
+            let name = names.as_str().get(start..end).unwrap_or_default();
+            let whole = match join(folder.shown().as_str(), name) {
+                Some(whole) => values.new_text(whole.as_str().as_bytes())?,
+                None => Value::UNDEFINED,
+            };
+            let name = values.new_text(name.as_bytes())?;
+            let one = entry(values, name, whole, info)?;
+            let time = values.get(one, "accessTime")?;
+            values.set(one, "timestamp", time)?;
+            values.append(list, one.into())?;
+        }
+        self.next = rest.unwrap_or(self.next);
+        Ok(rest.is_none())
+    }
+
+    /// Looks whether the next name is free.
+    #[inline(never)]
+    fn names(&mut self, store: &mut Store, values: &mut dyn Values, cards: Cards<'_>) -> Result<bool, Halt> {
+        let [folder, place] = &mut self.places;
+        let (name, end): (Text, Text) = (values.argument(1)?, values.argument(2)?);
+        let (name, end) = (utf8(values.text(name)), utf8(values.text(end)));
+        let mut digits = Written::<20>::default();
+        let mut most = values.argument::<u32>(3)? as usize;
+        if self.done > 0 {
+            _ = digits.push_number(self.done);
+            most = most.saturating_sub(digits.as_str().len());
+        } else {
+            most = name.len();
+        }
+        // What is too long is cut before the number, so that the name that comes is one that nothing has. When there is no
+        // room for one letter, it is not cut.
+        let name = if most == 0 { name } else { name.get(..name.floor_char_boundary(most)).unwrap_or(name) };
+        let pieces = [name, digits.as_str(), end];
+        place.clone_from(folder);
+        place.goes_into(&pieces)?;
+        place.path()?;
+        if store.look(place, cards)?.is_some() {
+            self.done += 1;
+            return Ok(false);
+        }
+        let (start, end) = (place.as_str().len() - end.len() - digits.as_str().len() - name.len(), end.len());
+        let named = place.as_str().get(start..place.as_str().len() - end).unwrap_or_default();
+        self.made = Some(values.new_text(named.as_bytes())?);
+        Ok(true)
+    }
 }
 
 /// What a script wants to write.
@@ -675,22 +784,6 @@ fn given_bytes(values: &dyn Values) -> Result<&[u8], Fault> {
         return Ok(values.text(text));
     }
     values.argument::<Bytes>(0).map(|bytes| values.bytes(bytes))
-}
-
-/// The name that a script wants with this number, or as it is for number 0. What is too long is cut before the number, so
-/// that the name that comes is one that nothing has.
-fn next_name(values: &dyn Values, number: u32) -> Result<Written<NAMES>, Fault> {
-    let name: Text = values.argument(1)?;
-    let name: Written<NAMES> = super::texts::cut(values.text(name));
-    if number == 0 {
-        return Ok(name);
-    }
-    let digits = Written::<10>::from_format(format_args!("{number}"));
-    let most = (values.argument::<u32>(3)? as usize).min(NAMES).saturating_sub(digits.as_str().len());
-    let name = name.as_str();
-    // Without room for one letter, nothing of the name is left.
-    let end = if most == 0 { name.len() } else { name.floor_char_boundary(most) };
-    Ok(Written::from_format(format_args!("{}{}", &name[..end], digits.as_str())))
 }
 
 /// What a script hears of a file or a folder.

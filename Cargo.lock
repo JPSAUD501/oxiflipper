@@ -410,6 +410,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
 
 [[package]]
+name = "corosensei"
+version = "0.3.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6886a0c0f263965933c438626e7179139a62b978a33aa18281cbf0cd5a975f34"
+dependencies = [
+ "autocfg",
+ "cfg-if",
+ "libc",
+ "scopeguard",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
 name = "cortex-m"
 version = "0.7.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3335,6 +3348,7 @@ dependencies = [
  "oxiflipper-area-nfc",
  "oxiflipper-area-pins",
  "oxiflipper-area-rfid",
+ "oxiflipper-area-scripts",
  "oxiflipper-area-subghz",
  "oxiflipper-area-update",
  "oxiflipper-badusb",
@@ -3410,8 +3424,23 @@ dependencies = [
 name = "oxiflipper-firmware-script"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-area-scripts",
  "oxiflipper-modules",
  "oxiflipper-script",
+]
+
+[[package]]
+name = "oxiflipper-firmware-scripts"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "oxiflipper-app",
+ "oxiflipper-area-scripts",
+ "oxiflipper-design",
+ "oxiflipper-modules",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-ui",
 ]
 
 [[package]]
@@ -4337,6 +4366,7 @@ name = "oxiflipper-pretend"
 version = "0.1.0"
 dependencies = [
  "aes",
+ "corosensei",
  "critical-section",
  "ecdsa",
  "embassy-futures",
@@ -6669,6 +6699,15 @@ name = "windows-sys"
 version = "0.52.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "282be5f36a8ce781fad8c8ae18fa3f9beff57ec1b52cb3de0789201425d9a33d"
+dependencies = [
+ "windows-targets",
+]
+
+[[package]]
+name = "windows-sys"
+version = "0.59.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1e38bc4d79ed67fd075bcc251a1c39b32a1776bbe92e5bef1f0bf1f8c531853b"
 dependencies = [
  "windows-targets",
 ]

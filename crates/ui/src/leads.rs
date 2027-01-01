@@ -63,6 +63,8 @@ pub struct Resident {
     pub card: &'static Card,
     /// Each with the number of its part.
     pub leads: &'static [(Lead, u8)],
+    /// As [`Area::RESIDENT`](crate::Area::RESIDENT).
+    pub stays: Option<u8>,
 }
 
 impl Resident {

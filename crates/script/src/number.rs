@@ -606,7 +606,9 @@ pub(crate) fn is_whole(number: f64) -> bool {
     split(number).1 >= 0 || whole(number) as f64 == number
 }
 
-/// The text of a whole number in a base from 2 to 36. All its digits are exact.
+/// The text of a whole number in a base from 2 to 36. All its digits are exact. It has a kilobyte of them on the stack, which
+/// is not for whoever calls it to have all the time.
+#[inline(never)]
 pub(crate) fn in_base<T>(number: f64, base: u8, then: impl FnOnce(&[u8]) -> T) -> T {
     let mut bytes = [b'0'; IN_BASE];
     let (bits, twos) = split(number);
