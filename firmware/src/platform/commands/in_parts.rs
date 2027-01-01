@@ -12,14 +12,13 @@ pub mod rfid;
 pub mod subghz;
 
 use oxiflipper_operations::{Absent, Wanted};
-use oxiflipper_ui::Ending;
 use oxiflipper_whole::Kind;
 
-use super::{Code, Drivers, Served, Serving, until_the_end};
+use super::{Code, Drivers, Served, Serving, until_the_end, why};
 use crate::{
     platform::{
         ending,
-        sets::{Lacks, Sets},
+        sets::{Done, Lacks, Sets},
     },
     ports::store::Store,
     power,
@@ -37,7 +36,8 @@ async fn until_taken(wanted: Wanted, store: &Store, serves: Serving<'_>) -> Abse
 
 impl Drivers {
     fn sets(&self, code: Code) -> Sets {
-        Sets { shared: self.shared, shelves: code.shelves, arena: code.arena, random: self.random }
+        let Code { shelves, arena, keeper, .. } = code;
+        Sets { shared: self.shared, shelves, arena, keeper, random: self.random }
     }
 }
 
@@ -46,10 +46,11 @@ const fn why_not(lacks: Lacks) -> Absent {
         Lacks::Room => Absent::NoRoom,
         // Who needs a pin or the bench more gets it, and then this is over.
         Lacks::Turn | Lacks::Pin => Absent::Busy,
+        Lacks::Code(refusal) => why(refusal),
     }
 }
 
 /// What a command says that had a set of drivers. It never leaves by itself.
-fn said(done: Result<Ending, Lacks>) -> Served {
+fn said(done: Done) -> Served {
     Err(done.map_or_else(why_not, |_| Absent::Unread))
 }

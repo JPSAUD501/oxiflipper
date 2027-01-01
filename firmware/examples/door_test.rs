@@ -91,6 +91,7 @@ mod watch;
 use board::Board;
 use header::{
     door::{Door, Said, WIRES},
+    edges::News,
     owner::{self, Ask, Brings, Lost, Parts},
 };
 use port::DoorPort;
@@ -261,7 +262,9 @@ async fn try_all(shared: &'static Shared) {
     let mut bench = shared.bench.take().await;
     let brings = Brings::bench(&mut bench);
     let is_free = |pin| owner::user(Parts::pin(pin)).is_none();
-    let mut port = DoorPort::new(Some(brings));
+    let news = News::new();
+    // SAFETY: both are of this test, which drops them.
+    let mut port = unsafe { DoorPort::new(Some(brings), &news) };
     {
         let other = defmt::unwrap!(Ask::new("other", Parts::pin(Pin::B3)).lend().ok());
         let other = defmt::unwrap!(other.await.ok());
@@ -318,7 +321,8 @@ async fn try_all(shared: &'static Shared) {
 
     {
         let loan = defmt::unwrap!(defmt::unwrap!(Ask::new("driver", WIRES).lend().ok()).await.ok());
-        let mut door = defmt::unwrap!(Door::new(&loan.with(brings)).ok());
+        // SAFETY: as above, and the port does not listen any more.
+        let mut door = defmt::unwrap!(unsafe { Door::new(&loan.with(brings), &news) }.ok());
         [Pin::A4, Pin::A7].iter().for_each(|&wire| hold(wire, vals::Pupdr::PullUp));
         let whole = card(0x216_611E, 26, 1_000);
         let ways = [

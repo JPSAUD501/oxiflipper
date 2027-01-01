@@ -6,8 +6,9 @@
 use core::{
     array,
     future::pending,
+    marker::PhantomData,
     mem::MaybeUninit,
-    pin::{Pin, pin},
+    pin::Pin,
     task::{Context, Poll},
 };
 
@@ -15,10 +16,11 @@ use embassy_futures::select::{Either, select};
 use oxiflipper_app::{Changes, Tell};
 use oxiflipper_area_ibutton::Shelf as KeyShelf;
 use oxiflipper_area_infrared::Out;
+use oxiflipper_area_pins::Does;
 use oxiflipper_firmware_modules::{
-    BadusbPorts, ComputerPorts, ConnectionPorts, Errand, FilesPorts, FindPorts, IbuttonPorts, InfraredPorts, LoginChip,
-    LoginPorts, LookPorts, Marked, ModsPorts, NfcPorts, PinsPorts, RfidPorts, SettingsPorts, SubghzPorts, UpdatePorts,
-    Works,
+    BadusbPorts, ComputerPorts, ConnectionPorts, Curve as Signer, Errand, FilesPorts, FindPorts, IbuttonPorts,
+    InfraredPorts, LoginChip, LoginPorts, LookPorts, Marked, ModsPorts, NfcPorts, PinsPorts, RfidPorts, SettingsPorts,
+    SubghzPorts, UpdatePorts, Works,
 };
 use oxiflipper_packages::Asker;
 use oxiflipper_ports::{
@@ -27,7 +29,7 @@ use oxiflipper_ports::{
 };
 use oxiflipper_storage::sd;
 use oxiflipper_ui::{
-    Area, Beside, Block as _, Cases as _, Ending, Lasting, NewNames, Order, Permit,
+    Area, Beside, Block as _, Cases as _, Ending, Lasting, Needs, NewNames, Order, Permit, Work as _,
     oxi::{Effect, ProblemCode},
     sort,
 };
@@ -35,19 +37,20 @@ use oxiflipper_ui::{
 use crate::{
     areas::{Held, Running},
     arena::Arena,
+    at_cable::BridgeDriver,
     card::{Keeper, Socket},
     handed,
     header::owner::{Ask, Brings},
-    loader::Doing as Begun,
+    loader::{self, why_not},
     people::World,
+    piece::{Piece, piece},
     placed::Placed,
     platform::{
         ending,
-        sets::{self, Lacks},
+        sets::{self, Lacks, OnHeader, Which, WithHeader},
     },
     ports::{
         backlight::Backlight,
-        bridge::Wired,
         clock::Ticking,
         codes::Codes,
         curve::Curve,
@@ -58,6 +61,7 @@ use crate::{
         key_cable::{KeyCable, packets},
         makers::{BlockByBlock, MakersKey},
         modules::Plugged,
+        nothing::Nothing,
         pins::Kept,
         power,
         radio::{
@@ -66,11 +70,7 @@ use crate::{
             wire::{DataWire, Outlets},
         },
         radio_desk::Desk as RadioDesk,
-        reader::DoorPort,
-        serial_ear,
         store::Store,
-        wires as chips_of,
-        wires::TwoWires,
     },
     radios::{
         outside::{self, Select, Socket as ModuleSocket},
@@ -84,7 +84,6 @@ use crate::{
 
 /// How many places the rings have. The most that any of them needs is for a card that turns the phase of the field.
 pub const EDGES: usize = 512;
-const EDGES_OF_RFID: usize = 1024;
 
 pub const NO_ROOM: Ending = Ending::Failed(ProblemCode::Busy);
 
@@ -115,12 +114,12 @@ pub struct Doing<'o> {
 
 impl<'o> Doing<'o> {
     /// None when it is of another area.
-    fn work<A: Works>(&self) -> Option<&'o A::Work> {
+    pub fn work<A: Works>(&self) -> Option<&'o A::Work> {
         Marked::look::<A, sort::Work>(self.errand.work)
     }
 
     /// Begins it with these, which are the ports of its area. None when there is no memory for what it has while it goes on.
-    fn begin<'j, A: Works>(self, ports: A::Ports<'j>) -> Option<Begun<'j>>
+    fn begin<'j, A: Works>(self, ports: A::Ports<'j>) -> Option<loader::Doing<'j>>
     where
         'o: 'j,
     {
@@ -137,7 +136,7 @@ impl<'o> Doing<'o> {
 }
 
 /// A work of a part, or none when that had no room for it.
-pub struct Going<'j>(pub Option<Begun<'j>>);
+pub struct Going<'j>(pub Option<loader::Doing<'j>>);
 
 impl Future for Going<'_> {
     type Output = Ending;
@@ -179,7 +178,7 @@ macro_rules! wires {
         }
     };
 }
-pub(crate) use {dma, wires};
+pub(crate) use wires;
 
 /// Does the work of this order with the ports of its area. What it has while it goes on is in the arena, or each task would
 /// keep the room for the largest one. So there is one wait here for all of them, whatever they are.
@@ -328,14 +327,6 @@ pub fn later<A: Area>(changes: &Changes<'_, Order<Work>>) -> impl Fn() -> Option
     move || changes.take()?.work.copy::<A>()
 }
 
-/// How a work ends that had a set of drivers.
-fn over(done: Result<Ending, Lacks>) -> Ending {
-    done.unwrap_or_else(|lacks| match lacks {
-        Lacks::Room => NO_ROOM,
-        Lacks::Turn | Lacks::Pin => Ending::Stopped,
-    })
-}
-
 async fn infrared(doing: Doing<'_>, card: &dyn Card) -> Ending {
     let (sets, permit, stop) = (doing.world.sets(), doing.errand.permit, doing.errand.stop);
     let permit = permit.filter(|permit| permit.effect() == Effect::Sends);
@@ -449,6 +440,15 @@ async fn nfc(doing: Doing<'_>, card: &dyn Card) -> Ending {
     over(done)
 }
 
+/// How a work ends that had a set of drivers.
+pub fn over(done: sets::Done) -> Ending {
+    done.unwrap_or_else(|lacks| match lacks {
+        Lacks::Room => NO_ROOM,
+        Lacks::Turn | Lacks::Pin => Ending::Stopped,
+        Lacks::Code(why) => Ending::Failed(why_not(why)),
+    })
+}
+
 async fn rfid(doing: Doing<'_>, card: &dyn Card) -> Ending {
     let (sets, stop) = (doing.world.sets(), doing.errand.stop);
     let random = sets.random;
@@ -468,13 +468,8 @@ async fn ibutton(doing: Doing<'_>, card: &dyn Card, opening: u32) -> Ending {
     let done = sets
         .ibutton(stop, &mut |sets::Ibutton { contact: pins, .. }| {
             let (doing, shelf) = doing.take()?;
-            doing.begin::<area::Ibutton>(IbuttonPorts {
-                pins,
-                files: Files::new(card),
-                clock: &Ticking,
-                shelf,
-                opening,
-            })
+            let files = Files::new(card);
+            doing.begin::<area::Ibutton>(IbuttonPorts { pins, files, clock: &Ticking, shelf, opening })
         })
         .await;
     over(done)
@@ -533,47 +528,111 @@ async fn computer(doing: Doing<'_>, card: &dyn Card, by: oxiflipper_ui::By) -> E
     doing.go::<area::Computer>(ComputerPorts { computer: keyboard, clock: &Ticking, random, layout, card, by }).await
 }
 
+/// What signs a login. It is large, and nobody else needs it.
+struct CurveCode;
+piece!(CurveCode, "curve.piece", owns "firmware/src/curve/mod.rs" "firmware/src/ports/curve.rs");
+
+pub struct Signs<'s, 'j> {
+    curve: &'s mut dyn Signer,
+    longer: PhantomData<&'s &'j ()>,
+}
+
+// SAFETY: it only reckons, in memory of its own.
+unsafe impl Piece for CurveCode {
+    type Job<'j> = (&'static Arena, &'j mut dyn for<'s> FnMut(Signs<'s, 'j>) -> Option<loader::Doing<'s>>);
+    type Done = sets::Done;
+
+    async fn perform((arena, does): Self::Job<'_>) -> sets::Done {
+        let mut curve = Curve::new(arena).ok_or(Lacks::Room)?;
+        Ok(does(Signs { curve: &mut curve, longer: PhantomData }).ok_or(Lacks::Room)?.await)
+    }
+}
+
 async fn login(doing: Doing<'_>, card: &dyn Card) -> Ending {
-    let World { arena, random, users, .. } = *doing.world;
-    let (Some(mut hid), Some(mut curve)) = (packets(arena), Curve::new(arena)) else { return NO_ROOM };
-    let chip = LoginChip { keys: Keys::new(doing.world.keys), random, clock: &Ticking, curve: &mut curve };
-    let mut cable = KeyCable::new(users, doing.world.login_key);
-    let asking = doing.world.asking;
-    let files = Files::new(card);
-    doing.go::<area::Login>(LoginPorts { cable: &mut cable, files, chip, clock: &Ticking, hid: &mut hid, asking }).await
+    let World { arena, random, users, asking, at_cable, keys, .. } = *doing.world;
+    let (sets, stop) = (doing.world.sets(), doing.errand.stop);
+    let Some(mut hid) = packets(arena) else { return NO_ROOM };
+    let mut cable = KeyCable::new(users, at_cable.login_key.of, &at_cable.login_key.role);
+    let mut lends = Some((doing, &mut cable, &mut *hid));
+    let begins: <CurveCode as Piece>::Job<'_> = (arena, &mut |Signs { curve, .. }| {
+        let (doing, cable, hid) = lends.take()?;
+        let chip = LoginChip { keys: Keys::new(keys), random, clock: &Ticking, curve };
+        doing.begin::<area::Login>(LoginPorts { cable, files: Files::new(card), chip, clock: &Ticking, hid, asking })
+    });
+    over(sets.run::<CurveCode>(stop, begins).await)
+}
+
+/// The ports of the pins for a work that brings the driver it needs by itself.
+struct Idle<'k, 'b> {
+    pins: &'k Kept<'b>,
+    power: power::Given,
+    nothing: [Nothing; 4],
+}
+
+impl Idle<'_, '_> {
+    fn ports<'p>(&'p mut self, card: &'p dyn Card) -> PinsPorts<'p> {
+        let [wires, ear, reader, bridge] = &mut self.nothing;
+        PinsPorts {
+            pins: &mut self.pins,
+            power: &mut self.power,
+            modules: &Plugged,
+            slot: Slot::new(card),
+            wires,
+            bridge,
+            ear,
+            reader,
+            files: Files::new(card),
+            clock: &Ticking,
+        }
+    }
 }
 
 async fn pins(doing: Doing<'_>, card: &dyn Card) -> Ending {
-    let shared = doing.world.shared;
-    let mut bench = shared.bench.take().await;
-    let mut speaker = shared.speaker.take().await;
-    // The first part has the pins and the second one what is on them, so each work has only one of the two.
-    let (first, second) = if doing.part == 0 {
-        (Some(Brings::bench(&mut bench).and(Brings::speaker(&mut speaker))), None)
-    } else {
-        (None, Some(Brings::bench(&mut bench)))
+    let Some(work) = doing.work::<area::Pins>() else { return Ending::Failed(ProblemCode::Failed) };
+    let (sets, stop) = (doing.world.sets(), doing.errand.stop);
+    let shared = sets.shared;
+    // The door takes the bench itself, and no other driver has a pin of it.
+    let has = |needs| matches!(work.does, Does::Drive(_)) && work.needs().and(needs).is_none();
+    let mut bench = if has(Needs::INFRARED) { Some(shared.bench.take().await) } else { None };
+    let mut speaker = if has(Needs::SPEAKER) { Some(shared.speaker.take().await) } else { None };
+    let bench = bench.as_mut().map(|bench| Brings::bench(bench));
+    let speaker = speaker.as_mut().map(|speaker| Brings::speaker(speaker));
+    let brings = match (bench, speaker) {
+        (Some(bench), Some(speaker)) => Some(bench.and(speaker)),
+        (one, None) | (None, one) => one,
     };
-    let kept = Kept::new("Pins", first);
-    let mut power = power::Given::to_person(shared);
-    let chips = chips_of::Desk::new();
-    let work_of_chips = pin!(None);
-    let mut bridge = Wired::new(doing.world.adapter);
-    let ports = PinsPorts {
-        pins: &mut &kept,
-        power: &mut power,
-        modules: &Plugged,
-        slot: Slot::new(card),
-        wires: &mut TwoWires::new(&chips, work_of_chips, chips_of::work),
-        bridge: &mut bridge,
-        ear: &mut serial_ear::Ear::default(),
-        reader: &mut DoorPort::new(second),
-        files: Files::new(handed()),
-        clock: &Ticking,
+    let kept = Kept::new("Pins", brings);
+    let power = power::Given::to_person(shared);
+    let adapter = &doing.world.at_cable.adapter;
+    let mut idle = Idle { pins: &kept, power, nothing: [Nothing; 4] };
+    let which = match work.does {
+        Does::FindChips | Does::ReadChip(_) | Does::WriteChip { .. } | Does::FindSfp => Some(Which::Wires),
+        Does::Hear { .. } | Does::Talk(_) => Some(Which::Ear),
+        Does::HearDoor { .. } => Some(Which::Reader),
+        Does::Bridge { .. } => None,
+        _ => {
+            return match select(doing.go::<area::Pins>(idle.ports(card)), kept.keep()).await {
+                Either::First(ending) => ending,
+                Either::Second(()) => Ending::Stopped,
+            };
+        }
     };
-    match select(doing.go::<area::Pins>(ports), kept.keep()).await {
-        Either::First(ending) => ending,
-        Either::Second(()) => Ending::Stopped,
-    }
+    let mut lends = Some((doing, &mut idle));
+    let begins: WithHeader<'_> = &mut |sets::Header { driver, .. }| {
+        let (doing, idle) = lends.take()?;
+        let mut ports = idle.ports(card);
+        match driver {
+            OnHeader::Wires(wires) => ports.wires = wires,
+            OnHeader::Ear(ear) => ports.ear = ear,
+            OnHeader::Reader(reader) => ports.reader = reader,
+            OnHeader::Bridge(bridge) => ports.bridge = bridge,
+        }
+        doing.begin::<area::Pins>(ports)
+    };
+    over(match which {
+        Some(which) => sets.header(which, stop, begins).await,
+        None => sets.run::<BridgeDriver>(stop, (adapter.of, &adapter.role, begins)).await,
+    })
 }
 
 async fn five_volts(

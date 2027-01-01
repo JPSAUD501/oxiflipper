@@ -64,7 +64,20 @@ pub struct Doing<'j> {
     // They go in this order: what a work has, where that was, and the code that it takes to let go of it.
     begun: Begun<'j>,
     _place: Block<'static>,
-    _code: Loaded,
+    _code: Option<Loaded>,
+}
+
+impl<'j> Doing<'j> {
+    /// One whose code is always there, for a trial that has no part on the card.
+    #[allow(dead_code, reason = "the firmware has parts")]
+    pub fn in_flash<F: Future<Output = Ending> + 'j>(arena: &'static Arena, work: F) -> Option<Self> {
+        let place = arena.block_beside(Layout::new::<F>())?;
+        let doing = place.start().cast::<F>();
+        // SAFETY: the block is as large as this and lies as it has to, and is nobody else's.
+        unsafe { doing.write(work) };
+        // SAFETY: it stays there until this is dropped.
+        Some(Self { begun: unsafe { Begun::new(doing) }, _place: place, _code: None })
+    }
 }
 
 /// Where a part is in its block, which is where it starts, and what is behind it.
@@ -159,7 +172,7 @@ impl Loaded {
         // SAFETY: it is a part of this area. Both the code and the place stay for as long as the work, and the place is as
         // large as the head says.
         let begun = unsafe { self.head().begin(place.start(), errand, ports) }?;
-        Some(Doing { begun, _place: place, _code: self })
+        Some(Doing { begun, _place: place, _code: Some(self) })
     }
 
     /// The memory for one visit of the commands that this part has.
@@ -174,7 +187,7 @@ impl Loaded {
         // SAFETY: the name of the file says that it is a part of this kit. Both the code and the place stay for as long as
         // the commands do, and the place is as large as the head says.
         let begun = unsafe { self.head().visit(place.start(), visit) };
-        Doing { begun, _place: place, _code: self }
+        Doing { begun, _place: place, _code: Some(self) }
     }
 }
 

@@ -7,6 +7,8 @@
 pub mod answers;
 #[expect(dead_code, reason = "nothing opens an app yet")]
 pub mod app;
+#[expect(dead_code, reason = "whoever starts the tasks claims the cable for nothing yet")]
+pub mod at_cable;
 #[expect(dead_code, reason = "no area that is open turns it on or off")]
 pub mod beacon;
 pub mod cable;

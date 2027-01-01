@@ -261,8 +261,11 @@ impl Key for Slave<'_> {
     }
 
     fn rose(&mut self, low: u32) -> Option<Hold> {
-        let is_saying = self.picking.says_number() || matches!(self.talk, Talk::Say { .. });
-        if is_saying && self.picking.is_surely_zero(low) && self.answer().is_none() {
+        // The time first, because at overdrive speed there is none to look at the rest.
+        if self.picking.is_surely_zero(low)
+            && (self.picking.says_number() || matches!(self.talk, Talk::Say { .. }))
+            && self.answer().is_none()
+        {
             self.against = self.against.saturating_add(1);
             if self.against == SURE {
                 self.news = Some(Served::Crowded);

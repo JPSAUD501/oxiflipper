@@ -20,7 +20,7 @@ impl<'u> Player<'u> {
             loop {
                 let part = users.next().await;
                 log.borrow_mut().push(part.role.unwrap_or("command line"));
-                part.has_room(true);
+                users.has_room(true);
                 users.seen(true);
                 users.recalled().await;
             }
@@ -176,9 +176,9 @@ fn a_role_stays_for_who_comes_back_soon_and_ends_by_itself() {
     let disk = users.claim("Disk", By::Person, "disk").unwrap();
     let part = poll_once(users.next());
     let std::task::Poll::Ready(part) = part else { panic!("the disk is next") };
-    part.has_room(false);
+    users.has_room(false);
     assert_eq!(disk.state(), State::NoRoom);
-    part.has_room(true);
+    users.has_room(true);
     part.is_over();
     assert_eq!((disk.state(), users.look().user), (State::Over, None));
     assert_eq!(Player::new(&users, &log).plays(), ["command line"]);

@@ -9,11 +9,7 @@ use embassy_time::Timer;
 use oxiflipper_hid::UsbIdentity;
 use oxiflipper_usb::{CardPort, CardReader, CardReaderState, CardRooms, Cards, Commands, KNOWN_READER, LAST_WORDS};
 
-use crate::{
-    arena::Arena,
-    placed::Placed,
-    platform::cable::{Role, Stage, Users},
-};
+use crate::platform::cable::{Acts, Role, Stage, Users};
 
 /// By this name others hear of it when they want the cable. It is what Momentum calls the reader, in any language.
 const NAME: &str = "CCID";
@@ -31,14 +27,19 @@ impl CardRole {
         &self.0
     }
 
-    pub const fn port(&'static self, users: &'static Users) -> CardPort<'static, &'static dyn Role> {
-        CardPort::new(users, self, &self.0, NAME)
+    /// The role is this same one, as the cable has it.
+    pub const fn port(
+        &'static self,
+        users: &'static Users,
+        role: &'static dyn Role,
+    ) -> CardPort<'static, &'static dyn Role> {
+        CardPort::new(users, role, &self.0, NAME)
     }
 }
 
-impl Role for CardRole {
-    fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
-        Placed::new(arena, || async move { read(&stage, &KNOWN_READER, &self.0).await })
+impl Acts for CardRole {
+    async fn act(&self, stage: Stage<'_>) {
+        read(&stage, &KNOWN_READER, &self.0).await
     }
 }
 

@@ -123,7 +123,8 @@ parts! {
     }
     "pins", pins::Pins, for<'p> PinsPorts<'p> {
         0, "pins.mod", |job| pins::perform(job.work, job.ports.plain(), job.permit.map(|permit| permit as &dyn Permit), job.stop, &job.tell);
-        1, "pins-wired.mod", |job| pins::perform_wired(job.work, job.ports.wired(job.change), job.held, job.permit.map(|permit| permit as &dyn Permit), job.stop, &job.tell);
+        1, "pins-wired.mod", |job| pins::perform_wired(job.work, job.ports.wired(), job.held, job.permit.map(|permit| permit as &dyn Permit), job.stop, &job.tell);
+        2, "pins-serial.mod", |job| pins::perform_uart(job.work, job.ports.uart(job.change), job.permit.map(|permit| permit as &dyn Permit), job.stop, &job.tell);
     }
     "rfid", rfid::Rfid, for<'p> RfidPorts<'p> {
         0, "rfid.mod", |job| rfid::read(job.work, job.ports.with(job.permit), job.stop, &job.tell);

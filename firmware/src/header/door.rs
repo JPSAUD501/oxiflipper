@@ -20,7 +20,7 @@ use oxiflipper_signal::Level;
 
 use super::{
     Header, Parts, Refusal,
-    edges::{self, Change, Edges, Watch},
+    edges::{self, Change, Edges, News, Watch},
     one_wire::Asks,
 };
 
@@ -60,8 +60,12 @@ pub struct Door<'h> {
 }
 
 impl<'h> Door<'h> {
-    pub fn new(header: &Header<'h>) -> Result<Self, Refusal> {
-        let mut edges = Watch::new(header)?;
+    ///
+    /// # Safety
+    /// As for [`Watch::new`].
+    pub unsafe fn new(header: &Header<'h>, news: &'h News) -> Result<Self, Refusal> {
+        // SAFETY: the same.
+        let mut edges = unsafe { Watch::new(header, news) }?;
         for wire in [D0, D1] {
             // Many readers hold their wires at 5 V, and a pin of the chip only bears that without a pull (DS11929).
             edges.add(wire, Pull::None, Edges::Falling)?;

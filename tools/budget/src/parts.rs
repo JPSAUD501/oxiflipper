@@ -94,6 +94,7 @@ pub const PLANNED: &[(&str, Kind)] = &[
     ("nfc-unlock-slix", Kind::Any),
     ("pins", Kind::Any),
     ("pins-wired", Kind::Any),
+    ("pins-serial", Kind::Any),
     ("rfid", Kind::Hears125),
     ("rfid-copy", Kind::Hears125),
     ("rfid-keep", Kind::Any),

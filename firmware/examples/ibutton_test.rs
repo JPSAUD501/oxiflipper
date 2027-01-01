@@ -37,7 +37,7 @@ use oxiflipper_card::Seen;
 use oxiflipper_design::Key;
 use oxiflipper_parts::{identity::Panel, keys::Contacts};
 use oxiflipper_ports::{
-    Files, Listening,
+    Files, Listening, Pool,
     mods::{self, Mods},
 };
 use oxiflipper_signal::Pulse;
@@ -70,6 +70,8 @@ mod display;
 mod feedback;
 #[path = "../src/flash.rs"]
 mod flash;
+#[path = "../src/from_card.rs"]
+mod from_card;
 #[path = "../src/gauge.rs"]
 mod gauge;
 #[path = "../src/header/mod.rs"]
@@ -81,6 +83,8 @@ mod held;
 mod in_flash;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
+#[path = "../src/kept.rs"]
+mod kept;
 #[path = "../src/keys.rs"]
 mod keys;
 #[path = "../src/light.rs"]
@@ -90,20 +94,32 @@ mod light;
 mod loader;
 #[path = "../src/log.rs"]
 mod log;
+#[path = "../src/piece.rs"]
+mod piece;
 #[path = "../src/placed.rs"]
 mod placed;
 #[path = "../src/platform"]
 mod platform {
     pub mod card;
     pub mod condition;
+    pub mod sets;
 }
 #[path = "../src/ports"]
 mod ports {
+    pub mod antenna;
     pub mod clock;
+    pub mod coil;
     pub mod contact;
     pub mod ear;
+    pub mod emitter;
     pub mod files;
     pub mod key_pins;
+    pub mod near;
+    pub mod pins;
+    pub mod power;
+    pub mod reader;
+    pub mod serial_ear;
+    pub mod wires;
 }
 #[path = "../src/power.rs"]
 mod power;
@@ -156,9 +172,11 @@ use board::Board;
 use header::five_volts;
 use in_flash::{InFlash, in_flash};
 use keys::Keys;
-use ports::{clock::Ticking, contact::IButton, ear::InfraredEar, files::OwnDesk, key_pins::KeyPins};
+use loader::Doing;
+use platform::sets::{self, Lacks, Sets};
+use ports::{clock::Ticking, ear::InfraredEar, files::OwnDesk};
 use shared::{DisplayAndCard, Shared};
-use signals::{Dma, Ear, Lane, Rings, ibutton::Wire};
+use signals::{Dma, Lane, Rings};
 use turns::Turns;
 
 /// The catalog of the device shows no area that is only begun, so this has one of its own, made by the same macro.
@@ -317,19 +335,20 @@ async fn begin(parts: Parts) {
     let ports::files::Desks { front, asked, .. } = platform::card::start(tasks, keeper, &Ticking);
     let room: &Room =
         defmt::unwrap!(cortex_m::singleton!(: Room = Room { runner: Runner::new(), ending: Cell::new(None) }));
-    tasks.spawn(defmt::unwrap!(work(arena, shared, front, room)));
+    let rooms = in_flash(arena);
+    let random: &Pool = defmt::unwrap!(cortex_m::singleton!(: Pool = Pool::new()));
+    tasks.spawn(defmt::unwrap!(work(Sets { shared, shelves: rooms.0, arena, keeper, random }, front, room)));
     tasks.spawn(defmt::unwrap!(take_over(shared, room)));
     tasks.spawn(defmt::unwrap!(watch_5_volts()));
     let device = Device { bus: &shared.display_and_card, panel, keeper, desk: asked, room };
-    tasks.spawn(defmt::unwrap!(run(device, display, keys, arena)));
+    tasks.spawn(defmt::unwrap!(run(device, display, keys, arena, rooms)));
 }
 
-/// Does the works of the area, one after the other.
+/// Does the works of the area, one after the other. The code of the contact comes from the card for each of them.
 #[embassy_executor::task]
-async fn work(arena: &'static Arena, shared: &'static Shared, desk: OwnDesk, room: &'static Room) {
+async fn work(sets: Sets, desk: OwnDesk, room: &'static Room) {
     let mut desk = desk;
-    // As many places as an infrared signal has. A key that talks has a pulse every 62 us, so they last for 30 ms.
-    let rings = &mut Rings::new(place(arena).write([const { [const { AtomicU32::new(0) }; 512] }; 2]));
+    let arena = sets.arena;
     let shelf = place(arena).write(area::Shelf::new());
     loop {
         let (running, (part, order)) = room.runner.next().await;
@@ -338,38 +357,34 @@ async fn work(arena: &'static Arena, shared: &'static Shared, desk: OwnDesk, roo
         let telling = given.telling::<area::Ibutton>(running.tell());
         DROP.reset();
         say!("job {number} begins: {}", work.name());
+        let free = arena.free();
         {
-            // In the order in which it has to be made, so the 5 V go off and the bench rests before anybody hears of the end.
-            let mut bench = shared.bench.take().await;
-            let bench = &mut *bench;
-            let wire = Wire {
-                contact: bench.ibutton.reborrow(),
-                line: bench.line_14.reborrow(),
-                edge: &mut bench.line_14_interrupt,
-                timer: bench.timer_1.reborrow(),
-                alarm: &mut bench.timer_1_round,
-                pull: bench.nfc_or_rfid.reborrow(),
-            };
-            let ear = Ear {
-                timer: bench.timer_2.reborrow(),
-                dma: Dma {
-                    first: bench.dma2_channel_1.reborrow(),
-                    second: bench.dma2_channel_2.reborrow(),
-                    rings: rings.reborrow(),
-                },
-                comparator: bench.rfid_comparator.reborrow(),
-                pin: bench.rfid_in.reborrow(),
-            };
-            // As a part from the card gets them, which has no driver in it.
-            let pins: &mut dyn oxiflipper_firmware_modules::KeyPins =
-                &mut defmt::unwrap!(KeyPins::new(IButton::new(wire, ear), arena));
-            let mut bench =
-                area::Bench { contact: &mut { pins }, files: Files::new(desk.card()), clock: &Ticking, shelf };
             let tell = Tell::new(&telling);
             let (permit, stop) = (permit.as_ref(), running.stop());
-            let does = running.run(&Ticking, || bench.run_part(part, work, place.opening, permit, stop, &tell));
+            let mut lends = Some((Files::new(desk.card()), &mut *shelf, &tell));
+            let does = running.run(&Ticking, async || {
+                sets.ibutton(stop, &mut |sets::Ibutton { contact, .. }| {
+                    let (files, shelf, tell) = lends.take()?;
+                    say!("job {number} has the contact");
+                    Doing::in_flash(arena, async move {
+                        let mut bench = area::Bench { contact: &mut { contact }, files, clock: &Ticking, shelf };
+                        bench.run_part(part, work, place.opening, permit, stop, tell).await
+                    })
+                })
+                .await
+            });
             room.ending.set(match select(does, DROP.wait()).await {
-                Either::First(ending) => ending,
+                Either::First(Some(Err(lacks))) => {
+                    let why = match lacks {
+                        Lacks::Room => "no room",
+                        Lacks::Turn => "nobody waits",
+                        Lacks::Pin => "no pin",
+                        Lacks::Code(_) => "no code",
+                    };
+                    say!("job {number} has no contact: {why}");
+                    Some(Ending::Failed(ProblemCode::NotFound))
+                }
+                Either::First(done) => done.and_then(Result::ok),
                 Either::Second(()) => {
                     say!("job {number} is dropped");
                     None
@@ -377,6 +392,12 @@ async fn work(arena: &'static Arena, shared: &'static Shared, desk: OwnDesk, roo
             });
         }
         rest::not_at_rest(|what| say!("{what} is not at rest"));
+        if sets.shared.needs_low_rail() {
+            say!("the 3.3 V of the header is not at rest");
+        }
+        if arena.free() != free {
+            say!("its memory is not at rest");
+        }
         say!("job {number} is at rest");
     }
 }
@@ -457,11 +478,11 @@ struct Going {
 
 /// The loop of the firmware's own interface, without what has nothing to do with this.
 #[embassy_executor::task]
-async fn run(device: Device, display: display::Wires, keys: keys::Wires, arena: &'static Arena) {
+async fn run(device: Device, display: display::Wires, keys: keys::Wires, arena: &'static Arena, rooms: InFlash) {
     let Device { bus, panel, keeper, mut desk, room } = device;
     display::start(display, bus, panel);
     let keys = Keys::new(keys);
-    let shell = shell(arena);
+    let shell = shell(arena, rooms);
     let mut contacts = Contacts::default();
     let (mut going, mut jobs) = (None::<Going>, 0);
     let mut listener = defmt::unwrap!(keeper.listen());
@@ -572,11 +593,11 @@ async fn run(device: Device, display: display::Wires, keys: keys::Wires, arena: 
 }
 
 #[inline(never)]
-fn shell(arena: &'static Arena) -> &'static mut Shell<System> {
+fn shell(arena: &'static Arena, rooms: InFlash) -> &'static mut Shell<System> {
     let mut settings = Settings { sound: Some(false), ..Settings::default() };
     // Whoever presses the keys takes time to look at what comes of them.
     settings.lock.after = LockAfter::Never;
-    let shell = Shell::new_in(place(arena), || System::new(in_flash(arena)), settings);
+    let shell = Shell::new_in(place(arena), || System::new(rooms), settings);
     shell.condition = Some(platform::condition::now(&shell.settings.clock));
     shell.sd_card(SdCard::Reading);
     shell

@@ -7,16 +7,15 @@ use core::pin::pin;
 
 use oxiflipper_firmware_modules::commands::{self as modules, LentTests, Serves};
 use oxiflipper_operations::{Absent, BuzzerDrivers, Family, PinsDrivers, Wanted};
+use oxiflipper_ports::Stop;
 
-use super::until_taken;
+use super::{said, until_taken};
 use crate::{
-    platform::commands::{Asked, Drivers, Ready, Served, updates},
-    ports::{
-        buzzer::Buzzer,
-        clock::Ticking,
-        tester::Testing,
-        wires::{self, TwoWires},
+    platform::{
+        commands::{Asked, Drivers, Ready, Served, updates},
+        sets,
     },
+    ports::{buzzer::Buzzer, clock::Ticking, tester::Testing},
     speaker::Tones,
 };
 
@@ -31,7 +30,7 @@ pub async fn bring(asked: Asked<'_>) -> Absent {
         match wanted.family {
             Family::Bluetooth => bluetooth(code.ready(modules::Bluetooth::FILE).await?, drivers).await,
             Family::Buzzer => buzzer(code.ready(modules::Buzzer::FILE).await?, drivers, wanted).await,
-            Family::Pins => pins(code.ready(modules::Pins::FILE).await?, wanted).await,
+            Family::Pins => pins(code.ready(modules::Pins::FILE).await?, drivers, wanted).await,
             _ => Err(Absent::NoRoom),
         }
     });
@@ -55,14 +54,19 @@ async fn buzzer(ready: Ready, drivers: &mut Drivers, wanted: Wanted) -> Served {
 }
 
 /// The pins themselves are with who keeps them, and stay as they are when their command is over.
-async fn pins(ready: Ready, wanted: Wanted) -> Served {
+async fn pins(ready: Ready, drivers: &mut Drivers, wanted: Wanted) -> Served {
     if wanted.needs.is_none() {
         return ready.serve::<modules::PinsKit>(None).await;
     }
-    let desk = wires::Desk::new();
-    let room = pin!(None);
-    let mut wires = TwoWires::new(&desk, room, wires::work);
-    ready.serve::<modules::PinsKit>(Some(PinsDrivers { wires: &mut wires, clock: &Ticking })).await
+    let sets = drivers.sets(ready.code);
+    let mut ready = Some(ready);
+    let done = sets
+        .header(sets::Which::Wires, &Stop::new(), &mut |sets::Header { driver, .. }| {
+            let sets::OnHeader::Wires(wires) = driver else { return None };
+            Some(ready.take()?.begin::<modules::PinsKit>(Some(PinsDrivers { wires, clock: &Ticking })))
+        })
+        .await;
+    said(done)
 }
 
 async fn copies(asked: Asked<'_>) -> Absent {

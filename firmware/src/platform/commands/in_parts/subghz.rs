@@ -15,7 +15,7 @@ use crate::{
     platform::{
         commands::{Asked, Drivers, Ready, Served},
         guise,
-        sets::SHORT,
+        sets::PLACES,
     },
     ports::{app_air::ForApps, clock::Ticking, codes::Codes, makers::Makers},
 };
@@ -56,7 +56,7 @@ async fn serve(ready: Ready, drivers: &mut Drivers, wanted: Wanted) -> Served {
         return ready.serve::<modules::SubghzKit>(Some(with)).await;
     };
     let from = if needs == Needs::SUBGHZ_OUTSIDE { Antenna::Outside } else { Antenna::Inside };
-    let mut space = sets.rings::<SHORT>().ok_or(Absent::NoRoom)?;
+    let mut space = sets.rings::<PLACES>().ok_or(Absent::NoRoom)?;
     let mut served = Err(Absent::Busy);
     let mut parts = ForApps::new("Command line", shared, space.rings(), law, choices);
     // Who needs the radio more gets it, and then this is over.

@@ -44,7 +44,7 @@ impl Login {
         let mut chip = LoginChip { keys: Keys::new(self.keys), random: self.numbers, clock, curve: &mut curve };
         match work {
             Work::Serve { insists } => {
-                let mut cable = KeyCable::new(self.users, self.key);
+                let mut cable = KeyCable::new(self.users, self.key, self.key);
                 let parts =
                     job::Parts { cable: &mut cable, files, chip: &mut chip, clock, hid: &mut hid, asking: self.asking };
                 job::serve(parts, insists, stop, tell).await;

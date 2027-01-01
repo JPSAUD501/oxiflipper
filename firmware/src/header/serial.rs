@@ -80,7 +80,15 @@ impl Ways {
 
 /// At 115200 baud it is full after 89 ms, and at 4 Mbaud after 2.5 ms.
 const RING: usize = 1024;
-type Ring = [AtomicU8; RING];
+/// How much goes out at once.
+const AT_ONCE: usize = 256;
+
+/// What DMA writes and reads for a port. It is in the arena while that is open, and else nowhere.
+struct Buffers {
+    heard: [AtomicU8; RING],
+    /// What an [`Own`] sends right now, or a [`Whole`] as soon as it can.
+    out: [AtomicU8; AT_ONCE],
+}
 
 struct State {
     ear: CriticalSectionMutex<RefCell<Ear<RING>>>,
@@ -105,12 +113,8 @@ impl State {
 }
 
 static STATES: [State; 2] = [State::new(), State::new()];
-/// In the arena while a port hears, and else nowhere.
-static RINGS: [AtomicPtr<Ring>; 2] = [const { AtomicPtr::new(ptr::null_mut()) }; 2];
-/// What an [`Own`] sends right now, or a [`Whole`] as soon as it can. DMA reads it, so it cannot be in something that
-/// moves.
-static OUT: [[AtomicU8; AT_ONCE]; 2] = [const { [const { AtomicU8::new(0) }; AT_ONCE] }; 2];
-const AT_ONCE: usize = 256;
+/// Those of each port that is open.
+static BUFFERS: [AtomicPtr<Buffers>; 2] = [const { AtomicPtr::new(ptr::null_mut()) }; 2];
 
 impl Which {
     pub const ALL: [Self; 2] = [Self::Usart, Self::Lpuart];
@@ -120,10 +124,10 @@ impl Which {
     }
 
     /// None once the port is closed.
-    fn ring<'a>(self) -> Option<&'a Ring> {
+    fn buffers<'a>(self) -> Option<&'a Buffers> {
         // SAFETY: [`Open`] has the memory for as long as this is there, and nobody keeps what this gives: it goes no
         // further than one call of `look`, in which no port closes.
-        unsafe { RINGS[self as usize].load(Relaxed).as_ref() }
+        unsafe { BUFFERS[self as usize].load(Relaxed).as_ref() }
     }
 
     fn registers(self) -> Usart {
@@ -278,7 +282,7 @@ fn DMA1_CHANNEL7() {
 pub enum Closed {
     Refused(Refusal),
     Unfit(Unfit),
-    /// Nothing is left of the memory where a port that hears keeps what comes in.
+    /// Nothing is left of the memory for what comes in and what goes out.
     NoRoom,
 }
 
@@ -337,7 +341,8 @@ struct Open<'h> {
     /// The two pins do what the other one should.
     is_swapped: bool,
     _pins: [Option<Wire>; 2],
-    _ring: Option<Block<'static>>,
+    /// It has [`Buffers`] in it.
+    memory: Block<'static>,
     _claim: Claim<'h>,
     /// The port needs its clock, also when who has it only waits.
     _awake: Held,
@@ -351,7 +356,9 @@ impl<'h> Open<'h> {
         let claim = header.claim(pins.into_iter().flatten().fold(part, |parts, pin| parts.and(Parts::pin(pin))))?;
         let does = |way| ways == Ways::Both || ways == way;
 
-        let ring = if does(Ways::Hears) { Some(new_ring().ok_or(Closed::NoRoom)?) } else { None };
+        let memory = Arena::shared().and_then(|arena| arena.block_beside(Layout::new::<Buffers>()));
+        let mut memory = memory.ok_or(Closed::NoRoom)?;
+        memory.bytes().fill(0);
 
         match which {
             Which::Usart => rcc::enable_and_reset::<USART1>(),
@@ -378,8 +385,11 @@ impl<'h> Open<'h> {
         if let Some(pin) = &mut into {
             pin.set_as_af_unchecked(which.function(), AfType::input(Pull::Up));
         }
-        if let Some(ring) = &ring {
-            start_ring(which, ring);
+        BUFFERS[which as usize].store(memory.start().cast().as_ptr(), Relaxed);
+        if does(Ways::Hears)
+            && let Some(buffers) = which.buffers()
+        {
+            start_ring(which, buffers);
         }
         port.cr1().modify(|w| {
             w.set_re(does(Ways::Hears));
@@ -404,10 +414,15 @@ impl<'h> Open<'h> {
             line: registers,
             is_swapped,
             _pins: [out, into],
-            _ring: ring,
+            memory,
             _claim: claim,
             _awake: sleep::stay_awake(),
         })
+    }
+
+    fn out(&self) -> &[AtomicU8; AT_ONCE] {
+        // SAFETY: the block is for one of these, has had zeros from the start, and is here for as long as this.
+        unsafe { &self.memory.start().cast::<Buffers>().as_ref().out }
     }
 
     fn change(&mut self, line: Line) -> Result<(), Unfit> {
@@ -425,9 +440,11 @@ impl Drop for Open<'_> {
     fn drop(&mut self) {
         // The pins are analog right after this, because they are dropped with it.
         self.which.registers().cr1().write(|_| {});
-        pac::DMA1.ch(self.which.channel()).cr().write_value(Cr(0));
-        // Nothing writes to it any more, so it can go.
-        RINGS[self.which as usize].store(ptr::null_mut(), Relaxed);
+        for channel in [self.which.channel(), self.which.channel_out()] {
+            pac::DMA1.ch(channel).cr().write_value(Cr(0));
+        }
+        // Nothing writes to them or reads them any more, so they can go.
+        BUFFERS[self.which as usize].store(ptr::null_mut(), Relaxed);
         match self.which {
             Which::Usart => rcc::disable::<USART1>(),
             Which::Lpuart => rcc::disable::<LPUART1>(),
@@ -458,16 +475,8 @@ fn set_line(port: Usart, which: Which, line: &Registers, is_swapped: bool) {
     });
 }
 
-fn new_ring() -> Option<Block<'static>> {
-    let mut ring = Arena::shared()?.block_beside(Layout::new::<Ring>())?;
-    ring.bytes().fill(0);
-    Some(ring)
-}
-
-fn start_ring(which: Which, ring: &Block<'static>) {
+fn start_ring(which: Which, buffers: &Buffers) {
     let channel = which.channel();
-    let start = ring.start();
-    RINGS[which as usize].store(start.cast().as_ptr(), Relaxed);
     let ch = pac::DMA1.ch(channel);
     ch.cr().write_value(Cr(0));
     pac::DMA1.ifcr().write(|w| {
@@ -478,7 +487,7 @@ fn start_ring(which: Which, ring: &Block<'static>) {
     which.state().ear.lock(|ear| ear.replace(Ear::new()));
     pac::DMAMUX1.ccr(channel).write(|w| w.set_dmareq_id(which.requests().0));
     ch.par().write_value(which.registers().rdr().as_ptr() as u32);
-    ch.mar().write_value(start.as_ptr() as u32);
+    ch.mar().write_value(buffers.heard.as_ptr() as u32);
     ch.ndtr().write(|w| w.set_ndt(RING as u32));
     ch.cr().write(|w| {
         w.set_circ(true);
@@ -577,7 +586,7 @@ impl Hears {
         Some(match self.which.with_ear(Ear::next)? {
             Heard::Bytes(range) => {
                 let mask = self.which.state().mask.load(Relaxed);
-                let bytes = self.which.ring()?[range].iter().zip(buffer);
+                let bytes = self.which.buffers()?.heard[range].iter().zip(buffer);
                 let count = bytes.map(|(from, to)| *to = from.load(Relaxed) & mask).count();
                 if !self.which.with_ear(|ear, left| ear.took(count, left)) {
                     return self.look_again();
@@ -693,7 +702,6 @@ impl Own {
     /// until then. Others wait until those that somebody left halfway are out.
     pub fn poll_say(&mut self, context: &mut Context<'_>, bytes: &[u8]) -> Poll<usize> {
         let which = self.port.open.which;
-        let out = &OUT[which as usize];
         let now = &bytes[..bytes.len().min(AT_ONCE)];
         if now.is_empty() {
             return Poll::Ready(0);
@@ -705,12 +713,12 @@ impl Own {
         which.state().speaker.register(context.waker());
         loop {
             if self.going == 0 {
-                for (to, from) in out.iter().zip(now) {
+                for (to, from) in self.port.open.out().iter().zip(now) {
                     to.store(*from, Relaxed);
                 }
                 self.going = now.len();
                 self.take_turn();
-                start_out(which, 0, now.len());
+                start_out(which, &self.port.open.out()[..now.len()]);
             }
             let port = which.registers();
             let is_out = pac::DMA1.ch(which.channel_out()).ndtr().read().ndt() == 0 && port.isr().read().tc();
@@ -723,7 +731,7 @@ impl Own {
                 set(pin, level);
             }
             let count = core::mem::take(&mut self.going);
-            if count == now.len() && out.iter().zip(now).all(|(was, is)| was.load(Relaxed) == *is) {
+            if count == now.len() && self.port.open.out().iter().zip(now).all(|(was, is)| was.load(Relaxed) == *is) {
                 return Poll::Ready(count);
             }
         }
@@ -788,7 +796,7 @@ impl Whole {
         if !self.talks {
             return None;
         }
-        let out = &OUT[self.open.which as usize];
+        let out = self.open.out();
         let taken = self.going + self.waiting;
         if taken == 0 {
             // What comes together leaves in one piece, and not around the end.
@@ -839,7 +847,7 @@ impl Whole {
         if let Some((pin, level)) = &mut self.turns {
             pin.set(*level);
         }
-        start_out(which, self.first, count);
+        start_out(which, &self.open.out()[self.first..][..count]);
         self.when_out();
     }
 
@@ -973,15 +981,15 @@ fn tell_lines(own: &mut Own, beside: Beside, told: Option<[Level; 2]>) {
     }
 }
 
-/// Sends so many of [`OUT`], from this place on.
-fn start_out(which: Which, first: usize, count: usize) {
+/// Sends these, which are of the [`Buffers`] of the port. So they stay where they are until it is closed.
+fn start_out(which: Which, bytes: &[AtomicU8]) {
     let (channel, port) = (which.channel_out(), which.registers());
     let ch = pac::DMA1.ch(channel);
     ch.cr().write_value(Cr(0));
     pac::DMAMUX1.ccr(channel).write(|w| w.set_dmareq_id(which.requests().1));
     ch.par().write_value(port.tdr().as_ptr() as u32);
-    ch.mar().write_value(OUT[which as usize][first..].as_ptr() as u32);
-    ch.ndtr().write(|w| w.set_ndt(count as u32));
+    ch.mar().write_value(bytes.as_ptr() as u32);
+    ch.ndtr().write(|w| w.set_ndt(bytes.len() as u32));
     // As in `Speaks::say`.
     port.icr().write(|w| w.set_tc(true));
     ch.cr().write(|w| {

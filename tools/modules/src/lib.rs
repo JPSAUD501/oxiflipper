@@ -24,9 +24,9 @@ use std::{
 };
 
 use object::elf::{
-    R_ARM_ABS32, R_ARM_NONE, R_ARM_PC24, R_ARM_PREL31, R_ARM_REL32, R_ARM_THM_JUMP19, R_ARM_THM_JUMP24,
-    R_ARM_THM_MOVT_ABS, R_ARM_THM_MOVW_ABS_NC, R_ARM_THM_PC8, R_ARM_THM_PC11, R_ARM_THM_PC22, RelocationType,
-    SHF_ALLOC,
+    R_ARM_ABS32, R_ARM_NONE, R_ARM_PC24, R_ARM_PREL31, R_ARM_REL32, R_ARM_THM_ALU_PREL_11_0, R_ARM_THM_JUMP19,
+    R_ARM_THM_JUMP24, R_ARM_THM_MOVT_ABS, R_ARM_THM_MOVW_ABS_NC, R_ARM_THM_PC8, R_ARM_THM_PC11, R_ARM_THM_PC22,
+    RelocationType, SHF_ALLOC,
 };
 use object::read::elf::ElfFile32;
 use object::{
@@ -161,8 +161,15 @@ impl Program {
                         places.insert(piece_of(place)?, (r_type, target, symbol.index()));
                     }
                     // How far it is from there, which stays the same as long as both are in one piece.
-                    R_ARM_PC24 | R_ARM_THM_PC22 | R_ARM_THM_JUMP24 | R_ARM_THM_JUMP19 | R_ARM_THM_PC11
-                    | R_ARM_THM_PC8 | R_ARM_REL32 | R_ARM_PREL31
+                    R_ARM_PC24
+                    | R_ARM_THM_PC22
+                    | R_ARM_THM_JUMP24
+                    | R_ARM_THM_JUMP19
+                    | R_ARM_THM_PC11
+                    | R_ARM_THM_PC8
+                    | R_ARM_THM_ALU_PREL_11_0
+                    | R_ARM_REL32
+                    | R_ARM_PREL31
                         if target == index => {}
                     other => {
                         return Err(format!("nobody knows how to move {name}, at {place:#x}: relocation {other:?}"));

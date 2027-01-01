@@ -27,7 +27,20 @@ pub trait Role {
     /// When it is [recalled](Users::recalled) it lets go of what it holds, such as keys, and ends. After
     /// [`ENDS_WITHIN`](oxiflipper_usb::ENDS_WITHIN), or without a cable, it is dropped wherever it is. When a cable goes in
     /// again it starts anew.
-    fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>>;
+    fn play<'s>(&'s self, stage: Stage<'s>, arena: &'static Arena) -> Option<Placed<'s>>;
+}
+
+/// The same for who does not ask where the memory and the code come from. The code of one that [`at_cable`](super::at_cable)
+/// has comes from the card each time, and of any other it is in the flash. What can be several things says with `As` which.
+#[allow(dead_code, reason = "as above")]
+pub trait Acts<As = ()> {
+    async fn act(&self, stage: Stage<'_>);
+}
+
+impl<R: Acts> Role for R {
+    fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
+        Placed::new(arena, || self.act(stage))
+    }
 }
 
 /// The command line, for a role that has it on the first of two ports.
@@ -38,7 +51,7 @@ pub trait CommandLine {
 }
 
 /// How long after there was no memory for a role to look again. Nobody says when some is free.
-const TRIES_AGAIN: Duration = Duration::from_secs(1);
+pub const TRIES_AGAIN: Duration = Duration::from_secs(1);
 
 /// The usual role is there whenever nobody claimed the cable for another one.
 #[embassy_executor::task(name = "cable")]
@@ -51,7 +64,7 @@ pub async fn run(users: &'static Users, wires: &'static Cable, arena: &'static A
         let part = users.next().await;
         let role = part.role.unwrap_or(usual);
         let mut playing = role.play(Stage { wires: &wires, users }, arena);
-        part.has_room(playing.is_some());
+        users.has_room(playing.is_some());
         let Some(role) = &mut playing else {
             select(Timer::after(TRIES_AGAIN), users.recalled()).await;
             continue;

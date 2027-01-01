@@ -11,10 +11,8 @@ use oxiflipper_storage::Error;
 use oxiflipper_usb::{Disk, DiskState, ImageFile, Lender, Loans};
 
 use crate::{
-    arena::Arena,
     card::{Device, Keeper, Socket},
-    placed::Placed,
-    platform::cable::{Role, Stage, Users},
+    platform::cable::{Acts, Role, Stage, Users},
 };
 
 /// So much moves in one go, half of it on the cable and half on the card. A computer asks for up to 64 KB at once, and
@@ -34,26 +32,29 @@ impl DiskRole {
         Self { loans: Loans::new(), keeper, name }
     }
 
-    pub const fn port(&'static self, users: &'static Users) -> Lender<'static, &'static dyn Role> {
-        Lender::new(users, self, &self.loans)
+    /// The role is this same one, as the cable has it.
+    pub const fn port(
+        &'static self,
+        users: &'static Users,
+        role: &'static dyn Role,
+    ) -> Lender<'static, &'static dyn Role> {
+        Lender::new(users, role, &self.loans)
     }
 }
 
-impl Role for DiskRole {
-    fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
-        Placed::new(arena, || async move {
-            let Self { loans, keeper, name } = self;
-            let Some(loan) = loans.take() else { return };
-            let file = keeper.hold(loan.path()).await.map(Lent);
-            let Some(mut file) = loan.opened(file) else { return };
-            let (identity, number) = loan.identity(*name);
-            let is_there = || matches!(keeper.state(), State::Ready { .. });
-            let room = stage.room(DiskState::new(identity, number));
-            let (mut disk, mut buffer) = (Disk::new(&room), [0; BUFFER]);
-            let recalled = pin!(stage.users.recalled());
-            let serve = loan.serve(&mut disk, &mut file, &is_there, &mut buffer, recalled);
-            stage.play(&room, pin!(serve)).await;
-        })
+impl Acts for DiskRole {
+    async fn act(&self, stage: Stage<'_>) {
+        let Self { loans, keeper, name } = self;
+        let Some(loan) = loans.take() else { return };
+        let file = keeper.hold(loan.path()).await.map(Lent);
+        let Some(mut file) = loan.opened(file) else { return };
+        let (identity, number) = loan.identity(*name);
+        let is_there = || matches!(keeper.state(), State::Ready { .. });
+        let room = stage.room(DiskState::new(identity, number));
+        let (mut disk, mut buffer) = (Disk::new(&room), [0; BUFFER]);
+        let recalled = pin!(stage.users.recalled());
+        let serve = loan.serve(&mut disk, &mut file, &is_there, &mut buffer, recalled);
+        stage.play(&room, pin!(serve)).await;
     }
 }
 
