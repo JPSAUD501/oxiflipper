@@ -30,16 +30,9 @@ async fn begin(work: &Work, ports: Ports<'_>, tell: &Tell<'_, Found>) -> Result<
     let card = &mut OnCard::new(ports.card, None);
     match work {
         Work::Look => apart(|| find(card, ports.machine.chip(), tell)).await?,
-        Work::Describe { place } => {
-            let (package, _) = apart(|| described(card, place, ports.machine.chip())).await.map_err(card_code)?;
-            tell.fact(Found::Package(package)).await;
-        }
+        Work::Describe { place } => apart(|| describe(card, place, ports.machine.chip(), tell)).await?,
         Work::News { place, language } => _ = apart(|| news(card, place, *language, None, tell)).await?,
-        Work::Last => {
-            if let Some(last) = apart(|| last(card, ports.machine.chip())).await.map_err(card_code)? {
-                tell.fact(Found::Last(last)).await;
-            }
-        }
+        Work::Last => apart(|| tell_last(card, ports.machine.chip(), tell)).await?,
         Work::Page { place, is_first, at, language } => {
             apart(|| page(card, place, (*is_first, *at, *language), ports.machine.chip(), tell)).await?;
         }
@@ -57,11 +50,28 @@ async fn find(card: &mut OnCard<'_, '_>, chip: Chip, tell: &Tell<'_, Found>) -> 
     }
     let mut walk = Walk::START;
     while let Some(place) = walk.next(card).await.map_err(card_code)? {
-        let found = match place {
-            Some(place) => Found::Package(apart(|| described(card, &place, chip)).await.map_err(card_code)?.0),
-            None => Found::Unnamed,
-        };
-        tell.fact(found).await;
+        match place {
+            Some(place) => apart(|| describe(card, &place, chip, tell)).await?,
+            None => tell.fact(Found::Unnamed).await,
+        }
+    }
+    Ok(())
+}
+
+async fn describe(
+    card: &mut OnCard<'_, '_>,
+    place: &Place,
+    chip: Chip,
+    tell: &Tell<'_, Found>,
+) -> Result<(), ProblemCode> {
+    let (package, _) = apart(|| described(card, place, chip)).await.map_err(card_code)?;
+    tell.fact(Found::Package(package)).await;
+    Ok(())
+}
+
+async fn tell_last(card: &mut OnCard<'_, '_>, chip: Chip, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
+    if let Some(last) = apart(|| last(card, chip)).await.map_err(card_code)? {
+        tell.fact(Found::Last(last)).await;
     }
     Ok(())
 }

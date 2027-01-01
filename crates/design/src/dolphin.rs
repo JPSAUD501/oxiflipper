@@ -135,9 +135,16 @@ struct Spine {
 }
 
 impl Spine {
-    fn new(dolphin: &Dolphin) -> Self {
-        let ways = core::array::from_fn(|piece| way(dolphin.degrees(piece)));
-        let mut points = [dolphin.at; PIECES + 1];
+    /// It has the room, and [`bend`](Self::bend) fills it there.
+    const STRAIGHT: Self = Self { points: [(0.0, 0.0); _], ways: [(0.0, 0.0); _], size: 0.0, middle: 0.0, width: 1.0 };
+
+    /// As the body is now. It is filled where it stays, because this is drawn at the end of a deep way.
+    fn bend(&mut self, dolphin: &Dolphin) {
+        let Self { points, ways, .. } = self;
+        for (piece, to) in ways.iter_mut().enumerate() {
+            *to = way(dolphin.degrees(piece));
+        }
+        points[MIDDLE] = dolphin.at;
         let step = dolphin.size / PIECES as f32;
         for piece in (0..MIDDLE).rev() {
             let ((x, y), (cos, sin)) = (points[piece + 1], ways[piece]);
@@ -149,8 +156,8 @@ impl Spine {
         }
         // Seen from ahead it is round, and not as thin as a line.
         let width = dolphin.width.abs().max(0.3);
-        let width = if dolphin.width < 0.0 { -width } else { width };
-        Self { points, ways, size: dolphin.size, middle: dolphin.at.0, width }
+        self.width = if dolphin.width < 0.0 { -width } else { width };
+        (self.size, self.middle) = (dolphin.size, dolphin.at.0);
     }
 
     /// Anywhere on the body, by how far from the beak and how far to the back, in parts of its size. It may be behind the
@@ -230,38 +237,45 @@ impl Dolphin {
 
     /// Where a part of it is on the canvas, by how far from the beak and how far to the back, in parts of its size.
     pub fn place(&self, at: f32, up: f32) -> (f32, f32) {
-        Spine::new(self).place(at, up)
+        let mut spine = Spine::STRAIGHT;
+        spine.bend(self);
+        spine.place(at, up)
     }
 
     /// The body, the fin on its back and the one at its tail.
-    fn outline(&self, spine: &Spine, mut give: impl FnMut(&mut Corners)) {
-        let mut corners = Corners::new();
+    fn outline(&self, spine: &Spine, corners: &mut Corners, mut give: impl FnMut(&mut Corners)) {
         let at = |piece: usize| piece as f32 / PIECES as f32;
         (0..=PIECES).for_each(|piece| corners.add(spine.place(at(piece), far(&BACK_CUT, piece))));
         (0..=PIECES).rev().for_each(|piece| corners.add(spine.place(at(piece), -far(&BELLY_CUT, piece))));
-        give(&mut corners);
+        give(corners);
         for (index, (at, up)) in BACK_FIN.into_iter().enumerate() {
             let bite = if self.is_old { BITE.get(index.wrapping_sub(BITTEN)) } else { None };
             let (at, up) = bite.copied().unwrap_or((at, up));
             corners.add(spine.place(part(at), part(up)));
         }
-        give(&mut corners);
+        give(corners);
         TAIL_FIN.iter().for_each(|(at, up)| corners.add(spine.place(part(*at), part(*up))));
-        give(&mut corners);
+        give(corners);
     }
 
     /// The same over something else, with a light line around it.
     pub fn draw_over(&self, canvas: &mut Canvas<'_>) {
-        self.outline(&Spine::new(self), |corners| corners.clear_around(canvas));
-        self.draw(canvas);
+        let (mut spine, mut corners) = (Spine::STRAIGHT, Corners::new());
+        spine.bend(self);
+        self.outline(&spine, &mut corners, |corners| corners.clear_around(canvas));
+        self.fill(canvas, &spine, &mut corners);
     }
 
     /// Dark, with a light belly and a light eye. Whoever draws the water after it covers what is under that.
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
-        let spine = Spine::new(self);
-        let mut corners = Corners::new();
+        let (mut spine, mut corners) = (Spine::STRAIGHT, Corners::new());
+        spine.bend(self);
+        self.fill(canvas, &spine, &mut corners);
+    }
+
+    fn fill(&self, canvas: &mut Canvas<'_>, spine: &Spine, corners: &mut Corners) {
         let at = |piece: usize| piece as f32 / PIECES as f32;
-        self.outline(&spine, |corners| corners.fill(canvas, Ink::Dark));
+        self.outline(spine, corners, |corners| corners.fill(canvas, Ink::Dark));
 
         // The edge around the belly stays, and is about as thin as a dot.
         let edge = 1.05 / self.size;

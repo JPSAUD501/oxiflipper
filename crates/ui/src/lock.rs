@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{
-    Action, Canvas, Content, Detail, Icon, Journey, Key, Line, List, Message, Picture, Row, Status, Touch, View, step,
+    Action, Canvas, Content, Detail, Icon, Journey, Key, Line, List, Message, Picture, Row, Status, Text, Touch, View,
+    step,
     system::{Lock, Moon, Passcode},
 };
 use oxiflipper_stays::Stays;
@@ -590,14 +591,19 @@ impl Locked {
         let known = state.known.condition;
         let time = known.filter(|known| shows.time && !known.time.as_str().is_empty()).map(|known| {
             let time = known.time.as_str();
-            if shows.seconds { Line::from_format(format_args!("{time}:{:02}", known.seconds)) } else { Line::of(time) }
+            // With the seconds it is never longer than this.
+            if shows.seconds {
+                Text::<16>::from_format(format_args!("{time}:{:02}", known.seconds))
+            } else {
+                Text::of(time)
+            }
         });
         let date = known.and_then(|known| known.date).filter(|_| shows.date).map(|date| date.say(settings.language));
         let is_held = matches!(self.opens, Opens::Back);
         let (hint, down_for) = if is_held { (common::OPEN, state.down_for) } else { (words::PASSCODE, 0) };
         let draw = state.behind.map(|behind| move |canvas: &mut Canvas<'_>| behind.draw(canvas));
         let lock = Lock {
-            time: time.as_ref().map_or("", Line::as_str),
+            time: time.as_ref().map_or("", Text::as_str),
             half: known.filter(|_| time.is_some()).map_or("", Condition::half),
             date: date.as_ref().map_or("", Line::as_str),
             note: if state.is_waiting { say(words::WAITING) } else { "" },

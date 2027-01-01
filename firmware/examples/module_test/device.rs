@@ -14,7 +14,7 @@ use embassy_time::{Instant, Timer};
 use oxiflipper_app::{Job as AppJob, Needs, News, Runner, Tell, Why};
 use oxiflipper_area_badusb::Badusb;
 use oxiflipper_area_pins::Pins;
-use oxiflipper_design::{Frame, Key, Text, Turn};
+use oxiflipper_design::{Frame, Key, STEP, Text, Turn};
 use oxiflipper_firmware_modules::{BadusbPorts, Job, Part, PinsPorts};
 use oxiflipper_ports::{Files, Slot};
 use oxiflipper_protocol::oxi::{BadusbType, BadusbTypeBy, ProblemCode, Request};
@@ -113,8 +113,11 @@ async fn does<A: Part<0> + Part<1>>(arena: &'static Arena, part: u8, code: Optio
     module.begin(defmt::unwrap!(place, "there is no memory for the work"), job).await
 }
 
-/// By then nothing says any more that a program did something. Its mark moves, so no picture with it is as another.
+/// By then nothing says any more that a program did something.
 const ACTED: u32 = 2500;
+/// What goes on by itself keeps the mark of the program that opened it. The mark goes round the edge, and after so many
+/// steps it is where it was.
+const ROUND: u32 = 10;
 
 pub struct Device<'s> {
     shell: &'s mut Shell<System<Lent>>,
@@ -157,6 +160,10 @@ impl<'s> Device<'s> {
 
         self.once_there(|device| device.shell.open("pins.pin", None)).await;
         self.wait(ACTED).await;
+        while !(now() / STEP).is_multiple_of(ROUND) {
+            self.turn().await;
+        }
+        self.turn().await;
         (done.pictures[1], done.levels[0]) = (self.shell.draw(), header.is_high.get());
         self.shell.down(Key::Ok, now());
         self.wait(1000).await;

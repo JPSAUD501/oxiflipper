@@ -6,7 +6,7 @@ use oxiflipper_app::Tell;
 use oxiflipper_design::Text;
 use oxiflipper_modules::HEADER;
 use oxiflipper_packages::{Asker, OnCard, Place, Ports, VERSION, Walk, beside, described, version};
-use oxiflipper_ports::{Stop, apart};
+use oxiflipper_ports::{Stop, apart, machine::Chip};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Ending, card_code};
 use oxiflipper_update::{Files as _, Reason, Trash, Workspace, repair_files};
@@ -38,21 +38,7 @@ async fn begin(
     let count = |done, total| tell.progress(done, total);
     let card = &mut OnCard::new(ports.card, Some(&count));
     let mut trash = Trash::new(asker.program, Some(ports.clock.date()));
-    let mut walk = Walk::START;
-    let archive = loop {
-        let place = walk.next(card).await.map_err(card_code)?.ok_or(ProblemCode::NotFound)?;
-        let Some(place) = place else { continue };
-        let (package, description) =
-            apart(|| described(card, &place, ports.machine.chip())).await.map_err(card_code)?;
-        if package.wrong.is_none()
-            && package.version().is_some()
-            && package.version() == version(VERSION)
-            && let Some(description) = description
-            && !description.resources.is_empty()
-        {
-            break beside(&place, &description.resources);
-        }
-    };
+    let archive = apart(|| archive_of(card, ports.machine.chip())).await?;
     let size = card.stat(archive.as_str()).await.map_err(card_code)?.size;
     // The archive is read once, and then what is on the card. The last four bytes of an archive of gzip are how large it
     // is unpacked.
@@ -82,6 +68,24 @@ async fn begin(
     }
     tell.fact(Found::Repaired(repaired)).await;
     Ok(())
+}
+
+/// The files of this version, in the first package that has them.
+async fn archive_of(card: &mut OnCard<'_, '_>, chip: Chip) -> Result<Text<200>, ProblemCode> {
+    let mut walk = Walk::START;
+    loop {
+        let place = walk.next(card).await.map_err(card_code)?.ok_or(ProblemCode::NotFound)?;
+        let Some(place) = place else { continue };
+        let (package, description) = apart(|| described(card, &place, chip)).await.map_err(card_code)?;
+        if package.wrong.is_none()
+            && package.version().is_some()
+            && package.version() == version(VERSION)
+            && let Some(description) = description
+            && !description.resources.is_empty()
+        {
+            return Ok(beside(&place, &description.resources));
+        }
+    }
 }
 
 /// How many of the files that were changed are told by name.

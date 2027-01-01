@@ -339,23 +339,9 @@ pub async fn restore(files: &mut Files<'_>, id: u32) -> Result<Back, Error> {
     };
     let path = match begun {
         Some(path) => path,
-        None => {
-            let path = find_free(files, folder.as_str(), kept.name.as_str(), parts).await?;
-            if let Some(record) = &record {
-                // It only matters if this is cut, and a card without room for it still gives the thing back.
-                let _ = note(files, record.as_str(), path.as_str()).await;
-            }
-            path
-        }
+        None => free_place(files, folder.as_str(), kept.name.as_str(), parts, record.as_ref()).await?,
     };
-    // The other parts go first, and the one that the person knows is the last to come back.
-    for (from, to) in family(old.as_str(), parts).zip(family(path.as_str(), parts)).skip(1) {
-        let (Some(from), Some(to)) = (from, to) else { return Err(Error::BadName) };
-        match files.rename(Path::named(from.as_str())?, Path::named(to.as_str())?).await {
-            Ok(()) | Err(Error::NotFound) => {}
-            Err(error) => return Err(error),
-        }
-    }
+    others_go(files, old.as_str(), path.as_str(), parts).await?;
     if let Some(with) = &kept.with {
         let (folder, name) = split(with.as_str());
         let from = join(place.as_str(), name).ok_or(Error::BadName)?;
@@ -376,6 +362,52 @@ pub async fn restore(files: &mut Files<'_>, id: u32) -> Result<Back, Error> {
     // It is back, whatever becomes of the place that it had.
     let _ = remove(files, id, &mut |_| {}).await;
     Ok(Back { path, is_folder: kept.is_folder, favorite: kept.favorite })
+}
+
+/// Puts back what only just went there with this number, when what was to have its name did not come. As [`restore`], and
+/// nothing has to be read for it.
+pub(crate) async fn take_back(files: &mut Files<'_>, id: u32, thing: Put<'_>) -> Result<(), Error> {
+    let Put { path, parts, with, bytes, .. } = thing;
+    let (folder, name) = split(path);
+    let place = Entry::Thing(id).path();
+    let old = join(place.as_str(), name).ok_or(Error::BadName)?;
+    let record = (parts.len() > 1).then(|| Entry::Record { id, bytes }.path());
+    let path = free_place(files, folder, name, parts, record.as_ref()).await?;
+    others_go(files, old.as_str(), path.as_str(), parts).await?;
+    if let Some(with) = with {
+        let from = join(place.as_str(), split(with).1).ok_or(Error::BadName)?;
+        files.rename(Path::named(from.as_str())?, Path::named(with)?).await?;
+    }
+    files.rename(Path::named(old.as_str())?, Path::named(path.as_str())?).await?;
+    remove(files, id, &mut |_| {}).await
+}
+
+/// The path that a thing gets in this folder. When it has several files its record says so, before the first one goes.
+async fn free_place(
+    files: &mut Files<'_>,
+    folder: &str,
+    name: &str,
+    parts: &[&str],
+    record: Option<&Line>,
+) -> Result<Line, Error> {
+    let path = find_free(files, folder, name, parts).await?;
+    if let Some(record) = record {
+        // It only matters if this is cut, and a card without room for it still gives the thing back.
+        let _ = note(files, record.as_str(), path.as_str()).await;
+    }
+    Ok(path)
+}
+
+/// The other parts go first, and the one that the person knows is the last to come back.
+async fn others_go(files: &mut Files<'_>, old: &str, path: &str, parts: &[&str]) -> Result<(), Error> {
+    for (from, to) in family(old, parts).zip(family(path, parts)).skip(1) {
+        let (Some(from), Some(to)) = (from, to) else { return Err(Error::BadName) };
+        match files.rename(Path::named(from.as_str())?, Path::named(to.as_str())?).await {
+            Ok(()) | Err(Error::NotFound) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
 }
 
 /// The field of a record that says where the parts of a thing went when it was given back and that was cut. The rest of

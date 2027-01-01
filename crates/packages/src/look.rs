@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::{ops::ControlFlow, pin::pin};
+use core::ops::ControlFlow;
 
 use oxiflipper_design::Text;
-use oxiflipper_ports::machine::Chip;
+use oxiflipper_ports::{apart, machine::Chip};
 use oxiflipper_rescue::{DESCRIPTION, Options, PACKAGES, Package as Description, PackageReader};
 use oxiflipper_storage::{Error, Info, Place as InFolder};
 use oxiflipper_ui::Language;
@@ -75,7 +75,7 @@ pub async fn described(
     chip: Chip,
 ) -> Result<(Package, Option<Description>), Error> {
     let Chip { target, options, radio, .. } = chip;
-    let described = match pin!(describe(card, place, &options)).await {
+    let described = match apart(|| describe(card, place, &options)).await {
         Err(Error::NotFound) => return Err(Error::NotFound),
         described => described?,
     };
@@ -84,7 +84,7 @@ pub async fn described(
     let description = match described {
         Ok((description, has_other_options)) => {
             package.has_other_options = has_other_options;
-            package.load = pin!(load(card, place, &description)).await;
+            package.load = apart(|| load(card, place, &description)).await;
             package.name = called(&description.info);
             package.wrong =
                 (target != 0 && description.target != target).then_some(Reason::OtherModel(description.target));
@@ -134,7 +134,7 @@ pub async fn describe(
     place: &Place,
     there: &[u8; 128],
 ) -> Result<Result<(Description, bool), Reason>, Error> {
-    let read = read(card, place).await?;
+    let read = apart(|| read(card, place)).await?;
     Ok(read.map(|(package, options)| (package, options.is_some_and(|options| !options.fit(there)))))
 }
 

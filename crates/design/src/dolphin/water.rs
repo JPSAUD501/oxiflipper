@@ -63,7 +63,8 @@ fn hill(far: f32) -> f32 {
 impl Dolphin {
     /// Where it goes through the water when the surface is at this height, and nothing when all of it is over it or under.
     pub fn wades(&self, surface: f32) -> Option<Wading> {
-        let spine = Spine::new(self);
+        let mut spine = Spine::STRAIGHT;
+        spine.bend(self);
         let place = |piece: usize, up: f32| spine.place(piece as f32 / PIECES as f32, up);
         let is_cut = |piece: &usize| {
             let (back, belly) = (place(*piece, far(&BACK_CUT, *piece)).1, place(*piece, -far(&BELLY_CUT, *piece)).1);

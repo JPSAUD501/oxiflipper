@@ -3,12 +3,13 @@
 """Runs firmware/examples/rooms_test.rs in the emulator with the parts on its card, and says whether each area came from
 there, how long that took, and what was said when it did not come.
 
-    cargo modules --example rooms_test --features oxiflipper-firmware/begun
+    OXIFLIPPER_LARGE_EXAMPLE=1 cargo modules --example rooms_test --features oxiflipper-firmware/begun
     run.py [--pictures FOLDER] target/thumbv7em-none-eabihf/release/examples/rooms_test EMULATOR target/modules
 
-EMULATOR is a folder where scripts/emulator/setup.sh built one, and the last folder has the parts that the firmware was
-made with. It takes mkfs.fat and mtools. With --pictures it writes the screens of what went wrong there, as PBM files. It
-ends with 0 when all is right, 1 when something is not, and 4 when the emulator did not run.
+The stack of the example is deeper than the one of the chip, so it is for the emulator alone. EMULATOR is a folder where
+scripts/emulator/setup.sh built one, and the last folder has the parts that the firmware was made with. It takes
+mkfs.fat and mtools. With --pictures it writes the screens of what went wrong there, as PBM files. It ends with 0 when
+all is right, 1 when something is not, and 4 when the emulator did not run.
 """
 
 import os

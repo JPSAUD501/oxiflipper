@@ -334,12 +334,7 @@ impl<A: Area, W: Which<A>, C: Cases> Gate<C> for Gated<A, W> {
             Happens::Returned(with) => return door.returned(area, with, around),
             Happens::SdCard(card) => return door.sd_card(area, card, around),
             Happens::ListsChanged => return door.lists_changed(area, around),
-            Happens::Heard(work, told) => {
-                let told = told.of(|found| C::take::<A, sort::Found>(found));
-                if let (Some(work), Some(told)) = (C::look::<A, sort::Work>(work), told) {
-                    return door.heard(area, work, told, around);
-                }
-            }
+            Happens::Heard(work, told) => return hears::<A, C>(door, area, (work, told), around),
             Happens::Stopped(work, done) => {
                 if let Some(work) = C::look::<A, sort::Work>(work) {
                     return door.stopped(area, work, done, around);
@@ -363,3 +358,18 @@ impl<A: Area, W: Which<A>, C: Cases> Gate<C> for Gated<A, W> {
 }
 
 const ANOTHER: &str = "it is the code of another area";
+
+/// Apart, because what was found can be a kilobyte, and a key or a question should not have it on the stack.
+#[inline(never)]
+fn hears<A: Area, C: Cases>(
+    door: &dyn Door<A>,
+    area: &mut A,
+    (work, told): (C::Seen<'_>, Told<C::Lent<'_>>),
+    around: &mut Around<'_, '_, A::Options>,
+) -> Step {
+    let told = told.of(|found| C::take::<A, sort::Found>(found));
+    match (C::look::<A, sort::Work>(work), told) {
+        (Some(work), Some(told)) => door.heard(area, work, told, around),
+        _ => Change::Stay.into(),
+    }
+}

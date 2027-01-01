@@ -149,9 +149,9 @@ struct Wish {
 #[used]
 static WISH: Wish = Wish { mark: *b"oxi rooms' card\0", is_out: AtomicU32::new(0) };
 
-/// The areas that are on the card and fit into the arena. The number is the one for which a person does not wait: they see
-/// "Opening" after that.
-const FIT: [&str; 13] = [
+/// The areas that are on the card. Files is not one of them, because it takes more than the arena has in this trial, which
+/// is 32 KB smaller than the one of the firmware.
+const AREAS: [&str; 13] = [
     "infrared",
     "ibutton",
     "badusb",
@@ -161,16 +161,15 @@ const FIT: [&str; 13] = [
     "find",
     "look",
     "diagnostics",
-    "files",
     "pins",
     "subghz",
+    "update",
     LARGE,
 ];
 /// A large one of them that needs nothing of the card once it is open.
 const LARGE: &str = "rfid";
-const SOON: u32 = 150;
-/// These have more code than there is memory.
-const TOO_LARGE: [&str; 1] = ["update"];
+/// Another one, where the person has something that is not saved.
+const UNSAVED: &str = "ibutton";
 
 /// Whole copies of the parts. The ones that the firmware reads are made from these, and spoiled.
 const SPARE: &str = "spare";
@@ -299,7 +298,18 @@ fn person(shelves: &'static Shelves, keeper: &'static card::Keeper) -> Person {
     let place = defmt::unwrap!(cortex_m::singleton!(: MaybeUninit<Shell<System<Rooms>>> = MaybeUninit::uninit()));
     let shell = Shell::new_in(place, || System::new(Rooms(shelves)), settings);
     let (now, slot) = (Instant::now(), Slot::new(keeper));
-    Person { shell, shelves, keeper, slot, card: SdCard::Reading, now, orders: 0, going: None, drawn: now, left: 0 }
+    Person {
+        shell,
+        shelves,
+        keeper,
+        slot,
+        card: SdCard::Reading,
+        now,
+        orders: 0,
+        going: None,
+        drawn: now,
+        left: usize::MAX,
+    }
 }
 
 struct Person {
@@ -505,12 +515,12 @@ impl Person {
 
     /// Each area by itself from the card, and once more while its code is still there.
     async fn goes_everywhere(&mut self, found: &mut Findings) {
-        for place in FIT {
+        for place in AREAS {
             self.shelves.0.forget_codes();
             let went = self.goes(place).await;
-            if place == LARGE {
-                self.left = self.shelves.0.ground.free();
-                found.note("bytes that a large one leaves", self.left as u32);
+            if place == LARGE || place == UNSAVED {
+                self.left = self.left.min(self.shelves.0.ground.free());
+                found.note("bytes that the large ones leave", self.left as u32);
             }
             let sees = went.sees.screen;
             found.is(
@@ -525,12 +535,6 @@ impl Person {
                 found.is("what is still there comes at once", again.took < 40);
                 self.home().await;
             }
-        }
-        for place in TOO_LARGE {
-            let sees = self.goes(place).await.sees.screen;
-            let what = Text::<56>::from_format(format_args!("{place} does not fit: {}", sees.as_str()));
-            found.is(what.as_str(), sees.as_str().starts_with("guide"));
-            self.home().await;
         }
         self.keys(found).await;
         self.measures(found).await;
@@ -632,11 +636,11 @@ impl Person {
 
         // Deeper than there are rooms, and more than there is memory for.
         let mut is_right = true;
-        for place in ["look", "pins", "mods", "computer"] {
+        for place in ["look", "pins", "computer"] {
             is_right &= is_in(&self.goes(place).await.sees.screen, place);
         }
-        found.is("four more open over it", is_right);
-        for place in ["mods", "pins", "look", "ibutton"] {
+        found.is("three more open over it", is_right);
+        for place in ["pins", "look", "ibutton"] {
             self.back_to(place).await;
             is_right &= self.is_at(place);
         }

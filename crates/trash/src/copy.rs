@@ -11,7 +11,7 @@ use crate::{
     archive::Archive,
     folders::{Seen, Walk, clear, family, find_free, first, is_ours, is_same, is_taken, join, make_way, split},
     tar,
-    trash::{Put, put, restore},
+    trash::{Put, put, take_back},
 };
 
 /// Where a copy is until it is whole, so that no half of one is ever in the folder that the person chose. What was left
@@ -87,13 +87,18 @@ pub async fn copy(
     over: Option<Over<'_>>,
     watch: Watch<'_>,
 ) -> Result<End, Error> {
-    let goes_on = pin!(begin(files.to(), watch.has_begun)).await?;
+    let goes_on = apart(|| begin(files.to(), watch.has_begun)).await?;
     let half = join(HALF, split(from).1).ok_or(Error::BadName)?;
-    let mut end = pin!(copy_beside(&mut files, from, parts, Job { watch, goes_on, done: 0 })).await;
+    let mut end = apart(|| copy_beside(&mut files, from, parts, Job { watch, goes_on, done: 0 })).await;
     if end == Ok(End::Whole) {
-        end = pin!(take_name(files.to(), half.as_str(), to, parts, over)).await.map(|()| End::Whole);
+        let half = half.as_str();
+        let done = match over {
+            Some(over) => apart(|| take_name(files.to(), half, to, parts, over)).await,
+            None => apart(|| carry(files.to(), half, to, parts)).await,
+        };
+        end = done.map(|()| End::Whole);
     }
-    pin!(tidy(files.to(), end)).await
+    apart(|| tidy(files.to(), end)).await
 }
 
 async fn copy_beside(files: &mut Between<'_, '_>, from: &str, parts: &[&str], mut job: Job<'_>) -> Result<End, Error> {
@@ -249,13 +254,13 @@ impl Job<'_> {
 
 /// Puts a file, or a folder with all that is in it, into a new .tar archive, which is there whole or not at all.
 pub async fn pack(mut files: Between<'_, '_>, from: &str, to: &str, watch: Watch<'_>) -> Result<End, Error> {
-    let goes_on = pin!(begin(files.to(), watch.has_begun)).await?;
+    let goes_on = apart(|| begin(files.to(), watch.has_begun)).await?;
     let half = join(HALF, split(to).1).ok_or(Error::BadName)?;
-    let mut end = pin!(pack_beside(&mut files, from, half.as_str(), Job { watch, goes_on, done: 0 })).await;
+    let mut end = apart(|| pack_beside(&mut files, from, half.as_str(), Job { watch, goes_on, done: 0 })).await;
     if end == Ok(End::Whole) {
-        end = pin!(carry(files.to(), half.as_str(), to, &[])).await.map(|()| End::Whole);
+        end = apart(|| carry(files.to(), half.as_str(), to, &[])).await.map(|()| End::Whole);
     }
-    pin!(tidy(files.to(), end)).await
+    apart(|| tidy(files.to(), end)).await
 }
 
 async fn pack_beside(files: &mut Between<'_, '_>, from: &str, half: &str, mut job: Job<'_>) -> Result<End, Error> {
@@ -349,32 +354,37 @@ async fn take_name(
     from: &str,
     to: &str,
     parts: &[&str],
-    over: Option<Over<'_>>,
+    Over { old, room }: Over<'_>,
 ) -> Result<(), Error> {
-    let id = match over {
-        // It is in the trash already when the card was out in between.
-        Some(Over { old, room }) if is_taken(files, old.path, &[]).await? => Some(put(files, old, room).await?),
-        _ => None,
+    // It is in the trash already when the card was out in between.
+    let id = match apart(|| is_taken(files, old.path, &[])).await? {
+        true => Some(apart(|| put(files, old, room)).await?),
+        false => None,
     };
-    let done = carry(files, from, to, parts).await;
+    let done = apart(|| carry(files, from, to, parts)).await;
     if let Some(id) = id.filter(|_| done.is_err()) {
         // What matters is why it did not work. What does not come back now is still in the trash.
-        let _ = restore(files, id).await;
+        let _ = apart(|| take_back(files, id, old)).await;
     }
     done
 }
 
-/// Puts a thing in another place, or gives it another name, with all its files. Nothing may have that name but what is in
-/// `over`, which goes to the trash.
-pub async fn move_to(
+/// Puts a thing in another place, or gives it another name, with all its files. Nothing may have that name.
+pub async fn move_to(files: &mut Files<'_>, from: &str, to: &str, parts: &[&str]) -> Result<(), Error> {
+    files.stat(Path::named(from)?).await?;
+    apart(|| carry(files, from, to, parts)).await
+}
+
+/// As [`move_to`], with the name of what is in `over`, which goes to the trash.
+pub async fn move_over(
     files: &mut Files<'_>,
     from: &str,
     to: &str,
     parts: &[&str],
-    over: Option<Over<'_>>,
+    over: Over<'_>,
 ) -> Result<(), Error> {
     files.stat(Path::named(from)?).await?;
-    pin!(take_name(files, from, to, parts, over)).await
+    apart(|| take_name(files, from, to, parts, over)).await
 }
 
 /// Puts all that is in a folder into another one that is there. What has a name that is taken there gets a number, and this
@@ -448,15 +458,15 @@ pub async fn unpack(
     window: &mut [u8; WINDOW],
     watch: Watch<'_>,
 ) -> Result<(End, u32), Error> {
-    let goes_on = pin!(begin(files.to(), watch.has_begun)).await?;
+    let goes_on = apart(|| begin(files.to(), watch.has_begun)).await?;
     let half = join(HALF, split(to).1).ok_or(Error::BadName)?;
     let mut count = 0;
     let mut end =
         apart(|| unpack_beside(&mut files, archive, half.as_str(), window, (watch, goes_on), &mut count)).await;
     if end == Ok(End::Whole) {
-        end = pin!(carry(files.to(), half.as_str(), to, &[])).await.map(|()| End::Whole);
+        end = apart(|| carry(files.to(), half.as_str(), to, &[])).await.map(|()| End::Whole);
     }
-    Ok((pin!(tidy(files.to(), end)).await?, count))
+    Ok((apart(|| tidy(files.to(), end)).await?, count))
 }
 
 async fn unpack_beside(
