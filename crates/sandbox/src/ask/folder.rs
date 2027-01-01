@@ -103,20 +103,23 @@ pub(super) enum Chose {
 }
 
 impl Folder {
-    pub(crate) const EMPTY: Self = Self {
-        top: Line::EMPTY,
-        path: Line::EMPTY,
-        ends: [Text::EMPTY; _],
-        count: 0,
-        windows: [Window::EMPTY; _],
-        shown: 0,
-        found: Found::Nothing,
-        selected: 0,
-        wanted: None,
-        going: None,
-        is_guess: false,
-        picks: Picks { most: 0, bytes: [0; _], ends: [0; _], count: 0, is_on_first: false },
-    };
+    /// Not a constant, which would be 8 KB of zeros in the flash.
+    pub(crate) const fn new() -> Self {
+        Self {
+            top: Line::EMPTY,
+            path: Line::EMPTY,
+            ends: [Text::EMPTY; _],
+            count: 0,
+            windows: [Window::new(), Window::new()],
+            shown: 0,
+            found: Found::Nothing,
+            selected: 0,
+            wanted: None,
+            going: None,
+            is_guess: false,
+            picks: Picks { most: 0, bytes: [0; _], ends: [0; _], count: 0, is_on_first: false },
+        }
+    }
 
     /// `at` is a file in it, or in a folder under it. `most` is 0 for one file.
     pub(super) fn open(&mut self, top: &str, ends: &[&str], at: Option<&str>, most: usize) {
@@ -343,14 +346,16 @@ const fn size_of_line() -> usize {
 }
 
 impl Window {
-    const EMPTY: Self = Self {
-        items: [const { Item { name: Text::EMPTY, is_folder: false } }; _],
-        count: 0,
-        before: 0,
-        less: 0,
-        total: 0,
-        too_long: 0,
-    };
+    const fn new() -> Self {
+        Self {
+            items: [const { Item { name: Text::EMPTY, is_folder: false } }; _],
+            count: 0,
+            before: 0,
+            less: 0,
+            total: 0,
+            too_long: 0,
+        }
+    }
 
     fn clear(&mut self) {
         (self.count, self.before, self.less, self.total, self.too_long) = (0, 0, 0, 0, 0);
