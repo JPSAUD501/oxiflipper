@@ -68,6 +68,12 @@ impl<'d> Line<'d> {
         }
     }
 
+    /// The same, and whoever asks is woken when it may be another way, or said something.
+    pub fn watch(&self, cx: &mut Context<'_>) -> Computer {
+        self.hears_news(cx);
+        self.computer()
+    }
+
     /// Which time it is that a computer set the device up. What was for the time before is for nobody any more.
     pub(crate) const fn visit(&self) -> u32 {
         self.visit.get()
@@ -94,7 +100,7 @@ impl<'d> Line<'d> {
     }
 
     /// Whether the computer allows it, and then it happens.
-    pub(crate) fn asks_to_wake(&self) -> bool {
+    pub fn asks_to_wake(&self) -> bool {
         let may_it = self.is_set_up.get() && self.may_wake.get();
         if may_it && !self.has_to_wake.replace(true) {
             self.ring();
@@ -127,27 +133,33 @@ impl<'d> Line<'d> {
 
     /// The next packet, and how long it was. Dropped before it ends, it leaves the packet for the next.
     pub(crate) async fn read(&self, end: End, room: &mut [u8]) -> Result<usize, Gone> {
-        poll_fn(|cx| {
-            self.is_still_here(cx)?;
-            self.wires.poll_read(cx, end, room)
-        })
-        .await
+        poll_fn(|cx| self.poll_read(cx, end, room)).await
+    }
+
+    pub(crate) fn poll_read(&self, cx: &mut Context<'_>, end: End, room: &mut [u8]) -> Poll<Result<usize, Gone>> {
+        self.is_still_here(cx)?;
+        self.wires.poll_read(cx, end, room)
     }
 
     /// Ends when the last packet has a place in the hardware. None of them is empty, unless there is nothing to write.
     pub(crate) async fn write(&self, end: End, bytes: &[u8]) -> Result<(), Gone> {
         let mut rest = bytes;
         poll_fn(|cx| {
-            self.is_still_here(cx)?;
             loop {
                 let (packet, after) = rest.split_at(rest.len().min(PACKET));
-                match self.wires.poll_write(cx, end, packet) {
+                match self.poll_write(cx, end, packet) {
                     Poll::Ready(Ok(())) if !after.is_empty() => rest = after,
                     other => return other,
                 }
             }
         })
         .await
+    }
+
+    /// At most one packet.
+    pub(crate) fn poll_write(&self, cx: &mut Context<'_>, end: End, packet: &[u8]) -> Poll<Result<(), Gone>> {
+        self.is_still_here(cx)?;
+        self.wires.poll_write(cx, end, packet)
     }
 
     /// Ends when the computer has taken all that was written. When nobody listens it may never end.

@@ -2,15 +2,15 @@
 
 use core::{
     future::poll_fn,
-    pin::pin,
     task::{Context, Poll},
 };
 
-use embassy_time::{Duration, Instant, Timer};
+use embassy_time::{Duration, Instant};
 
 use crate::{
     Control, End, Event, GAP, Line, Wires,
     desk::{Desk, LONGEST_REQUEST},
+    has_passed,
     page::Page,
     wires::CONTROL_PACKET,
 };
@@ -243,12 +243,8 @@ impl<'d> Device<'d> {
                 }
             }
             match next {
-                Some(at) if Instant::now() >= at => self.pass_time(Instant::now()),
-                Some(at) => {
-                    let _: Poll<()> = pin!(Timer::at(at)).poll(cx);
-                    return Poll::Pending;
-                }
-                None => return Poll::Pending,
+                Some(at) if has_passed(cx, at) => self.pass_time(Instant::now()),
+                _ => return Poll::Pending,
             }
         }
     }

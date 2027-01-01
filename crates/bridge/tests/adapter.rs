@@ -5,17 +5,17 @@
 use std::{
     cell::{Cell, RefCell},
     collections::VecDeque,
-    future::{pending, poll_fn},
+    future::{Future, poll_fn},
     pin::pin,
-    task::{Poll, Waker},
+    task::{Context, Poll, Waker},
 };
 
 use embassy_futures::{
     poll_once,
     select::{Either3, select3},
 };
-use embassy_time::{Duration, Timer};
-use oxiflipper_bridge::{Came, Hears, Lost, Own, START, Speaks, Tally, Wire};
+use embassy_time::{Duration, Instant, Timer};
+use oxiflipper_bridge::{Came, Lost, Own, START, Tally, Wire};
 use oxiflipper_header::Line;
 use oxiflipper_ports::{Bridge, Computer, Uart};
 use oxiflipper_usb::{Device, LineCoding, Raised, Room, Serial, SerialState};
@@ -43,44 +43,44 @@ struct Pins {
     speed: Cell<u32>,
 }
 
-struct Side<'p>(&'p Pins);
+struct Port<'p, R> {
+    pins: &'p Pins,
+    raise: R,
+    /// A message on its way, and when its last bit is on the wire.
+    going: Option<(Vec<u8>, Instant)>,
+}
 
-struct Port<'p>(Side<'p>, Side<'p>);
+impl<R: FnMut(Raised)> Wire for Port<'_, R> {
+    fn poll_hear(&mut self, _: &mut Context<'_>, room: &mut [u8]) -> Poll<Came> {
+        let mut says = self.pins.says.borrow_mut();
+        let count = room.len().min(says.len());
+        room.iter_mut().zip(says.drain(..count)).for_each(|(to, from)| *to = from);
+        if count == 0 { Poll::Pending } else { Poll::Ready(Came::Bytes(count)) }
+    }
 
-impl<'p> Wire for Port<'p> {
-    type Hears = Side<'p>;
-    type Speaks = Side<'p>;
+    fn say(&mut self, bytes: &[u8]) -> usize {
+        let takes = Duration::from_millis(bytes.len() as u64 * 10_000 / u64::from(self.pins.speed.get()) + 1);
+        assert!(self.going.replace((bytes.to_vec(), Instant::now() + takes)).is_none(), "one message at a time");
+        bytes.len()
+    }
 
-    fn halves(&mut self) -> (&mut Side<'p>, &mut Side<'p>) {
-        (&mut self.0, &mut self.1)
+    fn poll_said(&mut self, cx: &mut Context<'_>) -> Poll<()> {
+        let Some((message, until)) = self.going.take() else { return Poll::Pending };
+        if Instant::now() < until && pin!(Timer::at(until)).poll(cx).is_pending() {
+            self.going = Some((message, until));
+            return Poll::Pending;
+        }
+        self.pins.heard.borrow_mut().push((self.pins.speed.get(), message));
+        Poll::Ready(())
     }
 
     fn change(&mut self, line: Line) {
-        self.0.0.speed.set(line.speed);
+        assert!(self.going.is_none(), "the speed changes in the middle of a message");
+        self.pins.speed.set(line.speed);
     }
-}
 
-impl Hears for Side<'_> {
-    async fn hear(&mut self, room: &mut [u8]) -> Came {
-        let said: Vec<u8> = {
-            let mut says = self.0.says.borrow_mut();
-            let count = room.len().min(says.len());
-            says.drain(..count).collect()
-        };
-        if said.is_empty() {
-            return pending().await;
-        }
-        room[..said.len()].copy_from_slice(&said);
-        Came::Bytes(said.len())
-    }
-}
-
-impl Speaks for Side<'_> {
-    async fn say(&mut self, bytes: &[u8]) {
-        let speed = self.0.speed.get();
-        Timer::after(Duration::from_millis(bytes.len() as u64 * 10_000 / u64::from(speed) + 1)).await;
-        assert_eq!(speed, self.0.speed.get(), "the speed changed in the middle of a message");
-        self.0.heard.borrow_mut().push((speed, bytes.to_vec()));
+    fn raise(&mut self, raised: Raised) {
+        (self.raise)(raised);
     }
 }
 
@@ -94,8 +94,8 @@ fn with_own(pins: &Pins, tally: &Tally, own: &Own, raise: impl FnMut(Raised), wo
         let cable = Cable::default();
         let room = Room::new(&cable, SerialState::new(None, false));
         let (mut device, mut port) = (Device::new(&room), Serial::first(&room));
-        let mut wire = Port(Side(pins), Side(pins));
-        let adapter = oxiflipper_bridge::run(&mut port, &mut wire, raise, &HOW, tally, own);
+        let mut wire = Port { pins, raise, going: None };
+        let adapter = oxiflipper_bridge::run(&mut port, &mut wire, &HOW, tally, own);
         let computer = async {
             cable.set_up().await;
             work(&cable).await;

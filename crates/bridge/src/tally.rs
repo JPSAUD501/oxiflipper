@@ -89,8 +89,9 @@ impl Tally {
     }
 
     pub(crate) fn asked_for(&self, speed: u32) {
-        self.speed.set(speed);
-        self.waker.wake();
+        if self.speed.replace(speed) != speed {
+            self.waker.wake();
+        }
     }
 
     pub(crate) fn computer_spoke(&self) {

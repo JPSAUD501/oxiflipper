@@ -7,17 +7,17 @@ use core::{
     task::{Context, Poll},
 };
 
-use embassy_futures::select::{Either3, Either4, select, select3, select4};
+use embassy_futures::select::select;
 use embassy_sync::waitqueue::MultiWakerRegistration;
 use embassy_time::{Instant, Timer};
 use oxiflipper_bluetooth::Address;
-use oxiflipper_hid::{Lamps, Name, Report, UsbIdentity};
+use oxiflipper_hid::{Keyboard as Keys, Lamps, Mouse, Name, Report, Slots, UsbIdentity};
 use oxiflipper_ports::{
     Gone, Keyboard, Me, NotReady,
     computer::{self, Asker, Computer, Down, Role, State, Way},
 };
 
-use crate::{Owner, Standing, Ways, What, Wire, desk::Desk, wire::let_go};
+use crate::{Owner, Standing, Ways, What, Wire, desk::Desk};
 
 /// How many can wait for something here at once. When there are more, all of them look again.
 const WAITING: usize = 6;
@@ -35,11 +35,35 @@ struct Inner<W> {
     ways: W,
 }
 
-/// A computer listens, for as long as this is there.
-struct Arrival<'t, W> {
+/// One [`serve`](Typist::serve).
+struct Serving<'t, W> {
     typist: &'t Typist<W>,
     turn: u32,
+    step: Step,
+    /// The desk knows that a computer listens.
+    has_arrived: bool,
+    lamps: Option<Lamps>,
 }
+
+enum Step {
+    /// Nobody listens yet.
+    Waits,
+    /// Keys may still be down there from before it went away, or from this turn when it `ends`. So many of
+    /// [`NOTHING_DOWN`] were sent, and this goes before the next.
+    LetsGo {
+        first: Option<Report>,
+        sent: usize,
+        ends: bool,
+    },
+    Settles,
+    Carries(Option<Report>),
+    /// It took no more, and is about to be gone.
+    Leaves,
+}
+
+/// Lets go of all that a computer may think is down. It does no harm where nothing is.
+const NOTHING_DOWN: [fn() -> Report; 3] =
+    [|| Report::Keyboard(Keys::default()), || Report::Media(Slots::default()), || Report::Mouse(Mouse::default())];
 
 impl<W> Typist<W> {
     /// The address and the name are the device's own. Those of the keyboard come from them.
@@ -74,79 +98,16 @@ impl<W> Typist<W> {
         self.until(|desk| desk.what().filter(|what| what.way() == way).map(|_| desk.turn())).await
     }
 
-    /// Waits until it is this, or until it is not.
-    pub async fn stands(&self, standing: Standing, is_so: bool) {
-        self.until(|desk| ((desk.standing() == standing) == is_so).then_some(())).await;
-    }
-
-    async fn turned(&self, turn: u32) {
-        self.until(|desk| (desk.turn() != turn).then_some(())).await;
+    /// How it is with the way of this turn.
+    pub fn standing(&self) -> Standing {
+        self.inner.borrow().desk.standing()
     }
 
     /// Carries what is typed for as long as this turn lasts. When that is over, it lets go of all keys and ends. It can be
     /// dropped anywhere, such as when the cable is out, and begun again for the same turn.
-    pub async fn serve(&self, turn: u32, wire: &mut impl Wire) {
-        loop {
-            // The turn comes first: after it the wire is for somebody else.
-            if let Either3::First(()) = select3(self.turned(turn), wire.here(), self.wakes(turn, wire)).await {
-                return;
-            }
-            // Keys may still be down there from before it went away.
-            if let Err(Gone) = let_go(wire).await {
-                self.change(|desk| desk.sleeps(turn, wire.is_asleep()));
-                continue;
-            }
-            let arrival = Arrival::new(self, turn);
-            if let Err(Gone) = self.carry(turn, wire).await {
-                drop(arrival);
-                self.change(|desk| desk.sleeps(turn, wire.is_asleep()));
-                continue;
-            }
-            _ = self.end(turn, wire).await;
-            drop(arrival);
-            return;
-        }
-    }
-
-    /// Wakes the computer each time that somebody asks for it. It is never over.
-    async fn wakes(&self, turn: u32, wire: &impl Wire) {
-        loop {
-            self.until(|desk| desk.has_to_wake(turn).then_some(())).await;
-            wire.wake().await;
-        }
-    }
-
-    async fn carry(&self, turn: u32, wire: &mut impl Wire) -> Result<(), Gone> {
-        let mut lamps = None;
-        loop {
-            let next = select4(self.turned(turn), wire.gone(), self.next(turn), wire.lamps(lamps)).await;
-            match next {
-                Either4::First(()) => return Ok(()),
-                Either4::Second(()) => return Err(Gone),
-                Either4::Third(report) => {
-                    wire.send(report).await?;
-                    self.change(|desk| desk.sent(turn));
-                }
-                Either4::Fourth(now) => {
-                    lamps = Some(now);
-                    self.change(|desk| desk.lit(turn, now));
-                }
-            }
-        }
-    }
-
-    async fn end(&self, turn: u32, wire: &mut impl Wire) -> Result<(), Gone> {
-        let last = self.inner.borrow_mut().desk.next(turn);
-        if let Some(report) = last {
-            wire.send(report).await?;
-        }
-        let_go(wire).await?;
-        wire.settle().await;
-        Ok(())
-    }
-
-    async fn next(&self, turn: u32) -> Report {
-        self.until(|desk| desk.next(turn)).await
+    pub async fn serve(&self, turn: u32, wire: &mut dyn Wire) {
+        let mut serving = Serving { typist: self, turn, step: Step::Waits, has_arrived: false, lamps: None };
+        poll_fn(|cx| serving.poll(cx, wire)).await;
     }
 
     async fn until<T>(&self, mut look: impl FnMut(&mut Desk) -> Option<T>) -> T {
@@ -201,16 +162,93 @@ impl<W: Ways> Typist<W> {
     }
 }
 
-impl<'t, W> Arrival<'t, W> {
-    fn new(typist: &'t Typist<W>, turn: u32) -> Self {
-        typist.change(|desk| desk.arrived(turn, now()));
-        Self { typist, turn }
+impl<W> Serving<'_, W> {
+    fn poll(&mut self, cx: &mut Context<'_>, wire: &mut dyn Wire) -> Poll<()> {
+        let (typist, turn) = (self.typist, self.turn);
+        loop {
+            typist.bell.borrow_mut().register(cx.waker());
+            let has_turned = typist.inner.borrow().desk.turn() != turn;
+            let is_here = wire.is_here(cx);
+            match &mut self.step {
+                // The turn comes first: after it the wire is for somebody else.
+                Step::Waits if has_turned => return Poll::Ready(()),
+                Step::Waits if is_here => self.step = Step::LetsGo { first: None, sent: 0, ends: false },
+                Step::Waits => {
+                    if !typist.inner.borrow_mut().desk.has_to_wake(turn) {
+                        return Poll::Pending;
+                    }
+                    wire.wake();
+                }
+                Step::LetsGo { ends: true, .. } | Step::Settles if !is_here => return Poll::Ready(()),
+                _ if !is_here => {
+                    self.departs();
+                    typist.change(|desk| desk.sleeps(turn, wire.is_asleep()));
+                    self.step = Step::Waits;
+                }
+                Step::Leaves => return Poll::Pending,
+                Step::LetsGo { first, sent, ends } => {
+                    let report = match first {
+                        Some(report) => *report,
+                        None => NOTHING_DOWN[*sent](),
+                    };
+                    match wire.poll_send(cx, report) {
+                        Poll::Pending => return Poll::Pending,
+                        Poll::Ready(Err(Gone)) => self.step = Step::Leaves,
+                        Poll::Ready(Ok(())) => {
+                            *sent += usize::from(first.take().is_none());
+                            if *sent < NOTHING_DOWN.len() {
+                                continue;
+                            }
+                            if *ends {
+                                self.step = Step::Settles;
+                                continue;
+                            }
+                            (self.step, self.lamps, self.has_arrived) = (Step::Carries(None), None, true);
+                            typist.change(|desk| desk.arrived(turn, now()));
+                        }
+                    }
+                }
+                Step::Settles => return wire.poll_settle(cx),
+                Step::Carries(next @ Some(_)) => {
+                    let Some(report) = *next else { continue };
+                    match wire.poll_send(cx, report) {
+                        Poll::Pending => return Poll::Pending,
+                        Poll::Ready(Err(Gone)) => self.step = Step::Leaves,
+                        Poll::Ready(Ok(())) => {
+                            *next = None;
+                            typist.change(|desk| desk.sent(turn));
+                        }
+                    }
+                }
+                Step::Carries(next) => {
+                    *next = typist.inner.borrow_mut().desk.next(turn);
+                    if has_turned {
+                        self.step = Step::LetsGo { first: next.take(), sent: 0, ends: true };
+                    } else if next.is_none() {
+                        let lamps = wire.lamps(cx);
+                        if lamps == self.lamps {
+                            return Poll::Pending;
+                        }
+                        self.lamps = lamps;
+                        if let Some(lamps) = lamps {
+                            typist.change(|desk| desk.lit(turn, lamps));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn departs(&mut self) {
+        if mem::take(&mut self.has_arrived) {
+            self.typist.change(|desk| desk.departed(self.turn));
+        }
     }
 }
 
-impl<W> Drop for Arrival<'_, W> {
+impl<W> Drop for Serving<'_, W> {
     fn drop(&mut self) {
-        self.typist.change(|desk| desk.departed(self.turn));
+        self.departs();
     }
 }
 

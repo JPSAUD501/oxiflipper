@@ -215,10 +215,14 @@ struct Echo;
 impl CommandLine for Echo {
     async fn session(&self, port: &mut Serial<'_>, guest: &Guest<'_>) {
         guest.is_called("computer.py");
-        let mut packet = [0; 64];
-        while let Ok(count) = port.reader.read(&mut packet).await {
-            let _: Result<(), Gone> = port.writer.write(&packet[..count]).await;
-        }
+        let echo = async {
+            let mut packet = [0; 64];
+            while let Ok(count) = port.reader.read(&mut packet).await {
+                let _: Result<(), Gone> = port.writer.write(&packet[..count]).await;
+            }
+        };
+        // It has nothing to say at the end.
+        select(guest.recalled(), echo).await;
     }
 }
 

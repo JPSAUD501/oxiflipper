@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::cell::Cell;
+use core::{
+    cell::Cell,
+    future::poll_fn,
+    task::{Context, Poll},
+};
 
 use embassy_futures::select::select;
 use oxiflipper_hid::Name;
@@ -311,10 +315,15 @@ impl Wanted {
 impl Reader<'_> {
     /// What came in one packet, which is never nothing. Dropped before it ends, it leaves the packet for the next.
     pub async fn read(&mut self, buffer: &mut [u8; PACKET]) -> Result<usize, Gone> {
+        poll_fn(|cx| self.poll_read(cx, buffer)).await
+    }
+
+    /// The same for who is no future. When the port is not there it is asked again once it is.
+    pub fn poll_read(&mut self, cx: &mut Context<'_>, buffer: &mut [u8; PACKET]) -> Poll<Result<usize, Gone>> {
         loop {
-            let length = self.line.read(self.end, buffer).await?;
-            if length > 0 {
-                return Ok(length);
+            match self.line.poll_read(cx, self.end, buffer) {
+                Poll::Ready(Ok(0)) => {}
+                other => return other,
             }
         }
     }
@@ -332,6 +341,12 @@ impl Writer<'_> {
             self.line.write(self.end, &[]).await?;
         }
         Ok(())
+    }
+
+    /// [`write`](Self::write) for who is no future, and for less than a whole packet.
+    pub fn poll_write(&mut self, cx: &mut Context<'_>, bytes: &[u8]) -> Poll<Result<(), Gone>> {
+        debug_assert!((1..PACKET).contains(&bytes.len()));
+        self.line.poll_write(cx, self.end, bytes)
     }
 
     /// Ends when the computer has taken all that was written, so do it before the port goes away. When nobody listens it
@@ -355,14 +370,17 @@ impl<'d> Signals<'d> {
         self.line.until(|| Some(self.wanted()).filter(|wanted| *wanted != known)).await
     }
 
-    /// Every time that the program raises a line or lets it fall, in their order, for one who follows them. The first is
-    /// how they are now, and forgets what was before.
-    pub async fn follow_raised(&self, mut follow: impl FnMut(Raised)) -> ! {
+    /// Every time that the program raises a line or lets it fall, in their order, for one who follows them. Until the next
+    /// one, this is asked again after each thing that the computer does.
+    pub fn poll_raised(&self, cx: &mut Context<'_>) -> Poll<Raised> {
+        self.line.hears_news(cx);
+        self.port.take_raised().map_or(Poll::Pending, Poll::Ready)
+    }
+
+    /// How they are now. What was before is forgotten.
+    pub fn raised(&self) -> Raised {
         while self.port.take_raised().is_some() {}
-        follow(self.wanted().raised());
-        loop {
-            follow(self.line.until(|| self.port.take_raised()).await);
-        }
+        self.wanted().raised()
     }
 
     /// Waits until the computer is there, and awake.

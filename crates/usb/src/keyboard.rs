@@ -2,6 +2,7 @@
 
 use core::{
     cell::Cell,
+    future::poll_fn,
     task::{Context, Poll},
 };
 
@@ -69,32 +70,35 @@ impl<'d> Keyboard<'d> {
     /// A computer that went to sleep or started over may have missed the last ones. When it is back,
     /// [`settle`](Self::settle) says where the keys are.
     pub async fn send(&mut self, report: Report) -> Result<(), Unsent> {
+        poll_fn(|cx| self.poll_send(cx, report)).await
+    }
+
+    /// The same for who is no future.
+    pub fn poll_send(&self, cx: &mut Context<'_>, report: Report) -> Poll<Result<(), Unsent>> {
         let link = if self.state.is_boot.get() { Link::UsbBoot } else { Link::Usb };
         let bytes = report.bytes(link).ok_or(Unsent::OnlyKeys)?;
         self.state.keep(report);
-        self.line.write(END, &bytes).await.map_err(|Gone| Unsent::Gone)
+        self.line.poll_write(cx, END, &bytes).map_err(|Gone| Unsent::Gone)
     }
 
-    /// The same for who cannot wait. What is pressed wakes a computer that lets it, and for one that does not, or that is
-    /// not there, it is over.
+    /// The same, where what is pressed wakes a computer that lets it. For one that does not, or that is not there, it is
+    /// over.
     pub(crate) fn poll_press(&self, cx: &mut Context<'_>, report: Report) -> Poll<()> {
         match self.line.computer() {
-            Computer::Nobody => Poll::Ready(()),
             Computer::Asleep if self.line.asks_to_wake() => Poll::Pending,
-            Computer::Asleep => Poll::Ready(()),
-            Computer::Here => {
-                let link = if self.state.is_boot.get() { Link::UsbBoot } else { Link::Usb };
-                // A setup screen knows only keys.
-                let Some(bytes) = report.bytes(link) else { return Poll::Ready(()) };
-                self.line.wires.poll_write(cx, END, &bytes).map(|_| self.state.keep(report))
-            }
+            Computer::Nobody | Computer::Asleep => Poll::Ready(()),
+            Computer::Here => self.poll_send(cx, report).map(|_| ()),
         }
     }
 
     /// Says again which keys are down. The computer has taken everything before it when this ends, so do it before the
     /// keyboard goes away.
     pub async fn settle(&mut self) -> Result<(), Unsent> {
-        self.send(Report::Keyboard(self.state.keys.get())).await
+        poll_fn(|cx| self.poll_settle(cx)).await
+    }
+
+    pub fn poll_settle(&self, cx: &mut Context<'_>) -> Poll<Result<(), Unsent>> {
+        self.poll_send(cx, Report::Keyboard(self.state.keys.get()))
     }
 
     /// The lamps of the computer's keyboard, as it last said, if it did.

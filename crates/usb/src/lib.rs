@@ -67,7 +67,9 @@ pub use serial::{
 pub use users::{By, Claim, Guest, Look, Part, Plug, State, User, Users, Who};
 pub use wires::{CONTROL_PACKET, Control, End, Event, Kind, Wires};
 
-use embassy_time::Duration;
+use core::{pin::pin, task::Context};
+
+use embassy_time::{Duration, Instant, Timer};
 
 /// The computer is not there: the cable is out, the computer sleeps, or it has not set the device up yet.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -93,3 +95,9 @@ const MANUFACTURER: &str = "Flipper Devices Inc.";
 const VENDOR: u16 = 0x0483;
 /// The release of the device. Nothing looks at it.
 const RELEASE: u16 = 0x0100;
+
+/// Otherwise whoever asks is woken at that moment.
+fn has_passed(cx: &mut Context<'_>, moment: Instant) -> bool {
+    // A timer is never over the first time that it is asked.
+    Instant::now() >= moment || pin!(Timer::at(moment)).poll(cx).is_ready()
+}
