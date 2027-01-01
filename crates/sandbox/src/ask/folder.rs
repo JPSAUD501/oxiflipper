@@ -103,21 +103,22 @@ pub(super) enum Chose {
 }
 
 impl Folder {
-    /// Not a constant, which would be 8 KB of zeros in the flash.
+    /// What is large in it is a constant of its own, of nothing but zeros: that is filled in where it stays. As one constant
+    /// it would be 8 KB of the flash, and put together from small things 14 KB of the stack.
     pub(crate) const fn new() -> Self {
         Self {
-            top: Line::EMPTY,
-            path: Line::EMPTY,
-            ends: [Text::EMPTY; _],
+            top: const { Line::EMPTY },
+            path: const { Line::EMPTY },
+            ends: const { [Text::EMPTY; _] },
             count: 0,
-            windows: [Window::new(), Window::new()],
+            windows: const { [Window::EMPTY; _] },
             shown: 0,
             found: Found::Nothing,
             selected: 0,
             wanted: None,
             going: None,
             is_guess: false,
-            picks: Picks { most: 0, bytes: [0; _], ends: [0; _], count: 0, is_on_first: false },
+            picks: const { Picks { most: 0, bytes: [0; _], ends: [0; _], count: 0, is_on_first: false } },
         }
     }
 
@@ -346,16 +347,14 @@ const fn size_of_line() -> usize {
 }
 
 impl Window {
-    const fn new() -> Self {
-        Self {
-            items: [const { Item { name: Text::EMPTY, is_folder: false } }; _],
-            count: 0,
-            before: 0,
-            less: 0,
-            total: 0,
-            too_long: 0,
-        }
-    }
+    const EMPTY: Self = Self {
+        items: [const { Item { name: Text::EMPTY, is_folder: false } }; _],
+        count: 0,
+        before: 0,
+        less: 0,
+        total: 0,
+        too_long: 0,
+    };
 
     fn clear(&mut self) {
         (self.count, self.before, self.less, self.total, self.too_long) = (0, 0, 0, 0, 0);
