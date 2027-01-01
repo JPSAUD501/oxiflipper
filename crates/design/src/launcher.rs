@@ -14,7 +14,7 @@ use crate::{
     frame::Ink,
     glide::{Part, SLIDES},
     keys::{Key, Touch, Turn},
-    letters::{Align, LINE, Label, Name, Rule, Weight, fits, only_letters},
+    letters::{Align, LINE, Label, Name, Rule, Weight, codes, fits},
     line::Text,
     list::{leap, scroll_bar, step, within},
     status::{Battery, Gauge, Status},
@@ -746,8 +746,8 @@ fn first_of(selected: usize, count: usize, shown: i32) -> usize {
 fn is_whole(label: &Label<'_>, room: i32, lines: i32, weight: Weight) -> bool {
     let has_wide_word = || {
         let mut width = -1;
-        only_letters(label.text).any(|letter| {
-            width = if letter == ' ' { -1 } else { width + weight.width_of(letter) + 1 };
+        codes([label.text.as_bytes(), b""]).any(|letter| {
+            width = if letter == ' '.into() { -1 } else { width + weight.width_of(letter) + 1 };
             width > room
         })
     };
