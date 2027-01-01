@@ -465,6 +465,8 @@ async fn run(device: Device, display: display::Wires, keys: keys::Wires, arena: 
     display::start(display, bus, panel);
     let keys = Keys::new(keys);
     let shell = shell(arena);
+    // The shell hears of it only when the work is over: it draws what is new, and the stack has no room for both.
+    let found = place(arena).write(heapless::Vec::<home::Found, 24>::new());
     let mut contacts = Contacts::default();
     let (mut going, mut jobs) = (None::<Going>, 0);
     let mut listener = defmt::unwrap!(keeper.listen());
@@ -477,11 +479,7 @@ async fn run(device: Device, display: display::Wires, keys: keys::Wires, arena: 
             }
             let look = shell.revision();
             if shown.replace(look) != Some(look) {
-                // A long list says a few rows at a time.
-                let mut first = 0;
-                while !say_screen(&shell.look(first)) {
-                    first += 5;
-                }
+                say_what_is_there(shell);
             }
         }
         REPORT.millis.store(millis(), Relaxed);
@@ -547,16 +545,17 @@ async fn run(device: Device, display: display::Wires, keys: keys::Wires, arena: 
             // It is over in a moment, and nobody presses a key meanwhile.
             (Some(work), _) => {
                 let has = |screen: &str| System::cards().any(|card| screen.split('.').next() == Some(card.name));
-                let tell = &mut |found| {
-                    if let Some(found) = order.work.found::<home::Home>(found) {
-                        shell.tell(number, Told::Found(found));
-                    }
-                };
+                let give = &mut |new| _ = found.push(new);
                 let mut files = Files::new(desk.card());
-                let ending = match home::run(&mut files, &mut Mods::new(&NoMods), work, &has, tell).await {
+                let ending = match home::run(&mut files, &mut Mods::new(&NoMods), work, &has, give).await {
                     Ok(()) => Ending::Done,
                     Err(code) => Ending::Failed(code),
                 };
+                for found in found.drain(..) {
+                    if let Some(found) = order.work.found::<home::Home>(found) {
+                        shell.tell(number, Told::Found(found));
+                    }
+                }
                 shell.tell(number, Told::Over(ending));
             }
             (_, Some(work)) => {
@@ -597,6 +596,16 @@ const fn name(key: Key) -> &'static str {
         Key::Right => "Right",
         Key::Ok => "OK",
         Key::Back => "Back",
+    }
+}
+
+/// Apart, because a look is large, and the stack has no room for it while the shell draws.
+#[inline(never)]
+fn say_what_is_there(shell: &mut Shell<System>) {
+    // A long list says a few rows at a time.
+    let mut first = 0;
+    while !say_screen(&shell.look(first)) {
+        first += 5;
     }
 }
 
