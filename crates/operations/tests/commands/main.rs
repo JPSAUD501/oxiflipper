@@ -14,3 +14,4 @@ mod pins;
 mod rfid;
 mod subghz;
 mod turns;
+mod updates;

@@ -4,6 +4,7 @@
 //! it is.
 
 pub mod badusb;
+pub mod bluetooth;
 pub mod computer;
 pub mod diagnostics;
 pub mod files;
@@ -16,6 +17,7 @@ pub mod mods;
 pub mod nfc;
 pub mod pins;
 pub mod rfid;
+pub mod scripts;
 pub mod subghz;
 pub mod update;
 

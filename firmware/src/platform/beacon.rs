@@ -3,60 +3,67 @@
 //! The beacon by which the person finds this Flipper. They turned it on, on the device, and it goes on with every screen
 //! closed, behind the lock and after a restart, until they turn it off.
 //!
-//! What goes out is not decided here. The keeper in `areas/find` knows the finder tag and has its file on the card, and
-//! sends through the port in `ports/beacons.rs`. This keeps the last one in the store of the device, so after a restart it
-//! goes out before a card is read, and also without one. Whose turn it is on the radio is with [`Roles`]: the beacon of an
-//! app goes first, a phone or a remote has it beside, and while one role ends and another begins it is silent.
+//! All that this takes is in the store of the device: the finder tag, whose switch it is, and the first keys of a file that
+//! has several. Once a minute it goes on to the key whose turn it is and says how the battery is. When the file has more
+//! keys than the store, the others come from the card, and without one it goes round those of the store. What reads the
+//! files of a person is in `areas/find`, and only there while a screen is about it. Whose turn it is on the radio is with
+//! [`Roles`]: the beacon of an app goes first, a phone or a remote has it beside, and while one role ends and another
+//! begins it is silent.
 
 use core::{
-    cell::RefCell,
-    future::{pending, poll_fn},
+    cell::{Cell, RefCell},
+    future::poll_fn,
 };
 
-use embassy_futures::select::select;
-use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex as Raw;
-use embassy_time::{Duration, Ticker};
-use oxiflipper_bluetooth::Beacon;
-use oxiflipper_card::{Listener, Seen};
-use oxiflipper_ports::{Silent, Store};
+use oxiflipper_findmy::Battery;
+use oxiflipper_ports::{Files, Folder, Silent, Store, finding::KeyRecord};
 use oxiflipper_second_core::{BeaconOf, LeftOn};
+use oxiflipper_storage::{Error, Stamp};
 
 use crate::platform::roles::Roles;
 
 /// The device has one, for as long as it is on.
 pub struct Finder<'a> {
     roles: &'a Roles,
-    store: &'a dyn Store,
-    left_on: RefCell<LeftOn>,
+    pub(crate) store: &'a dyn Store,
+    pub(crate) left_on: RefCell<LeftOn>,
+    battery: Cell<Battery>,
 }
 
 impl<'a> Finder<'a> {
     /// Goes on with what the person left on.
     pub fn new(roles: &'a Roles, store: &'a dyn Store) -> Self {
-        let left_on = LeftOn::read(store);
-        roles.set_beacon(BeaconOf::Find, left_on.beacon());
-        Self { roles, store, left_on: RefCell::new(left_on) }
+        let left_on = RefCell::new(LeftOn::read(store));
+        let finder = Self { roles, store, left_on, battery: Cell::new(Battery::Full) };
+        finder.changed();
+        finder
     }
 
-    /// Whether it comes back after a restart. Right after a start this says that it did, and the keeper and the shell have
-    /// to know it before they do anything: the shell shows the mark.
-    pub fn is_left_on(&self) -> bool {
-        self.left_on.borrow().comes_back()
-    }
-
-    /// For the port.
-    pub fn set(&self, beacon: Option<Beacon>) {
-        self.left_on.borrow_mut().set(beacon);
-        self.roles.set_beacon(BeaconOf::Find, beacon);
-    }
-
-    /// Whoever has the keeper calls this each time after it did something. `is_left_on` is the switch of the person, which
-    /// is still on while the device turns off. It is off when a program has the beacon, because that one ends with a
-    /// restart.
-    pub fn keep(&self, is_left_on: bool) {
-        if self.left_on.borrow_mut().keep(self.store, is_left_on).is_err() {
-            defmt::warn!("there is no room to keep whether the beacon is on");
+    /// After each change: sends what there is to send now, and keeps it.
+    pub(crate) fn changed(&self) {
+        let mut left_on = self.left_on.borrow_mut();
+        self.roles.set_beacon(BeaconOf::Find, left_on.beacon(self.battery.get()));
+        if left_on.keep(self.store).is_err() {
+            defmt::warn!("there is no room yet to keep the beacon");
         }
+    }
+
+    /// Goes on by itself, once a minute. The battery is in percent, and when nobody knows it, nothing says that it is low.
+    pub async fn round(&self, date: Stamp, battery: Option<u8>, files: &mut Files<'_>) {
+        self.battery.set(Battery::of_percent(battery.unwrap_or(100)));
+        let on_card = self.left_on.borrow_mut().go_on(self.store, date);
+        if let Some(place) = on_card {
+            let mut record = [0; KeyRecord::LENGTH];
+            let read: Result<usize, Error> = async {
+                let mut file = files.open(Folder::new("apps_data/findmy").path(KeyRecord::FILE)?).await?;
+                files.read(&mut file, place.at, &mut record).await
+            }
+            .await;
+            if read.is_ok() {
+                self.left_on.borrow_mut().take(place, &record);
+            }
+        }
+        self.changed();
     }
 
     /// Why nothing goes out, or would not.
@@ -67,28 +74,5 @@ impl<'a> Finder<'a> {
     /// The next answer of [`Finder::silent`] that is not `known`, for the screen that shows it.
     pub async fn silence(&self, known: Option<Silent>) -> Option<Silent> {
         poll_fn(|cx| self.roles.poll_silent(cx, BeaconOf::Find, known)).await
-    }
-}
-
-/// When the keeper has to look again by itself: a card came, which can have the finder tag, or a minute is over. By then
-/// the battery can be at another level, and it can be the turn of the next key.
-pub struct Rounds {
-    card: Option<Listener<'static, Raw>>,
-    minutes: Ticker,
-}
-
-impl Rounds {
-    /// Without a listener, a card is seen a minute later at most.
-    pub fn new(card: Option<Listener<'static, Raw>>) -> Self {
-        Self { card, minutes: Ticker::every(Duration::from_secs(60)) }
-    }
-
-    pub async fn next(&mut self) {
-        let Self { card, minutes } = self;
-        let has_come = async {
-            let Some(card) = card else { return pending().await };
-            while !matches!(card.next().await, Seen::Ready { .. }) {}
-        };
-        select(has_come, minutes.next()).await;
     }
 }

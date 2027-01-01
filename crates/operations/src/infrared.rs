@@ -1,30 +1,117 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use core::cell::Cell;
+use core::task::{Context, Poll};
 
-use oxiflipper_app::Needs;
+use oxiflipper_app::{Needs, Tell};
 use oxiflipper_area_infrared::{
-    Found as Its, Given, HearAs, Heard, Held, How, Lengths, Piece, Ports, What, Work, run_commands,
+    Found as Its, Given, HearAs, Heard, Held, How, Lengths, Light, Out, Piece, Ports, What, Work, run_commands,
+    run_file_commands, run_universal_commands,
 };
-use oxiflipper_console::Effect;
 use oxiflipper_design::{Line, is_same_name};
 use oxiflipper_device::infrared::{
     Decoded, Infrared, InfraredCommands, Message, NoRemote, NotDecoded, Protocol, Run, Signal, Which,
 };
 use oxiflipper_infrared as protocols;
-use oxiflipper_ports::Clock;
+use oxiflipper_ports::{self as ports, Card, Clock, Ear, Emitter, Files, Pins, Power, Sender, Stop};
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_signal::Carrier;
+use oxiflipper_signal::{Carrier, Pulse};
 use oxiflipper_ui::Ending;
 
-use crate::{Doing, Found, Station, Takes, keep, station::Came};
+use crate::{
+    Calls, Takes, keep,
+    station::{self, Came},
+};
 
 /// Where the remotes for many devices are.
 const PACKS: &str = "/ext/infrared/assets/";
 
+type Station<'s> = station::Station<'s, Work, Its>;
+
+/// What a job of these commands gets from the device.
+pub struct InfraredDrivers<'d> {
+    pub card: &'d dyn Card,
+    /// None for commands that only read files.
+    pub light: Option<InfraredLight<'d>>,
+    pub pins: &'d mut dyn Pins,
+    pub clock: &'d dyn Clock,
+}
+
+/// The receiver, and what goes out.
+pub struct InfraredLight<'d> {
+    pub ear: &'d mut dyn Ear,
+    pub emitter: &'d mut dyn Emitter,
+    /// The emitter looks at it each time that it starts.
+    pub light: &'d Cell<Light>,
+    pub power: &'d mut dyn Power,
+}
+
+/// What a command that listens to nothing has.
+struct Deaf;
+
+impl Ear for Deaf {
+    fn listen(&mut self, _: u32) {}
+
+    fn poll_hear(&mut self, _: &mut Context<'_>, _: &mut [Pulse]) -> Poll<ports::Heard> {
+        Poll::Pending
+    }
+
+    fn rest(&mut self) {}
+}
+
+/// The commands of infrared that hear a signal or send one that was typed, for as long as this is there. Without drivers
+/// they only read a line.
+pub async fn serve_infrared(calls: &Calls, drivers: Option<InfraredDrivers<'_>>) -> ! {
+    serve(calls, drivers, async |work, ports, held, stop, tell| run_commands(work, ports, held, stop, tell).await).await
+}
+
+/// The same for the one that goes through the remotes for many devices. With all of it in one part, there is no room.
+pub async fn serve_infrared_universal(calls: &Calls, drivers: Option<InfraredDrivers<'_>>) -> ! {
+    serve(calls, drivers, async |work, ports, held, stop, tell| {
+        run_universal_commands(work, ports, held, stop, tell).await
+    })
+    .await
+}
+
+/// The same for the one that says what the signals of a file are.
+pub async fn serve_infrared_files(calls: &Calls, drivers: Option<InfraredDrivers<'_>>) -> ! {
+    serve(calls, drivers, async |work, ports, held, stop, tell| run_file_commands(work, ports, held, stop, tell).await)
+        .await
+}
+
+async fn serve(
+    calls: &Calls,
+    mut drivers: Option<InfraredDrivers<'_>>,
+    works: impl AsyncFn(&Work, Ports<'_>, &mut Held, &Stop, &Tell<'_, Its>) -> Ending,
+) -> ! {
+    let mut held = Held::default();
+    let station = Station::new(&calls.turns);
+    let does = async |doing: &station::Doing<'_, Work, Its>| {
+        let Some(InfraredDrivers { card, light, pins, clock }) = &mut drivers else { return };
+        let (files, pins, clock) = (Files::new(*card), &mut **pins, *clock);
+        let mut deaf = Deaf;
+        let (ear, out) = match light {
+            Some(InfraredLight { ear, emitter, light, power }) => {
+                let out = doing.permit().map(|permit| Out {
+                    sender: Sender::new(&mut **emitter, permit, doing.stop()),
+                    light,
+                    power: &mut **power,
+                    permit,
+                });
+                (&mut **ear, out)
+            }
+            None => (&mut deaf as &mut dyn Ear, None),
+        };
+        let ports = Ports { files, ear: Some(ear), out, pins, clock };
+        let (stop, tell) = (doing.stop(), &doing.tell());
+        doing.go(clock, || works(&doing.work, ports, &mut held, stop, tell)).await;
+    };
+    station.serve(calls, InfraredCommands::new(InfraredDoor::new(&station)), does).await
+}
+
 /// Infrared, as the commands ask for it.
-pub struct InfraredDoor<'s> {
-    station: &'s Station,
+struct InfraredDoor<'s> {
+    station: &'s Station<'s>,
     /// Those that a command adds one by one.
     lengths: Lengths<500>,
     /// Of the signal that is shown now.
@@ -39,7 +126,7 @@ pub struct InfraredDoor<'s> {
 }
 
 impl<'s> InfraredDoor<'s> {
-    pub const fn new(station: &'s Station) -> Self {
+    const fn new(station: &'s Station<'s>) -> Self {
         Self { station, lengths: Lengths::EMPTY, piece: None, shown: 0, next: 0, sent: Cell::new(0), count: 0 }
     }
 
@@ -47,9 +134,9 @@ impl<'s> InfraredDoor<'s> {
     async fn found(&self) -> Result<Its, Ending> {
         loop {
             match self.station.news().await {
-                Came::Fact(Found::Infrared(found)) => return Ok(found),
+                Came::Fact(found) => return Ok(found),
                 Came::Over(ending) => return Err(ending),
-                Came::Fact(_) | Came::Progress(_) => {}
+                Came::Progress(_) => {}
             }
         }
     }
@@ -129,13 +216,13 @@ impl Infrared for InfraredDoor<'_> {
     fn heard(&mut self) -> Option<Signal> {
         loop {
             match self.station.look()? {
-                Came::Fact(Found::Infrared(Its::Heard(Heard::Known(message)))) => {
+                Came::Fact(Its::Heard(Heard::Known(message))) => {
                     return Some(Signal::Message(Self::say(message, false)));
                 }
-                Came::Fact(Found::Infrared(Its::Again(message))) => {
+                Came::Fact(Its::Again(message)) => {
                     return Some(Signal::Message(Self::say(message, true)));
                 }
-                Came::Fact(Found::Infrared(Its::Lengths(piece))) if piece.at == 0 => {
+                Came::Fact(Its::Lengths(piece)) if piece.at == 0 => {
                     (self.piece, self.shown) = (Some(piece), 0);
                     return Some(Signal::Raw(piece.all.into()));
                 }
@@ -318,17 +405,5 @@ impl<I: Infrared> Takes for InfraredCommands<I> {
             Run::Usage { .. } | Run::Signals { .. } | Run::Decode { .. } => None,
             Run::Listen { .. } | Run::Send { .. } | Run::Universal { .. } => Some(Needs::INFRARED),
         }
-    }
-}
-
-impl Doing<'_, Work> {
-    /// `held` is a room of the area, and what it had is gone after this.
-    pub async fn run(&self, ports: Ports<'_>, held: &mut Held, clock: &dyn Clock) {
-        self.go(clock, || async { run_commands(&self.work, ports, held, self.stop(), &self.tell()).await }).await;
-    }
-
-    /// The strongest thing that it does.
-    pub fn effect(&self) -> Effect {
-        oxiflipper_ui::Work::effect(&self.work)
     }
 }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use crate::{Ear, Emitter};
+use crate::{Ear, Emitter, Packets};
 use oxiflipper_stays::Stays;
 
 /// A radio under 1 GHz, inside the device or on a module outside. It listens or it sends, on one frequency at a time.
@@ -28,6 +28,11 @@ pub trait Radio {
     /// What sends pulses on that frequency. Its carrier is the frequency, for the whole of each wave.
     fn emitter(&mut self) -> &mut dyn Emitter;
 }
+
+/// One radio, for signals and for packets.
+pub trait Air: Radio + Packets {}
+
+impl<T: Radio + Packets> Air for T {}
 
 pub trait Meter {
     /// In tenths of a dBm. It only means something while the radio listens, and there is none once the module outside

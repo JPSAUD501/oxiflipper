@@ -58,7 +58,7 @@ pub use dolphin::{Deed, Dolphin, Group, Mood};
 pub use door::{Door, Whole};
 pub use facts::{MenuFacts, say_level};
 pub use favorites::{Edit, Favorites, Target};
-pub use gate::{Gate, Gated, Part};
+pub use gate::{Gate, Gated, NoScreens, Part};
 pub use guests::{Arrival, Everything, Guest, Rank, Reply, Yes};
 pub use leads::{ErrandKind, Lead};
 pub use loading::Loading;
@@ -86,7 +86,7 @@ pub use work::{By, Ending, NoWork, Order, Permit, Place, Program, Told, Work};
 #[doc(hidden)]
 pub use {
     cases::have_own_marks,
-    gate::{About, Judge, Judges, gate_of},
+    gate::{About, gate_of, resident_gate_of},
     leads::{Resident, are_apart, leads_somewhere},
     oxiflipper_protocol::oxi,
     seat::{Front, Seat},

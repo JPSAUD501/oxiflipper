@@ -96,7 +96,7 @@ impl KeyKind {
     }
 }
 
-const LIST: List = List::These(&[
+pub const LIST: List = List::These(&[
     Command::new("ikey", "<read|write|emulate> <key_type> <key_data>", "Reads an iButton key, writes it or acts as it")
         .words(&["emulate", "read", "write"])
         .alone(),
@@ -204,7 +204,7 @@ impl<C: Contacts> Commands for ContactCommands<C> {
 
     const LIST: &'static List = &LIST;
 
-    fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
+    async fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
         let word = arguments.word();
         if command.name == "onewire" {
             return match word {

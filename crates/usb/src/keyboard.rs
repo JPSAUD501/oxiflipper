@@ -1,18 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::cell::Cell;
-
-use embassy_usb::{
-    control::Request,
-    driver::{Driver, EndpointIn, EndpointType},
+use core::{
+    cell::Cell,
+    future::poll_fn,
+    task::{Context, Poll},
 };
+
 use oxiflipper_hid::{Lamps, Link, Media, Mouse, Report, Slots, UsbIdentity, usb};
 
 use crate::{
-    Device, Gone, Line, Room,
-    device::{Role, add_in, config, plain},
+    Computer, End, Gone, Kind, Line, Room,
+    device::{Looks, Request, Role},
     hid,
+    page::Page,
 };
+
+const END: End = End::to_computer(1);
 
 const GET_REPORT: u8 = 0x01;
 const GET_PROTOCOL: u8 = 0x03;
@@ -24,17 +27,16 @@ const INPUT: u8 = 1;
 const OUTPUT: u8 = 2;
 
 /// A keyboard, a mouse and media keys in one.
-pub struct Keyboard<'d, D: Driver<'d>> {
-    endpoint: D::EndpointIn,
-    line: &'d Line,
-    state: &'d KeyboardState,
+pub struct Keyboard<'d> {
+    line: &'d Line<'d>,
+    state: &'d KeyboardState<'d>,
 }
 
 /// The lamps of the computer's keyboard, for somebody beside the one who types.
 #[derive(Clone, Copy)]
 pub struct Lights<'d> {
-    line: &'d Line,
-    state: &'d KeyboardState,
+    line: &'d Line<'d>,
+    state: &'d KeyboardState<'d>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -44,8 +46,8 @@ pub enum Unsent {
     OnlyKeys,
 }
 
-#[derive(Default)]
-pub struct KeyboardState {
+pub struct KeyboardState<'d> {
+    identity: &'d UsbIdentity,
     is_boot: Cell<bool>,
     /// None is that the computer said nothing of them yet. That they are all off is something that it says.
     lamps: Cell<Option<Lamps>>,
@@ -54,29 +56,12 @@ pub struct KeyboardState {
     media: Cell<Slots<Media, 2>>,
 }
 
-impl<'d, D: Driver<'d>> Keyboard<'d, D> {
-    /// The computer sees the maker, the name and the numbers that a script or a setting chose.
-    pub fn start(driver: D, room: &'d mut Room<'d, KeyboardState>, identity: &'d UsbIdentity) -> (Device<'d, D>, Self) {
-        let (line, state) = (&room.line, &room.state);
-        let mut config = config(identity.vendor, identity.product);
-        plain(&mut config);
-        config.device_release = usb::RELEASE;
-        config.max_power = usb::MAX_POWER_MA;
-        config.supports_remote_wakeup = true;
-        config.manufacturer = Some(identity.manufacturer.as_str()).filter(|text| !text.is_empty());
-        config.product = Some(identity.name.as_str()).filter(|text| !text.is_empty());
-        let mut builder = room.pages.builder(driver, config);
-
-        let mut function = builder.function(hid::CLASS, usb::SUBCLASS_BOOT, usb::PROTOCOL_KEYBOARD);
-        let mut interface = function.interface();
-        let mut it = interface.alt_setting(hid::CLASS, usb::SUBCLASS_BOOT, usb::PROTOCOL_KEYBOARD, None);
-        hid::describe(&mut it, &usb::REPORT_MAP);
-        let endpoint = add_in(&mut it, 1, EndpointType::Interrupt, usb::PACKET_SIZE, usb::INTERVAL_MS);
-        drop(function);
-        (Device::new(builder, line, &mut room.requests, Some(state)), Self { endpoint, line, state })
+impl<'d> Keyboard<'d> {
+    pub const fn new(room: &'d Room<'d, KeyboardState<'d>>) -> Self {
+        Self { line: &room.line, state: &room.role }
     }
 
-    pub const fn line(&self) -> &'d Line {
+    pub const fn line(&self) -> &'d Line<'d> {
         self.line
     }
 
@@ -85,16 +70,35 @@ impl<'d, D: Driver<'d>> Keyboard<'d, D> {
     /// A computer that went to sleep or started over may have missed the last ones. When it is back,
     /// [`settle`](Self::settle) says where the keys are.
     pub async fn send(&mut self, report: Report) -> Result<(), Unsent> {
+        poll_fn(|cx| self.poll_send(cx, report)).await
+    }
+
+    /// The same for who is no future.
+    pub fn poll_send(&self, cx: &mut Context<'_>, report: Report) -> Poll<Result<(), Unsent>> {
         let link = if self.state.is_boot.get() { Link::UsbBoot } else { Link::Usb };
         let bytes = report.bytes(link).ok_or(Unsent::OnlyKeys)?;
         self.state.keep(report);
-        self.line.while_here(self.endpoint.write_transfer(&bytes, false)).await.map_err(|Gone| Unsent::Gone)
+        self.line.poll_write(cx, END, &bytes).map_err(|Gone| Unsent::Gone)
+    }
+
+    /// The same, where what is pressed wakes a computer that lets it. For one that does not, or that is not there, it is
+    /// over.
+    pub(crate) fn poll_press(&self, cx: &mut Context<'_>, report: Report) -> Poll<()> {
+        match self.line.computer() {
+            Computer::Asleep if self.line.asks_to_wake() => Poll::Pending,
+            Computer::Nobody | Computer::Asleep => Poll::Ready(()),
+            Computer::Here => self.poll_send(cx, report).map(|_| ()),
+        }
     }
 
     /// Says again which keys are down. The computer has taken everything before it when this ends, so do it before the
     /// keyboard goes away.
     pub async fn settle(&mut self) -> Result<(), Unsent> {
-        self.send(Report::Keyboard(self.state.keys.get())).await
+        poll_fn(|cx| self.poll_settle(cx)).await
+    }
+
+    pub fn poll_settle(&self, cx: &mut Context<'_>) -> Poll<Result<(), Unsent>> {
+        self.poll_send(cx, Report::Keyboard(self.state.keys.get()))
     }
 
     /// The lamps of the computer's keyboard, as it last said, if it did.
@@ -140,7 +144,19 @@ impl Lights<'_> {
     }
 }
 
-impl KeyboardState {
+impl<'d> KeyboardState<'d> {
+    /// The computer sees the maker, the name and the numbers that a script or a setting chose.
+    pub fn new(identity: &'d UsbIdentity) -> Self {
+        Self {
+            identity,
+            is_boot: Cell::new(false),
+            lamps: Cell::new(None),
+            keys: Cell::default(),
+            mouse: Cell::default(),
+            media: Cell::default(),
+        }
+    }
+
     fn keep(&self, report: Report) {
         match report {
             Report::Keyboard(keys) => self.keys.set(keys),
@@ -160,17 +176,37 @@ impl KeyboardState {
     }
 }
 
-impl Role for KeyboardState {
+impl Role for KeyboardState<'_> {
+    fn looks(&self) -> Looks<'_> {
+        let UsbIdentity { vendor, product, manufacturer, name } = self.identity;
+        Looks {
+            vendor: *vendor,
+            product: *product,
+            release: usb::RELEASE,
+            class: [0; 3],
+            texts: [manufacturer.as_str(), name.as_str(), ""],
+            power: usb::MAX_POWER_MA,
+            can_wake: true,
+            is_for_windows: false,
+        }
+    }
+
+    fn parts(&self, page: &mut Page<'_>) {
+        page.interface([hid::CLASS, usb::SUBCLASS_BOOT, usb::PROTOCOL_KEYBOARD], 1, 0);
+        hid::describe(page, &usb::REPORT_MAP);
+        page.end(END, Kind::Interrupt, usb::PACKET_SIZE, usb::INTERVAL_MS, 1);
+    }
+
     fn reset(&self) {
         self.is_boot.set(false);
         self.lamps.set(None);
     }
 
-    fn told(&self, line: &Line, request: Request, data: &[u8]) -> Option<()> {
-        if !hid::is_of_class(request) {
+    fn told(&self, line: &Line<'_>, request: Request, data: &[u8]) -> Option<()> {
+        if !request.is_of_class(0) {
             return None;
         }
-        match (request.request, request.descriptor_type_index()) {
+        match (request.request, request.pair()) {
             (hid::SET_IDLE, _) => {}
             (SET_PROTOCOL, (0, protocol @ (0 | 1))) => self.is_boot.set(protocol == 0),
             (SET_REPORT, (OUTPUT, _)) => {
@@ -184,25 +220,19 @@ impl Role for KeyboardState {
         Some(())
     }
 
-    fn asked<'a>(&'a self, request: Request, room: &'a mut [u8]) -> Option<&'a [u8]> {
-        if !hid::is_of_class(request) {
+    fn asked(&self, request: Request, page: &mut Page<'_>) -> Option<()> {
+        if !request.is_of_class(0) {
             // A system that takes over from the setup screen reads the map, and wants reports as it says.
-            return hid::asked(request, &usb::REPORT_MAP, room).inspect(|_| self.is_boot.set(false));
+            return hid::asked(request, 0, &usb::REPORT_MAP, page).inspect(|()| self.is_boot.set(false));
         }
-        match (request.request, request.descriptor_type_index()) {
-            (GET_PROTOCOL, _) => {
-                let room = room.first_chunk_mut()?;
-                *room = [u8::from(!self.is_boot.get())];
-                Some(room)
-            }
+        match (request.request, request.pair()) {
+            (GET_PROTOCOL, _) => page.put(&[u8::from(!self.is_boot.get())]),
             (GET_REPORT, (INPUT, number)) => {
                 let (number, link) = if self.is_boot.get() { (1, Link::UsbBoot) } else { (number, Link::Usb) };
-                let bytes = self.now(number)?.bytes(link)?;
-                let room = room.get_mut(..bytes.len())?;
-                room.copy_from_slice(&bytes);
-                Some(room)
+                page.put(&self.now(number)?.bytes(link)?);
             }
-            _ => None,
+            _ => return None,
         }
+        Some(())
     }
 }

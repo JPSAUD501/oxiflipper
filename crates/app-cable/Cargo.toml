@@ -25,7 +25,6 @@ oxiflipper-usb.workspace = true
 [dev-dependencies]
 critical-section = { version = "1.2", features = ["std"] }
 embassy-time = { workspace = true, features = ["generic-queue-8", "mock-driver"] }
-embassy-usb.workspace = true
 oxiflipper-design.workspace = true
 oxiflipper-pretend.workspace = true
 

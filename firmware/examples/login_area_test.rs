@@ -48,7 +48,7 @@ use oxiflipper_ui::{
     settings::{LockAfter, OpensOn, StaysLit},
     sort,
 };
-use oxiflipper_usb::{By, Gone};
+use oxiflipper_usb::{By, Gone, Serial};
 use panic_probe as _;
 
 /// The areas as the catalog has them, but only two: this one shows there once a slot of the chip can be filled.
@@ -193,7 +193,6 @@ use ports::{clock::Ticking, key_cable::LoginKey};
 use second_core::{Mailbox, SecondCore};
 use shared::{DisplayAndCard, Shared};
 use turns::Turns;
-use usb::Serial;
 
 type System = areas::System<InFlash>;
 

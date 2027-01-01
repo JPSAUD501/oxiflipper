@@ -43,6 +43,7 @@ const CELEBRATED: u32 = 2_400;
 const FLOATED: u32 = 1_800;
 
 /// Where the time of a scene is that is this old. It is at its end from the start for whoever wants less motion.
+#[inline(never)]
 pub(crate) fn time_of(canvas: &mut Canvas<'_>, age: u32, ends: u32) -> u32 {
     if canvas.moment().motion == Motion::Less || age >= ends {
         return ends;

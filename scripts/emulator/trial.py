@@ -26,12 +26,24 @@ MARK, PICTURES = b"oxi trial report", b"oxi trial images"
 STATE, CHECK = struct.Struct("<III"), struct.Struct("<56sII")
 ONLY_SAID = 0xFFFF_FFFF
 """What is wanted of a number that is neither right nor wrong."""
+MORE_FLASH = 0x0810_0000
+"""Right after the flash of the chip. Only the emulator has it, and there only when it is told what is in it."""
 PATIENCE = 60
 """For how many seconds here a program may find nothing new."""
 
 
 class NoEmulator(Exception):
     pass
+
+
+def more_flash(elf: bytes) -> bytes | None:
+    """The code that has no room in the flash of the chip, as firmware/build.rs puts it with OXIFLIPPER_LARGE_EXAMPLE."""
+    (start,), (size, count) = struct.unpack_from("<I", elf, 28), struct.unpack_from("<HH", elf, 42)
+    for at in range(start, start + size * count, size):
+        kind, offset, _, address, length = struct.unpack_from("<5I", elf, at)
+        if (kind, address) == (1, MORE_FLASH):
+            return elf[offset : offset + length]
+    return None
 
 
 def end_when_stopped() -> None:
@@ -89,6 +101,9 @@ class Trial:
         call = self.launcher("run", "--firmware", str(firmware), "--headless", "--audio", "none", *given)
         if not card:
             call.append("--no-sd")
+        if more := more_flash(firmware.read_bytes()):
+            (place := Path(self.scratch.name) / "more").write_bytes(more)
+            parts = "-global", f"stm32wb55-soc.more-memory={place}", *parts
         if counts:
             parts = "-icount", "shift=4,sleep=off", *parts
         if parts:
@@ -187,6 +202,11 @@ class Trial:
 
     def look_at(self, part: str, name: str) -> str:
         return json.loads(self.ask(f"qom-get /machine/{part} {name}"))
+
+    def card(self, is_in: bool) -> None:
+        """Puts the card in or pulls it out."""
+        if answer := self.ask(f"qom-set /machine sd-card {'on' if is_in else 'off'}").strip():
+            raise NoEmulator(answer)
 
     def press(self, key: str = "ret") -> None:
         self.ask(f"sendkey {key} 60")

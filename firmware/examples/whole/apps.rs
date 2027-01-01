@@ -17,11 +17,10 @@ use crate::{
         seldom::Seldom,
     },
     ports::{
-        app_cable::{AppCableRole, CommandLine, Desks},
+        app_cable::{AppCableRole, Desks},
         app_secrets::{self, AppSecrets},
         clock::Ticking,
     },
-    usb::Serial,
 };
 
 macro_rules! once {
@@ -45,12 +44,6 @@ pub fn start(tasks: Spawner, world: &'static World) {
     let secret = defmt::unwrap!(secrets.list_key().ok());
     black_box(platform::app::start(tasks, host, handed(), &Ticking, store, secret));
     tasks.spawn(defmt::unwrap!(others(desks)));
-}
-
-impl CommandLine for Terminal {
-    async fn session(&self, port: &mut Serial<'_>, guest: &crate::platform::cable::Guest<'_>) {
-        crate::ports::bridge::CommandLine::session(self, port, guest).await;
-    }
 }
 
 /// Whoever is at the computer, over the console or a session of the link.

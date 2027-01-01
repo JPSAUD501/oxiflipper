@@ -11,7 +11,7 @@ use oxiflipper_bluetooth::{
 use oxiflipper_golden::{Case, Golden, open};
 use oxiflipper_hid::BluetoothIdentity;
 use oxiflipper_parts::identity::Case as Color;
-use oxiflipper_second_core::{About, Host, Kind, News, Role};
+use oxiflipper_second_core::{About, Host, Kind, Layout, News, Role};
 
 /// The Flipper of the oracle, in tools/oracle/shim/computer.c.
 const CHIP: u32 = 0x123456;
@@ -37,11 +37,15 @@ pub fn about() -> About {
 }
 
 pub fn host(role: Role) -> Host {
+    host_with(role, &Layout::EMPTY)
+}
+
+pub fn host_with(role: Role, layout: &Layout) -> Host {
     let keys = RootKeys {
         encryption: core::array::from_fn(|byte| 0xE0 + byte as u8),
         identity: core::array::from_fn(|byte| 0xD0 + byte as u8),
     };
-    Host::new(role, keys, CHIP, Kind::Light)
+    Host::new(role, layout, keys, CHIP, Kind::Light)
 }
 
 pub fn phone(room: u16) -> Host {

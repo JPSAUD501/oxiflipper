@@ -29,7 +29,17 @@ pub enum Work {
     Restore,
 }
 
-const LIST: List = List::These(&[Command::new(
+impl Work {
+    pub const fn effect(self) -> Effect {
+        match self {
+            Self::Check => Effect::Critical,
+            Self::Backup => Effect::Changes,
+            Self::Restore => Effect::Replaces,
+        }
+    }
+}
+
+pub const LIST: List = List::These(&[Command::new(
     "update",
     "<install|backup|restore> <path>",
     "Installs a firmware, or copies the settings",
@@ -74,18 +84,14 @@ impl<U: Updates> Commands for UpdateCommands<U> {
 
     const LIST: &'static List = &LIST;
 
-    fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
+    async fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
         let work = arguments.one_of(&[("install", Work::Check), ("backup", Work::Backup), ("restore", Work::Restore)]);
         let work = work.filter(|_| !arguments.is_empty()).ok_or(USAGE)?;
         Ok(Run { work, path: Name::of(arguments.rest())?, step: Step::Begins })
     }
 
     fn effect(run: &Run) -> Effect {
-        match run.work {
-            Work::Check => Effect::Critical,
-            Work::Backup => Effect::Changes,
-            Work::Restore => Effect::Replaces,
-        }
+        run.work.effect()
     }
 
     async fn next(&mut self, run: &mut Run, around: Around<'_, '_>) -> Next {

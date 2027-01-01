@@ -3,22 +3,26 @@
 //! The shell of the device with two areas, a person who presses its keys, and whoever does the works.
 
 use core::{
+    alloc::Layout,
     cell::Cell,
     future::poll_fn,
-    mem::MaybeUninit,
+    mem::{ManuallyDrop, MaybeUninit},
+    ptr::NonNull,
     task::{Context, Poll},
 };
 
 use embassy_futures::select::{Either, select};
 use embassy_time::{Instant, Timer};
-use oxiflipper_app::{Job as AppJob, Needs, News, Runner, Tell, Why};
+use oxiflipper_app::{Job as AppJob, Needs, News, Runner, Why};
 use oxiflipper_area_badusb::Badusb;
 use oxiflipper_area_pins::Pins;
-use oxiflipper_design::{Frame, Key, Text, Turn};
-use oxiflipper_firmware_modules::{BadusbPorts, Job, Part, PinsPorts};
+use oxiflipper_design::{Frame, Key, STEP, Text, Turn};
+use oxiflipper_firmware_modules::{BadusbPorts, Errand, Head, Part, PinsPorts};
 use oxiflipper_ports::{Files, Slot};
 use oxiflipper_protocol::oxi::{BadusbType, BadusbTypeBy, ProblemCode, Request};
-use oxiflipper_ui::{Ending, Language, Order, Place, Registry as _, Settings, Shell, Ticket, Told, Work as _};
+use oxiflipper_ui::{
+    Block as _, Ending, Language, Order, Place, Registry as _, Settings, Shell, Ticket, Told, Work as _,
+};
 
 use areas::{Areas, System};
 
@@ -27,7 +31,7 @@ use crate::{
     loader::Loaded,
     outside::{Always, Computer, Header, NoCard, Nothing, Time},
     rooms::Erased,
-    slips::{Found, Work},
+    slips::{Found, OnLine, Work},
     store::{Lent, Store},
 };
 
@@ -66,19 +70,17 @@ impl Bench {
             let (running, (Order { work, permit, place, .. }, mut held, code)) = self.jobs.next().await;
             let (stop, permit) = (running.stop(), permit.as_ref());
             let part = work.part().map_or(0, |part| part.part);
+            let line = OnLine { work: &work, tell: running.tell(), change: &|| None };
+            let seen = defmt::unwrap!(work.seen());
+            let errand = Errand { work: seen, held: held.open().first, permit, stop, line: &line };
             let ended = match (work.look::<Badusb>(), work.look::<Pins>()) {
-                (Some(on), _) => {
-                    let held = defmt::unwrap!(held.held::<Badusb>());
-                    let telling = work.telling::<Badusb>(running.tell());
+                (Some(_), _) => {
                     let mut keyboard = &self.computer;
                     let files = Files::new(&NoCard);
                     let ports = BadusbPorts { files, keyboard: &mut keyboard, clock: &Time, random: &Always(7) };
-                    let job = Job { work: on, ports, held, permit, stop, change: &|| None, tell: Tell::new(&telling) };
-                    running.run(&Time, || does::<Badusb>(self.arena, part, code, job)).await
+                    running.run(&Time, || does::<Badusb>(self.arena, part, code, errand, ports)).await
                 }
-                (_, Some(on)) => {
-                    let held = defmt::unwrap!(held.held::<Pins>());
-                    let telling = work.telling::<Pins>(running.tell());
+                (_, Some(_)) => {
                     let mut header = &self.header;
                     let ports = PinsPorts {
                         pins: &mut header,
@@ -92,8 +94,7 @@ impl Bench {
                         slot: Slot::new(&NoCard),
                         clock: &Time,
                     };
-                    let job = Job { work: on, ports, held, permit, stop, change: &|| None, tell: Tell::new(&telling) };
-                    running.run(&Time, || does::<Pins>(self.arena, part, code, job)).await
+                    running.run(&Time, || does::<Pins>(self.arena, part, code, errand, ports)).await
                 }
                 _ => defmt::panic!("it is of neither"),
             };
@@ -102,19 +103,33 @@ impl Bench {
     }
 }
 
-async fn does<A: Part<0> + Part<1>>(arena: &'static Arena, part: u8, code: Option<Loaded>, job: Job<'_, A>) -> Ending {
-    let Some(module) = code.and_then(Loaded::of::<A>) else {
-        return match part {
-            0 => <A as Part<0>>::perform(job).await,
-            _ => <A as Part<1>>::perform(job).await,
-        };
+async fn does<'j, A: Part<0> + Part<1>>(
+    arena: &'static Arena,
+    part: u8,
+    code: Option<Loaded>,
+    errand: Errand<'j>,
+    ports: A::Ports<'j>,
+) -> Ending {
+    let block = |room: Option<Layout>| {
+        defmt::unwrap!(room.and_then(|room| arena.block(room)), "there is no memory for the work")
     };
-    let place = module.room().and_then(|room| arena.block(room));
-    module.begin(defmt::unwrap!(place, "there is no memory for the work"), job).await
+    if let Some(code) = code {
+        let place = block(code.room());
+        return defmt::unwrap!(code.begin::<A>(place, errand, ports), "it is the code of another area").await;
+    }
+    let head = if part == 0 { const { &Head::new::<A, 0>() } } else { const { &Head::new::<A, 1>() } };
+    let (place, ports) = (block(head.room()), ManuallyDrop::new(ports));
+    // SAFETY: both are heads of this area, in the flash, and the block is as large as this one says. The ports are of that
+    // area, and nobody has them after this.
+    let begun = unsafe { head.begin(place.start(), errand, NonNull::from(&ports).cast()) };
+    defmt::unwrap!(begun, "it is the code of another area").await
 }
 
-/// By then nothing says any more that a program did something. Its mark moves, so no picture with it is as another.
+/// By then nothing says any more that a program did something.
 const ACTED: u32 = 2500;
+/// What goes on by itself keeps the mark of the program that opened it. The mark goes round the edge, and after so many
+/// steps it is where it was.
+const ROUND: u32 = 10;
 
 pub struct Device<'s> {
     shell: &'s mut Shell<System<Lent>>,
@@ -157,6 +172,10 @@ impl<'s> Device<'s> {
 
         self.once_there(|device| device.shell.open("pins.pin", None)).await;
         self.wait(ACTED).await;
+        while !(now() / STEP).is_multiple_of(ROUND) {
+            self.turn().await;
+        }
+        self.turn().await;
         (done.pictures[1], done.levels[0]) = (self.shell.draw(), header.is_high.get());
         self.shell.down(Key::Ok, now());
         self.wait(1000).await;

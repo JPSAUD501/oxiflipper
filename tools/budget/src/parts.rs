@@ -15,8 +15,6 @@ pub enum Kind {
     Hears125,
     /// It picks, names, places or deletes for another area, whose room stays meanwhile.
     Errand,
-    /// It is open beside a script and the engine that runs it.
-    BesideScript,
 }
 
 impl Kind {
@@ -26,7 +24,6 @@ impl Kind {
             Self::Any => 43_264,
             Self::Hears125 => 46_264,
             Self::Errand => 51_264,
-            Self::BesideScript => return 10_240,
         };
         arena.saturating_sub(beside)
     }
@@ -103,7 +100,6 @@ pub const PLANNED: &[(&str, Kind)] = &[
     ("rfid-type", Kind::Any),
     ("rfid-unlock", Kind::Hears125),
     ("scripts", Kind::Any),
-    ("scripts-running", Kind::BesideScript),
     ("subghz", Kind::Any),
     ("subghz-agent-decode", Kind::Any),
     ("subghz-agent-file", Kind::Any),

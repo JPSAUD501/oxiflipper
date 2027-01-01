@@ -27,6 +27,7 @@ use oxiflipper_design::{Fact, HOLD, Key as Button, Text, Turn};
 use oxiflipper_kit::{Battery, Hours, Language, Modules, Naming, Order, Units, bluetooth::Name};
 use oxiflipper_nfc::Protocol;
 use oxiflipper_parts::{
+    engine::{self, Program},
     identity::{Panel, Serial},
     light::ADDRESS,
 };
@@ -442,6 +443,20 @@ async fn ask_for(files: &mut Files<'_>, deed: &str) {
 async fn lights(shared: &Shared) -> [u8; 4] {
     let [blue, green, red] = defmt::unwrap!(shared.bus.read(ADDRESS, 0x02).await);
     let [display] = defmt::unwrap!(shared.bus.read(ADDRESS, 0x0e).await);
+    let [by] = defmt::unwrap!(shared.bus.read(ADDRESS, engine::BY_ENGINE[0]).await);
+    let mut colors = [red, green, blue];
+    if by == engine::BY_ENGINE[1] {
+        for (engine, color) in (0..).zip(&mut colors) {
+            // The register still says where the light began to go out.
+            let (bytes, length) = Program::fade(*color, light::GOES_OUT).bytes(engine);
+            let [register, commands @ ..] = bytes;
+            let there: [u8; 32] = defmt::unwrap!(shared.bus.read(ADDRESS, register).await);
+            if there[..length - 1] == commands[..length - 1] {
+                *color = 0;
+            }
+        }
+    }
+    let [red, green, blue] = colors;
     [red, green, blue, display]
 }
 
@@ -468,7 +483,11 @@ async fn try_all(
     let count = list(mods).await;
     found.is("the list has the apps of the card", count > 1);
     let took = before.elapsed().as_millis() as u32;
-    found.is("  in a second at most", took < 1_000);
+    found.is("  in 25 ms for each, the first time", took < 25 * count);
+    found.check("  in ms", took, took);
+    let before = Instant::now();
+    found.check("  and the same ones again", list(mods).await, count);
+    let took = before.elapsed().as_millis() as u32;
     found.check("  in ms", took, took);
     for id in ["counter", "hostile"] {
         let key = Key::Mod(id_of(id));
@@ -480,7 +499,10 @@ async fn try_all(
     let (end, _, (opened, felt)) = stage
         .with(mods, "counter", async |stage| {
             let opened = before.elapsed() - Duration::from_millis(SEEN.into());
-            stage.press(Button::Right).await;
+            // It is only felt when the person wants that.
+            for key in [Button::Down, Button::Ok, Button::Back] {
+                stage.press(key).await;
+            }
             stage.game.down(stage.shell, Button::Up, now());
             stage.wait(30).await;
             let felt = is_vibrating();

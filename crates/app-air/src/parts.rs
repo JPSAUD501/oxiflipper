@@ -5,14 +5,10 @@ use core::future::Future;
 
 use oxiflipper_files as files;
 use oxiflipper_kit::{Ban, Missing, Radio as Wanted, Refusal};
+pub use oxiflipper_ports::Air;
 use oxiflipper_ports::codes;
-use oxiflipper_ports::{Antenna, Barred, Ear, Emitter, Limits, Packets, Permit, Radio, Region, Untuned};
+use oxiflipper_ports::{Antenna, Barred, Ear, Emitter, Limits, Permit, Region, Untuned};
 use oxiflipper_storage as storage;
-
-/// One radio, for signals and for packets.
-pub trait Air: Radio + Packets {}
-
-impl<T: Radio + Packets> Air for T {}
 
 /// The hardware, which is only lent. Each of these takes it, does the work with it, and leaves it at rest.
 ///

@@ -5,7 +5,8 @@
 use oxiflipper_design::{
     Action, Alphabet, Canvas, Commands, Content, Detail, Details, Dial, Dialing, FRAME, Fact, Frame, Graph, HOLD, Icon,
     Key, Keyboard, Launch, Launcher, List, Marks, Message, Moment, Name, Page, Picture, Progress, Question, Row,
-    Scroll, Style, Tabs, Touch, Trail, Turn, Typewriter, TypewriterWords, Value, View, step, system::Passcode,
+    Scroll, Style, Tabs, Touch, Trail, Turn, Typewriter, TypewriterFace, TypewriterWords, Value, View, step,
+    system::Passcode,
 };
 
 /// How many pictures there are of each.
@@ -81,7 +82,7 @@ pub const GLIDES: &[Glide] = &[
         let turn = canvas.turn();
         keys.iter().for_each(|key| _ = typewriter.touch(Touch::Press(*key), false, turn));
         let words = TypewriterWords { space: "Space", erase: "Erase", enter: "Enter", command: "Cmd" };
-        View::new(Name("Computer"), Content::Typewriter { typewriter: &typewriter, words }).draw(canvas);
+        View::new(Name("Computer"), Content::Typewriter(TypewriterFace::new(&typewriter, words))).draw(canvas);
     }),
     one("passcode", &[(FRAME, Key::Up), (6 * FRAME, Key::Up)], |canvas, keys| {
         Passcode {

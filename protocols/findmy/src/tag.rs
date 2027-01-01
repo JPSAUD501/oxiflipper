@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_bluetooth::{Address, AddressKind, LONGEST, structures};
+use oxiflipper_bluetooth::{Address, AddressKind, Beacon, LONGEST, Pace, Power, structures};
 use oxiflipper_stays::Stays;
 
-use crate::PublicKey;
+use crate::{PublicKey, Seconds, Strength};
 
 /// Who looks for the tag.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
@@ -80,11 +80,11 @@ impl Network {
     }
 
     /// As upstream's file has it.
-    pub(crate) const fn number(self) -> u32 {
+    pub const fn number(self) -> u32 {
         self as u32
     }
 
-    pub(crate) fn of_number(number: u32) -> Option<Self> {
+    pub fn of_number(number: u32) -> Option<Self> {
         Self::ALL.into_iter().find(|network| network.number() == number)
     }
 }
@@ -119,7 +119,7 @@ impl Tag {
     }
 
     /// Like [`Tag::new`], for one that is in use already. What its owner sends is up to them.
-    pub(crate) fn kept(network: Network, address: Address, data: &[u8]) -> Result<Self, TagFault> {
+    pub fn kept(network: Network, address: Address, data: &[u8]) -> Result<Self, TagFault> {
         let mut bytes = [0; LONGEST];
         let (expected, found) = (network.length(), data.len());
         match bytes.get_mut(..expected) {
@@ -162,7 +162,18 @@ impl Tag {
         data
     }
 
-    pub(crate) const fn kind(&self) -> AddressKind {
+    /// What to send. It has the level of the battery in it, so whoever sends it asks again when the level changes.
+    pub fn beacon(&self, every: Seconds, strength: Strength, battery: Battery) -> Option<Beacon> {
+        /// So that two tags with the same time do not go on sending over each other.
+        const SPREAD_MS: u32 = 150;
+        let every = u32::from(every.get()) * 1000;
+        let power = Power::up_to_dbm(strength.get().cast_signed());
+        let data = self.data_with(battery);
+        let data = data.get(..self.network.length())?;
+        Beacon::new(self.address, self.kind(), Pace::between(every, every + SPREAD_MS), power, data)
+    }
+
+    const fn kind(&self) -> AddressKind {
         match (self.network, self.address.0) {
             (Network::Apple, [0xC0..=0xFF, ..]) => AddressKind::RandomStatic,
             _ => AddressKind::Public,

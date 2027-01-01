@@ -1,0 +1,18 @@
+[package]
+name = "oxiflipper-cut"
+description = "Makes the firmware and the pieces of it that are on the card out of one program"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+object = { version = "0.40.0", default-features = false, features = ["elf", "read_core", "std"] }
+oxiflipper-hash.workspace = true
+oxiflipper-modules.workspace = true
+oxiflipper-pack.workspace = true
+rustc-demangle = "0.1"
+
+[lints]
+workspace = true

@@ -18,7 +18,7 @@ use oxiflipper_design::{Key, Text};
 use oxiflipper_device::End as Ends;
 use oxiflipper_foreman::{BESIDE, Numbers, Side};
 use oxiflipper_link::{End, Link};
-use oxiflipper_ports::{Files, Path, Slot, bench::Level};
+use oxiflipper_ports::{Battery as _, Files, Path, Slot, bench::Level, finding::Finding as _};
 use oxiflipper_protocol::{
     LARGEST, Write as _, Writer,
     oxi::{
@@ -42,7 +42,7 @@ use super::{
     room::{Room, System},
 };
 use crate::picture::Picture;
-use oxiflipper_pretend::Tasks;
+use oxiflipper_pretend::{Device, Tasks};
 
 /// How often the screens hear of the time, in milliseconds.
 const TICK: u64 = 10;
@@ -458,13 +458,16 @@ impl<'r, 'b> Inside<'r, 'b> {
     /// Looks after it, and brings what the card has of it once that was read.
     fn tend(&mut self) {
         self.tended = self.now();
+        let (room, beacons) = (self.room, &self.room.body.parts.beacons);
         let keeper = &mut *self.keeper();
-        let Some(options) = self.tasks.finish(keeper.tend()) else { return };
+        // They have one desk, so one comes after the other.
+        self.tasks.finish(beacons.round(&mut Files::new(&room.desks[super::room::KEEPER])));
+        let Some(how) = self.tasks.finish(keeper.tend()) else { return };
         self.shell.went_on(|app| {
-            app.options.find = options;
+            app.options.find = how.into();
             Change::Stay
         });
-        if keeper.was_on() {
+        if beacons.finds().is_on {
             self.shell.was_on(Beside::Beacon);
         }
     }
@@ -517,7 +520,7 @@ impl<'r, 'b> Inside<'r, 'b> {
             went_on = true;
             if beacon == Some(heard.number) && matches!(heard.told, Told::Over(Ending::Stopped)) {
                 let goes_on = self.shell.goes_on(Beside::Beacon);
-                self.keeper().ends(goes_on);
+                self.room.body.parts.beacons.end(goes_on);
                 self.room.has_moved.set(true);
             }
             let Self { room, shell, orders, notices, .. } = self;
@@ -617,7 +620,7 @@ impl<'r, 'b> Inside<'r, 'b> {
             });
             self.shell.settings_are_kept(kept);
             self.set_log_level();
-            self.keeper().set(&self.shell.app().options.find);
+            find::set(&self.room.body.parts.beacons, &self.shell.app().options.find);
         }
         if are_alarms_others {
             link.alarms_changed(self.ringer.rings());
@@ -684,9 +687,9 @@ impl<'r, 'b> Inside<'r, 'b> {
                 Then::After(Request::ScreenPress(ScreenPress::default()), None)
             }
             Request::FindStart | Request::FindStop => {
-                let (is_on, keeper) = (*asked == Request::FindStart, self.keeper());
+                let is_on = *asked == Request::FindStart;
                 let who = self.room.who.borrow().clone();
-                find::turn(&mut self.shell, &keeper, is_on, &who)?;
+                find::turn(&mut self.shell, &self.room.body.parts.beacons, is_on, &who)?;
                 Then::After(if is_on { Request::FindStart } else { Request::FindStop }, None)
             }
             Request::FindSave(_) => {
@@ -723,7 +726,10 @@ impl<'r, 'b> Inside<'r, 'b> {
                     });
                 }
             }
-            _ => self.keeper().answer(asked, give)?,
+            _ => {
+                let Device { beacons, battery, .. } = &self.room.body.parts;
+                find::answer(beacons, battery.charge().percent, &self.room.replaced.borrow(), asked, give)?;
+            }
         }
         answer.ok_or(ProblemCode::Failed)
     }

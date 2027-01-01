@@ -1737,8 +1737,8 @@ pub struct UsbLookResult {
     pub user: ::prost::alloc::string::String,
 }
 /// Changes what a computer finds on the cable. It types nothing, and goes back to what it was at the end.
-/// It is BUSY while another program is on the cable: "connection.list" says which. A program that is there itself loses the
-/// connection for that long, and has to give the time, or it is INVALID. "job.get" says afterwards what was found.
+/// It is BUSY while another program is on the cable: "connection.list" says which. It is INVALID for a program that is there
+/// itself, which would lose the connection: that one asks over Bluetooth. "job.get" says afterwards what was found.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct UsbSet {
     #[prost(enumeration = "UsbRole", tag = "1")]

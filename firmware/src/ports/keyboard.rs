@@ -5,30 +5,28 @@
 
 use core::{
     future::pending,
+    mem,
+    pin::pin,
     task::{Context, Poll},
 };
 
-use embassy_futures::{
-    join::join,
-    select::{Either, select},
-};
+use embassy_futures::join::join;
 use embassy_time::Duration;
 use oxiflipper_design::Text;
 use oxiflipper_hid::{Lamps, Report};
 use oxiflipper_ports::{Gone, NotReady, computer::Way};
 use oxiflipper_second_core::{Book, Me, Taken, Use};
 use oxiflipper_typist::{Owner, Standing, Typist, What, Wire};
-use oxiflipper_usb::{By, Computer, State as CableState, Unsent, User};
+use oxiflipper_usb::{By, Computer, KeyboardState, State as CableState, Unsent, User};
 
 use crate::{
     arena::Arena,
-    bluetooth::State,
+    bluetooth::{Bluetooth, State},
     placed::Placed,
     platform::{
         cable::{Claim, Role, Stage, Users},
         roles::{self, Hold, Roles},
     },
-    usb,
 };
 
 /// Longer than a keyboard ever rests, because the typist gives the cable back itself.
@@ -70,22 +68,25 @@ pub fn new(
 #[embassy_executor::task]
 pub async fn run(keyboard: &'static Keyboard, roles: &'static Roles) {
     let by_air = async {
+        let mut air = Air { keyboard, bluetooth: roles.bluetooth(), is_sending: false, lamps: None };
         loop {
             let turn = keyboard.turn_on(Way::Bluetooth).await;
-            keyboard.serve(turn, &mut Air { keyboard, roles }).await;
+            keyboard.serve(turn, &mut air).await;
         }
     };
     join(keyboard.run(), by_air).await;
 }
 
 impl Role for Keyboard {
-    fn play<'s>(&'s self, mut stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
+    fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
         let Some((turn, What::Cable(identity))) = self.turn() else {
             // It was given back since the owner looked, and he hears of that next.
             return Placed::new(arena, pending);
         };
         Placed::new(arena, || async move {
-            usb::keyboard(&mut stage, &identity, async |keys| self.serve(turn, &mut Wires(keys)).await).await;
+            let room = stage.room(KeyboardState::new(&identity));
+            let mut wires = Wires(oxiflipper_usb::Keyboard::new(&room));
+            stage.play(&room, pin!(self.serve(turn, &mut wires))).await;
         })
     }
 }
@@ -179,81 +180,80 @@ const fn by_radio(standing: roles::Standing) -> Standing {
     }
 }
 
-struct Wires<'d>(usb::Keyboard<'d>);
+struct Wires<'d>(oxiflipper_usb::Keyboard<'d>);
 
 impl Wire for Wires<'_> {
-    async fn here(&self) {
-        self.0.line().here().await;
-    }
-
-    async fn gone(&self) {
-        self.0.line().gone().await;
+    fn is_here(&mut self, cx: &mut Context<'_>) -> bool {
+        self.0.line().watch(cx) == Computer::Here
     }
 
     fn is_asleep(&self) -> bool {
         self.0.line().computer() == Computer::Asleep
     }
 
-    async fn wake(&self) {
+    fn wake(&self) {
         // One that does not let itself be woken stays as it is, and says so by that.
-        _ = self.0.wake().await;
+        self.0.line().asks_to_wake();
     }
 
-    async fn send(&mut self, report: Report) -> Result<(), Gone> {
-        match self.0.send(report).await {
+    fn poll_send(&mut self, cx: &mut Context<'_>, report: Report) -> Poll<Result<(), Gone>> {
+        self.0.poll_send(cx, report).map(|sent| match sent {
             // A setup screen knows no mouse, and has nothing to do with it.
             Ok(()) | Err(Unsent::OnlyKeys) => Ok(()),
-            Err(Unsent::Gone) => {
-                self.gone().await;
-                Err(Gone)
-            }
-        }
+            Err(Unsent::Gone) => Err(Gone),
+        })
     }
 
-    async fn settle(&mut self) {
-        _ = self.0.settle().await;
+    fn poll_settle(&mut self, cx: &mut Context<'_>) -> Poll<()> {
+        self.0.poll_settle(cx).map(|_| ())
     }
 
-    async fn lamps(&self, known: Option<Lamps>) -> Lamps {
-        self.0.lamps_other_than(known).await
+    fn lamps(&mut self, _: &mut Context<'_>) -> Option<Lamps> {
+        self.0.lamps()
     }
 }
 
 /// When somebody else gets the radio, the link just ends, and with it the computer lets go of all keys.
 struct Air {
     keyboard: &'static Keyboard,
-    roles: &'static Roles,
+    bluetooth: &'static Bluetooth,
+    /// The second core was given a report, and did not say yet that it is on its way.
+    is_sending: bool,
+    lamps: Option<Lamps>,
 }
 
 impl Wire for Air {
-    async fn here(&self) {
-        self.keyboard.stands(Standing::Here, true).await;
+    /// The typist wakes its own when this changes.
+    fn is_here(&mut self, _: &mut Context<'_>) -> bool {
+        let is_here = self.keyboard.standing() == Standing::Here;
+        if !is_here {
+            (self.is_sending, self.lamps) = (false, None);
+        }
+        is_here
     }
 
-    async fn gone(&self) {
-        self.keyboard.stands(Standing::Here, false).await;
-    }
-
-    async fn send(&mut self, report: Report) -> Result<(), Gone> {
-        match select(self.gone(), self.roles.bluetooth().report(report)).await {
-            Either::Second(true) => Ok(()),
-            Either::Second(false) => {
-                self.gone().await;
-                Err(Gone)
+    fn poll_send(&mut self, cx: &mut Context<'_>, report: Report) -> Poll<Result<(), Gone>> {
+        loop {
+            if !self.is_sending && self.bluetooth.try_report(report) {
+                self.is_sending = true;
             }
-            Either::First(()) => Err(Gone),
+            let Poll::Ready(is_sent) = self.bluetooth.poll_reported(cx) else { return Poll::Pending };
+            // Otherwise it was the one of somebody before.
+            if mem::take(&mut self.is_sending) {
+                return Poll::Ready(if is_sent { Ok(()) } else { Err(Gone) });
+            }
         }
     }
 
     /// The other side says nothing about what it took.
-    async fn settle(&mut self) {}
+    fn poll_settle(&mut self, _: &mut Context<'_>) -> Poll<()> {
+        Poll::Ready(())
+    }
 
-    async fn lamps(&self, known: Option<Lamps>) -> Lamps {
-        loop {
-            let lamps = self.roles.bluetooth().lamps.wait().await;
-            if Some(lamps) != known {
-                return lamps;
-            }
+    fn lamps(&mut self, cx: &mut Context<'_>) -> Option<Lamps> {
+        if let Poll::Ready(lamps) = self.bluetooth.lamps.poll_wait(cx) {
+            self.lamps = Some(lamps);
         }
+        self.lamps
     }
 }

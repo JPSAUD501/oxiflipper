@@ -1,6 +1,6 @@
 # Scripts
 
-[`crates/script`](../../crates/script/src/lib.rs) is the language: it reads a file and runs it, a few steps at a time, in one block of memory. [`areas/scripts`](../../areas/scripts/src/lib.rs) is all that a person and a program do with it. Its [engine](../../areas/scripts/src/engine/mod.rs) does the work of the screens, and is the part that somebody has to run on the device. Nothing does yet, and the area says `begun` for as long as that is so.
+[`crates/script`](../../crates/script/src/lib.rs) is the language: it reads a file and runs it, a few steps at a time, in one block of memory. [`areas/scripts`](../../areas/scripts/src/lib.rs) is all that a person and a program do with it. Its [engine](../../areas/scripts/src/engine/mod.rs) does the work of the screens, and is the part that somebody has to run on the device. Nothing does yet but [a trial](modules.md#the-script-engine) and [the program that is only counted](overview.md#decisions), and the area says `begun` for as long as that is so.
 
 ## What was decided
 
@@ -14,21 +14,44 @@
 
 ## What runs it on the device
 
-One task has an `Engine` for as long as the device is on, and gives it each work of the area with its `Ports`. What it brings:
+One task has an `Engine` for as long as the device is on, and gives it each work of the area with its `Ports`. The engine is plain functions on a stack of their own, and not futures: a script waits at many places that are deep in one another, and as a future that holds futures it took 21 KB of memory that was always taken, and more code at each of those places. Where it waits it calls a [`Stand`](../../crates/ports/src/here.rs), and [`stand.rs`](../../firmware/src/stand.rs) goes back to the executor there. What the one who runs it brings:
 
-- **A `Machine`,** which has the block of the script and loads the half of the engine that is needed: the one that reads files, or the one that runs. Between two calls nothing of a script is anywhere but in its block, so the halves can take turns in one place. A call that is dropped has to put the script down too, as [`AtHand`](../../areas/scripts/src/engine/machine.rs) does for a computer.
-- **The memory:** the script gets its 16 KB first. What it prints gets what is left, from 2 KB to 8 KB, and its oldest lines go.
+- **A stack of 6 KB,** and a task that waits for what runs on it. Below the stack are bytes that the memory protection keeps from everybody, so what goes too deep stops the device and spoils nothing. A job that is dropped goes on to its end at once, and everything that it waits for from then on says that it was stopped.
+- **A `Machine`,** which has the block of the script and loads the half of the engine that is needed: the one that reads files, or the one that runs. Between two calls nothing of a script is anywhere but in its block, so the halves can take turns in one place.
+- **The memory:** what the script prints has its own 4 KB, and its oldest lines go.
 - **`put_away`,** which it calls between two works when something else wants the memory. It needs the card. Without one the script stays where it is, and the other has to do without.
-- **The files of the engine that are scripts themselves,** those in [`library`](../../crates/script/library), in the folder of the card that `Ports::library` names. A package has to bring them. Without them a script that needs one stops and says to repair the files.
+- **The files of the engine,** in the folder of the card with the parts: its halves, its modules and its [library](../../crates/script/library). A package has to bring them. Without them a script that needs one stops and says to repair the files.
 - **For the command line,** `Console::open` before the run and `Console::said` until it says `Done` or `Trace`. The run itself is what an agent asks for, so the screens of the script are on the display and Back stops it. When the job is dropped instead of ending, nobody tells the console, and whoever reads has to close it.
+
+**Two parts of the area, and one of them stays in the flash.** While a script runs it has the memory, and so nothing may come from the card for what the display shows then. That is what it draws, what it asks, that it is paused, and that it did not fit. Those screens are [`running.rs`](../../areas/scripts/src/running.rs), and the list, the page of a script, its text and what it printed come from the card as the parts of any area do.
 
 ## What a module of the hardware brings
 
-`spi` and `vgm` are not here yet: a script that asks for one stops and says so. In the table of [`devices.rs`](../../areas/scripts/src/engine/devices.rs) each of them is `Later`. Whoever writes one touches nothing of the others:
+The code of a module comes from the card when a script asks for it with `require`, lies beside the script until that is over, and is called there as a function of the firmware is. So a script can read a pin in a loop, and one that only draws has the memory of all modules that it did not ask for. What it calls in turn, the drivers, the files and what makes a path, is behind a `dyn` in the flash.
 
-- **A file of its own** with a type that is a `Device`, and the functions of it in the macro of [`things.rs`](../../areas/scripts/src/engine/things.rs). [`signals.rs`](../../areas/scripts/src/engine/signals.rs) is the short example, and [`storage.rs`](../../areas/scripts/src/engine/storage.rs) the one that waits. The type takes the place of `Later`.
-- **What it needs of the device,** as a field of `Ports`. What it has of the hardware is its `Held`, which lives as long as one job. When the script pauses, ends or goes to the card, it is dropped, and lets go of all of it: a key that is down, a carrier, a pin, the 5 V.
-- **What a call waits for,** in the `Device` itself and not in its `does`, because the job can be dropped at any point and the next one begins that part again.
+Two kinds of code do not stay beside the script, because there is no room for that:
+
+- **A chore** takes the place of the runner until it is done, with a stack of its own behind it: to copy, to put a folder away, and to send a file. The script stands still meanwhile, and the runner comes again after it, which takes at least 184 ms. So only what takes longer than that by itself is one ([`chores.rs`](../../areas/scripts/src/engine/chores.rs)).
+- **What `storage` does with folders and paths** is a module beside the one for open files, and comes the first time a script does any of it. When both do not fit beside the script, one takes the place of the other, whichever the next call needs. What is open stays open, because [`States`](../../areas/scripts/src/engine/devices.rs) is not in either of them.
+
+A script that asks for more than there is room for ends, and says that there is no memory. How much each of them leaves for a script is in [the trial](modules.md#the-script-engine), with the room of Home and of the area taken:
+
+| A script with | alone | with a program connected |
+| --- | --- | --- |
+| a display | 23.7 KB | 6.9 KB |
+| Sub-GHz | 19.1 KB | 2.3 KB |
+| pins | 17.0 KB | no room |
+| a serial port | 16.2 KB | no room |
+| files | 6.9 KB | no room |
+
+Three of the modules that the engine itself brings are as large as those: one of regular expressions, `script_curves` and `script_seldom` fits at a time, and with the first two nothing else has to be open.
+
+`spi` and `vgm` are not here yet: a script that asks for one stops and says so. In the table of [`devices.rs`](../../areas/scripts/src/engine/devices.rs) they are the ones without a type. Whoever writes one touches nothing of the others:
+
+- **A file of its own** with a type that is a `Device`, and the functions of it in the macro of [`things.rs`](../../areas/scripts/src/engine/things.rs). [`signals.rs`](../../areas/scripts/src/engine/signals.rs) is the short example, and [`storage.rs`](../../areas/scripts/src/engine/storage.rs) the one that waits. The table gets its type, and [`firmware/script`](../../firmware/script/src/bin) a program of one line, which is the file on the card.
+- **What it remembers of a script** in that type, which lies with the engine and not with the code. It may have no address of its own code in it, because after a pause the module can lie somewhere else. `State::begin` has nothing of the script before.
+- **What it needs of the device,** as a field of `Drivers`. It is there for one job. When the script pauses, ends or goes to the card, `Device::rests` lets go of all of it: a key that is down, a carrier, a pin, the 5 V.
+- **What a call waits for,** in a `Job` and not on the stack of its `does`, because the person can pause at any point and the next job begins that part again.
 - **What it uses,** in `Use::of`. The page says it, and `Use::needs_yes` is for what somebody outside hears of. A script whose page did not say that ends at `require`. Where only one function of a module does such a thing, `Device::wants` names it, and the script ends there. So a script that listens with `subghz` does not say that it transmits, and one that has `transmitFile` does. 5 V is a use of its own, which `subghz` has with `setup`.
 - **What a script can ask for by name,** in `FEATURES` of [`host.rs`](../../areas/scripts/src/engine/host.rs).
 - **Its events,** as another source of the event loop.

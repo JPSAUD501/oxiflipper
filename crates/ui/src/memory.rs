@@ -75,7 +75,7 @@ pub trait Memory: Sized + 'static {
         gate: Option<&'static dyn Gate<Self::Cases>>,
     ) -> Result<Self::Code, NotHere>;
 
-    /// The code of the first screen, which never goes.
+    /// The code of the first screen, or of a [part that stays](crate::Area::RESIDENT), which never goes.
     fn always(gate: &'static dyn Gate<Self::Cases>) -> Self::Code;
 
     /// Puts what an area knows, and what its works keep, on the card as it is, byte for byte. [`Stays`] allows for that, for

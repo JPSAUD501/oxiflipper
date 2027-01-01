@@ -178,7 +178,7 @@ impl Drawer for Host {
     fn open(&self) -> Option<RefMut<'_, Folder>> {
         let mut folder = self.folder.borrow_mut();
         if folder.is_none() {
-            *folder = Kept::new(self.arena, || Folder::EMPTY);
+            *folder = Kept::new(self.arena, Folder::empty);
         }
         RefMut::filter_map(folder, |folder| folder.as_deref_mut()).ok()
     }

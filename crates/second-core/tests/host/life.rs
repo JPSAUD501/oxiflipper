@@ -4,13 +4,13 @@
 
 use oxiflipper_bluetooth::{Address, AddressKind, Beacon, Pace, Power, RootKeys};
 use oxiflipper_second_core::{
-    Channel, Code, Found, Host, Kind, LocalVersion, News, Pattern, Role, Speed, Stack, Test, Unfit, Unsupported,
-    Version, Why,
+    Channel, Code, Found, Host, Kind, Layout, LocalVersion, News, Pattern, Role, Speed, Stack, Test, Unfit,
+    Unsupported, Version, Why,
 };
 
 use crate::{
     momentum::{host, phone},
-    radio::{Radio, answer, bare_of_st, connected, disconnected, of_st, pace_changed, paired, written},
+    radio::{Radio, answer, bare_of_st, connected, disconnected, next, of_st, pace_changed, paired, written},
 };
 
 const LETS_GO: &str = "FC93 010813";
@@ -123,7 +123,7 @@ fn nothing_is_lost_when_the_second_core_is_full() {
     radio.refuses.insert(0xFD2C, vec![0x64, 0]);
     radio.talk(&mut host, 0);
     let deadline = host.deadline().expect("it tries again");
-    assert!(deadline <= 20 && host.next(deadline - 1).is_none());
+    assert!(deadline <= 20 && next(&mut host, deadline - 1).is_none());
     radio.talk(&mut host, deadline);
     let name = "value 19ed82ae-ed21-4c9d-4145-228e61fe0000";
     let second = format!("{name}, 57 bytes at 243 of 300, then an indication");
@@ -148,11 +148,11 @@ fn a_phone_that_does_not_say_that_it_got_a_message_is_let_go() {
 fn a_phone_can_leave_while_something_is_said_about_it() {
     let (mut radio, mut host) = with_session();
     assert!(host.send(b"hello"));
-    let packet = host.next(0).expect("the message");
+    let packet = next(&mut host, 0).expect("the message");
     assert_eq!(host.heard(&disconnected(), 5), Some(News::Closed(Why::Gone)));
-    assert!(host.next(5).is_none(), "one command at a time");
+    assert!(next(&mut host, 5).is_none(), "one command at a time");
     // There is no such link any more.
-    assert_eq!(host.heard(&answer(packet.number(), 0x02, &[]), 5), None);
+    assert_eq!(host.heard(&answer(packet, 0x02, &[]), 5), None);
     radio.talk(&mut host, 7);
     assert_eq!(
         radio.asked,
@@ -186,9 +186,9 @@ fn it_stops_in_order_at_any_point() {
 
     // Between a command of the start and its answer.
     let mut host = phone(1024);
-    let packet = host.next(0).expect("the first command");
+    let packet = next(&mut host, 0).expect("the first command");
     host.stop(0);
-    assert_eq!(host.heard(&answer(packet.number(), 0, &[]), 0), None);
+    assert_eq!(host.heard(&answer(packet, 0, &[]), 0), None);
     Radio::default().talk(&mut host, 0);
     assert!(host.is_stopped());
 }
@@ -201,7 +201,7 @@ fn a_test_of_the_radio_leaves_the_power_as_it_was() {
     assert_eq!(host(Role::Alone).test(Some(carrier)), Err(Unsupported), "the light stack has none");
 
     let keys = RootKeys { encryption: [0; 16], identity: [0; 16] };
-    let (mut radio, mut host) = (Radio::default(), Host::new(Role::Alone, keys, 0, Kind::Full));
+    let (mut radio, mut host) = (Radio::default(), Host::new(Role::Alone, &Layout::EMPTY, keys, 0, Kind::Full));
     radio.talk(&mut host, 0);
     radio.asked.clear();
     assert_eq!(host.test(Some(carrier)), Ok(()));
@@ -209,23 +209,23 @@ fn a_test_of_the_radio_leaves_the_power_as_it_was() {
     assert_eq!(host.test(Some(sending)), Ok(()));
     radio.talk(&mut host, 0);
     assert_eq!(host.test(None), Ok(()));
-    let stop = host.next(0).expect("the end of the test");
-    host.heard(&answer(stop.number(), 0, &[0, 0]), 0);
-    let count = host.next(0).expect("how many there were");
-    assert_eq!(count.number(), 0xFC14);
-    assert_eq!(host.heard(&answer(count.number(), 0, &[0x10, 0x27, 0, 0]), 0), Some(News::Counted(10_000)));
+    let stop = next(&mut host, 0).expect("the end of the test");
+    host.heard(&answer(stop, 0, &[0, 0]), 0);
+    let count = next(&mut host, 0).expect("how many there were");
+    assert_eq!(count, 0xFC14);
+    assert_eq!(host.heard(&answer(count, 0, &[0x10, 0x27, 0, 0]), 0), Some(News::Counted(10_000)));
     assert_eq!(radio.asked, ["power 1F, high 1", "FC15 1300", "FC16 ", "power 19, high 1", "2034 13250102"]);
-    assert!(host.next(0).is_none());
+    assert!(next(&mut host, 0).is_none());
 }
 
 #[test]
 fn it_reads_which_controller_answers() {
     let (mut radio, mut host) = with_session();
     host.ask_version();
-    let asked = host.next(0).expect("the question");
-    assert_eq!(asked.number(), 0x1001);
+    let asked = next(&mut host, 0).expect("the question");
+    assert_eq!(asked, 0x1001);
     // The numbers of a real one, as Momentum prints them.
-    host.heard(&answer(asked.number(), 0, &[12, 0x35, 0x01, 12, 0x30, 0, 0x01, 0x21]), 0);
+    host.heard(&answer(asked, 0, &[12, 0x35, 0x01, 12, 0x30, 0, 0x01, 0x21]), 0);
     let version = LocalVersion { status: 0, hci: 12, hci_revision: 309, link: 12, maker: 48, link_revision: 8_449 };
     assert_eq!(host.take_version(), Some(version));
     assert_eq!((host.take_version(), radio.talk(&mut host, 0).len()), (None, 0));
@@ -272,7 +272,7 @@ fn a_beacon_that_the_second_core_refuses_is_told_and_not_asked_for_again() {
     radio.refuses.insert(0xFCB0, vec![UNKNOWN_COMMAND]);
     host.beacon(beacon);
     assert_eq!(radio.talk(&mut host, 0), ["BeaconRefused"]);
-    assert!(host.beacon_on().is_none() && host.next(0).is_none());
+    assert!(host.beacon_on().is_none() && next(&mut host, 0).is_none());
     host.beacon(beacon);
     assert!(radio.talk(&mut host, 0).is_empty());
     assert_eq!(host.beacon_on(), beacon.as_ref());

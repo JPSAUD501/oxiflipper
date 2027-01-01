@@ -3,17 +3,18 @@
 //! A file of the card as a disk of the computer. What they say to each other is in `oxiflipper-usb`, and here the disk
 //! gets its file, which [`Keeper::hold`] keeps from everybody else.
 
+use core::pin::pin;
+
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use oxiflipper_card::{Held, State};
 use oxiflipper_storage::Error;
-use oxiflipper_usb::{ImageFile, Lender, Loans};
+use oxiflipper_usb::{Disk, DiskState, ImageFile, Lender, Loans};
 
 use crate::{
     arena::Arena,
     card::{Device, Keeper, Socket},
     placed::Placed,
     platform::cable::{Role, Stage, Users},
-    usb,
 };
 
 /// So much moves in one go, half of it on the cable and half on the card. A computer asks for up to 64 KB at once, and
@@ -39,7 +40,7 @@ impl DiskRole {
 }
 
 impl Role for DiskRole {
-    fn play<'s>(&'s self, mut stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
+    fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
         Placed::new(arena, || async move {
             let Self { loans, keeper, name } = self;
             let Some(loan) = loans.take() else { return };
@@ -47,11 +48,11 @@ impl Role for DiskRole {
             let Some(mut file) = loan.opened(file) else { return };
             let (identity, number) = loan.identity(*name);
             let is_there = || matches!(keeper.state(), State::Ready { .. });
-            let users = stage.users;
-            usb::disk(&mut stage, &identity, &number, async |mut disk: usb::Disk<'_>| {
-                loan.serve(&mut disk, &mut file, is_there, &mut [0; BUFFER], users.recalled()).await;
-            })
-            .await;
+            let room = stage.room(DiskState::new(identity, number));
+            let (mut disk, mut buffer) = (Disk::new(&room), [0; BUFFER]);
+            let recalled = pin!(stage.users.recalled());
+            let serve = loan.serve(&mut disk, &mut file, &is_there, &mut buffer, recalled);
+            stage.play(&room, pin!(serve)).await;
         })
     }
 }

@@ -112,6 +112,33 @@ pub struct TypewriterWords<'a> {
     pub command: &'a str,
 }
 
+/// A [`Typewriter`] as a screen shows it. Only one area has it, so it brings what draws it, and the firmware does not
+/// keep that for everyone as it does for the other kinds of [`Content`](crate::Content).
+#[derive(Clone, Copy)]
+pub struct TypewriterFace<'a> {
+    typewriter: &'a Typewriter,
+    words: TypewriterWords<'a>,
+    draw: fn(&Typewriter, &mut Canvas<'_>, &TypewriterWords<'_>),
+    act: fn(&Typewriter, &TypewriterWords<'_>, Give<'_>),
+}
+
+type Give<'g> = &'g mut dyn FnMut(Action<'_>);
+
+impl<'a> TypewriterFace<'a> {
+    pub fn new(typewriter: &'a Typewriter, words: TypewriterWords<'a>) -> Self {
+        Self { typewriter, words, draw: Typewriter::draw, act: Typewriter::act }
+    }
+
+    pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
+        (self.draw)(self.typewriter, canvas, &self.words);
+    }
+
+    /// Gives what OK does.
+    pub fn act(&self, give: Give<'_>) {
+        (self.act)(self.typewriter, &self.words, give);
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 enum Page {
     Letters,
@@ -387,18 +414,15 @@ impl Typewriter {
         }
     }
 
-    /// What OK is on, in words.
-    pub fn told(&self, words: &TypewriterWords<'_>) -> Text<32> {
-        self.selected().map_or(Text::default(), |place| self.words(place, words))
-    }
-
-    /// What OK does, with what [`Typewriter::told`] gave.
-    pub fn action<'a>(&self, told: &'a Text<32>) -> Option<Action<'a>> {
-        Some(match self.selected()? {
+    /// Gives what OK does.
+    fn act(&self, words: &TypewriterWords<'_>, give: Give<'_>) {
+        let Some(place) = self.selected() else { return };
+        let told = self.words(place, words);
+        give(match place {
             Place::Cap(_) => Action::at_once(told.as_str()).sends(),
             Place::Modifier(_) => Action::press(told.as_str()).sends(),
             Place::Next => Action::press(told.as_str()),
-        })
+        });
     }
 
     fn words(&self, place: Place, words: &TypewriterWords<'_>) -> Text<32> {
@@ -476,8 +500,7 @@ impl Typewriter {
         })
     }
 
-    #[inline(never)]
-    pub(crate) fn draw(&self, canvas: &mut Canvas<'_>, words: &TypewriterWords<'_>) {
+    fn draw(&self, canvas: &mut Canvas<'_>, words: &TypewriterWords<'_>) {
         let (room, portrait) = (canvas.area(), canvas.is_portrait());
         let (_, count) = self.columns();
         canvas.answer();
@@ -507,8 +530,7 @@ impl Typewriter {
                 (line.y + 1..room.bottom()).step_by(2).for_each(|y| canvas.dot(line.x - 1, y, Ink::Dark));
             }
         }
-        let told = self.told(words);
-        self.action(&told).into_iter().for_each(|action| _ = canvas.offer(&action));
+        self.act(words, &mut |action| _ = canvas.offer(&action));
     }
 
     /// A line around it is where OK is. It is black while it is down on the computer, or will be with the next key.

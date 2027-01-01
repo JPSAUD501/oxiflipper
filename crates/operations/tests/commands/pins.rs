@@ -27,7 +27,7 @@ pub fn is_near(bench: &mut Bench, line: &str) {
             bench.ask("gpio mode PA4 0");
         }
         "i2c\r" => [0x3c, 0x68].into_iter().for_each(|address| header.wires.plug(address, [0])),
-        "sysctl debug 1\r" => bench.room.station.know(Settings { is_debug: true, ..Settings::default() }),
+        "sysctl debug 1\r" => bench.room.calls.turns.know(Settings { is_debug: true, ..Settings::default() }),
         _ => {}
     }
 }
@@ -101,10 +101,10 @@ fn a_pin_that_is_taken_away_or_held_from_outside_is_let_go() {
 #[test]
 fn each_program_has_pins_of_its_own() {
     let mut bench = Bench::new();
-    let open = |bench: &Bench| PinsDoor::open(&bench.room.station).expect("there is a place");
+    let open = |bench: &Bench| PinsDoor::open(&bench.room.calls.turns).expect("there is a place");
     let (mut one, mut other) = (open(&bench), open(&bench));
     let asks = |bench: &mut Bench, door: &mut PinsDoor<'_>, asked| {
-        bench.wait_for(hear(door, &asked)).expect("it is about pins")
+        bench.wait_for(hear(&mut **door, &asked)).expect("it is about pins")
     };
     let set = |pin, mode| Asked::GpioSetPinMode(SetPinMode { pin, mode });
     let write = |pin, value| Asked::GpioWritePin(WritePin { pin, value });
@@ -139,11 +139,11 @@ fn each_program_has_pins_of_its_own() {
 #[test]
 fn a_program_hears_whether_the_5_v_came() {
     let mut bench = Bench::new();
-    let mut door = PinsDoor::open(&bench.room.station).expect("there is a place");
+    let mut door = PinsDoor::open(&bench.room.calls.turns).expect("there is a place");
     let power = bench.room.device.header.power.clone();
     let mut turn = |bench: &mut Bench, mode| {
         let asked = Asked::GpioSetOtgMode(SetOtgMode { mode });
-        bench.wait_for(hear(&mut door, &asked)).expect("it is about pins").0
+        bench.wait_for(hear(&mut *door, &asked)).expect("it is about pins").0
     };
     power.fail(Some(Fault::BatteryLow));
     assert_eq!(turn(&mut bench, GpioOtgMode::On), Status::Error);

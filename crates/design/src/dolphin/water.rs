@@ -362,6 +362,7 @@ pub fn turns(clock: u32, each: u32) -> f32 {
     (clock % each) as f32 / each as f32
 }
 
+#[inline(never)]
 pub fn nearest(number: f32) -> i32 {
     (if number < 0.0 { number - 0.5 } else { number + 0.5 }) as i32
 }

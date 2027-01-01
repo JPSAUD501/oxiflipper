@@ -50,7 +50,10 @@ pub struct Manifest {
 
 /// One module. All lengths are in bytes. The file is a header, the image and the [moves](crate::Moves). What else the
 /// module needs in memory is not in the file, because it starts as zeros.
+///
+/// `cargo cut` writes the numbers of a piece into the finished firmware, so they are in this order.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(C)]
 pub struct Listed {
     pub name: &'static str,
     /// Of the whole file, by SHA-256.

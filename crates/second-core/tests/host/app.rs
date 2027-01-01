@@ -6,7 +6,7 @@ use oxiflipper_bluetooth::{Address, Characteristic, Name, Pairing, Profile, Prop
 use oxiflipper_second_core::{Head, Host, Joined, Joiner, Layout, News, Role, Why};
 
 use crate::{
-    momentum::{about, host},
+    momentum::{about, host, host_with},
     radio::{Radio, connected, disconnected, paired, written, written_at},
 };
 
@@ -32,7 +32,7 @@ fn sensor() -> Host {
         pairing: Pairing::CompareCodes,
         keeps_devices: true,
     };
-    host(Role::Own { profile }).with(layout.expect("there is room"))
+    host_with(Role::Own { profile }, &layout.expect("there is room"))
 }
 
 fn with_session(mut host: Host) -> (Radio, Host) {

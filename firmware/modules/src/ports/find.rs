@@ -2,35 +2,53 @@
 
 #![cfg(any(not(feature = "code"), feature = "find"))]
 
-use core::future::poll_fn;
-use core::task::{Context, Poll};
-
 pub use oxiflipper_area_find::Find;
-use oxiflipper_area_find::{Found, Work};
-use oxiflipper_ui::{Ending, Permit, Told};
+use oxiflipper_area_find::{Found, Keeper, Parts, Watching, Work};
+use oxiflipper_ports::{Card, Clock, finding::Finding};
+use oxiflipper_ui::Ending;
 
 use crate::Job;
 
-/// Whoever has the [`Keeper`](oxiflipper_area_find::Keeper). The beacon goes on with no screen and after a restart, so that
-/// one is in the flash, and does the works of the screens too. The part only asks how far they are.
-pub trait Keeps {
-    /// What comes next of this work. After [`Told::Over`] nobody asks again, and when this is dropped before that, the work
-    /// is over there too.
-    fn poll_next(&mut self, cx: &mut Context<'_>, work: &Work, permit: Option<&Permit>) -> Poll<Told<Found>>;
-}
+/// How soon the screen shows what the device did with the beacon, in milliseconds.
+const LOOKS: u64 = 250;
 
 pub struct FindPorts<'p> {
-    pub keeper: &'p mut dyn Keeps,
+    pub card: &'p dyn Card,
+    pub clock: &'p dyn Clock,
+    /// The beacon goes on with no screen, so it is in the flash.
+    pub finding: &'p dyn Finding,
+    /// The name of the program that has the link.
+    pub who: &'p str,
 }
 
 pub(crate) async fn work(job: Job<'_, Find>) -> Ending {
+    let FindPorts { card, clock, finding, who } = job.ports;
     let work = async {
-        loop {
-            match poll_fn(|cx| job.ports.keeper.poll_next(cx, job.work, job.permit)).await {
-                Told::Found(found) => job.tell.fact(found).await,
-                Told::Progress { done, total } => job.tell.progress(done, total),
-                Told::Over(ending) => return ending,
+        let mut keeper = Keeper::new(Parts { card, clock, finding });
+        if *job.work != Work::Watch {
+            // What was asked for, the options of the card, and how it is now.
+            let mut found = [None, None, None];
+            let mut places = found.iter_mut();
+            let mut tell = |one| {
+                if let Some(place) = places.next() {
+                    *place = Some(one);
+                }
+            };
+            let ending = keeper.work(job.work, job.permit, who, &mut tell).await;
+            for one in found.into_iter().flatten() {
+                job.tell.fact(one).await;
             }
+            return ending.unwrap_or(Ending::Done);
+        }
+        let mut watching = Watching::default();
+        loop {
+            if let Some(how) = keeper.tend().await {
+                job.tell.fact(Found::How(how)).await;
+            }
+            if let Some(standing) = watching.look(&keeper) {
+                job.tell.fact(Found::Standing(standing)).await;
+            }
+            clock.sleep(LOOKS).await;
         }
     };
     job.stop.race(|| work).await.unwrap_or(Ending::Stopped)

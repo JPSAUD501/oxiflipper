@@ -33,8 +33,10 @@ pub mod disk;
 mod ear;
 pub mod ears;
 mod emitter;
+pub mod finding;
 mod gps;
 mod header;
+mod here;
 mod key_cable;
 mod keyboard;
 mod links;
@@ -60,8 +62,8 @@ pub use asking::Asking;
 pub use backlight::Backlight;
 pub use beacon::{Beacons, LastingYes, Silent};
 pub use card::{
-    Answer, Ask, Card, Desk, DeskOf, Disk, Files, Folder, Image, ImageSlot, Images, Listed, Path, ROOM, Saving, Sheet,
-    Slot, close_image, open_image, refuse_late, serve, serve_image,
+    Answer, Ask, Card, Desk, DeskOf, Disk, Files, Folder, Image, ImageSlot, Images, Listed, Missed, Path, PlainFiles,
+    PlainSaving, ROOM, Saving, Sheet, Slot, ask, but, close_image, open_image, refuse_late, serve, serve_image,
 };
 pub use cipher::{Block, Cipher, Direction, How, KeyDesk, KeySlot, Keys, NoCipher, Question};
 pub use clock::{Clock, Ticks};
@@ -73,6 +75,7 @@ pub use gps::{Gps, Receiving, SerialPins};
 pub use header::{
     Connected, Drives, Fault, HeldPins, Holder, ModuleEnd, Modules, Pin, PinSet, Pins, Power, Pull, Supply, Taken, Use,
 };
+pub use here::{Here, Stand};
 pub use key_cable::{CableLost, KeyCable, NoComputer, Plugged, User};
 pub use keyboard::{Gone, Keyboard, Me, NotReady, Typing};
 pub use links::{
@@ -82,7 +85,7 @@ pub use log::Log;
 pub use near::{Field, Guise, Near, NearFault, Reach};
 pub use packets::{Exchange, LONGEST_PACKET, Packet, Packets, RadioGone, Unheard};
 pub use person::{Battery, Charge, Person, Sign};
-pub use radio::{Antenna, Band, Barred, Copies, Limits, Meter, Radio, Region, Tuning, Untuned, Used};
+pub use radio::{Air, Antenna, Band, Barred, Copies, Limits, Meter, Radio, Region, Tuning, Untuned, Used};
 pub use random::{NoneLeft, Pool, Random};
 pub use reader::{AtDoor, DoorCode, DoorNews, DoorReader, Unread};
 pub use serial::{

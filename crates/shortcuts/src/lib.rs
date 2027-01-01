@@ -27,7 +27,7 @@ use oxiflipper_design::{Icon, Label, Name, Text, cut};
 use oxiflipper_ui::{Both, Language, Target};
 
 pub use crashes::keep_crash;
-pub use home::{Home, Table};
+pub use home::{Aside, Home, Table};
 pub use keep::{Brought, List, OLD_MENU, Reading, bring, each, edit, keep_arrows, keep_dolphin};
 pub use waiting::{Waiting, waits};
 

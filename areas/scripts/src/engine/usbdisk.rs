@@ -6,15 +6,16 @@ use core::future::poll_fn;
 use core::task::{Context, Poll};
 
 use oxiflipper_design::Text as Written;
-use oxiflipper_ports::disk::{Disk, End, Image, State};
-use oxiflipper_ports::{Files, Random, Taken};
-use oxiflipper_script::{CallId, Class, Fault, ScriptDoor, Text, Value, Values};
+use oxiflipper_ports::disk::{self, End, Image};
+use oxiflipper_ports::{Stop, Taken, but};
+use oxiflipper_script::{Fault, Text, Value, Values};
 use oxiflipper_storage::Error;
 
 use super::Ports;
-use super::devices::{Called, Device, Given, Needs, Which, taken};
+use super::devices::{Called, Device, Halt, Job, Needs, State, Which, given, taken};
 use super::life::{Reply, Source, What, refuse};
-use super::paths::{On, Where};
+use super::paths::{Paths, Where};
+use super::store::{Why, number};
 use super::things::things;
 use crate::work::Refusal;
 
@@ -39,28 +40,7 @@ things! {
 /// The largest image that Momentum makes.
 const LARGEST: f64 = 2_147_483_647.0;
 
-pub struct Drive<'p> {
-    disk: Given<'p, dyn Disk + 'p>,
-    is_lent: bool,
-}
-
-impl Drive<'_> {
-    fn rest(&mut self) {
-        if core::mem::take(&mut self.is_lent)
-            && let Ok(disk) = self.disk.get()
-        {
-            disk.rest();
-        }
-    }
-}
-
-impl Drop for Drive<'_> {
-    fn drop(&mut self) {
-        self.rest();
-    }
-}
-
-enum Job {
+pub enum Errand {
     /// With so many bytes. The file is of this job once it was seen that nothing else has its name.
     Create {
         place: Where,
@@ -71,31 +51,23 @@ enum Job {
     Stop,
 }
 
+#[derive(Default)]
 pub struct UsbDisk {
-    errand: Option<(CallId, Job)>,
     /// The file that the computer has, or gets again after a pause.
     lent: Option<Where>,
+    /// It has it in this job.
+    is_lent: bool,
     /// How that is, as far as it was heard.
-    state: Option<State>,
+    state: Option<disk::State>,
     /// It is over, and nobody was told yet.
     is_news: bool,
-    /// The image that is ready, until somebody else knows that it is of the script.
-    pub made: Option<Where>,
+    /// The path of the image that is ready, as a number, until somebody else knows that it is of the script.
+    pub made: Option<u64>,
 }
 
+impl State for UsbDisk {}
+
 impl Device for UsbDisk {
-    const CLASSES: &'static [Class] = CLASSES;
-    type Held<'p> = Drive<'p>;
-
-    fn holds<'p>(ports: &mut Ports<'p>) -> Drive<'p> {
-        let drivers = &mut ports.drivers;
-        Drive { disk: Given::new(drivers.disk.take(), drivers.permit), is_lent: false }
-    }
-
-    fn new(_: &str) -> Self {
-        Self { errand: None, lent: None, state: None, is_news: false, made: None }
-    }
-
     fn module(&mut self, values: &mut dyn Values) -> Result<Value, Fault> {
         let module = values.new_handle(Thing::UsbDisk.id(), 0)?;
         let ejected = Source::Device(Which::UsbDisk, 0).give(values)?;
@@ -103,51 +75,63 @@ impl Device for UsbDisk {
         Ok(module.into())
     }
 
-    fn call(&mut self, values: &mut dyn Values, called: Called, _: &mut Drive<'_>) -> Result<Reply, Fault> {
-        let job = match find(called.class, called.item).ok_or(Refusal::Later.fault())? {
+    fn call(
+        &mut self,
+        values: &mut dyn Values,
+        called: Called,
+        job: &mut Option<Job>,
+        ports: &mut Ports<'_>,
+    ) -> Result<Reply, Fault> {
+        let errand = match find(called.class, called.item).ok_or(Refusal::Later.fault())? {
             Does::CreateImage => {
-                let place = image(values)?;
+                let mut place = Where::NOWHERE;
+                image(values, &mut place, ports.paths)?;
                 let size: f64 = values.argument(1)?;
                 if !(1.0..=LARGEST).contains(&size) || libm::trunc(size) != size {
                     return Err(Fault::BadArgument(1));
                 }
-                Job::Create { place, size: size as u64, is_ours: false }
+                Errand::Create { place, size: size as u64, is_ours: false }
             }
             Does::Start if self.lent.is_some() => return Err(Refusal::IsOn.fault()),
-            Does::Start => Job::Start(image(values)?),
+            Does::Start => {
+                let mut place = Where::NOWHERE;
+                image(values, &mut place, ports.paths)?;
+                Errand::Start(place)
+            }
             _ if self.lent.is_none() => return Err(Refusal::IsOff.fault()),
-            Does::Stop => Job::Stop,
+            Does::Stop => Errand::Stop,
             Does::WasEjected => {
                 return match self.state {
                     // As in Momentum, a cable that comes out is one of them.
-                    Some(State::Over(End::Ejected | End::Unplugged)) => Ok(Value::TRUE.into()),
-                    Some(State::Over(end)) => Err(self.lost(values, end)),
+                    Some(disk::State::Over(End::Ejected | End::Unplugged)) => Ok(Value::TRUE.into()),
+                    Some(disk::State::Over(end)) => Err(self.lost(values, end)),
                     _ => Ok(Value::FALSE.into()),
                 };
             }
         };
-        self.errand = Some((called.id, job));
+        *job = Some(Job::UsbDisk(errand));
         Ok(Reply::Later)
     }
 
-    fn hears(&mut self, cx: &mut Context<'_>, drive: &mut Drive<'_>) -> bool {
+    fn hears(&mut self, cx: &mut Context<'_>, ports: &mut Ports<'_>) -> bool {
         let Some(place) = &self.lent else { return false };
-        if matches!(self.state, Some(State::Over(_))) {
+        if matches!(self.state, Some(disk::State::Over(_))) {
             return false;
         }
-        if !drive.is_lent {
+        if !self.is_lent {
             // It was paused, and somebody else may have the cable by now.
             self.state = None;
-            if !matches!(lend(drive, place), Ok(Ok(()))) {
-                self.state = Some(State::Over(End::Taken));
+            if !lend(place, ports).is_ok_and(|begun| begun.is_ok()) {
+                self.state = Some(disk::State::Over(End::Taken));
                 return true;
             }
+            self.is_lent = true;
         }
-        let Ok(disk) = drive.disk.get() else { return false };
+        let Ok(disk) = given!(ports.drivers, disk) else { return false };
         let mut has_changed = false;
         while let Poll::Ready(state) = disk.poll_state(cx, self.state) {
             (self.state, has_changed) = (Some(state), true);
-            if let State::Over(_) = state {
+            if let disk::State::Over(_) = state {
                 self.is_news = true;
                 break;
             }
@@ -159,64 +143,47 @@ impl Device for UsbDisk {
         core::mem::take(&mut self.is_news).then_some((0, What::Nothing))
     }
 
-    fn needs(&self, _: Option<&dyn Values>) -> Option<Needs> {
-        let (_, job) = self.errand.as_ref()?;
-        Some(Needs { room: Some((64, 1)), is_long: matches!(job, Job::Create { .. }) })
+    fn needs(&self, job: &Job, _: Option<&dyn Values>) -> Option<Needs> {
+        Some(Needs { room: (64, 1), is_long: matches!(job, Job::UsbDisk(Errand::Create { .. })) })
     }
 
-    async fn does(&mut self, script: &mut dyn ScriptDoor, drive: &mut Self::Held<'_>, ports: &mut Ports<'_>) {
-        let Some(values) = script.values() else { return };
-        let answer = match &mut self.errand {
-            None => return,
-            Some((_, Job::Create { place, size, is_ours })) => {
-                let made = create(place, *size, is_ours, &mut ports.files, ports.random).await;
-                self.made = made.is_ok().then(|| place.clone());
-                made.map_err(|error| wrong(values, place, error))
+    fn does(&mut self, values: &mut dyn Values, job: &mut Job, ports: &mut Ports<'_>) -> Result<Option<Value>, Halt> {
+        let Job::UsbDisk(job) = job else { return Err(Refusal::Later.into()) };
+        match job {
+            Errand::Create { place, size, is_ours } => {
+                create(place, *size, is_ours, ports).map_err(|why| halt(values, place, why))?;
+                self.made = Some(number(place));
             }
-            Some((_, Job::Start(place))) => {
-                let there = match place.path() {
-                    Ok(path) => ports
-                        .files
-                        .stat(path)
-                        .await
-                        .and_then(|info| if info.is_folder { Err(Error::IsAFolder) } else { Ok(()) }),
-                    Err(error) => Err(error),
-                };
-                match there {
-                    Err(error) => Err(wrong(values, place, error)),
-                    Ok(()) => lend(drive, place).map_err(Refusal::fault).and_then(|lent| {
-                        lent.map_err(|by| taken(values, &by))?;
-                        (self.lent, self.state) = (Some(place.clone()), None);
-                        Ok(())
-                    }),
-                }
+            Errand::Start(place) => {
+                is_file(place, ports).map_err(|why| halt(values, place, why))?;
+                lend(place, ports)?.map_err(|by| taken(values, &by))?;
+                (self.lent, self.is_lent, self.state) = (Some(place.clone()), true, None);
             }
-            Some((_, Job::Stop)) => {
-                drive.rest();
-                if let Ok(disk) = drive.disk.get() {
-                    poll_fn(|cx| disk.poll_back(cx)).await;
+            Errand::Stop => {
+                self.rests(ports);
+                if let Ok(disk) = given!(ports.drivers, disk) {
+                    ports.here.wait(poll_fn(|cx| disk.poll_back(cx)))?;
                 }
                 (self.lent, self.is_news) = (None, false);
-                Ok(())
             }
-        };
-        let Some(call) = self.gives_up() else { return };
-        match answer {
-            Ok(()) => script.answer(call, Value::UNDEFINED),
-            Err(fault) => script.fail(call, fault),
-        };
+        }
+        Ok(Some(Value::UNDEFINED))
     }
 
-    fn gives_up(&mut self) -> Option<CallId> {
-        self.errand.take().map(|(call, _)| call)
+    fn rests(&mut self, ports: &mut Ports<'_>) {
+        if core::mem::take(&mut self.is_lent)
+            && let Ok(disk) = given!(ports.drivers, disk)
+        {
+            disk.rest();
+        }
     }
 
-    async fn ends(&mut self, _: bool, ports: &mut Ports<'_>) {
+    fn ends(&mut self, _: bool, job: Option<&Job>, ports: &mut Ports<'_>) {
         // An image that is not whole is no use to anybody.
-        if let Some((_, Job::Create { place, is_ours: true, .. })) = self.errand.take()
+        if let Some(Job::UsbDisk(Errand::Create { place, is_ours: true, .. })) = job
             && let Ok(path) = place.path()
         {
-            _ = ports.files.delete(path).await;
+            _ = ports.card().with(&Stop::new()).delete(path);
         }
     }
 }
@@ -233,47 +200,56 @@ impl UsbDisk {
     }
 }
 
-/// Which file of the card the script means.
-fn image(values: &mut dyn Values) -> Result<Where, Fault> {
+/// Goes to the file of the card that the script means.
+fn image(values: &mut dyn Values, place: &mut Where, paths: &dyn Paths) -> Result<(), Fault> {
     let given: Text = values.argument(0)?;
-    let place = Where::new(values.text(given)).ok();
-    place.filter(|place| place.on == On::Card && !place.is_secret() && !place.is_root()).ok_or(Fault::BadArgument(0))
+    if paths.is_file(place, values.text(given)) { Ok(()) } else { Err(Fault::BadArgument(0)) }
 }
 
-fn lend(drive: &mut Drive<'_>, place: &Where) -> Result<Result<(), Taken>, Refusal> {
+fn lend(place: &Where, ports: &mut Ports<'_>) -> Result<Result<(), Taken>, Refusal> {
     let path = place.path().map_err(|_| Refusal::Unopened)?;
-    let begun = drive.disk.get()?.begin(&Image { path, is_read_only: false, identity: None }, false);
-    drive.is_lent = begun.is_ok();
+    let begun = given!(ports.drivers, disk)?.begin(&Image { path, is_read_only: false, identity: None }, false);
     Ok(begun.map_err(|by| Taken { by: Written::of(by.as_str()), is_cable: true }))
 }
 
-async fn create(
-    place: &Where,
-    size: u64,
-    is_ours: &mut bool,
-    files: &mut Files<'_>,
-    random: &dyn Random,
-) -> Result<(), Error> {
-    let path = place.path()?;
-    match files.stat(path).await {
+fn is_file(place: &Where, ports: &mut Ports<'_>) -> Result<(), Why> {
+    let info = ports.card().stat(place.path()?)?;
+    if info.is_folder { Err(Error::IsAFolder.into()) } else { Ok(()) }
+}
+
+#[inline(never)]
+fn create(place: &Where, size: u64, is_ours: &mut bool, ports: &mut Ports<'_>) -> Result<(), Why> {
+    makes_way(place, is_ours, ports)?;
+    let mut serial = [0; 4];
+    // A computer only tells two disks apart by it.
+    _ = ports.random.fill(&mut serial);
+    Ok(ports.here.wait(ports.files.create_image(place.path()?, size, u32::from_le_bytes(serial)))??)
+}
+
+/// Nothing may have the name of the image, and its folder has to be there.
+#[inline(never)]
+fn makes_way(place: &Where, is_ours: &mut bool, ports: &mut Ports<'_>) -> Result<(), Why> {
+    let (files, path) = (ports.card(), place.path()?);
+    match files.find(path)? {
         // It was stopped in the middle, and begins again.
-        Ok(_) if *is_ours => files.delete(path).await?,
-        Ok(_) => return Err(Error::Exists),
-        Err(Error::NotFound) => *is_ours = true,
-        Err(error) => return Err(error),
+        Some(_) if *is_ours => files.delete(path)?,
+        Some(_) => return Err(Error::Exists.into()),
+        None => *is_ours = true,
     }
     let folders = place.around().count();
     for at in (0..folders).rev() {
         let Some(folder) = place.around().nth(at).filter(|folder| !folder.is_root()) else { continue };
-        match files.make_folder(folder.path()?).await {
-            Ok(()) | Err(Error::Exists) => {}
-            Err(error) => return Err(error),
-        }
+        files.make_folder(folder.path()?).or_else(but(Error::Exists))?;
     }
-    let mut serial = [0; 4];
-    // A computer only tells two disks apart by it.
-    _ = random.fill(&mut serial);
-    files.create_image(path, size, u32::from_le_bytes(serial)).await
+    Ok(())
+}
+
+fn halt(values: &mut dyn Values, place: &Where, why: Why) -> Halt {
+    match why {
+        Why::Stopped => Halt::Stopped,
+        Why::Card(error) => wrong(values, place, error).into(),
+        _ => Refusal::Unopened.into(),
+    }
 }
 
 fn wrong(values: &mut dyn Values, place: &Where, error: Error) -> Fault {

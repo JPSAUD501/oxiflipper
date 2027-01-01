@@ -30,7 +30,9 @@ impl Language {
 pub struct Both(pub &'static str, pub &'static str);
 
 impl Both {
-    pub const fn of(self, language: Language) -> &'static str {
+    /// There once, or each place that says something would choose for itself.
+    #[inline(never)]
+    pub const fn of(&self, language: Language) -> &'static str {
         match language {
             Language::English => self.0,
             Language::Portuguese => self.1,

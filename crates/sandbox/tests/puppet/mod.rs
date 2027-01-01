@@ -160,7 +160,7 @@ pub struct Memory {
 impl Drawer for Memory {
     fn open(&self) -> Option<RefMut<'_, Folder>> {
         if !self.is_full.get() {
-            self.folder.borrow_mut().get_or_insert_with(|| Box::new(Folder::EMPTY));
+            self.folder.borrow_mut().get_or_insert_with(|| Box::new(Folder::empty()));
         }
         self.inside()
     }

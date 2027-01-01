@@ -7,10 +7,10 @@
 
 use oxiflipper_design::Signal;
 use oxiflipper_ports::{Person, Sign};
-use oxiflipper_script::{Choice, Class, Fault, OneOf, Text, Value, Values};
+use oxiflipper_script::{Choice, Fault, OneOf, Text, Value, Values};
 
 use super::Ports;
-use super::devices::{Called, Device, Which};
+use super::devices::{Called, Device, Job, State, Which};
 use super::life::Reply;
 use super::things::things;
 use crate::work::Refusal;
@@ -105,31 +105,8 @@ impl Saying {
     }
 }
 
-/// The [`Person`] for as long as a script runs. What it said is over when the script stops.
-pub struct Voice<'a> {
-    person: &'a dyn Person,
-    has_said: bool,
-}
-
-impl Voice<'_> {
-    fn say(&mut self, saying: Saying) {
-        self.has_said = true;
-        match saying {
-            Saying::Ours(signal) => self.person.signal(signal),
-            Saying::Own(sign) => self.person.own(sign),
-        }
-    }
-}
-
-impl Drop for Voice<'_> {
-    fn drop(&mut self) {
-        if self.has_said {
-            self.person.quiet();
-        }
-    }
-}
-
 /// What a script asked for and was not given yet.
+#[derive(Default)]
 pub struct Signals {
     /// The oldest first, each with the time when it begins.
     waiting: [Option<(u64, Saying)>; Self::MOST + 1],
@@ -138,11 +115,21 @@ pub struct Signals {
     ends: u64,
     /// How the script wants the light of the display.
     display: Option<bool>,
+    /// In this job, and not in one before a pause.
+    has_said: bool,
 }
 
 impl Signals {
     /// With more than these the script stands still, as in Momentum.
     const MOST: usize = 8;
+
+    fn say(&mut self, saying: Saying, person: &dyn Person) {
+        self.has_said = true;
+        match saying {
+            Saying::Ours(signal) => person.signal(signal),
+            Saying::Own(sign) => person.own(sign),
+        }
+    }
 
     /// Says this after all that was asked before. Gives the time until which the script has to stand still, if it asked for
     /// too much.
@@ -161,32 +148,29 @@ impl Signals {
     }
 }
 
+impl State for Signals {}
+
 impl Device for Signals {
-    const CLASSES: &'static [Class] = CLASSES;
-    type Held<'p> = Voice<'p>;
-
-    fn holds<'p>(ports: &mut Ports<'p>) -> Voice<'p> {
-        Voice { person: ports.person, has_said: false }
-    }
-
-    fn new(_: &str) -> Self {
-        Self { waiting: [None; _], count: 0, ends: 0, display: None }
-    }
-
     fn module(&mut self, _: &mut dyn Values) -> Result<Value, Fault> {
         Ok(Thing::Notification.id().into())
     }
 
-    fn call(&mut self, values: &mut dyn Values, called: Called, _: &mut Voice<'_>) -> Result<Reply, Fault> {
+    fn call(
+        &mut self,
+        values: &mut dyn Values,
+        called: Called,
+        _: &mut Option<Job>,
+        _: &mut Ports<'_>,
+    ) -> Result<Reply, Fault> {
         let way = find(called.class, called.item).ok_or(Refusal::Later.fault())?;
         let saying = Saying::asked(values, way)?;
         Ok(self.add(saying, called.now).map_or(Reply::Value(Value::UNDEFINED), Reply::At))
     }
 
-    fn passes(&mut self, now: u64, voice: &mut Voice<'_>) -> Option<u64> {
-        if let Some(is_lit) = self.display.filter(|_| !voice.has_said) {
+    fn passes(&mut self, now: u64, _: Option<&mut Job>, ports: &mut Ports<'_>) -> Option<u64> {
+        if let Some(is_lit) = self.display.filter(|_| !self.has_said) {
             // The script was paused, and the display was as it always is.
-            voice.say(Saying::Own(Sign::Display { is_lit }));
+            self.say(Saying::Own(Sign::Display { is_lit }), ports.person);
         }
         while let Some((_, saying)) = self.waiting[0].take_if(|(begins, _)| *begins <= now) {
             self.waiting.rotate_left(1);
@@ -194,7 +178,7 @@ impl Device for Signals {
             if let Saying::Own(Sign::Display { is_lit }) = saying {
                 self.display = Some(is_lit);
             }
-            voice.say(saying);
+            self.say(saying, ports.person);
         }
         self.next()
     }
@@ -202,5 +186,12 @@ impl Device for Signals {
     /// When the last one is over, if it is not yet.
     fn stays(&self, now: u64) -> Option<u64> {
         Some(self.ends).filter(|ends| *ends > now || self.count > 0)
+    }
+
+    /// What it said is over when the script stops.
+    fn rests(&mut self, ports: &mut Ports<'_>) {
+        if core::mem::take(&mut self.has_said) {
+            ports.person.quiet();
+        }
     }
 }

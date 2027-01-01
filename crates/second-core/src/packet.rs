@@ -1,20 +1,28 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_bluetooth::Uuid;
+
 /// The most bytes that a command has after its number and its length.
 const MOST: usize = 255;
 
-/// A command as the second core reads it: its number, the length of the rest, and the rest.
-#[derive(Clone)]
+/// A command as the second core reads it: its number, the length of the rest, and the rest. There is one, and each command
+/// is written over the one before.
+#[derive(Debug)]
 pub struct Packet {
     bytes: [u8; 3 + MOST],
     length: usize,
 }
 
 impl Packet {
-    pub(crate) const fn new(number: u16) -> Self {
-        let mut bytes = [0; 3 + MOST];
-        [bytes[0], bytes[1]] = number.to_le_bytes();
-        Self { bytes, length: 3 }
+    pub const EMPTY: Self = Self { bytes: [0; 3 + MOST], length: 0 };
+
+    /// Another command begins here.
+    #[inline(never)]
+    pub(crate) fn start(&mut self, number: u16) -> &mut Self {
+        let [low, high] = number.to_le_bytes();
+        [self.bytes[0], self.bytes[1], self.bytes[2]] = [low, high, 0];
+        self.length = 3;
+        self
     }
 
     pub const fn number(&self) -> u16 {
@@ -26,7 +34,8 @@ impl Packet {
     }
 
     /// What is long is cut into pieces before this, so it always fits.
-    pub(crate) fn bytes(mut self, bytes: &[u8]) -> Self {
+    #[inline(never)]
+    pub(crate) fn bytes(&mut self, bytes: &[u8]) -> &mut Self {
         let end = self.length + bytes.len();
         debug_assert!(end <= self.bytes.len());
         if let Some(room) = self.bytes.get_mut(self.length..end) {
@@ -37,20 +46,32 @@ impl Packet {
         self
     }
 
-    pub(crate) fn byte(self, byte: u8) -> Self {
+    #[inline(never)]
+    pub(crate) fn byte(&mut self, byte: u8) -> &mut Self {
         self.bytes(&[byte])
     }
 
-    pub(crate) fn word(self, word: u16) -> Self {
+    #[inline(never)]
+    pub(crate) fn word(&mut self, word: u16) -> &mut Self {
         self.bytes(&word.to_le_bytes())
     }
 
-    pub(crate) fn long(self, long: u32) -> Self {
+    #[inline(never)]
+    pub(crate) fn long(&mut self, long: u32) -> &mut Self {
         self.bytes(&long.to_le_bytes())
     }
 
     /// The length first, in one byte.
-    pub(crate) fn counted(self, bytes: &[u8]) -> Self {
+    #[inline(never)]
+    pub(crate) fn counted(&mut self, bytes: &[u8]) -> &mut Self {
         self.byte(bytes.len() as u8).bytes(bytes)
+    }
+
+    /// Which of the two kinds it is first.
+    pub(crate) fn uuid(&mut self, uuid: Uuid) -> &mut Self {
+        match uuid {
+            Uuid::Short(number) => self.byte(1).word(number),
+            Uuid::Long(number) => self.byte(2).bytes(&number.to_le_bytes()),
+        }
     }
 }

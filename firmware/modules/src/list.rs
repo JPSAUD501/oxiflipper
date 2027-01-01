@@ -56,9 +56,13 @@ macro_rules! parts {
                     };
                 )+
 
-                // The numbers are those of all parts of the area, from 0 on.
+                // The numbers are those of all parts of the area, from 0 on. The one that stays in the program is the last.
                 let numbers = [$($number),+];
-                assert!(numbers.len() == <$area as oxiflipper_ui::Area>::PARTS as usize);
+                let stays = match <$area as oxiflipper_ui::Area>::RESIDENT {
+                    Some(part) => part,
+                    None => <$area as oxiflipper_ui::Area>::PARTS,
+                };
+                assert!(numbers.len() == stays as usize);
                 let mut at = 0;
                 while at < numbers.len() {
                     assert!(numbers[at] as usize == at);

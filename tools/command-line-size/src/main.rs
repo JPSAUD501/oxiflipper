@@ -7,7 +7,7 @@
 //! ```sh
 //! export RUSTFLAGS="-C link-arg=--entry=_start -C target-cpu=cortex-m4"
 //! cargo build --locked --release --manifest-path tools/command-line-size/Cargo.toml \
-//!     --target-dir target/command-line-size --target thumbv7em-none-eabihf --features shell,messages
+//!     --target-dir target/command-line-size --target thumbv7em-none-eabihf --features shell,messages    # or card,messages
 //! size -A target/command-line-size/thumbv7em-none-eabihf/release/command-line-size    # .text and .rodata
 //! nm target/command-line-size/thumbv7em-none-eabihf/release/command-line-size | grep BYTES    # and read it there
 //! ```
@@ -31,21 +31,28 @@ use core::{
 
 #[cfg(feature = "shell")]
 use oxiflipper_console::{Greeting, Shell, Trust, Work};
+use oxiflipper_design::Text;
 #[cfg(feature = "messages")]
 use oxiflipper_device::Messages;
 #[cfg(feature = "shell")]
 use oxiflipper_device::{
-    AboutCommands, DeviceCommands, FileCommands, apps::AppCommands, bluetooth::BluetoothCommands,
-    buzzer::BuzzerCommands, contacts::ContactCommands, infrared::InfraredCommands, nfc::NfcCommands, pins::PinCommands,
-    rfid::RfidCommands, scripts::ScriptCommands, secrets::SecretCommands, subghz::SubGhzCommands,
+    AboutCommands, DeviceCommands, FileCommands, apps::AppCommands, scripts::ScriptCommands, secrets::SecretCommands,
     updates::UpdateCommands,
 };
 use oxiflipper_device::{
-    Card, Device, End, Facts, Light, LogLevel, Memory, Moment, Power, PowerDebug, Rail, Setting, Still, Task, Unpacked,
+    Card, Device, End, Facts, Light, LogLevel, Memory, Moment, NotOpen, Power, PowerDebug, Rail, Setting, Still, Task,
+    Unpacked,
+};
+#[cfg(all(feature = "shell", not(feature = "card")))]
+use oxiflipper_device::{
+    bluetooth::BluetoothCommands, buzzer::BuzzerCommands, contacts::ContactCommands, infrared::InfraredCommands,
+    nfc::NfcCommands, pins::PinCommands, rfid::RfidCommands, subghz::SubGhzCommands,
 };
 #[cfg(feature = "messages")]
 use oxiflipper_link::Asked;
 use oxiflipper_link::{Area, Areas, Link, MOST_PAIRINGS, Manners, Order, Room};
+#[cfg(feature = "card")]
+use oxiflipper_operations::{Caller, Calls};
 use oxiflipper_protocol::{
     gui::{InputKey, InputType},
     oxi::ActorWay,
@@ -54,6 +61,13 @@ use oxiflipper_storage::{Block, Blocks, Entry, Fault, Format, Place, Storage, sd
 
 /// It answers with whatever is there. The compiler does not know what.
 struct Chip;
+
+/// One task has it, as in the firmware.
+#[cfg(feature = "card")]
+struct Shared<T>(T);
+// SAFETY: this program has one task and no interrupt.
+#[cfg(feature = "card")]
+unsafe impl<T> Sync for Shared<T> {}
 
 fn some<T: Copy>(value: T) -> T {
     black_box(value)
@@ -111,8 +125,8 @@ impl Card for Files<'_> {
         some(None)
     }
 
-    fn device_name(&self) -> Option<&str> {
-        some(Some("name"))
+    fn device_name(&self) -> Option<Text<8>> {
+        Some(Text::of(some("name")))
     }
 
     async fn start_format(&mut self) -> Result<Format, oxiflipper_storage::Error> {
@@ -124,7 +138,7 @@ impl Card for Files<'_> {
     }
 
     calls! {
-        async fn unpack(&mut self, archive: &str, folder: &str) -> bool;
+        async fn unpack(&mut self, archive: &str, folder: &str) -> Result<(), NotOpen>;
         async fn go_on_unpacking(&mut self, name: &mut [u8]) -> Unpacked;
         async fn stop_unpacking(&mut self);
     }
@@ -143,7 +157,7 @@ static KNOWN: MaybeUninit<Known> = MaybeUninit::uninit();
 
 impl Device for Chip {
     fn facts(&self) -> Facts<'_> {
-        known().facts
+        known().facts.clone()
     }
 
     async fn power(&mut self) -> Power {
@@ -306,7 +320,7 @@ async fn work(files: Files<'_>) {
             shell.stop(some(1));
             shell.left(black_box(&mut packet));
             shell.session_ended();
-            shell.close(&mut commands, some(1)).await;
+            shell.close(&mut commands, some(1), &mut || _ = some(1)).await;
         }
         let mut link = shared.borrow_mut();
         let Some(id) = link.open(some(ActorWay::Usb), some(Manners { asks: false, works_locked: false })) else {
@@ -331,6 +345,38 @@ async fn work(files: Files<'_>) {
     }
 }
 
+/// The commands that have a part of their own on the card, as the program has them.
+#[cfg(all(feature = "shell", not(feature = "card")))]
+type OnCard = (
+    BuzzerCommands<Chip>,
+    (
+        ((PinCommands<Chip, Chip>, ContactCommands<Chip>), (RfidCommands<Chip>, InfraredCommands<Chip>)),
+        (BluetoothCommands<Chip>, (SubGhzCommands<Chip>, NfcCommands<Chip>)),
+    ),
+);
+#[cfg(all(feature = "shell", not(feature = "card")))]
+const fn on_card() -> OnCard {
+    (
+        BuzzerCommands::new(Chip),
+        (
+            (
+                (PinCommands::new(Chip, Chip), ContactCommands::new(Chip)),
+                (RfidCommands::new(Chip), InfraredCommands::new(Chip)),
+            ),
+            (BluetoothCommands::new(Chip), (SubGhzCommands::new(Chip), NfcCommands::new(Chip))),
+        ),
+    )
+}
+
+#[cfg(feature = "card")]
+type OnCard = Caller<'static>;
+#[cfg(feature = "card")]
+fn on_card() -> OnCard {
+    static CALLS: Shared<Calls> = Shared(Calls::new());
+    // The one who brings them is another task of the firmware, and does it with what the parts of the screens have too.
+    Caller::new(&CALLS.0)
+}
+
 /// What a session has all the time. On top of it comes the largest of the `WAIT_BYTES`, what the driver of the card needs
 /// while it waits, which is not here, and the link.
 #[cfg(feature = "shell")]
@@ -339,13 +385,7 @@ static SHELL_BYTES: usize = size_of::<(Shell<Commands<'static>>, Commands<'stati
 #[cfg(feature = "shell")]
 type Commands<'f> = (
     ((FileCommands<Files<'f>>, DeviceCommands<Chip>), (AboutCommands<Chip, Files<'f>>, ScriptCommands<Chip>)),
-    (
-        ((AppCommands<Chip>, UpdateCommands<Chip>), (SecretCommands<Chip>, BuzzerCommands<Chip>)),
-        (
-            ((PinCommands<Chip>, ContactCommands<Chip>), (RfidCommands<Chip>, InfraredCommands<Chip>)),
-            (BluetoothCommands<Chip>, (SubGhzCommands<Chip>, NfcCommands<Chip>)),
-        ),
-    ),
+    ((AppCommands<Chip>, UpdateCommands<Chip>), (SecretCommands<Chip>, OnCard)),
 );
 
 #[cfg(feature = "shell")]
@@ -355,19 +395,7 @@ fn commands(files: Files<'_>) -> Commands<'_> {
             (FileCommands::new(files), DeviceCommands::new(Chip)),
             (AboutCommands::new(Chip, files), ScriptCommands::new(Chip)),
         ),
-        (
-            (
-                (AppCommands::new(Chip), UpdateCommands::new(Chip)),
-                (SecretCommands::new(Chip), BuzzerCommands::new(Chip)),
-            ),
-            (
-                (
-                    (PinCommands::new(Chip), ContactCommands::new(Chip)),
-                    (RfidCommands::new(Chip), InfraredCommands::new(Chip)),
-                ),
-                (BluetoothCommands::new(Chip), (SubGhzCommands::new(Chip), NfcCommands::new(Chip))),
-            ),
-        ),
+        ((AppCommands::new(Chip), UpdateCommands::new(Chip)), (SecretCommands::new(Chip), on_card())),
     )
 }
 #[cfg(feature = "messages")]
@@ -377,10 +405,11 @@ static MESSAGES_BYTES: usize = size_of::<Messages<2>>();
 /// The future of the last thing that a shell does, which has the one of any command in it.
 #[cfg(feature = "shell")]
 #[unsafe(no_mangle)]
-static SHELL_WAIT_BYTES: usize =
-    size_of_result(&|(shell, commands): (&'static mut Shell<Commands<'static>>, &'static mut Commands<'static>)| {
-        shell.close(commands, 0)
-    });
+static SHELL_WAIT_BYTES: usize = size_of_result(&|(shell, commands, acts): (
+    &'static mut Shell<_>,
+    &'static mut Commands<'static>,
+    &'static mut _,
+)| { shell.close(commands, 0, acts) });
 #[cfg(feature = "messages")]
 #[unsafe(no_mangle)]
 static WORK_WAIT_BYTES: usize =

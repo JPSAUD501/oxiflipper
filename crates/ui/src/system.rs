@@ -14,7 +14,7 @@ use crate::{
     beside::{Beside, Lasted, Lasting},
     cases::{Cases, OfAll, Shapes, sort},
     favorites::Favorites,
-    gate::{About, Gate, Happens, Judge},
+    gate::{About, Gate, Happens},
     guests::{Arrival, Guest},
     leads::{Leads, Resident},
     loading::{Came, Lead, Loading, What},
@@ -56,8 +56,6 @@ pub trait Registry: Sized + 'static {
 
     /// The code of this part, when it is [in the program](Memory::LIBRARY).
     fn gate<M: Memory>(part: PartId) -> Option<&'static dyn Gate<M::Cases>>;
-    /// Of the area on this line.
-    fn judge<C: Cases>(area: u8) -> &'static dyn Judge<C>;
     /// Gives each scene of each area, which is made in the memory that it is then given.
     fn scenes<M: Memory>(give: &mut Scenes<'_, Self, M>);
 
@@ -1811,13 +1809,6 @@ macro_rules! areas {
                 None
             }
 
-            fn judge<C: $crate::Cases>(area: u8) -> &'static dyn $crate::Judge<C> {
-                $(if area == AreaLine::$Name as u8 {
-                    return $crate::Judges::<$Name>::ONE;
-                })*
-                $crate::Judges::<$First>::ONE
-            }
-
             fn scenes<M: $crate::Memory>(give: &mut $crate::Scenes<'_, Self, M>) {
                 $crate::areas! { @scenes M, give, $first: $First; $($field: $Name;)* }
             }
@@ -1958,6 +1949,11 @@ macro_rules! areas {
                 $crate::gate_of::<$Name, $M::Cases, false>($part.part)
             };
         })*
+        $(if const { !$M::LIBRARY.has(<$Name as $crate::Area>::CARD.name) && <$Name as $crate::Area>::RESIDENT.is_some() }
+            && $part.area == AreaLine::$Name as u8
+        {
+            return $crate::resident_gate_of::<$Name, $M::Cases>($part.part);
+        })*
     };
 
     // Does this for the area on this line, which is called `Area` in there.
@@ -2012,6 +2008,7 @@ macro_rules! areas {
         const AREAS: &[$crate::Resident] = &[$($crate::Resident {
             card: &<$Name as $crate::Area>::CARD,
             leads: <$Name as $crate::Area>::LEADS,
+            stays: <$Name as $crate::Area>::RESIDENT,
         }),*];
 
         const _: () = assert!(

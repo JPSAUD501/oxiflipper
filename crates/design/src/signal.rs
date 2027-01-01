@@ -104,6 +104,7 @@ impl Signal {
         Self::ByteBroken,
     ];
 
+    #[inline(never)]
     pub const fn pattern(self) -> Pattern {
         const DONE: &[Tone] = &[Tone::new(LOW, 70), Tone::new(HOME, 160).fades(20)];
         const FAILED: &[Tone] = &[Tone::new(HOME, 70), Tone::new(LOW, 150).fades(20)];

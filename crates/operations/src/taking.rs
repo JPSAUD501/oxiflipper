@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_app::Needs;
-use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Ends, Hears, List, Next, Page, Wrong};
+use oxiflipper_console::{
+    Arguments, Around, Command, Commands, Effect, Ends, Hears, List, Next, Operation, Page, Wrong,
+};
 use oxiflipper_protocol::oxi::ProblemCode;
 
-use crate::{Station, station::Refused};
+use crate::station::{Does, Station};
 
 /// How often a command that waits for the person looks whether its job still goes on, in milliseconds.
 const LOOK_EVERY: u64 = 50;
@@ -20,87 +22,69 @@ pub trait Takes: Commands {
     }
 }
 
-/// The commands of an area, each with what it takes: it is asked for before the command begins, and is free again before
-/// the next prompt.
-pub struct Taking<'s, C> {
-    station: &'s Station,
+/// The commands of an area, each with its job: it is over before the next prompt, and why it failed is said when the
+/// command has no word for that.
+pub(crate) struct Taking<'s, 't, W, F, C> {
+    station: &'s Station<'t, W, F>,
     commands: C,
 }
 
-/// A command, and whether it has what it needs.
-pub struct Run<R> {
-    run: R,
-    is_on: bool,
-}
-
-impl<'s, C: Takes> Taking<'s, C> {
-    pub const fn new(station: &'s Station, commands: C) -> Self {
+impl<'s, 't, W, F, C> Taking<'s, 't, W, F, C> {
+    pub const fn new(station: &'s Station<'t, W, F>, commands: C) -> Self {
         Self { station, commands }
     }
 }
 
-impl<C: Takes> Commands for Taking<'_, C> {
-    type Run = Run<C::Run>;
+impl<W: Does, F, C: Takes> Takes for Taking<'_, '_, W, F, C> {
+    fn needs(run: &C::Run) -> Option<Needs> {
+        C::needs(run)
+    }
+
+    fn goes_on(run: &C::Run) -> bool {
+        C::goes_on(run)
+    }
+}
+
+impl<W: Does, F, C: Takes> Commands for Taking<'_, '_, W, F, C> {
+    type Run = C::Run;
 
     const LIST: &'static List = C::LIST;
 
-    fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Self::Run, Wrong> {
-        self.commands.start(command, arguments).map(|run| Run { run, is_on: false })
+    async fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<C::Run, Wrong> {
+        self.commands.start(command, arguments).await
     }
 
-    fn effect(run: &Self::Run) -> Effect {
-        C::effect(&run.run)
+    fn effect(run: &C::Run) -> Effect {
+        C::effect(run)
     }
 
-    fn hears(run: &Self::Run) -> Hears {
-        C::hears(&run.run)
+    fn needs_yes(run: &C::Run) -> Option<Operation> {
+        C::needs_yes(run)
     }
 
-    fn ends(run: &Self::Run) -> Ends {
-        C::ends(&run.run)
+    fn hears(run: &C::Run) -> Hears {
+        C::hears(run)
     }
 
-    async fn next(&mut self, run: &mut Self::Run, around: Around<'_, '_>) -> Next {
+    fn ends(run: &C::Run) -> Ends {
+        C::ends(run)
+    }
+
+    async fn next(&mut self, run: &mut C::Run, around: Around<'_, '_>) -> Next {
         let Around { now, heard, page } = around;
-        let needs = C::needs(&run.run);
-        if !run.is_on && C::goes_on(&run.run) && self.station.take_kept() {
-            run.is_on = true;
-        }
-        if !run.is_on {
-            // The one before may have been dropped where it ended.
-            self.station.end().await;
-            if let Some(needs) = needs
-                && let Err(why) = self.station.begin(C::effect(&run.run), needs).await
-            {
-                say_refused(why, self.station.holder().as_str(), page);
-                return Next::Done;
-            }
-            run.is_on = true;
-        }
-        if self.station.is_stopped() {
-            // The person pressed Back, and whoever has this command line stops it in a moment.
-            return Next::At(now + LOOK_EVERY);
-        }
-        let next = self.commands.next(&mut run.run, Around { now, heard, page }).await;
+        let next = self.commands.next(run, Around { now, heard, page }).await;
         if let Some(code) = self.station.take_failure() {
-            self.commands.stop(&mut run.run).await;
-            self.station.end().await;
+            self.stop(run).await;
             say_failed(code, page);
             return Next::Done;
         }
         match next {
             Next::Done | Next::Unknown => {
-                self.station.end().await;
-                run.is_on = false;
-                next
-            }
-            Next::Keeps => {
-                self.station.keep();
-                run.is_on = false;
+                self.station.finish().await;
                 next
             }
             // It waits only for the person, while its job goes on.
-            Next::Listen if needs.is_some() => {
+            Next::Listen if C::needs(run).is_some() => {
                 self.station.pass_over();
                 Next::At(now + LOOK_EVERY)
             }
@@ -108,30 +92,14 @@ impl<C: Takes> Commands for Taking<'_, C> {
         }
     }
 
-    async fn stop(&mut self, run: &mut Self::Run) {
-        self.commands.stop(&mut run.run).await;
-        self.station.end().await;
+    async fn stop(&mut self, run: &mut C::Run) {
+        self.commands.stop(run).await;
+        self.station.finish().await;
     }
 
     async fn release(&mut self) {
         self.commands.release().await;
-        self.station.end().await;
-    }
-
-    async fn leave(&mut self) {
-        self.commands.leave().await;
-    }
-}
-
-fn say_refused(why: Refused, holder: &str, page: &mut Page<'_>) {
-    match why {
-        Refused::ByJob => _ = page.text("The device is busy with ").text(holder).text(". Stop that there first.\r\n"),
-        Refused::ByService => {
-            _ = page.text("Something that runs beside on the device has it. Turn that off first.\r\n")
-        }
-        Refused::Unsaved => _ = page.text("The device has a card that is not saved. Save it there first.\r\n"),
-        Refused::Now(ProblemCode::Locked) => _ = page.text("The device is locked.\r\n"),
-        Refused::Now(_) => _ = page.text("Somebody pressed Back on the device. Ask them before you go on.\r\n"),
+        self.station.finish().await;
     }
 }
 

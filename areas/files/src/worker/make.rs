@@ -6,7 +6,7 @@ use oxiflipper_ports::apart;
 use oxiflipper_trash::{self as trash, Between, Watch};
 use oxiflipper_ui::{Ending, Permit};
 
-use super::{Cut, Done, NOT_OURS, On, Worker, ending, inside, jobs::ImagesOf};
+use super::{Cut, Done, NOT_OURS, Worker, ending, inside, jobs::ImagesOf};
 use crate::work::{Found, Work};
 
 impl Worker<'_> {
@@ -29,14 +29,18 @@ impl Worker<'_> {
         const MORE: u64 = 1024;
         let (from, to) = (inside(images.from, from), inside(images.to, to));
         let (from, to) = (from.as_str(), to.as_str());
-        let prepare = async |on: On<'_>, there: On<'_>| {
+        let (on, there) = self.open_both(images).await?;
+        let prepare = async || {
             there.refuse_taken(&mut there.files(), to, &[]).await?;
             let all = on.measure(&mut on.files(), from, &[]).await?;
             let heads = (u64::from(all.files) + u64::from(all.folders) + 2) * MORE;
             there.check_room(all.bytes.saturating_add(heads)).await?;
             Ok::<_, Cut>(all)
         };
-        let all = apart(|| self.with_both(images, prepare)).await?;
+        let prepared = apart(prepare).await;
+        let closed = self.close(images.any()).await;
+        let all = prepared?;
+        closed?;
         let pack = async |between: Between<'_, '_>, watch: Watch<'_>| trash::pack(between, from, to, watch).await;
         apart(|| self.through(images, all.bytes, pack)).await?;
         self.tell.fact(Found::Count(all.files)).await;

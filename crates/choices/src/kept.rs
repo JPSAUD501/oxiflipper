@@ -7,7 +7,7 @@ use oxiflipper_ports::{CHOSEN, Store, Unkept};
 use oxiflipper_ui::{App, Shell, options::Listed};
 
 use crate::{
-    Shared, Which,
+    Which,
     form::{self, HEAD, Number, Part, Record, Value},
 };
 
@@ -110,8 +110,8 @@ impl Kept {
         self.shared[which as usize]
     }
 
-    pub fn set_shared(&mut self, both: &Shared) {
-        self.shared[both.which() as usize] = Some(both.in_short());
+    pub const fn set_shared(&mut self, which: Which, both: u32) {
+        self.shared[which as usize] = Some(both);
     }
 
     /// Takes what is of our own, and leaves the settings.

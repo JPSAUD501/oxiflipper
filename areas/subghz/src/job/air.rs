@@ -14,7 +14,9 @@ use oxiflipper_ports::{
 };
 use oxiflipper_signal::{Level, Pulse, Source as _};
 use oxiflipper_storage::{Error, File};
-use oxiflipper_transmit::{Ended, OnCard, Out, Tools, Turns, What as Signals, play, press, ready, send};
+use oxiflipper_transmit::{
+    Ended, OnCard, Out, Tools, Turns, What as Signals, play, press, ready, send, send_told as told,
+};
 use oxiflipper_ui::NewNames;
 
 use super::settle::{join, name, settle_codes};
@@ -289,32 +291,49 @@ impl<'p> Catcher<'p> {
     }
 }
 
-/// Finds a place for a code and tells it. None when there is no room for it, and else where it is and whether it was
-/// there already.
-pub async fn keep(
+/// What came of keeping one signal, until somebody tells it: what had to go, and where the signal is.
+#[derive(Default)]
+pub struct Untold([Option<Found>; 3]);
+
+impl Untold {
+    pub fn put(&mut self, found: Found) {
+        if let Some(place) = self.0.iter_mut().find(|place| place.is_none()) {
+            *place = Some(found);
+        }
+    }
+
+    /// The signal as the list has it.
+    pub fn heard(&self) -> Option<&crate::Heard> {
+        self.0.iter().flatten().find_map(|found| if let Found::Heard(heard) = found { Some(heard) } else { None })
+    }
+
+    pub async fn tell(&mut self, tell: &Tell<'_, Found>) {
+        for place in &mut self.0 {
+            if let Some(found) = place.take() {
+                tell.fact(found).await;
+            }
+        }
+    }
+}
+
+/// Finds a place for a code. None when there is no room for it, and else where it is and whether it was there already.
+pub fn keep(
     codes: &dyn Codes,
     code: &Code,
     moment: &Moment,
     repeats: Repeats,
     when_full: WhenFull,
     held: &mut Held,
-    tell: &Tell<'_, Found>,
+    news: &mut Untold,
 ) -> Option<(u8, bool)> {
-    let mut news = [None, None];
-    let mut places = news.iter_mut();
-    let at = held.keep(codes, code, moment, repeats, when_full, &mut |found| {
-        if let Some(place) = places.next() {
-            *place = Some(found);
-        }
-    });
-    let mut is_again = false;
-    for found in news.into_iter().flatten() {
-        if let Found::Heard(heard) = &found {
-            is_again = heard.is_again;
-        }
-        tell.fact(found).await;
-    }
-    Some((at?, is_again))
+    let at = held.keep(codes, code, moment, repeats, when_full, &mut |found| news.put(found))?;
+    Some((at, news.heard().is_some_and(|heard| heard.is_again)))
+}
+
+/// The same for bits that no protocol knows.
+pub fn keep_bits(moment: &Moment, when_full: WhenFull, held: &mut Held, news: &mut Untold) -> Option<(u8, bool)> {
+    held.keep_bits(moment, when_full, &mut |found| news.put(found));
+    news.heard().map(|heard| (heard.at, false))
 }
 
 /// Says what the next signal may take away, whenever that is something else than before.
@@ -426,7 +445,8 @@ pub async fn listen<const SETTLES: bool>(
                 shown = bars(strength);
                 tell.fact(Found::Louder { strength, tenths: 0 }).await;
             }
-            let (at, is_again) = match caught {
+            let mut news = Untold::default();
+            let kept = match caught {
                 Caught::Nothing | Caught::Elsewhere => {
                     if const { SETTLES } && owed.is_time(now, how.saves_all) {
                         // This listening ends with it.
@@ -436,28 +456,21 @@ pub async fn listen<const SETTLES: bool>(
                 }
                 Caught::Bits => {
                     held.bits().clone_from(&catcher.bits);
-                    match keep_bits(&moment, how.when_full, held, tell).await {
-                        Some(at) => (at, false),
-                        None => return Ok(None),
-                    }
+                    keep_bits(&moment, how.when_full, held, &mut news)
                 }
                 Caught::Report(report) => {
                     if how.when_full == WhenFull::RemoveOld {
                         report::make_room(again, &report, how.repeats, Of::Air, held, tell).await;
                     }
-                    match report::keep(again, report, &moment, how.repeats, how.when_full, held, tell).await {
-                        Some(kept) => kept,
-                        None => return Ok(None),
-                    }
+                    report::keep(again, report, &moment, how.repeats, how.when_full, held, &mut news)
                 }
                 Caught::Code(code) => {
                     let code = only!(SETTLES, name(files, cipher, codes, code)).unwrap_or(code);
-                    match keep(codes, &code, &moment, how.repeats, how.when_full, held, tell).await {
-                        Some(kept) => kept,
-                        None => return Ok(None),
-                    }
+                    keep(codes, &code, &moment, how.repeats, how.when_full, held, &mut news)
                 }
             };
+            news.tell(tell).await;
+            let Some((at, is_again)) = kept else { return Ok(None) };
             if how.ends_with_first {
                 return Ok(Some(at));
             }
@@ -472,25 +485,6 @@ pub async fn listen<const SETTLES: bool>(
         drop(there);
         catcher.reset(codes);
     }
-}
-
-/// The same as [`keep`], for bits that no protocol knows.
-pub async fn keep_bits(moment: &Moment, when_full: WhenFull, held: &mut Held, tell: &Tell<'_, Found>) -> Option<u8> {
-    let mut news = [None, None, None];
-    let mut places = news.iter_mut();
-    held.keep_bits(moment, when_full, &mut |found| {
-        if let Some(place) = places.next() {
-            *place = Some(found);
-        }
-    });
-    let mut at = None;
-    for found in news.into_iter().flatten() {
-        if let Found::Heard(heard) = &found {
-            at = Some(heard.at);
-        }
-        tell.fact(found).await;
-    }
-    at
 }
 
 /// The frequencies of the person. A file that cannot be read is as none.
@@ -734,7 +728,9 @@ async fn fill(
             let (strength, when) = (there.loudness(), clock.date());
             let moment = Moment { frequency, modulation, strength, when, place: None, of: Of::Beside };
             // The recording goes on without a place for what is in it.
-            keep(codes, &code, &moment, Repeats::OneRow, WhenFull::Stop, held, tell).await;
+            let mut news = Untold::default();
+            keep(codes, &code, &moment, Repeats::OneRow, WhenFull::Stop, held, &mut news);
+            news.tell(tell).await;
         }
     }
 }
@@ -859,16 +855,18 @@ pub async fn decode(
     let mut hearing = Hearing::new(codes, Selection::ALL);
     let again = ears.again();
     let mut senses = Senses::new(ears, &saved.radio.preset, Reports::ALL);
-    let mut news = Numbered { next: 0, wanted: which, at: None };
+    let mut numbered = Numbered { next: 0, wanted: which, at: None };
     let mut keep = async |codes: &dyn Codes, code: Option<Code>, report: Option<Report>| {
+        let mut news = Untold::default();
         let kept = match (code, report) {
-            (Some(code), _) => keep(codes, &code, &moment, Repeats::OneRow, WhenFull::Stop, held, tell).await,
+            (Some(code), _) => keep(codes, &code, &moment, Repeats::OneRow, WhenFull::Stop, held, &mut news),
             (None, Some(report)) => {
-                report::keep(again, report, &moment, Repeats::OneRow, WhenFull::Stop, held, tell).await
+                report::keep(again, report, &moment, Repeats::OneRow, WhenFull::Stop, held, &mut news)
             }
             (None, None) => return ControlFlow::Continue(()),
         };
-        news.count(kept);
+        news.tell(tell).await;
+        numbered.count(kept);
         // There is no more room.
         if kept.is_none() { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
     };
@@ -886,7 +884,7 @@ pub async fn decode(
         let code = hearing.silence(codes, now);
         let _: ControlFlow<()> = keep(codes, code, senses.silence(now)).await;
     }
-    Ok(news.at)
+    Ok(numbered.at)
 }
 
 /// Counts the remotes in the order in which they came, to find the one that somebody wants.
@@ -964,6 +962,35 @@ pub async fn send_heard(
     Ok(end?)
 }
 
+/// What a program told, or the carrier alone. Nothing of it is in a file.
+#[allow(clippy::too_many_arguments, reason = "each is lent for itself, because the signal is read while it is sent")]
+pub async fn send_told(
+    how: &Sending,
+    files: &mut Files<'_>,
+    radio: &mut dyn Radio,
+    cipher: &mut dyn Cipher,
+    codes: &mut dyn Codes,
+    permit: Option<&impl Permit>,
+    stop: &Stop,
+    tell: &Tell<'_, Found>,
+) -> Result<(), Trouble> {
+    let (tuned, code) = match &how.what {
+        What::Told { frequency, modulation, code } => (at(*frequency, *modulation), Some(*code)),
+        What::Wave(frequency) => (at(*frequency, Modulation::Am650), None),
+        _ => return Err(Trouble::Gone),
+    };
+    let tools = Tools { files, radio, cipher, codes };
+    let progress = |done, total| tell.progress(done, total);
+    let sent = told(&tuned, code, &how.without_what(), &|| None, tools, permit, stop, &progress).await?;
+    let Some(Ended { times, end }) = sent else { return Ok(()) };
+    tell.fact(Found::Sent(times)).await;
+    Ok(end?)
+}
+
+fn at(frequency: u32, modulation: Modulation) -> Tuned {
+    Tuned { frequency, preset: modulation.preset(), position: None }
+}
+
 /// What a file has, or a program told.
 #[allow(clippy::too_many_arguments, reason = "each is lent for itself, because the signal is read while it is sent")]
 pub async fn send_file(
@@ -977,7 +1004,6 @@ pub async fn send_file(
     stop: &Stop,
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
-    let at = |frequency, modulation: Modulation| Tuned { frequency, preset: modulation.preset(), position: None };
     let what = match &how.what {
         What::Told { frequency, modulation, code } => Signals::Code(at(*frequency, *modulation), *code),
         What::Wave(frequency) => Signals::Wave(at(*frequency, Modulation::Am650)),

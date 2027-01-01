@@ -1,79 +1,98 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use embassy_usb::{
-    control::Request,
-    driver::{Driver, EndpointIn, EndpointOut, EndpointType},
+use core::{
+    future::poll_fn,
+    task::{Context, Poll},
 };
+
 use oxiflipper_u2f::{Packet, REPORT_MAP};
 
 use crate::{
-    Device, Gone, Line, MANUFACTURER, Room, VENDOR,
-    device::{Role, add_in, add_out, config, settle},
+    End, Gone, Kind, Line, MANUFACTURER, RELEASE, Room, VENDOR,
+    device::{Looks, Request, Role},
     hid,
+    page::Page,
 };
 
 const PRODUCT: u16 = 0x5741;
 const NAME: &str = "U2F Token";
 /// The computer asks for a packet, and may bring one, this often in milliseconds.
 const INTERVAL: u8 = 5;
+const TO_COMPUTER: End = End::to_computer(1);
+const FROM_COMPUTER: End = End::from_computer(1);
 
 /// A security key for logins, which only moves packets. What they mean is for `oxiflipper-u2f`.
-pub struct SecurityKey<'d, D: Driver<'d>> {
-    pub(crate) from_computer: D::EndpointOut,
-    pub(crate) to_computer: D::EndpointIn,
-    pub(crate) line: &'d Line,
-}
+#[derive(Clone, Copy)]
+pub struct SecurityKey<'d>(&'d Line<'d>);
 
-#[derive(Default)]
 pub struct SecurityKeyState;
 
-impl<'d, D: Driver<'d>> SecurityKey<'d, D> {
-    pub fn start(driver: D, room: &'d mut Room<'d, SecurityKeyState>) -> (Device<'d, D>, Self) {
-        let (line, state) = (&room.line, &room.state);
-        let mut config = config(VENDOR, PRODUCT);
-        config.manufacturer = Some(MANUFACTURER);
-        config.product = Some(NAME);
-        let mut builder = room.pages.builder(driver, config);
-
-        let mut function = builder.function(0, 0, 0);
-        let mut interface = function.interface();
-        let mut it = interface.alt_setting(hid::CLASS, 0, 0, None);
-        hid::describe(&mut it, &REPORT_MAP);
-        let size = size_of::<Packet>() as u16;
-        let to_computer = add_in(&mut it, 1, EndpointType::Interrupt, size, INTERVAL);
-        let from_computer = add_out(&mut it, 1, EndpointType::Interrupt, size, INTERVAL);
-        drop(function);
-        (Device::new(builder, line, &mut room.requests, Some(state)), Self { from_computer, to_computer, line })
+impl<'d> SecurityKey<'d> {
+    pub const fn new(room: &'d Room<'d, SecurityKeyState>) -> Self {
+        Self(&room.line)
     }
 
-    pub const fn line(&self) -> &'d Line {
-        self.line
+    pub const fn line(&self) -> &'d Line<'d> {
+        self.0
     }
 
     /// The next packet. One that came short has zeros at its end.
-    pub async fn read(&mut self) -> Result<Packet, Gone> {
+    pub async fn read(&self) -> Result<Packet, Gone> {
+        poll_fn(|cx| self.poll_read(cx)).await
+    }
+
+    pub(crate) fn poll_read(&self, cx: &mut Context<'_>) -> Poll<Result<Packet, Gone>> {
         let mut packet = [0; _];
-        self.line.while_here(self.from_computer.read_transfer(&mut packet)).await?;
-        Ok(packet)
+        self.0.poll_read(cx, FROM_COMPUTER, &mut packet).map_ok(|_| packet)
     }
 
     /// Ends when the packet has the hardware's one place, so when the computer took the one before it.
-    pub async fn write(&mut self, packet: &Packet) -> Result<(), Gone> {
-        self.line.while_here(self.to_computer.write_transfer(packet, false)).await
+    pub async fn write(&self, packet: &Packet) -> Result<(), Gone> {
+        poll_fn(|cx| self.poll_write(cx, packet)).await
+    }
+
+    pub(crate) fn poll_write(&self, cx: &mut Context<'_>, packet: &Packet) -> Poll<Result<(), Gone>> {
+        self.0.poll_write(cx, TO_COMPUTER, packet)
     }
 
     /// Ends when the computer has taken every packet, so do it before the key goes away.
-    pub async fn settle(&mut self) -> Result<(), Gone> {
-        settle(self.line, &mut self.to_computer).await
+    pub async fn settle(&self) -> Result<(), Gone> {
+        poll_fn(|cx| self.poll_settle(cx)).await
+    }
+
+    pub(crate) fn poll_settle(&self, cx: &mut Context<'_>) -> Poll<Result<(), Gone>> {
+        self.0.poll_settle(cx, TO_COMPUTER)
     }
 }
 
 impl Role for SecurityKeyState {
-    fn told(&self, _: &Line, request: Request, _: &[u8]) -> Option<()> {
-        (hid::is_of_class(request) && request.request == hid::SET_IDLE).then_some(())
+    fn looks(&self) -> Looks<'_> {
+        Looks {
+            vendor: VENDOR,
+            product: PRODUCT,
+            release: RELEASE,
+            class: Looks::IN_GROUPS,
+            texts: [MANUFACTURER, NAME, ""],
+            power: 500,
+            can_wake: false,
+            is_for_windows: false,
+        }
     }
 
-    fn asked<'a>(&'a self, request: Request, room: &'a mut [u8]) -> Option<&'a [u8]> {
-        hid::asked(request, &REPORT_MAP, room)
+    fn parts(&self, page: &mut Page<'_>) {
+        let size = size_of::<Packet>() as u16;
+        page.group(1, [0; 3]);
+        page.interface([hid::CLASS, 0, 0], 2, 0);
+        hid::describe(page, &REPORT_MAP);
+        page.end(TO_COMPUTER, Kind::Interrupt, size, INTERVAL, 1);
+        page.end(FROM_COMPUTER, Kind::Interrupt, size, INTERVAL, 1);
+    }
+
+    fn told(&self, _: &Line<'_>, request: Request, _: &[u8]) -> Option<()> {
+        (request.is_of_class(0) && request.request == hid::SET_IDLE).then_some(())
+    }
+
+    fn asked(&self, request: Request, page: &mut Page<'_>) -> Option<()> {
+        hid::asked(request, 0, &REPORT_MAP, page)
     }
 }
