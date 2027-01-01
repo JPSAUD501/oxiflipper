@@ -569,6 +569,7 @@ fn go_on(desk: &Desk, shell: &mut Shell<System>, last: &mut u32) {
 
 /// Made before any task runs and beside the second core, as in `src/start.rs`: nothing takes more of the stack.
 #[inline(never)]
+#[expect(clippy::mut_from_ref, reason = "it is in a place of its own")]
 fn shell(arena: &'static Arena, was_locked: bool) -> &'static mut Shell<System> {
     let mut settings = Settings { was_locked, ..Settings::default() };
     // The first start is over.
