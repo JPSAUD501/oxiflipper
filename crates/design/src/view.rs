@@ -109,14 +109,8 @@ pub struct Tabs<'a> {
 impl<'a> View<'a> {
     /// `title` is ours, or the [`Name`](crate::Name) of the thing the screen is about.
     pub fn new(title: impl Into<Label<'a>>, content: Content<'a>) -> Self {
-        Self::bare(title.into(), content)
-    }
-
-    /// There once, whatever the title was made of.
-    #[inline(never)]
-    const fn bare(title: Label<'a>, content: Content<'a>) -> Self {
         Self {
-            title,
+            title: title.into(),
             tabs: None,
             status: None,
             content,
