@@ -137,6 +137,7 @@ parts! {
     }
     "settings", settings::Settings, for<'p> SettingsPorts<'p> {
         0, "settings.mod", |job| ports::settings::work(&mut job);
+        1, "settings-facts.mod", |job| ports::settings::look(&mut job);
     }
     "subghz", subghz::Subghz, for<'p> SubghzPorts<'p> {
         0, "subghz.mod", |job| subghz::begins(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);

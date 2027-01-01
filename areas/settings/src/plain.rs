@@ -23,7 +23,7 @@ use crate::{
 };
 
 /// The number of this part, which is the last one.
-pub(crate) const PLAIN: u8 = 1;
+pub(crate) const PLAIN: u8 = 2;
 
 #[derive(Stays)]
 pub(crate) enum Plain {

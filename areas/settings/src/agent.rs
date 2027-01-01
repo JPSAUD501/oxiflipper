@@ -66,7 +66,6 @@ impl Settings {
     pub(crate) fn ask_for(&mut self, request: &Request<'_>, settings: &Device) -> Result<(), ProblemCode> {
         let on_card = |item| Screen::List(Page::Card, item);
         let (screen, work) = match request {
-            Request::BatteryRead => (Screen::Battery(<_>::default()), Work::Read(Topic::Power)),
             Request::CardRead => (Screen::Card(<_>::default()), Work::Read(Topic::Card)),
             Request::CardRelease => (on_card(Item::TakeOut), Work::Release),
             Request::CardUse => (on_card(Item::UseCard), Work::TakeBack),
@@ -80,6 +79,16 @@ impl Settings {
             Request::DeviceWipe => (Screen::Goes(Does::Wipe, 0), Work::Wipe),
             _ => return Err(ProblemCode::Unsupported),
         };
+        self.want(request, settings, screen, work)
+    }
+
+    pub(crate) fn want(
+        &mut self,
+        request: &Request<'_>,
+        settings: &Device,
+        screen: Screen,
+        work: Work,
+    ) -> Result<(), ProblemCode> {
         let wanted = Wanted {
             operation: request.operation().ok_or(ProblemCode::Unsupported)?,
             charge_up_to: settings.power.charge_up_to.get().unsigned_abs(),
@@ -93,14 +102,16 @@ impl Settings {
         Ok(())
     }
 
+    pub(crate) fn battery_found(&self) -> Option<JobFound<'_>> {
+        let charge_up_to = self.wanted.as_ref()?.charge_up_to;
+        Some(JobFound::BatteryRead(battery(self.known.power.flatten()?, charge_up_to)))
+    }
+
     pub(crate) fn job_found(&self) -> JobFound<'_> {
         let Some(wanted) = &self.wanted else { return JobFound::Unknown };
         let card = self.known.card.as_ref();
         let state = card.and_then(state_of);
         let found = match wanted.operation {
-            Operation::BatteryRead => {
-                self.known.power.flatten().map(|power| JobFound::BatteryRead(battery(power, wanted.charge_up_to)))
-            }
             Operation::CardRead => state.map(|state| {
                 JobFound::CardRead(match card {
                     Some(CardIs::InUse(card)) => CardReadResult {

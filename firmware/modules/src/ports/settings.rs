@@ -28,3 +28,12 @@ pub(crate) async fn work(job: &mut Job<'_, Settings>) -> Ending {
     let does = settings::run(job.work, job.permit, (*clock, *machine, files), job.stop, &mut put);
     outbox.empty_into(&job.tell, does).await
 }
+
+/// For the screens that only say what is known.
+pub(crate) async fn look(job: &mut Job<'_, Settings>) -> Ending {
+    let SettingsPorts { clock, machine, .. } = job.ports;
+    let outbox = Outbox::<Found, AT_ONCE>::new();
+    let mut put = |told| pass_on(told, &outbox, &job.tell);
+    let does = settings::look(job.work, clock, machine, job.stop, &mut put);
+    outbox.empty_into(&job.tell, does).await
+}

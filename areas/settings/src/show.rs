@@ -3,33 +3,29 @@
 //! The screens that are no list: what is known, what is asked, what goes on and what went wrong.
 
 use oxiflipper_design::{
-    Act, Action, Commands, Content, Details, Dial, Dialing, Fact, Icon, Journey, Keyboard, List, Message, Page as Text,
+    Action, Commands, Content, Details, Dial, Dialing, Fact, Icon, Journey, Keyboard, List, Message, Page as Text,
     Picture, Progress, Row, Scroll, Turn, View,
 };
-use oxiflipper_ports::machine::{CardIs, Case, Charging, Power, Speeds, Start, Trouble};
+use oxiflipper_ports::machine::{CardIs, Speeds, Start, Trouble};
 use oxiflipper_ui::{
-    Language, Now, Settings as Device, Shown, Sight, Sign,
+    Language, Now, Settings as Device, Shown, Sight, Sign, Spoken,
     options::NoOptions,
     settings::{Alarm, Hours},
 };
 
 use crate::{
-    Asks, Does, INTRO, Known, Lack, Screen, Settings, What,
+    Asks, Does, Known, Lack, Screen, Settings, What,
     asked::{Asked, FORMATS, Over, RESETS, WIPES, all_of_it},
     passcode::{IS_REMOVED, IS_SAVED},
     restart,
     rows::{Page, Rows, Seen, name},
-    say::{self, NOTHING, Short, short},
+    say::{self, short},
     words::*,
 };
 
 /// What it needs from a card, in bytes each second for what is written in blocks of 512. **Assumed**, until cards were
 /// measured on a device.
 const FAST_ENOUGH: u32 = 80_000;
-
-/// Each version that brings something new has the name of a dolphin: see docs/design/brand.md. The boto is the one of the
-/// Amazon.
-const VERSION_NAME: &str = "Boto";
 
 static DELETES_ALARM: Asked<Word> = Asked { title: FOR_GOOD, icon: Icon::Trash, no: KEEP, yes: DELETE };
 static OPENS_USB: Asked<Word> = Asked { title: USE_WHILE_LOCKED, icon: Icon::Usb, no: NO, yes: ALLOW };
@@ -126,94 +122,19 @@ pub(crate) fn read(dial: &Dial) -> Option<Alarm> {
 }
 
 /// Names, each with what is known of it, so many at once as a screen has.
-fn facts<'a, const COUNT: usize>(known: &[(Word, &'a str)], language: Language) -> [Fact<'a>; COUNT] {
+pub(crate) fn facts<'a, W: Spoken + Copy, const COUNT: usize>(
+    known: &[(W, &'a str)],
+    language: Language,
+) -> [Fact<'a>; COUNT] {
     let mut facts = [Fact::new("", ""); COUNT];
     for (fact, (name, value)) in facts.iter_mut().zip(known) {
-        *fact = Fact::new(name.of(language), value);
+        *fact = Fact::new(name.within(language), value);
     }
     facts
 }
 
-fn details(name: &'static str, title: &str, facts: &[Fact<'_>], scroll: &Scroll, to: &mut Shown<'_>) {
+pub(crate) fn details(name: &'static str, title: &str, facts: &[Fact<'_>], scroll: &Scroll, to: &mut Shown<'_>) {
     to.view(name, &View::new(title, Content::Details(Details { facts, scroll })));
-}
-
-/// What the battery says, each as it is written. Without an answer all of them say nothing.
-struct Written {
-    charge: Short,
-    state: Short,
-    /// Without a cable what the device uses, and with one what the charger gives.
-    flow: (Word, Short),
-    health: Short,
-    voltage: Short,
-    temperature: Short,
-    on_for: Short,
-}
-
-/// A device that uses more than this for long is soon empty, in milliamperes. As in Momentum.
-const A_LOT: u16 = 100;
-
-impl Written {
-    fn new(power: Option<Power>, sight: &Sight<'_, NoOptions>) -> Self {
-        let (language, settings) = (sight.language(), sight.settings);
-        let nothing = Short::of(NOTHING);
-        let mut written = Self {
-            charge: nothing.clone(),
-            state: nothing.clone(),
-            flow: (USES, nothing.clone()),
-            health: nothing.clone(),
-            voltage: nothing.clone(),
-            temperature: nothing.clone(),
-            on_for: nothing,
-        };
-        let Some(power) = power else { return written };
-        let state = match power.state {
-            Charging::InUse => IN_USE,
-            Charging::Charging => CHARGING,
-            Charging::Full => IS_FULL,
-            Charging::Held => HELD_AT,
-            Charging::Resting => RESTING,
-        };
-        written.state = match power.state {
-            Charging::Held => short!("{} {}%", state.of(language), settings.power.charge_up_to.get()),
-            _ => Short::of(state.of(language)),
-        };
-        written.flow = match power.charger {
-            Some(charger) => (CHARGER, say::charger(charger.millivolts, charger.milliamps, language)),
-            None => {
-                let used = power.milliamps.unsigned_abs();
-                let much = if used > A_LOT { A_LOT_MORE.of(language) } else { "" };
-                (USES, short!("{used}\u{a0}mA{much}"))
-            }
-        };
-        (written.charge, written.health) = (say::percent(power.percent.into()), say::percent(power.health.into()));
-        written.voltage = say::volts(power.millivolts, language);
-        written.temperature = say::degrees(power.temperature, settings.advanced.units, language);
-        written.on_for = say::duration(power.on_for);
-        written
-    }
-}
-
-fn show_battery(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-    let language = sight.language();
-    let written = Written::new(known.power.flatten(), sight);
-    let (flow, flows) = &written.flow;
-    let has_no_answer = known.power == Some(None);
-    let state = if has_no_answer { NO_ANSWER.of(language) } else { written.state.as_str() };
-    let mut all = [
-        (CHARGE, written.charge.as_str()),
-        (STATE, state),
-        (*flow, flows.as_str()),
-        (HEALTH, written.health.as_str()),
-        (VOLTAGE, written.voltage.as_str()),
-        (TEMPERATURE, written.temperature.as_str()),
-        (ON_FOR, written.on_for.as_str()),
-    ];
-    // What is wrong comes first.
-    if has_no_answer {
-        all.swap(0, 1);
-    }
-    details("battery.details", BATTERY.of(language), &facts::<7>(&all, language), scroll, to);
 }
 
 fn show_card(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
@@ -237,86 +158,7 @@ fn show_card(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<'
         (SERIAL, serial.as_str()),
         (MADE_IN, made.as_str()),
     ];
-    details("card.details", title, &facts::<9>(&all, language), scroll, to);
-}
-
-/// What does not change, after all that somebody asks for who wants to help. The marks are those that the hardware was sold
-/// with, as Momentum shows them. One that is only a picture there is its name here.
-static MARKS: [(Word, Word); 15] = [
-    (MODEL, FLIPPER_ZERO),
-    (FCC_ID, FCC_NUMBER),
-    (IC, IC_NUMBER),
-    (MAKER, FLIPPER_DEVICES),
-    (USA, FCC),
-    (EUROPE, CE),
-    (UK, UKCA),
-    (AUSTRALIA, RCM),
-    (EURASIA, EAC),
-    (JAPAN, MIC),
-    (CHINA, SRRC),
-    (MEXICO, NOM),
-    (TAIWAN, NCC),
-    (ADDRESS, PHILADELPHIA),
-    (ON_THE_WEB, COMPLIANCE),
-];
-
-fn show_version(to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-    let version = short!("{} {}", sight.say(VERSION), env!("CARGO_PKG_VERSION"));
-    let (picture, body) = (Picture::Act(Act::Floats), version.as_str());
-    let message = Message { picture, heading: VERSION_NAME, body, progress: None };
-    let more = Some(sight.say(DETAILS));
-    to.view("version", &View { more, ..View::new("Oxiflipper", Content::Message(message)) });
-}
-
-fn show_about(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-    const KNOWN: usize = 14;
-    let language = sight.language();
-    let settings = sight.settings;
-    let mut texts = [NOTHING; 6];
-    let [mut made, mut agents, mut own, mut apps] = [(); 4].map(|()| Short::of(NOTHING));
-    if let Some(facts) = &known.facts {
-        let case = match facts.case {
-            Case::Unknown => NOTHING,
-            Case::Black => BLACK.of(language),
-            Case::White => WHITE.of(language),
-            Case::Clear => CLEAR.of(language),
-        };
-        let (commit, radio, hardware) = (facts.commit.as_str(), facts.radio.as_str(), facts.hardware.as_str());
-        texts = [commit, radio, hardware, facts.region.as_str(), case, facts.serial.as_str()];
-        let free = |kilobytes: u32| short!("{kilobytes} {}", KB_FREE.of(language));
-        made = say::date(facts.made, settings.clock.date);
-        agents = short!("API {}", facts.api.as_str());
-        own = facts.own_free_kilobytes.map_or(Short::of(USE_RESET.of(language)), free);
-        apps = free(facts.apps_free_kilobytes);
-    }
-    let [commit, radio, hardware, region, case, serial] = texts;
-    let first = [
-        (DEBUG_MODE, DEBUG_ON.of(language)),
-        (NAME, name(settings, known)),
-        (VERSION, env!("CARGO_PKG_VERSION")),
-        (MADE_ON, made.as_str()),
-        (OXIFLIPPER, UNOFFICIAL.of(language)),
-        (HARDWARE, hardware),
-        (REGION, region),
-        (CASE, case),
-        (SERIAL, serial),
-        (OWN_MEMORY, own.as_str()),
-        (FOR_APPS, apps.as_str()),
-        (COMMIT, commit),
-        (FOR_AGENTS, agents.as_str()),
-        (RADIO_STACK, radio),
-    ];
-    let mut facts = facts::<{ KNOWN + MARKS.len() }>(&first, language);
-    for (fact, (name, value)) in facts[KNOWN..].iter_mut().zip(&MARKS) {
-        *fact = Fact::new(name.of(language), value.of(language));
-    }
-    // Debug mode is told only while it is on, and before all else: it is what makes this device other than it should be.
-    let facts = &facts[usize::from(!settings.system.debug)..];
-    // Held upright, the whole of it has no room at the foot.
-    let see_the_start = if settings.turn == Turn::Portrait { SEE_INTRO } else { SEE_THE_START };
-    let action = sight.has(INTRO).then(|| Action::press(see_the_start.of(language)));
-    let content = Content::Details(Details { facts, scroll });
-    to.view("about", &View { action, ..View::new(ABOUT.of(language), content) });
+    details("card.details", title, &facts::<_, 9>(&all, language), scroll, to);
 }
 
 fn show_speeds(speeds: &Speeds, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
@@ -376,10 +218,7 @@ impl Settings {
                 return to.view("dolphin.points", &View { action, ..View::new(say(POINTS), content) });
             }
             Screen::Typing(keyboard) => return show_keyboard(keyboard, to, sight),
-            Screen::Battery(scroll) => return show_battery(&self.known, scroll, to, sight),
             Screen::Card(scroll) => return show_card(&self.known, scroll, to, sight),
-            Screen::About(None) => return show_version(to, sight),
-            Screen::About(Some(scroll)) => return show_about(&self.known, scroll, to, sight),
             Screen::Speeds(speeds, scroll) => return show_speeds(speeds, scroll, to, sight),
             Screen::Asks(asks, selected) => return self.show_question(asks, *selected, to, sight),
             Screen::Goes(Does::Wipe, percent) => {
@@ -411,8 +250,8 @@ impl Settings {
             Screen::Guide => (&WHAT_IT_IS, None),
             Screen::Saved => return IS_SAVED.show(&Now::default(), to, language),
             Screen::Removed => return IS_REMOVED.show(&Now::default(), to, language),
-            // The other part has it.
-            Screen::Plain(_) => return,
+            // Other parts have these.
+            Screen::Plain(_) | Screen::Battery(_) | Screen::About(_) => return,
         };
         let progress = percent.map(Progress::Known);
         notice.show(&Now { progress, ..Now::default() }, to, language);

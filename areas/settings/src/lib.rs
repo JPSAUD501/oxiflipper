@@ -13,8 +13,8 @@ use oxiflipper_ports::machine::{CardIs, Facts, Power, Speeds, Start, Trouble};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{
-    Area, At, Card, CardProblem, Change, Code, Door, End, Ending, Entry, Language, Nature, NoOptions, Returned, Route,
-    Says, SdCard, Settings as Device, Shown, Sight, Spot, Stays, Step, To, Told, Whole, Wish, Words,
+    Area, At, Card, CardProblem, Change, Code, Door, End, Ending, Entry, Language, Lead, Nature, NoOptions, Returned,
+    Route, Says, SdCard, Settings as Device, Shown, Sight, Spot, Stays, Step, To, Told, Whole, Wish, Words,
     settings::{Alarm, Alarms, DateOrder, Days, OwnName},
 };
 
@@ -23,6 +23,7 @@ mod always;
 mod answers;
 mod asked;
 mod counter;
+mod facts;
 mod guests;
 mod news;
 mod passcode;
@@ -41,6 +42,7 @@ pub use guests::{ASKS, Asks as CardAsks, UNREADABLE, not_saved, wiped};
 use agent::Wanted;
 pub use answers::answer;
 pub use counter::{Answer, Answers, Counter, answer_at_once, is_for_counter};
+use facts::{FACTS, OnlyTells};
 pub use guests::question;
 pub use news::{Changed, News};
 use passcode::{After, Asking, Given};
@@ -50,7 +52,7 @@ use rows::{Item, Named, Page, Seen};
 use say::short;
 pub use unkept::UNKEPT;
 use words::*;
-pub use work::{Found, Topic, Work, restart, run};
+pub use work::{Found, Topic, Work, look, restart, run};
 
 type Around<'a, 'b> = oxiflipper_ui::Around<'a, 'b, NoOptions>;
 
@@ -231,6 +233,13 @@ impl Settings {
     fn show_next(&mut self, screen: Screen) -> Step {
         self.go(screen);
         Change::Opened.into()
+    }
+
+    /// Somebody opened the screen that is on by its name.
+    fn enter(&mut self, about: &str, settings: &Device) {
+        self.alarms = settings.alarms;
+        let place = self.place();
+        self.entered = (LEAVES.contains(&place) && about != FROM_INSIDE).then(|| Text::of(place));
     }
 
     fn open_page(&mut self, page: Page, settings: &Device) -> Step {
@@ -689,7 +698,7 @@ impl Settings {
         let now = around.now;
         let (stay, top) = (Change::Stay.into(), Scroll::default());
         match &mut self.screen {
-            Screen::List(..) | Screen::Plain(_) => stay,
+            Screen::List(..) | Screen::Plain(_) | Screen::Battery(_) | Screen::About(_) => stay,
             Screen::Time { dial, began, what } => {
                 if let (true, Some(at)) = (is_ok, show::read(dial)) {
                     if *began == Some(at) {
@@ -727,16 +736,8 @@ impl Settings {
                 }
             }
             Screen::Speeds(..) if is_ok => self.begin(Screen::Speed(Some(0)), Work::Measure),
-            Screen::About(None) if is_ok || touch == Touch::Press(Key::Down) => {
-                self.show_next(Screen::About(Some(Scroll::default())))
-            }
-            Screen::About(None) => stay,
-            Screen::About(Some(_)) if is_ok && around.has(INTRO) => Step::Go(Route::to(INTRO)),
             Screen::Ready { puts_back: true } if is_ok => Step::Go(Route::to(REPAIR)),
-            Screen::Battery(scroll)
-            | Screen::Card(scroll)
-            | Screen::About(Some(scroll))
-            | Screen::Speeds(_, scroll) => {
+            Screen::Card(scroll) | Screen::Speeds(_, scroll) => {
                 scroll.touch(touch);
                 stay
             }
@@ -972,41 +973,54 @@ impl Area for Settings {
             &UNKEPT,
         ],
     };
-    const PARTS: u8 = 2;
+    const PARTS: u8 = 3;
     const RESIDENT: Option<u8> = Some(PLAIN);
+    const LEADS: &'static [(Lead, u8)] = &[
+        (Lead::Entry("battery.details"), FACTS),
+        (Lead::Entry("about"), FACTS),
+        (Lead::Operation(Operation::BatteryRead), FACTS),
+    ];
     type Options = NoOptions;
     type Work = Work;
     type Found = Found;
     type Held = ();
 
     fn part(&self) -> u8 {
-        if let Screen::Plain(_) = self.screen { PLAIN } else { 0 }
+        match self.screen {
+            Screen::Plain(_) => PLAIN,
+            Screen::Battery(_) | Screen::About(_) => FACTS,
+            _ => 0,
+        }
     }
 
     fn code(part: u8) -> &'static dyn Door<Self> {
-        if part == PLAIN { &Small } else { &Whole }
+        match part {
+            PLAIN => &Small,
+            FACTS => &OnlyTells,
+            _ => &Whole,
+        }
+    }
+
+    fn retreat(&mut self, around: &mut Around<'_, '_>) -> bool {
+        self.part() == FACTS && !matches!(self.back(around.settings()), Step::Leave)
     }
 
     fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_>) -> Option<()> {
         let To::Screen(At { entry, about, row }) = to else { return None };
         let settings = around.settings();
         self.screen = match entry {
-            "battery.details" => Screen::Battery(Scroll::default()),
             "card.details" => Screen::Card(Scroll::default()),
             "card.speed" => Screen::Speed(None),
             "card.format" => Screen::Asks(Asks::Format, 0),
             "reset" => Screen::Asks(Asks::Reset, 0),
             "wipe" => Screen::Asks(Asks::Wipe, 0),
-            "about" => Screen::About(Some(Scroll::default())),
             entry => {
                 let page = Page::of(entry)?;
                 let item = row.and_then(|row| page.items(settings.clock.date).get(row).copied());
                 Screen::List(page, item.unwrap_or(page.first(settings)))
             }
         };
-        self.alarms = settings.alarms;
-        let place = self.place();
-        self.entered = (LEAVES.contains(&place) && about != FROM_INSIDE).then(|| Text::of(place));
+        self.enter(about, settings);
         Some(())
     }
 

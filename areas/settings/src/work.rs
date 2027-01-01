@@ -143,6 +143,23 @@ pub async fn restart(start: Start, machine: &dyn Machine, stop: &Stop, tell: &mu
     ended(ask(Ask::Restart(start), &Whole::new(machine), stop, tell).await, tell)
 }
 
+/// The works that only look: see [`run`].
+pub async fn look(
+    work: &Work,
+    clock: &dyn Clock,
+    machine: &dyn Machine,
+    stop: &Stop,
+    tell: &mut dyn FnMut(Told<Found>),
+) -> Ending {
+    let whole = Whole::new(machine);
+    let ending = match *work {
+        Work::Watch(first, second) => watch([Some(first), second], clock, &whole, stop, tell).await,
+        Work::Read(topic) => read(topic, clock, &whole, stop, tell).await,
+        _ => return Ending::Failed(ProblemCode::Unsupported),
+    };
+    ended(ending, tell)
+}
+
 /// Does one work. Whoever has the drivers calls this for each [`Order`](oxiflipper_ui::Order) of this area, passes what
 /// it tells to the shell, and then how it ended.
 pub async fn run(
@@ -154,7 +171,6 @@ pub async fn run(
 ) -> Ending {
     let whole = Whole::new(machine);
     let ending = match *work {
-        Work::Watch(first, second) => watch([Some(first), second], clock, &whole, stop, tell).await,
         Work::Read(Topic::Card) => {
             let mut is_in_use = false;
             let mut tell_card = |told| {
@@ -170,7 +186,7 @@ pub async fn run(
             }
             ending
         }
-        Work::Read(topic) => read(topic, clock, &whole, stop, tell).await,
+        Work::Watch(..) | Work::Read(_) => return look(work, clock, machine, stop, tell).await,
         Work::SetTime { hour, minute } => {
             ask(Ask::SetDate(Stamp { hour, minute, second: 0, ..clock.date() }), &whole, stop, tell).await
         }

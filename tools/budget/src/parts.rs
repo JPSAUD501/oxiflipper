@@ -102,6 +102,7 @@ pub const PLANNED: &[(&str, Kind)] = &[
     ("rfid-unlock", Kind::Hears125),
     ("scripts", Kind::Any),
     ("settings", Kind::Any),
+    ("settings-facts", Kind::Any),
     ("subghz", Kind::Any),
     ("subghz-agent-decode", Kind::Any),
     ("subghz-agent-file", Kind::Any),
