@@ -28,7 +28,7 @@ use oxiflipper_design::{Icon, Label, Name, Text, cut};
 use oxiflipper_ui::{Both, Language, Target};
 
 pub use errands::{OLD_MENU, edit, keep_arrows};
-pub use home::{Errand, Home, List, Table};
+pub use home::{Errand, Home, List, Places, Table};
 pub use keep::{Brought, Reading, bring, each, has_target, keep_dolphin};
 pub use waiting::{Waiting, waits};
 

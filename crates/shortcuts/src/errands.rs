@@ -27,30 +27,21 @@ pub const OLD_MENU: &str = "oxiflipper/menu.old.txt";
 impl Errand<'_> {
     pub async fn run(self, files: &mut Files<'_>) -> Result<(), Error> {
         match self {
-            Self::Brings(table) => {
-                let dolphin = bring_each(files, |arrow, target| table.bring_arrow(arrow, target)).await?;
-                table.bring_dolphin(dolphin);
+            Self::Brings { arrows, dolphin } => {
+                *dolphin = bring_each(files, |arrow, target| arrows.bring(arrow, target)).await?;
             }
-            Self::Lists(table, list) => {
+            Self::Lists(list, rows) => {
                 let bring = |_, target: Target| {
-                    table.bring_row(&target);
+                    rows.bring(&target);
                     ControlFlow::Continue(())
                 };
                 if each(files, list, bring).await? {
-                    table.is_cut();
+                    rows.is_longer();
                 }
             }
-            Self::Edits(table, list) => {
-                if let Some(change) = table.edit() {
-                    edit(files, list, &change).await?;
-                }
-            }
-            Self::Arrows(table) => keep_each_arrow(files, |arrow| table.arrow(arrow)).await?,
-            Self::Dolphin(table) => {
-                if let Some(state) = table.dolphin() {
-                    keep_dolphin(files, &state).await?;
-                }
-            }
+            Self::Edits(list, change) => edit(files, list, change).await?,
+            Self::Arrows(arrows) => keep_arrows(files, arrows).await?,
+            Self::Dolphin(state) => keep_dolphin(files, state).await?,
             Self::Crash(record, when) => keep_crash(files, record, when).await?,
         }
         Ok(())
@@ -220,17 +211,12 @@ async fn turn_old_arrows(files: &mut Files<'_>) -> Result<(), Error> {
 
 /// Writes the arrows. What the other firmware has no words for is in our file only, and it keeps what it had there.
 pub async fn keep_arrows(files: &mut Files<'_>, arrows: &Arrows) -> Result<(), Error> {
-    keep_each_arrow(files, |arrow| arrows.get(arrow).cloned()).await
-}
-
-/// The same for whoever has them somewhere else, one at a time.
-async fn keep_each_arrow(files: &mut Files<'_>, get: impl Fn(Arrow) -> Option<Target>) -> Result<(), Error> {
     let mut ours = open(files, OURS).await?;
     let mut saving = files.save(path(OURS)?).await?;
     write_others(&mut saving, ours.as_mut(), Section::Arrows).await?;
     for arrow in Arrow::ALL {
         let key = momentum::key(arrow);
-        match get(arrow).as_ref().map(Target::parts) {
+        match arrows.get(arrow).map(Target::parts) {
             Some((kind, to)) => write_line(&mut saving, &[key, ": ", kind, " ", to]).await?,
             None => write_line(&mut saving, &[key, ": nothing"]).await?,
         }
@@ -241,8 +227,8 @@ async fn keep_each_arrow(files: &mut Files<'_>, get: impl Fn(Arrow) -> Option<Ta
     let mut saving = files.save(path(ARROWS)?).await?;
     for (at, arrow) in Arrow::ALL.into_iter().enumerate() {
         let mut lines = Lines::from(0);
-        let (target, first) = (get(arrow), Arrows::default().get(arrow).cloned());
-        let words = match momentum::as_arrow(target.as_ref()) {
+        let first = Arrows::default().get(arrow).cloned();
+        let words = match momentum::as_arrow(arrows.get(arrow)) {
             Some(words) => words,
             None => match &mut theirs {
                 Some(file) => loop {
