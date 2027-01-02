@@ -350,6 +350,7 @@ impl Area for Home {
     };
     const GUESTS: &'static [&'static dyn Posed] =
         &[&BATTERY_LOW, &BATTERY_EMPTY, &CRASH, &ALARM, &OTHER_VERSION, &NO_KEYS, &FIRST, &BIRTHDAY];
+    const BESIDE: &'static [Beside] = &[Beside::Lock];
     type Options = NoOptions;
     type Work = Work;
     type Found = Found;

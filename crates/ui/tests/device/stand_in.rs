@@ -904,6 +904,7 @@ pub mod radio {
     impl Area for Radio {
         const CARD: Card = Card { operations: &[Operation::TagRead, Operation::SignalSend], ..card("radio") };
         const LEADS: &'static [(Lead, u8)] = &[(Lead::Tag(TagReadTechnology::Nfc), 0)];
+        const BESIDE: &'static [Beside] = &[Beside::Listening, Beside::Gps];
         type Options = Options;
         type Work = Work;
         /// How many.

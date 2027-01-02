@@ -48,6 +48,20 @@ pub enum Slot {
 impl Slot {
     pub(crate) const COUNT: u8 = Self::Gps as u8 + 1;
 
+    /// How many an area uses that wants these beside its screen.
+    pub(crate) const fn count(beside: &[Beside]) -> u8 {
+        let (mut last, mut at) = (Self::Begun, 0);
+        while at < beside.len() {
+            if let Some(slot) = Self::beside(beside[at])
+                && slot as u8 > last as u8
+            {
+                last = slot;
+            }
+            at += 1;
+        }
+        last as u8 + 1
+    }
+
     /// Where what goes on beside the screen is. The others are of no room.
     pub(crate) const fn beside(beside: Beside) -> Option<Self> {
         match beside {

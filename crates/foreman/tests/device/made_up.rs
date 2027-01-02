@@ -253,6 +253,7 @@ pub mod radio {
     impl Area for Radio {
         const CARD: Card = card("radio", &[Operation::TagRead]);
         const LEADS: &'static [(Lead, u8)] = &[(Lead::Tag(TagReadTechnology::Nfc), 0)];
+        const BESIDE: &'static [Beside] = &[Beside::Listening];
         type Options = NoOptions;
         type Work = Work;
         type Found = Found;

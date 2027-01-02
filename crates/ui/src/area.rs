@@ -617,6 +617,8 @@ pub trait Area: Default + Stays + Sized {
     /// The part that stays in the program where the others come from the card. It is for the screens that are on while what
     /// they are about has the memory that their code would go to.
     const RESIDENT: Option<u8> = None;
+    /// All that [`Area::beside`] ever wants. What it opens with has a place for each.
+    const BESIDE: &'static [Beside] = &[];
     /// What leads to it that its card does not say, and to which part. What nobody names leads to the first one.
     const LEADS: &'static [(Lead, u8)] = &[];
     /// The operations that can end in another part than the one that they lead to. Every part has what writes what they
@@ -703,7 +705,7 @@ pub trait Area: Default + Stays + Sized {
     }
 
     /// What goes on beside the screen for as long as this wants it, also under its own options and under another area: a
-    /// radio that listens, a GPS. It at most listens. Behind the panel and the lock it pauses. What it finds comes to
+    /// radio that listens, a GPS. It is one of [`Area::BESIDE`], and at most listens. Behind the panel and the lock it pauses. What it finds comes to
     /// [`Area::heard`], and an area that is under another one only changes its own state then.
     fn beside(&self, _: Beside) -> Option<Self::Work> {
         None

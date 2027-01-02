@@ -117,9 +117,9 @@ pub struct Shape {
 }
 
 impl Shape {
-    /// Of what an open area knows, with a place for a work in each [`Slot`].
+    /// Of what an open area knows, with a place for a work in each [`Slot`] that it ever uses.
     pub const fn room<A: Area>() -> Self {
-        Self { first: Label::of::<A, sort::Room>(), each: Label::of::<A, sort::Work>(), count: Slot::COUNT }
+        Self { first: Label::of::<A, sort::Room>(), each: Label::of::<A, sort::Work>(), count: Slot::count(A::BESIDE) }
     }
 
     /// Of what its works keep.
@@ -139,16 +139,19 @@ pub struct Shapes {
 }
 
 impl Shapes {
-    /// How many things that a job found wait for the screen to look. The job waits when there are more.
+    /// The most things that a job found and that wait for the screen to look. The job waits when there are more.
     pub const FACTS: usize = 4;
+    /// Large ones have fewer places, in so many bytes. With two, a job goes on while the screen looks at what it found last.
+    const BYTES_OF_FACTS: usize = 640;
 
     #[doc(hidden)]
     pub const fn of<A: Area>() -> Self {
-        let job = Shape {
-            first: Label::of::<A, sort::Work>(),
-            each: Label::of::<A, sort::Found>(),
-            count: Self::FACTS as u8,
-        };
+        let mut count = Self::FACTS;
+        while count > 2 && count * size_of::<A::Found>() > Self::BYTES_OF_FACTS {
+            count -= 1;
+        }
+        let job =
+            Shape { first: Label::of::<A, sort::Work>(), each: Label::of::<A, sort::Found>(), count: count as u8 };
         Self { room: Shape::room::<A>(), held: Shape::held::<A>(), job }
     }
 }

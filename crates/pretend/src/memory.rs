@@ -127,7 +127,7 @@ impl<H: 'static> Block<H, Typed> for Boxed<H> {
     }
 
     fn one(&self, at: usize) -> Option<&dyn Any> {
-        self.row[at].as_deref()
+        self.row.get(at)?.as_deref()
     }
 
     fn open(&mut self) -> Opened<'_, H, Typed, Values<'_>> {
@@ -138,7 +138,7 @@ impl<H: 'static> Block<H, Typed> for Boxed<H> {
 
 impl Row<Typed> for Values<'_> {
     fn one(&self, at: usize) -> Option<&dyn Any> {
-        self.0[at].as_deref()
+        self.0.get(at)?.as_deref()
     }
 
     fn keep(&mut self, at: usize, value: Lent<'_>) {
