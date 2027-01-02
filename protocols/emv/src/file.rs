@@ -7,7 +7,7 @@
 
 use core::fmt::{self, Display, Write};
 
-use oxiflipper_files::{Data, Error, Fault, Items, Line, Part, Value, hex_byte};
+use oxiflipper_files::{Data, Error, Fault, Items, Line, Part, Value, hex_byte, write_hex};
 use oxiflipper_nfc::Protocol;
 use oxiflipper_nfc::blocks::{self, CardA};
 use oxiflipper_nfc::file::{Head, Load, Stored, bytes};
@@ -70,7 +70,7 @@ impl Items for Payment {
 
     fn write(&self, at: usize, out: &mut dyn Write) -> fmt::Result {
         match self.byte(at) {
-            Some(byte) => write!(out, "{byte:02X}"),
+            Some(byte) => write_hex(byte, out),
             None => out.write_str(UNKNOWN),
         }
     }

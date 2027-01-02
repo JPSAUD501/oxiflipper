@@ -244,7 +244,8 @@ fn who(ric: &str) -> Option<(u32, Function)> {
     let (_, ric) = ric.split_once(':').filter(|(name, _)| name.ends_with("RIC"))?;
     let (address, end) = ric.strip_prefix(' ')?.split_once('\x1B')?;
     let end = end.strip_prefix("# | ")?;
-    let function = Function::ALL.into_iter().find(|function| heading(*function).trim_end() == end.trim_end())?;
+    let function =
+        Function::ALL.into_iter().find(|function| heading(*function).trim_ascii_end() == end.trim_ascii_end())?;
     Some((address.parse().ok().filter(|address| *address < 1 << 21)?, function))
 }
 
