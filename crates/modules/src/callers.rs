@@ -10,10 +10,10 @@ pub fn callers(
     stack.filter(move |word| {
         word & 1 == 1
             && before(word & !1).is_some_and(|[first, second]| {
-                // BL, or BLX with a register, or SVC and UDF, which are the short calls of the firmware.
+                // BL, or BLX with a register, or a short call of the firmware: SVC, UDF, and what is no instruction.
                 first & 0xf800 == 0xf000 && second & 0xd000 == 0xd000
                     || second & 0xff87 == 0x4780
-                    || second & 0xfe00 == 0xde00
+                    || matches!(second, 0xde00..=0xdfff | 0xb700..=0xb8ff)
             })
     })
 }

@@ -19,9 +19,12 @@
 //! firmware has code of a piece. So it says whether something works, and never how large it is or how long it takes.
 
 mod base;
+mod common;
 mod cut;
 mod given;
 mod piece;
+mod short;
+mod text;
 mod whole;
 
 use std::env;
@@ -92,6 +95,10 @@ fn build(workspace: &Workspace, mut args: Vec<OsString>) -> Result<ExitCode, Box
     }
     cargo.args(["--profile", if is_quick { "any-size" } else { "release" }, "--package", PACKAGE]).args(args);
     cargo.args(["--message-format", "json-render-diagnostics", "--", "-C", &format!("linker={STAND_IN}")]);
+    if !is_quick {
+        // For short.rs.
+        cargo.arg("--emit=asm");
+    }
     let mut cargo = cargo.stdout(Stdio::piped()).spawn()?;
     let mut program = None;
     for line in BufReader::new(cargo.stdout.take().ok_or("cargo says nothing")?).lines() {

@@ -1,0 +1,89 @@
+# Who keeps calls of four bytes, because a short one takes about 50 cycles more, and these are asked for with every picture,
+# every key or every block of a file. A line is how the path of a function begins. In it * is for whatever is there, and at
+# the start for the program, which is the firmware or an example. The list comes from what ran in the emulator:
+# docs/architecture/short-calls.md says how, and whoever changes how we draw looks at the times of scripts/pictures-test.
+
+# What draws.
+oxiflipper_design::
+oxiflipper_packed::
+oxiflipper_quick::
+core::array::iter::
+core::iter::
+core::ops::try_trait::
+u8 as core::slice::
+embassy_executor::raw::TaskStorage<*::display::__run_task
+*::bus::Lines
+*::display::Link
+
+# What every turn of the shell asks.
+oxiflipper_ui::app::
+oxiflipper_ui::cases::
+oxiflipper_ui::area::has
+oxiflipper_ui::guards::
+oxiflipper_ui::guests::
+oxiflipper_ui::leads::PackedCard>::name
+oxiflipper_ui::options::
+oxiflipper_ui::seat::
+oxiflipper_ui::shell::Shell<*>::area_says
+oxiflipper_ui::shell::Shell<*>::draw_in
+oxiflipper_ui::shell::Shell<*>::goes
+oxiflipper_ui::shell::Shell<*>::is_
+oxiflipper_ui::shell::Shell<*>::nature
+oxiflipper_ui::shell::Shell<*>::paint
+oxiflipper_ui::shell::Shell<*>::period
+oxiflipper_ui::shell::Shell<*>::refresh
+oxiflipper_ui::shell::Shell<*>::screen_says
+oxiflipper_ui::shell::Shell<*>::tick
+oxiflipper_ui::ticket::
+oxiflipper_ui::work::is_same
+oxiflipper_ui::system::System<*>::nature
+oxiflipper_ui::system::System<*>::place
+oxiflipper_ui::system::System<*>::stand
+oxiflipper_ui::system::System<*>::top
+oxiflipper_ui::words::
+oxiflipper_firmware_modules::marked::
+*::rooms::
+
+# What hears and sends, and says to a computer what is on the screen.
+embassy_usb::
+embassy_futures::join::
+oxiflipper_edges::
+oxiflipper_link::
+oxiflipper_ports::ear::
+oxiflipper_protocol::
+oxiflipper_subghz::protocols::
+oxiflipper_ui::look::
+*::ports::radio::
+*::ports::radio_desk::
+*::platform::link::Sessions
+*::signals::
+*::usb::
+
+# The card and its files.
+core::ops::range::
+core::slice::iter::
+core::slice::memchr::
+core::ptr::drop_glue::<oxiflipper_storage::
+oxiflipper_card::
+oxiflipper_hash::
+oxiflipper_kept::
+oxiflipper_modules::load::
+oxiflipper_ports::card::
+oxiflipper_storage::
+embassy_executor::raw::TaskStorage<*::card::__answer_task
+*::card::fiber::
+*::platform::card::__answer_task
+
+# What wakes, waits and moves bytes for all of them.
+core::ptr::drop_glue::<embassy_sync::
+core::ptr::drop_glue::<oxiflipper_turns::
+oxiflipper_ports::here::
+oxiflipper_services::calendar::seconds
+oxiflipper_turns::
+*::shared::DisplayAndCard
+_embassy_time_schedule_wake
+embassy_executor::raw::waker::
+embassy_stm32::
+embassy_sync::
+embassy_time::
+*::ports::clock::Ticking

@@ -17,6 +17,7 @@ use crate::base::{Base, Region, regions};
 use crate::given::Given;
 use crate::index_of;
 use crate::piece::{From, Made, Piece, RECORD, lines, past_the_gate, record, twice};
+use crate::short;
 use crate::whole::Whole;
 
 /// So many pieces are linked beside each other. The linker reads all of the firmware for each, which takes memory.
@@ -57,9 +58,14 @@ fn made(
     if is_quick {
         given = given.in_one(scratch.join("one.o"))?;
     }
-    let whole = Whole::read(fs::read(&given.main)?)?;
+    let mut main = given.main.clone();
+    let mut whole = Whole::read(fs::read(&main)?)?;
+    if let Some(short) = short::calls(workspace, &given, &whole, scratch)? {
+        whole = Whole::read(fs::read(&short)?)?;
+        main = short;
+    }
     if whole.names(PIECE).next().is_none() {
-        eprint!("{}", given.link(&given.main, &given.out, &[])?);
+        eprint!("{}", given.link(&main, &given.out, &[])?);
         return Ok(Vec::new());
     }
     let wrong = cut(workspace, &given, &whole, pieces, scratch, is_quick)?;
@@ -79,7 +85,7 @@ fn cut(
     scratch: &Path,
     is_quick: bool,
 ) -> Result<Vec<String>, Box<dyn Error>> {
-    let base = Base::link(given, whole, &scratch.join("base"))?;
+    let base = Base::link(given, whole, &scratch.join("base"), &[])?;
     beside.begin(&whole.beside(&base.places, &base.others), given.libraries())?;
     let (pieces, unused) = Piece::all(whole, &base)?;
     // A quick one does not say of which file its code is.

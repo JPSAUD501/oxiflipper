@@ -40,6 +40,7 @@ SAID = [
     r"6 Crash 2027 \| a task hung, after [456] s in .*",
     r"7 Crash 2027 \| went through a null pointer, status 0x00000082, address 0x00000010, after .*",
     r"8 Crash 2027 \| nobody handles interrupt 42, after .*",
+    r"9 Crash 2027 \| no such instruction, status 0x00010000, after .*",
 ]
 # By their number above: the function that a panic was in, the file, and something that is on its line. A work of a part
 # has many panics, and the compiler makes one of them, which has the line of none.

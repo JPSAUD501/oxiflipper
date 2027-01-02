@@ -244,11 +244,16 @@ impl Frame {
             0xb400..=0xb5ff => self.bytes += 4 * u64::from((code & 0x1ff).count_ones()),
             // sub sp, #n
             0xb080..=0xb0ff => self.bytes += 4 * u64::from(code & 0x7f),
-            // svc, and udf but for the one that the compiler puts where nobody gets. 0 is none of ours.
-            0xdf01..=0xdfff | 0xde01..=0xdefd => {
-                let number = usize::from(code & 0xff) + if code < 0xdf00 { 256 } else { 0 };
+            // What firmware/src/short.rs takes for a call: svc, udf, and what is no instruction. svc 0 is none, and neither are
+            // the two of udf that the compiler uses.
+            0xdf01..=0xdfff | 0xde01..=0xdefd | 0xb700..=0xb8ff => {
+                let number = match code {
+                    0xdf00.. => code - 0xdf00,
+                    0xde00.. => code - 0xde00 + 256,
+                    _ => code - 0xb700 + 512,
+                };
                 self.has_short = true;
-                match short_calls.get(number) {
+                match short_calls.get(usize::from(number)) {
                     Some(to) if to & 1 == 1 => self.calls.push(u64::from(to & !1)),
                     Some(to) => self.ends_in.push((*to).into()),
                     // Of a piece, whose numbers are in the firmware.

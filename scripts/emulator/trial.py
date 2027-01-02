@@ -57,8 +57,10 @@ def true_fault(ask: Callable[[str], str]) -> str:
         return said
     fault = json.loads(said)
     at, usage = int(fault["pc"], 16), 6
-    # It notes an `udf` before the core says why. An `svc` that may not come says nothing at all, and the core is behind it.
-    begin, numbers = (at, range(0xDE01, 0xDEFE)) if fault["exception"] == usage else (at - 2, range(0xDF01, 0xE000))
+    # It notes what is no instruction before the core says why. An `svc` that may not come says nothing at all, and the core
+    # is behind it.
+    none = [*range(0xDE01, 0xDEFE), *range(0xB700, 0xB900)]
+    begin, numbers = (at, none) if fault["exception"] == usage else (at - 2, range(0xDF01, 0xE000))
     if int(fault["cfsr"], 16) not in (0, 1 << 16):
         return said
     instruction = re.search(r": 0x(\w+)", ask(f"xp /1hx {begin:#x}"))

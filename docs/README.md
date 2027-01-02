@@ -13,6 +13,7 @@ Start with [AGENTS.md](../AGENTS.md), which has the rules, the checks and what t
 - [Jobs](architecture/jobs.md): how what takes time is started, stopped and given the hardware, and what it costs in RAM.
 - [Modules](architecture/modules.md): the parts of our own code that are loaded from the card, and what may cross to them.
 - [Pieces](architecture/pieces.md): what is cut out of the firmware after it was compiled, and comes from the card for one errand.
+- [Calls of two bytes](architecture/short-calls.md): what makes the firmware smaller after it was compiled, who may not use them, and what they cost.
 - [Asset packs](architecture/packs.md): the files that change how the device looks, which animation plays, and what a pack replaces.
 - [Sandbox](architecture/sandbox.md): how an app that nobody trusts is kept in, what it can ask for, and what its package has.
 - [Emulator](architecture/emulator.md): running the firmware without a device, and what that proves.

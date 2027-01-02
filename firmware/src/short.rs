@@ -7,7 +7,8 @@
 //! of a function: that one leaves LR as it is.
 //!
 //! An `svc` has room for 255 of them, and 0 is for `cage.rs`. `udf #n` is an instruction that no chip has, and gives as many
-//! more by way of the fault. With the interrupts off an `svc` is a fault too, so [`broke`] knows both.
+//! more by way of the fault. So do 0xb700 to 0xb8ff, which are none on this core. With the interrupts off an `svc` is a fault
+//! too, so [`broke`] knows all of them.
 //!
 //! No source says any of this: tools/cut makes the calls in the finished program and writes the table. Who calls is the
 //! firmware and never an app, whose stack is another one: `cage.rs` looks at that before it asks here. What was only seen in
@@ -15,8 +16,9 @@
 
 use core::arch::naked_asm;
 
-/// Where the numbers of `udf` begin in the table.
-const BY_FAULT: u32 = 256;
+/// Where the numbers of `udf` begin in the table, and those of what is no instruction.
+const UDF: u32 = 256;
+const NONE: u32 = 512;
 
 unsafe extern "C" {
     /// One word for each number, which tools/cut writes: where the function is, and in the lowest bit whether it is called. In
@@ -46,7 +48,7 @@ pub unsafe extern "C" fn called() {
 }
 
 /// For the handler of every fault, with its registers as the core left them, when it was the firmware that ran. Anything but
-/// a short call goes on to `crash.rs`, which finds all as it was but for R0 to R3, and those are on the stack.
+/// a short call goes on to `crash.rs`, which finds all as it was but for R0 to R3 and R12, and those are on the stack.
 #[unsafe(naked)]
 pub unsafe extern "C" fn broke() {
     unsafe extern "C" {
@@ -73,12 +75,17 @@ pub unsafe extern "C" fn broke() {
         "cmp r2, #{undefined}",
         "bne 9f",
         "ldrh r0, [r1], #2",
-        "sub r0, r0, #{udf}",
-        "cmp r0, #{last}",
-        "bhi 9f",
+        "sub r0, r0, #{none}",
+        "cmp r0, #{nones}",
+        "add r0, r0, #{none_at}",
+        "blo 3f",
+        "sub r0, r0, #{udf} - {none} + {none_at} - {udf_at}",
+        "sub r12, r0, #{udf_at} + 1",
+        "cmp r12, #{udfs}",
+        "bhs 9f",
+        "3:",
         // Or the next fault would seem to be this one.
         "str r2, [r3]",
-        "add r0, r0, #{by_fault}",
         "b {called}",
         "9:",
         "b {ours}",
@@ -87,9 +94,12 @@ pub unsafe extern "C" fn broke() {
         undefined = const 1 << 16,
         svc = const 0xdf00,
         udf = const 0xde00,
-        // 254 is what the compiler puts where nobody ever gets.
-        last = const 253,
-        by_fault = const BY_FAULT,
+        udf_at = const UDF,
+        // From 1 on. 0 is for whoever wants a fault, and 254 is what the compiler puts where nobody ever gets.
+        udfs = const 253,
+        none = const 0xb700,
+        none_at = const NONE,
+        nones = const 512,
         called = sym called,
         ours = sym DefaultHandler,
     )

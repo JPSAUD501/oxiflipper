@@ -143,6 +143,16 @@ impl Whole {
         self.symbols.iter().find(|symbol| symbol.name == name)?.section
     }
 
+    /// The names of what it needs and does not have.
+    pub fn asked(&self) -> impl Iterator<Item = &str> {
+        self.symbols.iter().filter(|symbol| symbol.section.is_none()).map(|symbol| &*symbol.name)
+    }
+
+    /// Every name of something in a section, with that and where it is in there.
+    pub fn named(&self) -> impl Iterator<Item = (&str, (usize, u32))> {
+        self.symbols.iter().filter_map(|symbol| Some((&*symbol.name, (symbol.section?, symbol.value))))
+    }
+
     /// The names that end like this, without it.
     pub fn names<'a>(&'a self, end: &'a str) -> impl Iterator<Item = &'a str> {
         let there = self.symbols.iter().filter(|symbol| symbol.section.is_some());

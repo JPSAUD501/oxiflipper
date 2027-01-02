@@ -241,6 +241,8 @@ fn main() -> ! {
             unsafe { interrupt::CRS.enable() };
             interrupt::CRS.pend();
         }
+        // Beside it are the short calls.
+        8 => asm::udf(),
         _ => tasks.spawn(defmt::unwrap!(ring_and_rest())),
     }
     let mut core = board.services.core;

@@ -26,10 +26,12 @@ pub struct Base {
 }
 
 impl Base {
-    pub fn link(given: &Given, whole: &Whole, into: &Path) -> Result<Self, Box<dyn Error>> {
+    pub fn link(given: &Given, whole: &Whole, into: &Path, more: &[&str]) -> Result<Self, Box<dyn Error>> {
         let (object, map) = (into.with_extension("o"), into.with_extension("map"));
         fs::write(&object, whole.bytes())?;
-        let said = given.link(&object, into, &["-Map", &map.display().to_string(), "--print-icf-sections"])?;
+        let map_path = map.display().to_string();
+        let more = [&["-Map", &*map_path, "--print-icf-sections"], more].concat();
+        let said = given.link(&object, into, &more)?;
         let places = places(whole, &object.display().to_string(), &fs::read_to_string(&map)?, &said);
         let bytes = fs::read(into)?;
         let file = ElfFile32::<Endianness>::parse(&*bytes)?;
