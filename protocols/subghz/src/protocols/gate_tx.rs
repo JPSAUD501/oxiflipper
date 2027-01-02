@@ -2,8 +2,8 @@
 
 use oxiflipper_signal::{Level, Pulse, bits};
 
-use super::Kind;
 use super::fixed::{Ears, End, Paired, Sent, Shape, Window};
+use super::{Kind, tell_remote};
 use crate::{Code, Fact, Protocol, Refused, Remote, Secret};
 
 /// A gate remote that sends its numbers with the lowest bit first.
@@ -34,12 +34,10 @@ impl Paired for GateTx {
 
 impl Kind for GateTx {
     type Listener = Ears<Self>;
-    type Frame = Code;
 
-    fn facts(code: &Code, secret: &Secret, tell: &mut dyn FnMut(Fact)) {
-        if let Some(remote) = Self::remote(code, secret) {
-            tell(Fact::serial(remote.serial));
-            tell(Fact::Button(remote.button, None));
+    fn facts(_code: &Code, _secret: &Secret, remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
+        if let Some(remote) = remote {
+            tell_remote(remote, None, tell);
         }
     }
 
@@ -49,19 +47,16 @@ impl Kind for GateTx {
         Some(Remote { serial, button: (number >> 16) as u8 & 0xF, counter: None })
     }
 
-    fn make(code: &Code, remote: &Remote, _secret: &Secret) -> Result<Code, Refused> {
+    fn make(code: &mut Code, remote: &Remote, _secret: &Secret) -> Result<(), Refused> {
         let Remote { serial, button, .. } = remote;
         let number =
             (serial & 0xF) << 20 | u64::from(button & 0xF) << 16 | (serial >> 4 & 0xFF) << 8 | serial >> 12 & 0xFF;
-        Ok(code.with_key(bits::reversed(number, 24)))
+        code.set_key(bits::reversed(number, 24));
+        Ok(())
     }
 
-    fn blank(bits: u16) -> Option<Code> {
-        Code::new(Protocol::GateTx, bits, 0)
-    }
-
-    fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(*code)
+    fn blank(_code: &mut Code) -> Result<(), Refused> {
+        Ok(())
     }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {

@@ -34,23 +34,19 @@ impl Paired for NiceFlo {
 
 impl Kind for NiceFlo {
     type Listener = Ears<Self>;
-    type Frame = Code;
 
     fn remote(code: &Code, _secret: &Secret) -> Option<Remote> {
         Some(Remote { serial: code.key() >> 4, button: code.key() as u8 & 0xF, counter: None })
     }
 
-    fn make(code: &Code, remote: &Remote, _secret: &Secret) -> Result<Code, Refused> {
+    fn make(code: &mut Code, remote: &Remote, _secret: &Secret) -> Result<(), Refused> {
         let key = remote.serial << 4 | u64::from(remote.button & 0xF);
-        Ok(code.with_key(key & u64::MAX >> (64 - u32::from(code.bits()))))
+        code.set_key(key & u64::MAX >> (64 - u32::from(code.bits())));
+        Ok(())
     }
 
-    fn blank(bits: u16) -> Option<Code> {
-        Code::new(Protocol::NiceFlo, bits, 0)
-    }
-
-    fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(*code)
+    fn blank(_code: &mut Code) -> Result<(), Refused> {
+        Ok(())
     }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {

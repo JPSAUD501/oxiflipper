@@ -2,7 +2,7 @@
 
 use oxiflipper_signal::{Encoder, Level, Pulse};
 
-use crate::protocols::{self, Frame};
+use crate::protocols;
 use crate::{Code, Refused, Secret};
 
 /// The pulses of a code. [`Repeat`](oxiflipper_signal::Repeat) sends it again for as long as a key is held.
@@ -11,7 +11,7 @@ use crate::{Code, Refused, Secret};
 /// short one.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Sender {
-    frame: Frame,
+    code: Code,
     at: u32,
 }
 
@@ -20,7 +20,9 @@ impl Sender {
         if !code.protocol().can_be_sent() {
             return Err(Refused::CannotBeSent);
         }
-        Ok(Self { frame: protocols::frame(code, secret)?, at: 0 })
+        let mut sender = Self { code: *code, at: 0 };
+        protocols::ready(&mut sender.code, secret)?;
+        Ok(sender)
     }
 }
 
@@ -28,7 +30,7 @@ impl Iterator for Sender {
     type Item = Pulse;
 
     fn next(&mut self) -> Option<Pulse> {
-        let pulse = protocols::pulse(&self.frame, self.at)?;
+        let pulse = protocols::pulse(&self.code, self.at)?;
         self.at += 1;
         Some(pulse)
     }

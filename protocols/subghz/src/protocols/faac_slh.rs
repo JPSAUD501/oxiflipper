@@ -3,12 +3,11 @@
 use oxiflipper_signal::{Level, Pulse};
 
 use super::pairs::{End, Heard, Pairs, Reading, Span};
-use super::{Kind, Listener};
-use crate::Lock;
+use super::{Found, Kind, Listener, tell_remote};
 use crate::count::{around, next_up_to};
 use crate::keeloq::{decrypt, encrypt, key_of_remote};
 use crate::sender::Find;
-use crate::{Code, Extra, Fact, Key, Learning, MakerKey, Owner, Press, Protocol, Refused, Remote, Secret, Step};
+use crate::{Code, Extra, Fact, Key, Learning, Lock, MakerKey, Owner, Press, Refused, Remote, Secret, Step};
 
 /// The SLH remotes of FAAC and Genius, with the cipher of KeeLoq and a counter of 20 bits.
 ///
@@ -40,7 +39,7 @@ pub(crate) enum Ears {
 }
 
 impl Listener for Ears {
-    fn hear(&mut self, pulse: Pulse) -> Option<Code> {
+    fn hear(&mut self, pulse: Pulse, found: &mut Found) {
         let is_header = pulse.is_near(HEADER, HEADER_TOLERANCE);
         match self {
             Self::Waiting if is_header && pulse.level() == Level::High => *self = Self::Header,
@@ -52,14 +51,12 @@ impl Listener for Ears {
                 Heard::Wrong => *self = Self::Waiting,
                 Heard::End(bits) if bits.count() == BITS => {
                     *self = Self::Waiting;
-                    let code = Code::heard(Protocol::FaacSlh, BITS.into(), bits.number());
-                    return Some(code.with(Extra::Seed(None)));
+                    found.code_with(BITS, bits.number(), Extra::Seed(None));
                 }
                 // What ends a code is the header of the next one.
                 Heard::End(_) => *self = Self::Header,
             },
         }
-        None
     }
 }
 
@@ -112,17 +109,14 @@ fn maker(secret: &Secret) -> Option<u64> {
 
 impl Kind for FaacSlh {
     type Listener = Ears;
-    type Frame = u64;
 
-    fn facts(code: &Code, secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         if let Some((seed, counter)) = taught(code.key()) {
             tell(Fact::Programming);
             tell(Fact::Seed(Some(seed)));
             tell(Fact::Counter(counter));
-        } else if let Some(remote) = Self::remote(code, secret) {
-            tell(Fact::serial(remote.serial));
-            tell(Fact::Button(remote.button, None));
-            remote.counter.map(Fact::Counter).into_iter().for_each(&mut *tell);
+        } else if let Some(remote) = remote {
+            tell_remote(remote, None, tell);
             tell(Fact::Seed(seed(code)));
             tell(Fact::Fixed((code.key() >> 32) as u32));
             tell(Fact::Hopping(code.key() as u32));
@@ -139,11 +133,12 @@ impl Kind for FaacSlh {
         Some(Remote { serial: key >> 36, button: (key >> 32) as u8 & 0xF, counter })
     }
 
-    fn make(code: &Code, remote: &Remote, secret: &Secret) -> Result<Code, Refused> {
+    fn make(code: &mut Code, remote: &Remote, secret: &Secret) -> Result<(), Refused> {
         let seed = seed(code).ok_or(Refused::NoSeed)?;
         if remote.button == TEACHING {
             // Only the key of the maker says how far another remote is, and a receiver would learn a wrong number.
-            return remote.counter.map(|counter| code.with_key(teach(seed, counter))).ok_or(Refused::NoMaker);
+            code.set_key(teach(seed, remote.counter.ok_or(Refused::NoMaker)?));
+            return Ok(());
         }
         if remote.button > 0xF {
             return Err(Refused::NoSuchButton);
@@ -153,7 +148,8 @@ impl Kind for FaacSlh {
         let fixed = (remote.serial as u32) << 4 | u32::from(remote.button);
         let key = key_of_remote(Learning::Faac, maker, fixed, seed).ok_or(Refused::NoMaker)?;
         let hopping = encrypt(digits(fixed, counter) | counter, key);
-        Ok(code.with_key(u64::from(fixed) << 32 | u64::from(hopping)))
+        code.set_key(u64::from(fixed) << 32 | u64::from(hopping));
+        Ok(())
     }
 
     /// Up is what the master remote does, and nobody knows of another button.
@@ -175,8 +171,9 @@ impl Kind for FaacSlh {
         button == TEACHING && key == Key::Ok
     }
 
-    fn blank(bits: u16) -> Option<Code> {
-        Some(Code::new(Protocol::FaacSlh, bits, 0)?.with(Extra::Seed(None)))
+    fn blank(code: &mut Code) -> Result<(), Refused> {
+        code.set_extra(Extra::Seed(None));
+        Ok(())
     }
 
     /// Without the seed, any key of FAAC may be the one.
@@ -185,12 +182,8 @@ impl Kind for FaacSlh {
         (key.learning == Learning::Faac && fits).then(|| Owner::new(key.name, Lock::Key(key.learning, key.key)))
     }
 
-    fn frame(code: &Code, _secret: &Secret) -> Result<u64, Refused> {
-        Ok(code.key())
-    }
-
-    fn pulse(key: &u64, at: u32) -> Option<Pulse> {
+    fn pulse(code: &Code, at: u32) -> Option<Pulse> {
         let mut find = Find(at);
-        find.pulses(&[Pulse::high(HEADER), Pulse::low(HEADER)]).or_else(|| PAIRS.send(&mut find, *key, BITS))
+        find.pulses(&[Pulse::high(HEADER), Pulse::low(HEADER)]).or_else(|| PAIRS.send(&mut find, code.key(), BITS))
     }
 }

@@ -2,9 +2,9 @@
 
 use oxiflipper_signal::{Level, Pulse};
 
-use super::{Bits, Kind, Listener};
+use super::{Bits, Found, Kind, Listener};
 use crate::sender::Find;
-use crate::{Action, Channel, Code, Fact, Protocol, Refused, Secret};
+use crate::{Action, Channel, Code, Fact, Remote, Secret};
 
 /// Sockets and dimmers for the wall.
 ///
@@ -41,7 +41,7 @@ enum Step {
 type Half = Option<bool>;
 
 impl Listener for Ears {
-    fn hear(&mut self, pulse: Pulse) -> Option<Code> {
+    fn hear(&mut self, pulse: Pulse, found: &mut Found) {
         let is_short = pulse.is_near(SHORT, TOLERANCE);
         let is_long = pulse.is_near(LONG, TOLERANCE * 2);
         let is_high = pulse.level() == Level::High;
@@ -56,7 +56,7 @@ impl Listener for Ears {
                 let bits = self.bits;
                 if matches!(bits.count(), BITS | BITS_WITH_BRIGHTNESS) {
                     self.reset();
-                    return Some(Code::heard(Protocol::IntertechnoV3, bits.count().into(), bits.number()));
+                    return found.code(bits.count(), bits.number());
                 }
                 Step::Start
             }
@@ -69,15 +69,13 @@ impl Listener for Ears {
             _ if !is_high && pulse.is_near(SHORT * 37, TOLERANCE * 15) => Step::Start,
             _ => Step::Waiting,
         };
-        None
     }
 }
 
 impl Kind for IntertechnoV3 {
     type Listener = Ears;
-    type Frame = Code;
 
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, _remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         let has_brightness = code.bits() == BITS_WITH_BRIGHTNESS.into();
         let (key, brightness) = if has_brightness { (code.key() >> 4, code.key() & 0xF) } else { (code.key(), 0) };
         tell(Fact::serial(key >> 6 & 0x3FF_FFFF));
@@ -90,10 +88,6 @@ impl Kind for IntertechnoV3 {
             let is_on = key >> 4 & 1 == 1;
             tell(Fact::Button(is_on.into(), Some(if is_on { Action::On } else { Action::Off })));
         }
-    }
-
-    fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(*code)
     }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {

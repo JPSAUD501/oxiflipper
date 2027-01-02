@@ -75,7 +75,7 @@ pub trait Codes {
     fn read(&self, reader: &mut SubReader<'_>, part: &Part<'_>) -> Result<bool, Error>;
 
     /// As [`SubReader::finish`].
-    fn finish(&self, reader: SubReader<'_>) -> Result<Saved, Error>;
+    fn finish(&self, reader: &mut SubReader<'_>) -> Result<Saved, Error>;
 
     /// As [`SecretReader::read`].
     fn read_secret(

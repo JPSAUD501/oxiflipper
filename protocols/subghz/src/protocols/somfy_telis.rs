@@ -3,9 +3,9 @@
 use oxiflipper_signal::{Level, Manchester, Pulse};
 
 use super::rolling::{Halves, Lengths, LongBits, other_button};
-use super::{Kind, Listener};
+use super::{Found, Kind, Listener, tell_remote};
 use crate::sender::Find;
-use crate::{Action, Code, Fact, Key, Protocol, Refused, Remote, Secret};
+use crate::{Action, Code, Fact, Key, Refused, Remote, Secret};
 
 /// Somfy's remotes for blinds, in the protocol that Somfy calls RTS.
 ///
@@ -56,10 +56,13 @@ impl Ears {
 }
 
 impl Listener for Ears {
-    fn hear(&mut self, pulse: Pulse) -> Option<Code> {
-        let bits = self.listen(pulse)?;
-        let is_code = bits.count() == BITS && is_right(bits.number());
-        is_code.then(|| Code::heard(Protocol::SomfyTelis, BITS.into(), bits.number()))
+    fn hear(&mut self, pulse: Pulse, found: &mut Found) {
+        if let Some(bits) = self.listen(pulse)
+            && bits.count() == BITS
+            && is_right(bits.number())
+        {
+            found.code(BITS, bits.number());
+        }
     }
 }
 
@@ -132,12 +135,10 @@ fn button(plain: u64) -> u8 {
 
 impl Kind for SomfyTelis {
     type Listener = Ears;
-    type Frame = u64;
 
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
-        let plain = open(code.key());
-        let Remote { serial, button, counter } = numbers(plain, button(plain));
-        let action = match button {
+    fn facts(_code: &Code, _secret: &Secret, remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
+        let Some(remote) = remote else { return };
+        let action = match remote.button {
             0x1 => Some(Action::My),
             0x2 => Some(Action::Up),
             0x3 => Some(Action::MyUp),
@@ -149,9 +150,7 @@ impl Kind for SomfyTelis {
             0xA => Some(Action::Wind),
             _ => None,
         };
-        tell(Fact::serial(serial));
-        tell(Fact::Button(button, action));
-        counter.map(Fact::Counter).into_iter().for_each(tell);
+        tell_remote(remote, action, tell);
     }
 
     fn remote(code: &Code, _secret: &Secret) -> Option<Remote> {
@@ -159,28 +158,26 @@ impl Kind for SomfyTelis {
         Some(numbers(plain, button(plain)))
     }
 
-    fn make(code: &Code, remote: &Remote, _secret: &Secret) -> Result<Code, Refused> {
+    fn make(code: &mut Code, remote: &Remote, _secret: &Secret) -> Result<(), Refused> {
         if remote.button > 0xF {
             return Err(Refused::NoSuchButton);
         }
         let first = open(code.key()) >> 48;
-        Ok(code.with_key(with_numbers(first << 8 | u64::from(remote.button) << 4, remote)))
+        code.set_key(with_numbers(first << 8 | u64::from(remote.button) << 4, remote));
+        Ok(())
     }
 
     fn button(button: u8, key: Key, _secret: &Secret) -> Option<u8> {
         other_button(button, key, &[0x1, 0x4, 0x8], 0x2)
     }
 
-    fn blank(bits: u16) -> Option<Code> {
-        Code::new(Protocol::SomfyTelis, bits, close(0xA7 << 48))
+    fn blank(code: &mut Code) -> Result<(), Refused> {
+        code.set_key(close(0xA7 << 48));
+        Ok(())
     }
 
-    fn frame(code: &Code, _secret: &Secret) -> Result<u64, Refused> {
-        Ok(code.key())
-    }
-
-    fn pulse(key: &u64, at: u32) -> Option<Pulse> {
+    fn pulse(code: &Code, at: u32) -> Option<Pulse> {
         const BURST: Burst = Burst { syncs: [2, 7], tail: (0, 0), silences: [30_415; 2] };
-        BURST.pulse(*key, at)
+        BURST.pulse(code.key(), at)
     }
 }

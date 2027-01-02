@@ -20,10 +20,11 @@ use defmt_rtt as _;
 use embassy_executor::InterruptExecutor;
 use embassy_futures::select::{Either, select};
 use embassy_stm32::{interrupt, interrupt::InterruptExt};
-use embassy_time::{Instant, Timer};
+use embassy_time::{Duration, Instant, Timer};
 use heapless::String;
 use oxiflipper_cc1101::{
-    Airtime, Direct, Failed, Frequency, LONGEST_PACKET, Payload, Place, Preset, Range, Rules, Sending, Trouble,
+    Airtime, Direct, Frequency, LONGEST_PACKET, Packets, Payload, Place, Preset, Range, Received, Rules, Station,
+    Trouble,
 };
 use oxiflipper_design::Key;
 use oxiflipper_parts::keys::Contacts;
@@ -109,8 +110,8 @@ use bench::Bench;
 use board::Board;
 use keys::Keys;
 use radios::{
-    spi::{Inside, Wires},
-    subghz::{Data, inside},
+    spi::Wires,
+    subghz::{Data, Radio, inside},
 };
 use report::Findings;
 use shared::Shared;
@@ -138,8 +139,9 @@ const LATER: u64 = 700;
 /// What subghz.py does to the chip, and what becomes of a job then, a digit for each step: to check it, to listen, to send
 /// a signal and to send a packet.
 const FAULTS: [(&str, u32); 4] = [("absent", 1111), ("no-lock", 555), ("mute", 444), ("stuck", 440)];
-/// The same while the chip listens for a packet: what comes, and then the step back to silence.
-const WHILE_LISTENING: [(&str, u32); 4] = [("absent", 11), ("no-lock", 50), ("mute", 40), ("stuck", 94)];
+/// The same while the chip listens for a packet: what comes, and then the step back to silence, which is none for a chip
+/// that went to rest with its trouble.
+const WHILE_LISTENING: [(&str, u32); 4] = [("absent", 10), ("no-lock", 50), ("mute", 40), ("stuck", 94)];
 const WHILE_SENDING: [(&str, u32); 2] = [("absent", 1), ("stuck", 9)];
 
 const fn digit(done: Result<(), Trouble>) -> u32 {
@@ -147,7 +149,6 @@ const fn digit(done: Result<(), Trouble>) -> u32 {
         Ok(()) => 0,
         Err(Trouble::Absent) => 1,
         Err(Trouble::DataPin) => 2,
-        Err(Trouble::Bus(_)) => 3,
         Err(Trouble::Stuck) => 4,
         Err(Trouble::NoLock) => 5,
         Err(Trouble::Refused(_)) => 6,
@@ -224,15 +225,14 @@ macro_rules! quiet {
 
 /// A signal on the air. Wherever it ends, the pin is quiet before the chip is.
 struct OnAir<'a, 'b> {
-    sender: Option<Sender<'b>>,
-    sending: Option<Sending<'a, Inside<'b>, Direct>>,
+    sender: Option<Sender<'a>>,
+    radio: &'a mut Radio<'b>,
 }
 
 macro_rules! on_air {
-    ($bench:expr, $rings:expr, $quiet:expr, $sending:expr) => {{
-        let sending = Some($sending);
+    ($bench:expr, $rings:expr, $quiet:expr, $radio:expr) => {{
         let sender = Sender::new($quiet, $bench.timer_2.reborrow(), dma!($bench, $rings), None, None);
-        OnAir { sender: Some(sender), sending }
+        OnAir { sender: Some(sender), radio: $radio }
     }};
 }
 
@@ -241,21 +241,43 @@ impl OnAir<'_, '_> {
         let sender = defmt::unwrap!(self.sender.as_mut());
         sender.play(&mut signal(times)).await.is_ok()
     }
-
-    fn confirm(&mut self) -> Result<(), Trouble> {
-        defmt::unwrap!(self.sending.as_mut()).confirm()
-    }
 }
 
 impl Drop for OnAir<'_, '_> {
     fn drop(&mut self) {
         let _quiet = self.sender.take().map(Sender::stop);
-        drop(self.sending.take());
+        self.radio.rest();
     }
 }
 
-fn at(hertz: u32) -> Frequency {
-    defmt::unwrap!(Frequency::new(hertz))
+fn at<M>(preset: Preset<M>, hertz: u32) -> Station<M> {
+    Station::new(preset, defmt::unwrap!(Frequency::new(hertz)))
+}
+
+const SIGNALS: Preset<Direct> = Preset::AM650;
+const PACKETS: Preset<Packets> = Preset::GFSK;
+
+/// How often the chip is asked whether a packet came or went.
+const LOOK: Duration = Duration::from_millis(1);
+
+async fn next(radio: &mut Radio<'_>, buffer: &mut [u8; LONGEST_PACKET]) -> Result<Received, Trouble> {
+    loop {
+        if let Some(received) = radio.look(buffer)? {
+            return Ok(received);
+        }
+        Timer::after(LOOK).await;
+    }
+}
+
+async fn gone(radio: &mut Radio<'_>) -> Result<(), Trouble> {
+    for _ in 0..Payload::SLOWEST_MS {
+        // A tick is 30 us, and the first one can be over at once.
+        Timer::after(LOOK + Duration::from_ticks(1)).await;
+        if radio.is_gone()? {
+            return Ok(());
+        }
+    }
+    Err(Trouble::Stuck)
 }
 
 const RULES: Rules<'static> = Rules { range: Range::Usual, place: Place::Ignored };
@@ -277,11 +299,6 @@ fn timed<T>(step: impl FnOnce() -> T) -> T {
     let done = step();
     LONGEST.fetch_max(DWT::cycle_count().wrapping_sub(start), Relaxed);
     done
-}
-
-/// A step of the driver, which does not give way. The chip rests when it fails.
-fn step<'b, T>(step: impl FnOnce() -> Result<T, Failed<Inside<'b>>>) -> Result<T, Trouble> {
-    timed(step).map_err(|failed| failed.trouble)
 }
 
 #[embassy_executor::task]
@@ -306,8 +323,10 @@ async fn walk(bench: &'static Turns<Bench>, wires: keys::Wires) {
     }
     findings.check("dropped jobs that left the antenna joined", open, 0);
     // The processor can start again while the chip works, and nobody is there to drop anything.
-    core::mem::forget(radio!(bench).tune(&Preset::AM650, at(FREQUENCY)).and_then(|tuned| tuned.receive()));
-    findings.is("a chip that nobody stopped is put to rest", radio!(bench).rest().is_ok());
+    let mut left = radio!(bench);
+    let _ = left.tune(&at(SIGNALS, FREQUENCY)).and_then(|()| left.listen());
+    core::mem::forget(left);
+    findings.is("a chip that nobody stopped is put to rest", radio!(bench).stop_whatever().is_ok());
     slowest(&mut findings, "the longest step in microseconds");
 
     for (fault, wanted) in FAULTS {
@@ -362,8 +381,9 @@ async fn work(
     let checked = timed(|| radio!(bench).check(&mut Data::new(bench.subghz_data.reborrow())))?;
     findings.check("it is there, and its data pin follows it", checked.version.into(), 20);
 
-    let tuned = step(|| radio!(bench).tune(&Preset::AM650, at(FREQUENCY)))?;
-    let mut receiving = step(|| tuned.receive())?;
+    let mut radio = radio!(bench);
+    timed(|| radio.tune(&at(SIGNALS, FREQUENCY)))?;
+    timed(|| radio.listen())?;
     let mut air = air!(bench, rings);
     let mut wanted = HEARD.into_iter().peekable();
     let mut right = 0;
@@ -382,66 +402,68 @@ async fn work(
         }
     }
     findings.check("pulses that came as they were given", right, HEARD.len() as u32);
-    receiving.confirm()?;
+    findings.is("it still listens", radio.strength().is_some());
     drop(air);
-    timed(|| drop(receiving));
+    timed(|| radio.rest());
 
-    let tuned = step(|| radio!(bench).tune(&Preset::GFSK, at(FREQUENCY)))?;
-    let mut receiving = step(|| tuned.receive())?;
+    timed(|| radio.tune(&at(PACKETS, FREQUENCY)))?;
+    timed(|| radio.listen())?;
     let mut buffer = [0; LONGEST_PACKET];
-    let received = receiving.next(&mut buffer).await?;
+    let received = next(&mut radio, &mut buffer).await?;
     findings.is("the packet after three that are not for it", &buffer[..received.length] == PACKET);
     findings.check("its strength under 0 dBm", received.strength.dbm().unsigned_abs().into(), 62);
     findings.check("its quality", received.quality.into(), 33);
-    let received = receiving.next(&mut buffer).await?;
+    let received = next(&mut radio, &mut buffer).await?;
     findings.is("the longest packet right after it", buffer[..received.length] == LONG);
-    let tuned = step(|| receiving.stop())?;
-    let tuned = step(|| tuned.retune(at(ELSEWHERE)))?;
-    let mut receiving = step(|| tuned.receive())?;
-    let received = receiving.next(&mut buffer).await?;
+    timed(|| radio.tune(&at(PACKETS, ELSEWHERE)))?;
+    timed(|| radio.listen())?;
+    let received = next(&mut radio, &mut buffer).await?;
     findings.is("a packet on another frequency", &buffer[..received.length] == ANSWER);
-    timed(|| drop(receiving));
+    timed(|| radio.rest());
 
     findings.is("it waits before it sends packets", true);
     ok(keys).await;
-    let mut tuned = step(|| radio!(bench).tune(&Preset::GFSK, at(FREQUENCY)))?;
+    timed(|| radio.tune(&at(PACKETS, FREQUENCY)))?;
     for bytes in [ANSWER, &LONG, &LONG[..1]] {
-        let mut sending = step(|| tuned.send(&RULES, airtime, payload(bytes)))?;
-        sending.gone().await?;
-        tuned = step(|| sending.stop())?;
+        timed(|| radio.send_packet(&RULES, airtime, payload(bytes)))?;
+        gone(&mut radio).await?;
+        timed(|| radio.stop())?;
     }
     findings.is("three packets are gone", true);
-    timed(|| drop(tuned));
+    timed(|| radio.rest());
 
     findings.is("it waits before it sends a signal", true);
     ok(keys).await;
     let quiet = quiet!(bench);
-    let tuned = step(|| radio!(bench).tune(&Preset::AM650, at(FREQUENCY)))?;
-    let mut on_air = on_air!(bench, rings, quiet, step(|| tuned.send(&RULES, airtime))?);
+    timed(|| radio.tune(&at(SIGNALS, FREQUENCY)))?;
+    timed(|| radio.send(&RULES, airtime))?;
+    let mut on_air = on_air!(bench, rings, quiet, &mut radio);
     findings.is("the signal is gone", on_air.play(TIMES).await);
-    on_air.confirm()?;
+    on_air.radio.confirm()?;
     timed(|| drop(on_air));
     Ok(())
 }
 
 /// What a job can do, one after the other. Nobody is on the other side, so it ends with a wait.
 async fn everything(bench: &mut Bench, rings: &mut Rings<'static>, airtime: &Airtime) -> Result<(), Trouble> {
-    let tuned = step(|| radio!(bench).tune(&Preset::GFSK, at(FREQUENCY)))?;
-    let mut sending = step(|| tuned.send(&RULES, airtime, payload(b"Open")))?;
-    sending.gone().await?;
-    let tuned = step(|| sending.stop())?;
-    let mut receiving = step(|| tuned.receive())?;
-    select(receiving.next(&mut [0; LONGEST_PACKET]), Timer::after_millis(3)).await;
-    timed(|| drop(receiving));
+    let mut radio = radio!(bench);
+    timed(|| radio.tune(&at(PACKETS, FREQUENCY)))?;
+    timed(|| radio.send_packet(&RULES, airtime, payload(b"Open")))?;
+    gone(&mut radio).await?;
+    timed(|| radio.stop())?;
+    timed(|| radio.listen())?;
+    select(next(&mut radio, &mut [0; LONGEST_PACKET]), Timer::after_millis(3)).await;
+    timed(|| radio.rest());
 
     let quiet = quiet!(bench);
-    let tuned = step(|| radio!(bench).tune(&Preset::AM650, at(FREQUENCY)))?;
-    let mut on_air = on_air!(bench, rings, quiet, step(|| tuned.send(&RULES, airtime))?);
+    timed(|| radio.tune(&at(SIGNALS, FREQUENCY)))?;
+    timed(|| radio.send(&RULES, airtime))?;
+    let mut on_air = on_air!(bench, rings, quiet, &mut radio);
     on_air.play(1).await;
     timed(|| drop(on_air));
 
-    let tuned = step(|| radio!(bench).tune(&Preset::AM650, at(FREQUENCY)))?;
-    let _receiving = step(|| tuned.receive())?;
+    timed(|| radio.tune(&at(SIGNALS, FREQUENCY)))?;
+    timed(|| radio.listen())?;
     let mut air = air!(bench, rings);
     loop {
         air.hear(&mut [Pulse::low(0); 8]).await;
@@ -449,34 +471,38 @@ async fn everything(bench: &mut Bench, rings: &mut Rings<'static>, airtime: &Air
 }
 
 fn listens(bench: &mut Bench) -> Result<(), Trouble> {
-    let tuned = step(|| radio!(bench).tune(&Preset::AM650, at(FREQUENCY)))?;
-    let receiving = step(|| tuned.receive())?;
-    step(|| receiving.stop()).map(drop)
+    let mut radio = radio!(bench);
+    timed(|| radio.tune(&at(SIGNALS, FREQUENCY)))?;
+    timed(|| radio.listen())?;
+    timed(|| radio.stop())
 }
 
 /// Nothing but silence, because the pin is low.
 fn sends(bench: &mut Bench, airtime: &Airtime) -> Result<(), Trouble> {
     let _quiet = quiet!(bench);
-    let tuned = step(|| radio!(bench).tune(&Preset::AM650, at(FREQUENCY)))?;
-    let sending = step(|| tuned.send(&RULES, airtime))?;
-    step(|| sending.stop()).map(drop)
+    let mut radio = radio!(bench);
+    timed(|| radio.tune(&at(SIGNALS, FREQUENCY)))?;
+    timed(|| radio.send(&RULES, airtime))?;
+    timed(|| radio.stop())
 }
 
 async fn sends_a_packet(bench: &mut Bench, airtime: &Airtime) -> Result<(), Trouble> {
-    let tuned = step(|| radio!(bench).tune(&Preset::GFSK, at(FREQUENCY)))?;
-    let mut sending = step(|| tuned.send(&RULES, airtime, payload(ANSWER)))?;
-    sending.gone().await?;
-    step(|| sending.stop()).map(drop)
+    let mut radio = radio!(bench);
+    timed(|| radio.tune(&at(PACKETS, FREQUENCY)))?;
+    timed(|| radio.send_packet(&RULES, airtime, payload(ANSWER)))?;
+    gone(&mut radio).await?;
+    timed(|| radio.stop())
 }
 
 /// The error is of a chip that was broken before it listened.
 async fn breaks_while_it_listens(bench: &mut Bench, keys: &mut Keys) -> Result<u32, Trouble> {
-    let tuned = step(|| radio!(bench).tune(&Preset::GFSK, at(FREQUENCY)))?;
-    let mut receiving = step(|| tuned.receive())?;
+    let mut radio = radio!(bench);
+    timed(|| radio.tune(&at(PACKETS, FREQUENCY)))?;
+    timed(|| radio.listen())?;
     let mut buffer = [0; LONGEST_PACKET];
     let heard = async {
         loop {
-            if let Err(trouble) = receiving.next(&mut buffer).await {
+            if let Err(trouble) = next(&mut radio, &mut buffer).await {
                 return trouble;
             }
         }
@@ -485,7 +511,7 @@ async fn breaks_while_it_listens(bench: &mut Bench, keys: &mut Keys) -> Result<u
         Either::First(trouble) => digit(Err(trouble)),
         Either::Second(()) => WENT_ON,
     };
-    Ok(heard * 10 + digit(step(|| receiving.stop()).map(drop)))
+    Ok(heard * 10 + digit(timed(|| radio.stop())))
 }
 
 async fn breaks_while_it_sends(
@@ -495,12 +521,14 @@ async fn breaks_while_it_sends(
     keys: &mut Keys,
 ) -> Result<u32, Trouble> {
     let quiet = quiet!(bench);
-    let tuned = step(|| radio!(bench).tune(&Preset::AM650, at(FREQUENCY)))?;
-    let mut on_air = on_air!(bench, rings, quiet, step(|| tuned.send(&RULES, airtime))?);
+    let mut radio = radio!(bench);
+    timed(|| radio.tune(&at(SIGNALS, FREQUENCY)))?;
+    timed(|| radio.send(&RULES, airtime))?;
+    let on_air = on_air!(bench, rings, quiet, &mut radio);
     let sent = async {
         loop {
             Timer::after_millis(10).await;
-            if let Err(trouble) = on_air.confirm() {
+            if let Err(trouble) = on_air.radio.confirm() {
                 return trouble;
             }
         }

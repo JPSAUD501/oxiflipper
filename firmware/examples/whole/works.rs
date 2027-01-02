@@ -4,7 +4,6 @@
 //! and what goes on beside it. The areas whose works are in the flash are called at the end.
 
 use core::{
-    array,
     future::pending,
     marker::PhantomData,
     mem::MaybeUninit,
@@ -41,14 +40,14 @@ use crate::{
     card::{Keeper, Socket},
     errand::Worker,
     handed,
-    header::owner::{Ask, Brings},
+    header::owner::Brings,
     loader::{self, why_not},
     people::World,
     piece::{Piece, piece},
     placed::Placed,
     platform::{
         ending,
-        sets::{self, Lacks, OnHeader, Which, WithHeader},
+        sets::{self, Lacks, OnHeader, PLACES, Samples, Which, WithHeader},
     },
     ports::{
         backlight::Backlight,
@@ -65,26 +64,13 @@ use crate::{
         nothing::Nothing,
         pins::Kept,
         power,
-        radio::{
-            SubGhz,
-            half::Half,
-            wire::{DataWire, Outlets},
-        },
-        radio_desk::Desk as RadioDesk,
+        radio_desk::{self, Desk},
         store::Store,
     },
-    radios::{
-        outside::{self, Select, Socket as ModuleSocket},
-        spi::Wires,
-        subghz,
-    },
+    radios::outside::Select,
     shared::Shared,
-    signals::{Comparator, Dma, Lane, Rings},
     slips::{OnLine, Work},
 };
-
-/// How many places the rings have. The most that any of them needs is for a card that turns the phase of the field.
-pub const EDGES: usize = 512;
 
 pub const NO_ROOM: Ending = Ending::Failed(ProblemCode::Busy);
 
@@ -160,21 +146,6 @@ pub fn lasting<T>(arena: &'static Arena, make: impl FnOnce() -> T) -> Option<&'s
     let place = arena.block(core::alloc::Layout::new::<T>())?.keep().cast::<MaybeUninit<T>>();
     // SAFETY: the block is as large as this and lies as it has to, and it never goes back.
     Some(unsafe { &mut *place.as_ptr() }.write(make()))
-}
-
-pub fn rings<const PLACES: usize>(arena: &'static Arena) -> Option<Rings<'static>> {
-    lasting(arena, || array::from_fn::<_, 2, _>(|_| [const { core::sync::atomic::AtomicU32::new(0) }; PLACES]))
-        .map(Rings::new)
-}
-
-macro_rules! dma {
-    ($bench:expr, $rings:expr) => {
-        Dma {
-            first: $bench.dma2_channel_1.reborrow(),
-            second: $bench.dma2_channel_2.reborrow(),
-            rings: $rings.reborrow(),
-        }
-    };
 }
 
 macro_rules! wires {
@@ -407,60 +378,34 @@ impl Cipher for Makers {
 }
 
 async fn subghz(doing: Doing<'_>, card: &dyn Card) -> Ending {
-    let world = doing.world;
-    let World { shared, arena, country, random, .. } = *world;
-    let Some(mut cipher) = Makers::open(shared).await else { return NO_ROOM };
-    let (mut codes, mut ears, mut gps) = (Codes::default(), Ears::default(), Receiver::new(shared));
+    let (sets, stop) = (doing.world.sets(), doing.errand.stop);
+    let World { shared, country, random, .. } = *doing.world;
     let Some(copies) = doing.work::<area::Subghz>().map(|work| work.copies()) else { return NO_ROOM };
-    let work = async |radio: &mut dyn oxiflipper_ports::Radio| {
-        let ports = SubghzPorts {
-            files: Files::new(card),
-            clock: &Ticking,
-            radio,
-            gps: &mut gps,
-            cipher: &mut cipher,
-            codes: &mut codes,
-            ears: &mut ears,
-            random,
-            names: NewNames::START,
-        };
-        doing.go::<area::Subghz>(ports).await
+    let Some(mut cipher) = Makers::open(shared).await else { return NO_ROOM };
+    let Some(mut rings) = sets.rings::<PLACES>() else { return NO_ROOM };
+    let mut samples = None;
+    if copies.on_speaker {
+        let Some(places) = sets.samples() else { return NO_ROOM };
+        samples = Some(places);
+    }
+    let desk = Desk {
+        shared,
+        rings: rings.rings(),
+        samples: samples.as_mut().map_or(&[], Samples::places),
+        law: country.law(),
+        // Whether one is on top is in the options of the area, which an order does not say yet.
+        module: handed::<bool>().then(handed::<Select>),
+        copies,
     };
-    // Whether a module is on top is in the options of the area, which an order does not say yet.
-    if handed::<bool>() {
-        return with_module(world, work).await;
-    }
-    let edges = lasting(arena, || array::from_fn(|_| [const { core::sync::atomic::AtomicU32::new(0) }; 512]));
-    let samples = lasting(arena, || [const { core::sync::atomic::AtomicU16::new(0) }; 512]);
-    let Some((edges, samples)) = edges.zip(samples) else { return NO_ROOM };
-    RadioDesk::new(edges, samples).lend(&shared.bench, &shared.speaker, country.law(), copies, work).await
-}
-
-/// Both radios at once, for whoever has a module on the header.
-async fn with_module(world: &World, work: impl AsyncFnOnce(&mut dyn oxiflipper_ports::Radio) -> Ending) -> Ending {
-    let World { shared, arena, country, .. } = *world;
-    let (select, law) = (handed::<Select>(), country.law());
-    let Some(mut rings) = rings::<EDGES>(arena) else { return NO_ROOM };
-    let mut bench = shared.bench.take().await;
-    let bench = &mut *bench;
-    let Ok(wish) = Ask::new("Sub-GHz", select.pins()).lend() else { return NO_ROOM };
-    let Ok(loan) = wish.await else { return NO_ROOM };
-    let mut supply = shared.supply.take().await;
-    let Ok(mut pins) = ModuleSocket::of(&loan, select) else { return NO_ROOM };
-    let (bus, other_bus) = wires!(bench).for_both(pins.bus.wires());
-    let (module, answer) = outside::open(other_bus, &mut pins.select, pins.data.pin(), &mut supply).await;
-    if answer.is_err() {
-        return Ending::Failed(ProblemCode::NotFound);
-    }
-    let comparator = Comparator::on_header(bench.rfid_comparator.reborrow()).await;
-    let lane = Lane::new(dma!(bench, rings));
-    let outlets = Outlets::default();
-    let (timer, data) = (bench.timer_2.reborrow(), bench.subghz_data.reborrow());
-    let (wire, other_wire) = DataWire::both(timer, data, (pins.data.pin(), &comparator), &lane, &outlets);
-    let chip = subghz::inside(bus, &mut bench.subghz_select, &mut bench.subghz_antenna);
-    let mut inside = Half::new("inside", chip, wire, law);
-    let mut outside = Half::new("outside", module, other_wire, law);
-    work(&mut SubGhz::new(&mut inside, Some(&mut outside), law)).await
+    let (mut codes, mut ears, mut gps) = (Codes::default(), Ears::default(), Receiver::new(shared));
+    let mut ours = Some((doing, &mut cipher, &mut codes, &mut ears, &mut gps));
+    let done = radio_desk::lend(desk, stop, &mut |radio_desk::Lent { radio, .. }| {
+        let (doing, cipher, codes, ears, gps) = ours.take()?;
+        let (files, clock, names) = (Files::new(card), &Ticking, NewNames::START);
+        doing.begin::<area::Subghz>(SubghzPorts { files, clock, radio, gps, cipher, codes, ears, random, names })
+    })
+    .await;
+    done.unwrap_or_else(|ending| ending)
 }
 
 async fn nfc(doing: Doing<'_>, card: &dyn Card) -> Ending {

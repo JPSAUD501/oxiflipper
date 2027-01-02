@@ -5,7 +5,7 @@ use oxiflipper_signal::{Level, Pulse};
 use super::Kind;
 use super::fixed::{Ears, End, Paired, Preamble, Sent, Shape, Window};
 use crate::sender::Find;
-use crate::{Code, Fact, Protocol, Refused, Secret};
+use crate::{Code, Fact, Protocol, Remote, Secret};
 
 /// A gate remote. The last byte looks like a check, and upstream has no way to make it.
 #[derive(Clone, Copy, Default, Debug)]
@@ -38,17 +38,12 @@ impl Paired for NeroRadio {
 
 impl Kind for NeroRadio {
     type Listener = Ears<Self>;
-    type Frame = Code;
 
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, _remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         let key = code.key();
         tell(Fact::serial((key >> 28) << 16 | key >> 8 & 0xFFFF));
         tell(Fact::Checksum(key as u8, None));
         tell(Fact::Button((key >> 24) as u8 & 0xF, None));
-    }
-
-    fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(*code)
     }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {

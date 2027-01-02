@@ -7,7 +7,12 @@
 //! as a `dyn`, so the same piece is for whoever asks. What the drivers need beside the bench is there for as long, such as
 //! the rings of the DMA.
 
-use core::{alloc::Layout, cell::Cell, marker::PhantomData, sync::atomic::AtomicU32};
+use core::{
+    alloc::Layout,
+    cell::Cell,
+    marker::PhantomData,
+    sync::atomic::{AtomicU16, AtomicU32},
+};
 
 use oxiflipper_area_infrared::Light;
 use oxiflipper_firmware_modules::{Antenna, KeyPins};
@@ -132,6 +137,28 @@ type WithRfid<'j> = &'j mut dyn for<'s> FnMut(Rfid<'s, 'j>) -> Option<Doing<'s>>
 type WithIbutton<'j> = &'j mut dyn for<'s> FnMut(Ibutton<'s, 'j>) -> Option<Doing<'s>>;
 pub type WithHeader<'j> = &'j mut dyn for<'s> FnMut(Header<'s, 'j>) -> Option<Doing<'s>>;
 
+enum With<'j> {
+    Infrared(WithInfrared<'j>),
+    Nfc(WithNfc<'j>),
+    Rfid(WithRfid<'j>),
+    Ibutton(WithIbutton<'j>),
+    Header(Which, WithHeader<'j>),
+}
+
+impl With<'_> {
+    fn name(&self) -> Name {
+        match self {
+            Self::Infrared(_) => Name::of::<InfraredDriver>(),
+            Self::Nfc(_) => Name::of::<NfcDriver>(),
+            Self::Rfid(_) => Name::of::<CoilDriver>(),
+            Self::Ibutton(_) => Name::of::<ContactDriver>(),
+            Self::Header(Which::Wires, _) => Name::of::<ChipsDriver>(),
+            Self::Header(Which::Ear, _) => Name::of::<SerialDriver>(),
+            Self::Header(Which::Reader, _) => Name::of::<DoorDriver>(),
+        }
+    }
+}
+
 struct InfraredDriver;
 piece!(InfraredDriver, "infrared.piece", owns "firmware/src/platform/sets/infrared.rs");
 
@@ -238,29 +265,41 @@ pub fn find_room<T>(shelves: &Shelves, take: impl Fn() -> Option<T>) -> Option<T
 
 impl Sets {
     /// Each of these gives its set to `does`. It is there until the end of what that begins.
-    pub async fn infrared<'j>(&self, stop: &'j Stop, does: WithInfrared<'j>) -> Done {
-        self.run::<InfraredDriver>(stop, (*self, stop, does)).await
+    pub fn infrared<'j>(&'j self, stop: &'j Stop, does: WithInfrared<'j>) -> impl Future<Output = Done> + 'j {
+        self.set(stop, With::Infrared(does))
     }
 
-    pub async fn nfc<'j>(&self, stop: &'j Stop, does: WithNfc<'j>) -> Done {
-        self.run::<NfcDriver>(stop, (*self, stop, does)).await
+    pub fn nfc<'j>(&'j self, stop: &'j Stop, does: WithNfc<'j>) -> impl Future<Output = Done> + 'j {
+        self.set(stop, With::Nfc(does))
     }
 
-    pub async fn rfid<'j>(&self, stop: &'j Stop, does: WithRfid<'j>) -> Done {
-        self.run::<CoilDriver>(stop, (*self, stop, does)).await
+    pub fn rfid<'j>(&'j self, stop: &'j Stop, does: WithRfid<'j>) -> impl Future<Output = Done> + 'j {
+        self.set(stop, With::Rfid(does))
     }
 
-    pub async fn ibutton<'j>(&self, stop: &'j Stop, does: WithIbutton<'j>) -> Done {
-        self.run::<ContactDriver>(stop, (*self, stop, does)).await
+    pub fn ibutton<'j>(&'j self, stop: &'j Stop, does: WithIbutton<'j>) -> impl Future<Output = Done> + 'j {
+        self.set(stop, With::Ibutton(does))
     }
 
-    pub async fn header<'j>(&self, which: Which, stop: &'j Stop, does: WithHeader<'j>) -> Done {
-        let job = (*self, stop, does);
-        match which {
-            Which::Wires => self.run::<ChipsDriver>(stop, job).await,
-            Which::Ear => self.run::<SerialDriver>(stop, job).await,
-            Which::Reader => self.run::<DoorDriver>(stop, job).await,
-        }
+    pub fn header<'j>(&'j self, which: Which, stop: &'j Stop, does: WithHeader<'j>) -> impl Future<Output = Done> + 'j {
+        self.set(stop, With::Header(which, does))
+    }
+
+    /// One wait for all of them, so the flash has it once.
+    async fn set<'j>(&'j self, stop: &'j Stop, with: With<'j>) -> Done {
+        let (name, mut with) = (with.name(), Some(with));
+        let begin = &mut |code: Brought| {
+            Some(match with.take()? {
+                With::Infrared(does) => code.of::<InfraredDriver>()?.perform((*self, stop, does)),
+                With::Nfc(does) => code.of::<NfcDriver>()?.perform((*self, stop, does)),
+                With::Rfid(does) => code.of::<CoilDriver>()?.perform((*self, stop, does)),
+                With::Ibutton(does) => code.of::<ContactDriver>()?.perform((*self, stop, does)),
+                With::Header(Which::Wires, does) => code.of::<ChipsDriver>()?.perform((*self, stop, does)),
+                With::Header(Which::Ear, does) => code.of::<SerialDriver>()?.perform((*self, stop, does)),
+                With::Header(Which::Reader, does) => code.of::<DoorDriver>()?.perform((*self, stop, does)),
+            })
+        };
+        self.bring(name, stop, begin).await
     }
 
     /// The bench, for a set that needs it. It is one thing of the firmware, so that no two pieces have the code of it.
@@ -300,6 +339,13 @@ impl Sets {
         block.bytes().fill(0);
         Some(Space(block))
     }
+
+    /// What the speaker plays from while a radio is heard.
+    pub fn samples(&self) -> Option<Samples> {
+        let mut block = self.shelves.0.block_now(Layout::new::<[AtomicU16; PLACES]>())?;
+        block.bytes().fill(0);
+        Some(Samples(block))
+    }
 }
 
 /// The two channels that every radio but Sub-GHz has, with their rings.
@@ -313,6 +359,16 @@ macro_rules! dma {
     };
 }
 pub(crate) use dma;
+
+pub struct Samples(Block<'static>);
+
+impl Samples {
+    pub fn places(&mut self) -> &[AtomicU16] {
+        // SAFETY: the block has the size and the alignment of them, every bit in it is one that they can have, and nobody else
+        // has it. Whoever plays from it stops the DMA before this is free again.
+        unsafe { self.0.start().cast::<[AtomicU16; PLACES]>().as_ref() }
+    }
+}
 
 pub type Both<const PLACES: usize> = [[AtomicU32; PLACES]; 2];
 

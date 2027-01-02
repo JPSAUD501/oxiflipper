@@ -2,9 +2,8 @@
 
 //! Sub-GHz as the radio of a job: the chip inside, and the one of a module on the header where there is one.
 //!
-//! Each of the two is a [`Side`], and [`SubGhz`] says which one works. A side is a [`half::Half`]: the chip, which is the
-//! same for both, and a [`half::Wire`], which is what hears and drives its data pin. Which wires the module has, and why there
-//! may be none, is in [`outside`](crate::radios::outside).
+//! Each of the two is a [`Half`]: the chip, and a [`wire::DataWire`], which is what hears and drives its data pin. [`SubGhz`]
+//! says which one works. Which wires the module has, and why there may be none, is in [`outside`](crate::radios::outside).
 
 #![expect(dead_code, reason = "no job uses the radio yet")]
 
@@ -23,12 +22,12 @@ use oxiflipper_ports::{
 pub mod half;
 pub mod wire;
 
-use half::Side;
+use half::Half;
 
 /// The radio of one job, for signals and for packets. It is at rest when this is dropped, wherever the job was.
-pub struct SubGhz<'b> {
-    inside: &'b mut dyn Side,
-    outside: Option<&'b mut dyn Side>,
+pub struct SubGhz<'a, 'b> {
+    inside: &'a mut Half<'b>,
+    outside: Option<&'a mut Half<'b>>,
     /// Which one the last tuning was for. The other one rests.
     used: Used,
     /// The one of the device, whichever of the two is on the air.
@@ -44,41 +43,37 @@ pub struct SubGhz<'b> {
 /// another would lose them at each.
 const ASKS_AGAIN: Duration = Duration::from_millis(250);
 
-impl<'b> SubGhz<'b> {
+impl<'a, 'b> SubGhz<'a, 'b> {
     /// `outside` is there while the header is this job's, also when no module is.
-    pub fn new(inside: &'b mut dyn Side, outside: Option<&'b mut dyn Side>, law: &'b Law) -> Self {
+    pub fn new(inside: &'a mut Half<'b>, outside: Option<&'a mut Half<'b>>, law: &'b Law) -> Self {
         let limits = Cell::new(Limits::Region);
         Self { inside, outside, used: Used::Inside, law, limits, asks_at: Instant::MIN }
     }
 
-    fn side(&mut self) -> &mut (dyn Side + 'b) {
+    fn side(&mut self) -> &mut Half<'b> {
         match (self.used, &mut self.outside) {
-            (Used::Outside, Some(outside)) => &mut **outside,
+            (Used::Outside, Some(outside)) => outside,
             _ => self.inside,
         }
     }
 
     /// Has the side that the person chose do it, and the other one rest.
-    fn choose(
-        &mut self,
-        from: Antenna,
-        tune: impl Fn(&mut (dyn Side + 'b)) -> Result<(), Trouble>,
-    ) -> Result<Used, Untuned> {
+    fn choose(&mut self, from: Antenna, tune: &dyn Fn(&mut Half<'b>) -> Result<(), Trouble>) -> Result<Used, Untuned> {
         let is_asked = match from {
             Antenna::Automatic => Instant::now() >= self.asks_at,
             Antenna::Inside => false,
             Antenna::Outside => true,
         };
         if is_asked {
-            match self.go(Used::Outside, &tune) {
+            match self.go(Used::Outside, tune) {
                 Err(Untuned::NoModule) if from == Antenna::Automatic => {}
                 other => return other,
             }
         }
-        self.go(Used::Inside, &tune)
+        self.go(Used::Inside, tune)
     }
 
-    fn go(&mut self, to: Used, tune: impl Fn(&mut (dyn Side + 'b)) -> Result<(), Trouble>) -> Result<Used, Untuned> {
+    fn go(&mut self, to: Used, tune: &dyn Fn(&mut Half<'b>) -> Result<(), Trouble>) -> Result<Used, Untuned> {
         if to == Used::Outside && self.outside.is_none() {
             return Err(Untuned::NoModule);
         }
@@ -92,15 +87,15 @@ impl<'b> SubGhz<'b> {
             self.asks_at = Instant::now() + ASKS_AGAIN;
             return Err(Untuned::NoModule);
         }
-        defmt::warn!("the radio is not tuned: {}", defmt::Debug2Format(&trouble));
+        defmt::warn!("the radio is not tuned: {}", trouble.word());
         Err(Untuned::NoRadio)
     }
 }
 
-impl Radio for SubGhz<'_> {
+impl Radio for SubGhz<'_, '_> {
     fn tune(&mut self, to: &Tuning<'_>) -> Result<Used, Untuned> {
         let station = Station::<Direct>::of(to)?;
-        self.choose(to.from, |side| side.tune(&station, to.copies))
+        self.choose(to.from, &|side| side.tune(&station, to.copies))
     }
 
     fn may_send(&self, hertz: u32, limits: Limits) -> Result<(), Barred> {
@@ -128,10 +123,10 @@ impl Radio for SubGhz<'_> {
     }
 }
 
-impl Packets for SubGhz<'_> {
+impl Packets for SubGhz<'_, '_> {
     fn listen(&mut self, to: &Tuning<'_>) -> Result<Used, Untuned> {
         let station = Station::<cc1101::Packets>::of(to)?;
-        self.choose(to.from, |side| side.listen_for_packets(&station))
+        self.choose(to.from, &|side| side.listen_for_packets(&station))
     }
 
     fn poll_hear(&mut self, cx: &mut Context<'_>, into: &mut [u8; LONGEST_PACKET]) -> Poll<Result<Packet, RadioGone>> {

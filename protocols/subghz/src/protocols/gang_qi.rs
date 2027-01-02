@@ -47,10 +47,9 @@ impl Paired for GangQi {
 
 impl Kind for GangQi {
     type Listener = Ears<Self>;
-    type Frame = Code;
 
-    fn facts(code: &Code, secret: &Secret, tell: &mut dyn FnMut(Fact)) {
-        let Some(remote) = Self::remote(code, secret) else { return };
+    fn facts(code: &Code, _secret: &Secret, remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
+        let Some(remote) = remote else { return };
         tell(Fact::serial(remote.serial));
         let sum = (code.key() >> 2) as u8;
         tell(Fact::Checksum(sum, Some(sums(remote.serial, remote.button).contains(&sum))));
@@ -74,11 +73,12 @@ impl Kind for GangQi {
         Some(Remote { serial: key >> 16 & 0xF_FFFF, button: (key >> 10) as u8 & 0xF, counter: None })
     }
 
-    fn make(code: &Code, remote: &Remote, _secret: &Secret) -> Result<Code, Refused> {
+    fn make(code: &mut Code, remote: &Remote, _secret: &Secret) -> Result<(), Refused> {
         let button = remote.button & 0xF;
         let [sum, _] = sums(remote.serial, button);
         let key = (remote.serial & 0xF_FFFC) << 16 | code.key() & 0x3_C000;
-        Ok(code.with_key(key | u64::from(button) << 10 | u64::from(sum) << 2))
+        code.set_key(key | u64::from(button) << 10 | u64::from(sum) << 2);
+        Ok(())
     }
 
     fn button(button: u8, key: Key, _secret: &Secret) -> Option<u8> {
@@ -97,12 +97,9 @@ impl Kind for GangQi {
         }
     }
 
-    fn blank(bits: u16) -> Option<Code> {
-        Code::new(Protocol::GangQi, bits, u64::from(FIXED) << 10)
-    }
-
-    fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(*code)
+    fn blank(code: &mut Code) -> Result<(), Refused> {
+        code.set_key(u64::from(FIXED) << 10);
+        Ok(())
     }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {

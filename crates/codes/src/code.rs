@@ -88,6 +88,15 @@ impl Code {
         Self { key, ..self }
     }
 
+    pub const fn set_key(&mut self, key: u64) {
+        self.key = key;
+    }
+
+    /// As [`with`](Self::with).
+    pub const fn set_extra(&mut self, extra: Extra) {
+        self.extra = extra;
+    }
+
     pub const fn protocol(&self) -> Protocol {
         self.protocol
     }
@@ -203,6 +212,8 @@ impl Name {
     pub const LONGEST: usize = 31;
     /// What a file says when somebody looked for the maker, and no key was the right one.
     pub const UNKNOWN: Self = Self::literal("Unknown");
+
+    pub(crate) const NONE: Self = Self::literal("");
 
     pub(crate) const fn literal(text: &str) -> Self {
         let mut bytes = [0; Self::LONGEST];

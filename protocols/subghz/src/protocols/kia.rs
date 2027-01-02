@@ -3,8 +3,8 @@
 use oxiflipper_signal::{Level, Pulse, Width};
 
 use super::rolling::{Lengths, crc8};
-use super::{Bits, Kind, Listener};
-use crate::{Code, Fact, Protocol, Secret};
+use super::{Bits, Found, Kind, Listener};
+use crate::{Code, Fact, Remote, Secret};
 
 /// The keys of some Kia cars. They are only to look at, as in upstream.
 ///
@@ -36,7 +36,7 @@ enum Step {
 }
 
 impl Listener for Ears {
-    fn hear(&mut self, pulse: Pulse) -> Option<Code> {
+    fn hear(&mut self, pulse: Pulse, found: &mut Found) {
         let width = LENGTHS.width(pulse);
         if pulse.level() == Level::High {
             self.high = width;
@@ -44,11 +44,13 @@ impl Listener for Ears {
                 Step::Waiting if width == Some(Width::Half) => self.step = Step::Header(0),
                 Step::Reading if pulse.length() >= LENGTHS.end => {
                     let bits = core::mem::take(self).bits;
-                    return (bits.count() == BITS).then(|| Code::heard(Protocol::Kia, BITS.into(), bits.number()));
+                    if bits.count() == BITS {
+                        found.code(BITS, bits.number());
+                    }
                 }
                 _ => {}
             }
-            return None;
+            return;
         }
         match (self.step, width.filter(|_| width == self.high)) {
             (Step::Header(pairs), Some(Width::Half)) => self.step = Step::Header(pairs.saturating_add(1)),
@@ -61,15 +63,13 @@ impl Listener for Ears {
             (Step::Reading, Some(width)) => self.bits.push(width == Width::Whole),
             _ => self.reset(),
         }
-        None
     }
 }
 
 impl Kind for Kia {
     type Listener = Ears;
-    type Frame = ();
 
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, _remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         let key = code.key();
         tell(Fact::serial(key >> 12 & 0x0FFF_FFFF));
         tell(Fact::Button((key >> 8 & 0xF) as u8, None));

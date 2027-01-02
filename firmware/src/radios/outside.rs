@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A CC1101 on the header. [`open`] gives a [`Radio`] with the same states as the one inside, that takes the same rules of
-//! the country and the same time on the air. With a [`Half`](crate::ports::radio::half::Half) around it, it is the other side
-//! of [`SubGhz`](crate::ports::radio::SubGhz). What it is powered with goes with it, so nobody has to remember to turn that
-//! off: whatever state it is dropped in, the chip is put to sleep and nothing drives the pins any more.
+//! A CC1101 on the header. [`open`] gives a [`Module`]: a [`Radio`] as the one inside, that takes the same rules of the
+//! country and the same time on the air, and what it is powered with. With a [`Half`](crate::ports::radio::half::Half)
+//! around it, it is the other side of [`SubGhz`](crate::ports::radio::SubGhz). Nobody has to remember to turn its power off:
+//! whatever it does when it is dropped, the chip is put to sleep and nothing drives the pins any more.
 //!
 //! There is a radio whether somebody answers or not, so the job finds a module that is plugged in later. Until then every
 //! step ends with [`Trouble::Absent`].
@@ -14,25 +14,21 @@
 
 #![expect(dead_code, reason = "no job uses the radio yet")]
 
-use core::{convert::Infallible, future::poll_fn, task::Poll};
+use core::{future::poll_fn, task::Poll};
 
 use embassy_stm32::{
     Peri,
     gpio::{Level, Output, Speed},
-    pac,
     peripherals::{PA4, PA6, PA7, PB2, PB3, PC3},
 };
 use embassy_time::{Duration, Instant, Timer, with_timeout};
-use embedded_hal::{
-    digital::{self, InputPin},
-    spi::{ErrorType, SpiBus},
-};
-use oxiflipper_cc1101::{Board, Front, Identity, Radio, Trouble, Wiring};
+use oxiflipper_cc1101::{Front, Identity, Trouble};
 use oxiflipper_header::{Parts, Pin, State, Why};
+use oxiflipper_ports::{Stop, Stopped};
 
 use super::{
-    spi::{Bus, HeaderWires, Pause},
-    subghz::Data,
+    spi::{Bus, HeaderWires},
+    subghz::{Data, Line, Radio, Wired},
 };
 use crate::{
     header::{
@@ -153,7 +149,7 @@ pub async fn open<'b>(
     pins: &'b mut SelectPins<'_>,
     data: Peri<'_, PB2>,
     supply: &'b mut Supply,
-) -> (Radio<Outside<'b>>, Result<Identity, Problem>) {
+) -> (Module<'b>, Result<Identity, Problem>) {
     const SPEED: Speed = Speed::Low;
     let pin_4 = Output::new(pins.a4.pin(), Level::High, SPEED);
     let (select, amplifier, quiet) = match &mut pins.pin_7 {
@@ -164,33 +160,40 @@ pub async fn open<'b>(
     let power = Power::new(supply);
     // Whether they are there or not, somebody may answer.
     let _ = with_timeout(PATIENCE, power.settled()).await;
-    let wiring = Wiring { bus: Line { bus, _quiet: quiet, _power: power }, select, ready: Ready, delay: Pause };
-    let mut radio = Radio::new(wiring, Front::Header { amplifier });
+    let front = Front::Header { has_amplifier: amplifier.is_some() };
+    let radio = Radio::new(Wired { bus, select: Line::Own(select), front, ours: amplifier.map(Line::Own) });
+    let mut module = Module { radio, keeps: Keeps { _quiet: quiet, _power: power } };
 
     let mut data = Data::on_header(data);
     let end = Instant::now() + STARTS_WITHIN;
     loop {
-        match radio.check(&mut data) {
-            Ok(identity) => return (radio, Ok(identity)),
-            Err(trouble) if Instant::now() > end => return (radio, Err(Problem::of(trouble))),
+        match module.radio.check(&mut data) {
+            Ok(identity) => return (module, Ok(identity)),
+            Err(trouble) if Instant::now() > end => return (module, Err(Problem::of(trouble))),
             Err(_) => Timer::after(PAUSE).await,
         }
     }
 }
 
-/// What the driver of a module has.
-pub struct Outside<'b>(core::marker::PhantomData<&'b ()>);
-
-impl<'b> Board for Outside<'b> {
-    type Bus = Line<'b>;
-    type Output = Output<'b>;
-    type Input = Ready;
-    type Delay = Pause;
+/// The same for a job that somebody may stop meanwhile, which leaves nothing on.
+pub async fn open_until<'b>(
+    stop: &Stop,
+    bus: Bus<'b>,
+    pins: &'b mut SelectPins<'_>,
+    data: Peri<'_, PB2>,
+    supply: &'b mut Supply,
+) -> Result<(Module<'b>, Result<Identity, Problem>), Stopped> {
+    stop.race(|| open(bus, pins, data, supply)).await
 }
 
-/// The bus, and all that has to be there for somebody to answer on it. They go in this order.
-pub struct Line<'b> {
-    bus: Bus<'b>,
+/// A module for as long as one job has it. What is in it goes in this order.
+pub struct Module<'b> {
+    pub radio: Radio<'b>,
+    pub keeps: Keeps<'b>,
+}
+
+/// All that has to be there for somebody to answer on the bus.
+pub struct Keeps<'b> {
     _quiet: Option<Output<'b>>,
     _power: Power<'b>,
 }
@@ -217,48 +220,5 @@ impl<'b> Power<'b> {
             Poll::Pending
         })
         .await;
-    }
-}
-
-impl ErrorType for Line<'_> {
-    type Error = Infallible;
-}
-
-impl SpiBus for Line<'_> {
-    fn read(&mut self, bytes: &mut [u8]) -> Result<(), Infallible> {
-        self.bus.read(bytes)
-    }
-
-    fn write(&mut self, bytes: &[u8]) -> Result<(), Infallible> {
-        self.bus.write(bytes)
-    }
-
-    fn transfer(&mut self, read: &mut [u8], write: &[u8]) -> Result<(), Infallible> {
-        self.bus.transfer(read, write)
-    }
-
-    fn transfer_in_place(&mut self, bytes: &mut [u8]) -> Result<(), Infallible> {
-        self.bus.transfer_in_place(bytes)
-    }
-
-    fn flush(&mut self) -> Result<(), Infallible> {
-        self.bus.flush()
-    }
-}
-
-/// A6, which the bus has. Its pull keeps it high while nobody is there.
-pub struct Ready;
-
-impl digital::ErrorType for Ready {
-    type Error = Infallible;
-}
-
-impl InputPin for Ready {
-    fn is_high(&mut self) -> Result<bool, Infallible> {
-        Ok(pac::GPIOA.idr().read().idr(6) == pac::gpio::vals::Idr::High)
-    }
-
-    fn is_low(&mut self) -> Result<bool, Infallible> {
-        self.is_high().map(|high| !high)
     }
 }

@@ -2,7 +2,7 @@
 
 use oxiflipper_signal::{Level, Pulse};
 
-use super::fixed::{Ears, End, Paired, Sent, Shape, Window};
+use super::fixed::{Check, Ears, End, Paired, Sent, Shape, Window};
 use super::{Bits, Kind};
 use crate::sender::Find;
 use crate::{Code, Fact, Model, Protocol, Refused, Remote, Secret};
@@ -29,19 +29,19 @@ impl Paired for Came {
         one: [Window::near(LONG, TOLERANCE), Window::near(SHORT, TOLERANCE)],
         end: End::First(Window::from(SHORT * 4)),
     };
+    const CHECK: Option<Check> = Some(check);
+}
 
-    fn code(bits: Bits) -> Option<Code> {
-        let is_known = matches!(bits.count(), 12 | AIRFORCE | 24) || PRASTEL.contains(&bits.count());
-        is_known.then(|| Code::heard(Protocol::Came, bits.count().into(), bits.number()))
-    }
+fn check(bits: Bits) -> Option<(u8, u64)> {
+    let is_known = matches!(bits.count(), 12 | AIRFORCE | 24) || PRASTEL.contains(&bits.count());
+    is_known.then_some((bits.count(), bits.number()))
 }
 
 impl Kind for Came {
     type Listener = Ears<Self>;
-    type Frame = Code;
 
     /// The other firmware also opens and sends files with counts that no remote has.
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, _remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         match code.bits() as u8 {
             AIRFORCE => tell(Fact::Model(Model::Airforce)),
             bits if PRASTEL.contains(&bits) => tell(Fact::Model(Model::Prastel)),
@@ -53,17 +53,14 @@ impl Kind for Came {
         Some(Remote { serial: code.key() >> 4, button: code.key() as u8 & 0xF, counter: None })
     }
 
-    fn make(code: &Code, remote: &Remote, _secret: &Secret) -> Result<Code, Refused> {
+    fn make(code: &mut Code, remote: &Remote, _secret: &Secret) -> Result<(), Refused> {
         let key = remote.serial << 4 | u64::from(remote.button & 0xF);
-        Ok(code.with_key(key & u64::MAX >> (64 - u32::from(code.bits()))))
+        code.set_key(key & u64::MAX >> (64 - u32::from(code.bits())));
+        Ok(())
     }
 
-    fn blank(bits: u16) -> Option<Code> {
-        Code::new(Protocol::Came, bits, 0)
-    }
-
-    fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(*code)
+    fn blank(_code: &mut Code) -> Result<(), Refused> {
+        Ok(())
     }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {

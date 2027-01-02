@@ -59,14 +59,13 @@ fn the_file_wins_over_the_factory_for_as_long_as_there_is_one() {
 #[test]
 fn a_new_country_is_for_the_next_signal() {
     let (bench, law) = (Bench::new(None), law(Some(Region::EUROPE)));
-    let hertz = at(433_920_000);
-    let tuned = bench.radio("inside").tune(&Preset::AM650, hertz).expect("it tunes");
-    let mut sending = law.with(Limits::Region, |rules| tuned.send(rules, law.airtime())).expect("it sends");
+    let mut radio = bench.tuned("inside", &Preset::AM650, 433_920_000);
+    law.with(Limits::Region, |rules| radio.send(rules, law.airtime())).expect("it sends");
     assert_eq!(law.follow(Some(&file(b"JP", &[(312_000_000, 315_250_000)]))), Ok(()));
-    assert_eq!(sending.confirm(), Ok(()));
-    let tuned = sending.stop().expect("it stops");
-    let next = law.with(Limits::Region, |rules| tuned.send(rules, law.airtime()));
-    assert_eq!(next.err().map(|failed| failed.trouble), Some(Trouble::Refused(Refusal::OutsideBands)));
+    assert_eq!(radio.confirm(), Ok(()));
+    radio.stop().expect("it stops");
+    let next = law.with(Limits::Region, |rules| radio.send(rules, law.airtime()));
+    assert_eq!(next, Err(Trouble::Refused(Refusal::OutsideBands)));
     assert_eq!(bench.chip().air.len(), 1);
 }
 

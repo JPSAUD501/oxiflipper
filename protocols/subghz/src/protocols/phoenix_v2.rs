@@ -3,9 +3,9 @@
 use oxiflipper_signal::{Level, Pulse, bits};
 
 use super::pairs::{End, Heard, Pairs, Reading, Span};
-use super::{Kind, Listener};
+use super::{Found, Kind, Listener, tell_remote};
 use crate::sender::Find;
-use crate::{Code, Fact, Key, Protocol, Refused, Remote, Secret};
+use crate::{Code, Fact, Key, Refused, Remote, Secret};
 
 /// The second version of the remotes of Phoenix, with a counter that is mixed with the serial. No secret is needed.
 #[derive(Debug)]
@@ -30,7 +30,7 @@ pub(crate) enum Ears {
 }
 
 impl Listener for Ears {
-    fn hear(&mut self, pulse: Pulse) -> Option<Code> {
+    fn hear(&mut self, pulse: Pulse, found: &mut Found) {
         match self {
             Self::Waiting if pulse.level() == Level::Low && pulse.is_near(HEADER.length(), 3000) => *self = Self::Start,
             Self::Waiting => {}
@@ -41,13 +41,12 @@ impl Listener for Ears {
                 Heard::Wrong => *self = Self::Waiting,
                 Heard::End(bits) if bits.count() == BITS => {
                     *self = Self::Waiting;
-                    return Some(Code::heard(Protocol::PhoenixV2, BITS.into(), bits.number()));
+                    found.code(BITS, bits.number());
                 }
                 // What ends a code is the header of the next one.
                 Heard::End(_) => *self = Self::Start,
             },
         }
-        None
     }
 }
 
@@ -87,27 +86,26 @@ fn read(code: &Code) -> Remote {
 
 impl Kind for PhoenixV2 {
     type Listener = Ears;
-    type Frame = u64;
 
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
-        let remote = read(code);
-        tell(Fact::serial(remote.serial));
-        tell(Fact::Button(remote.button, None));
-        remote.counter.map(Fact::Counter).into_iter().for_each(tell);
+    fn facts(_code: &Code, _secret: &Secret, remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
+        if let Some(remote) = remote {
+            tell_remote(remote, None, tell);
+        }
     }
 
     fn remote(code: &Code, _secret: &Secret) -> Option<Remote> {
         Some(read(code))
     }
 
-    fn make(code: &Code, remote: &Remote, _secret: &Secret) -> Result<Code, Refused> {
+    fn make(code: &mut Code, remote: &Remote, _secret: &Secret) -> Result<(), Refused> {
         if remote.button > 0xF {
             return Err(Refused::NoSuchButton);
         }
         let serial = remote.serial as u32;
         let hidden = hide(remote.counter.unwrap_or(0) as u16, serial);
         let parts = u64::from(hidden) << 40 | u64::from(remote.button) << 32 | u64::from(serial);
-        Ok(code.with_key(bits::reversed(parts, PARTS)))
+        code.set_key(bits::reversed(parts, PARTS));
+        Ok(())
     }
 
     fn button(button: u8, key: Key, _secret: &Secret) -> Option<u8> {
@@ -128,16 +126,12 @@ impl Kind for PhoenixV2 {
         })
     }
 
-    fn blank(bits: u16) -> Option<Code> {
-        Code::new(Protocol::PhoenixV2, bits, 0)
+    fn blank(_code: &mut Code) -> Result<(), Refused> {
+        Ok(())
     }
 
-    fn frame(code: &Code, _secret: &Secret) -> Result<u64, Refused> {
-        Ok(code.key())
-    }
-
-    fn pulse(key: &u64, at: u32) -> Option<Pulse> {
+    fn pulse(code: &Code, at: u32) -> Option<Pulse> {
         let mut find = Find(at);
-        find.pulses(&[HEADER, START]).or_else(|| PAIRS.send(&mut find, *key, BITS))
+        find.pulses(&[HEADER, START]).or_else(|| PAIRS.send(&mut find, code.key(), BITS))
     }
 }

@@ -4,7 +4,7 @@ use core::{
     future::{Future, poll_fn},
     pin::Pin,
     sync::atomic::{
-        AtomicU16, AtomicU32,
+        AtomicU32,
         Ordering::{Relaxed, SeqCst},
         fence,
     },
@@ -188,7 +188,7 @@ const ALOUD: Duration = Duration::from_millis(4);
 impl<'b> Playing<'b> {
     fn new(feed: Feed<'b>, plan: &dyn Plan, width: Width) -> Self {
         let Feed { dma: Dma { first, second, rings }, request, to: Registers { timer, time, pin } } = feed;
-        let memory = Memory::new(&rings, width);
+        let memory = Memory { times: rings.first, pins: rings.second, width };
         for place in 0..memory.length() {
             memory.put((place, place), plan.rest());
         }
@@ -203,16 +203,10 @@ impl<'b> Playing<'b> {
         // SAFETY: whoever has the channels has the rings, and their memory is there for ever. The registers are of a timer
         // that the caller has.
         let (times, pins) = unsafe {
-            match memory {
-                Memory::Whole(times, pins) => (
-                    write::<_, u32>(first, request, times, time, quiet),
-                    write::<_, u32>(second, request, pins, pin, waking),
-                ),
-                Memory::Halves(times, pins) => (
-                    write::<_, u16>(first, request, times, time, quiet),
-                    write::<_, u16>(second, request, pins, pin, waking),
-                ),
-            }
+            (
+                write(first, request, memory.times, width, time, quiet),
+                write(second, request, memory.pins, width, pin, waking),
+            )
         };
         Self {
             queue: Queue::new(memory.length() as u32, plan.ahead()),
@@ -444,61 +438,53 @@ fn length(time: u32, step: u64) -> u64 {
     (u64::from(time) + 1) * step
 }
 
-/// The rings as entries, the times and then the pins. DMA fills the upper half of a register with zeros when it brings only
-/// the lower one.
+/// The rings as entries, the times and then the pins. With sixteen bits each place of a ring has two, the first in its lower
+/// half, and DMA fills the upper half of a register with zeros.
 #[derive(Clone, Copy)]
-enum Memory<'b> {
-    Whole(&'b [AtomicU32], &'b [AtomicU32]),
-    Halves(&'b [AtomicU16], &'b [AtomicU16]),
+struct Memory<'b> {
+    times: &'b [AtomicU32],
+    pins: &'b [AtomicU32],
+    width: Width,
 }
 
-impl<'b> Memory<'b> {
-    fn new(rings: &Rings<'b>, width: Width) -> Self {
-        let halves = |ring: &'b [AtomicU32]| {
-            // SAFETY: two halves are as large as a whole, need no more alignment, and any bits are a number. For as long as
-            // they are lent, nobody sees the ring as whole ones: it is in the hands of this player.
-            unsafe { core::slice::from_raw_parts(ring.as_ptr().cast::<AtomicU16>(), 2 * ring.len()) }
-        };
-        match width {
-            Width::ThirtyTwo => Self::Whole(rings.first, rings.second),
-            Width::Sixteen => Self::Halves(halves(rings.first), halves(rings.second)),
-        }
-    }
-
+impl Memory<'_> {
     const fn length(&self) -> usize {
-        match self {
-            Self::Whole(times, _) => times.len(),
-            Self::Halves(times, _) => times.len(),
+        match self.width {
+            Width::ThirtyTwo => self.times.len(),
+            Width::Sixteen => 2 * self.times.len(),
         }
     }
 
     fn put(&self, (time, pin): (usize, usize), entry: Entry) {
-        match self {
-            Self::Whole(times, pins) => {
-                times[time].store(entry.time, Relaxed);
-                pins[pin].store(entry.pin, Relaxed);
-            }
-            Self::Halves(times, pins) => {
-                times[time].store(entry.time as u16, Relaxed);
-                pins[pin].store(entry.pin as u16, Relaxed);
-            }
-        }
+        self.store(self.times, time, entry.time);
+        self.store(self.pins, pin, entry.pin);
     }
 
     fn time(&self, place: usize) -> u32 {
-        match self {
-            Self::Whole(times, _) => times[place].load(Relaxed),
-            Self::Halves(times, _) => times[place].load(Relaxed).into(),
-        }
+        self.load(self.times, place)
     }
 
     /// Of a plan that has both of its parts at the same place.
     fn entry(&self, place: usize) -> Entry {
-        let pin = match self {
-            Self::Whole(_, pins) => pins[place].load(Relaxed),
-            Self::Halves(_, pins) => pins[place].load(Relaxed).into(),
-        };
-        Entry { time: self.time(place), pin }
+        Entry { time: self.time(place), pin: self.load(self.pins, place) }
+    }
+
+    /// Only the player writes here, so the other half of a word is the same afterwards.
+    fn store(&self, ring: &[AtomicU32], place: usize, value: u32) {
+        match self.width {
+            Width::ThirtyTwo => ring[place].store(value, Relaxed),
+            Width::Sixteen => {
+                let (word, shift) = (&ring[place / 2], place % 2 * 16);
+                word.store(word.load(Relaxed) & !(0xFFFF << shift) | (value & 0xFFFF) << shift, Relaxed);
+            }
+        }
+    }
+
+    fn load(&self, ring: &[AtomicU32], place: usize) -> u32 {
+        match self.width {
+            Width::ThirtyTwo => ring[place].load(Relaxed),
+            Width::Sixteen => ring[place / 2].load(Relaxed) >> (place % 2 * 16) & 0xFFFF,
+        }
     }
 }
 

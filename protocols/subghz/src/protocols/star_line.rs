@@ -3,11 +3,10 @@
 use oxiflipper_signal::{Level, Pulse, bits};
 
 use super::pairs::{End, Heard, Pairs, Reading, Span};
-use super::{Bits, Kind, Listener, keeloq};
-use crate::Lock;
+use super::{Bits, Found, Kind, Listener, keeloq, tell_remote};
 use crate::keeloq::{decrypt, encrypt, key_of_remote};
 use crate::sender::Find;
-use crate::{Code, Extra, Fact, Learning, Maker, MakerKey, Name, Owner, Protocol, Refused, Remote, Secret};
+use crate::{Code, Extra, Fact, Learning, Lock, Maker, MakerKey, Name, Owner, Refused, Remote, Secret};
 
 /// The remotes of the car alarms of Star Line and Cenmax. They have the cipher of KeeLoq, with other parts and pulses.
 #[derive(Debug)]
@@ -42,7 +41,7 @@ enum Step {
 }
 
 impl Listener for Ears {
-    fn hear(&mut self, pulse: Pulse) -> Option<Code> {
+    fn hear(&mut self, pulse: Pulse, found: &mut Found) {
         let is_header = pulse.is_near(HEADER, HEADER_TOLERANCE);
         match &mut self.step {
             Step::Waiting if pulse.level() == Level::Low => self.header = 0,
@@ -64,11 +63,10 @@ impl Listener for Ears {
                 Heard::Wrong => self.step = Step::Waiting,
                 Heard::End(bits) => {
                     (self.step, self.header) = (Step::Waiting, 0);
-                    return keeloq::unless_again(Protocol::StarLine, bits, &mut self.last);
+                    keeloq::unless_again(bits, &mut self.last, found);
                 }
             },
         }
-        None
     }
 
     fn reset(&mut self) {
@@ -97,14 +95,11 @@ fn counter(code: &Code, lock: &Lock) -> Option<u32> {
 
 impl Kind for StarLine {
     type Listener = Ears;
-    type Frame = u64;
 
-    fn facts(code: &Code, secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         let (fixed, hopping) = halves(code);
-        if let Some(remote) = Self::remote(code, secret) {
-            tell(Fact::serial(remote.serial));
-            tell(Fact::Button(remote.button, None));
-            remote.counter.map(Fact::Counter).into_iter().for_each(&mut *tell);
+        if let Some(remote) = remote {
+            tell_remote(remote, None, tell);
         }
         tell(Fact::Fixed(fixed));
         tell(Fact::Hopping(hopping));
@@ -120,18 +115,20 @@ impl Kind for StarLine {
         Some(Remote { serial: (fixed & 0xFF_FFFF).into(), button: (fixed >> 24) as u8, counter })
     }
 
-    fn make(code: &Code, remote: &Remote, secret: &Secret) -> Result<Code, Refused> {
+    fn make(code: &mut Code, remote: &Remote, secret: &Secret) -> Result<(), Refused> {
         let Secret::Maker(owner) = secret else { return Err(Refused::NoMaker) };
         let Lock::Key(learning, key) = *owner.lock() else { return Err(Refused::NoMaker) };
         let fixed = u32::from(remote.button) << 24 | remote.serial as u32 & 0xFF_FFFF;
         let plain = check(fixed) | remote.counter.unwrap_or(0) & 0xFFFF;
         let hopping = encrypt(plain, key_of_remote(learning, key, fixed, 0).ok_or(Refused::NoMaker)?);
         let key = u64::from(fixed) << 32 | u64::from(hopping);
-        Ok(code.with_key(bits::reversed(key, BITS.into())))
+        code.set_key(bits::reversed(key, BITS.into()));
+        Ok(())
     }
 
-    fn blank(bits: u16) -> Option<Code> {
-        Some(Code::new(Protocol::StarLine, bits, 0)?.with(Extra::Maker(Maker::default())))
+    fn blank(code: &mut Code) -> Result<(), Refused> {
+        code.set_extra(Extra::Maker(Maker::default()));
+        Ok(())
     }
 
     fn owner(code: &Code, key: &MakerKey) -> Option<Owner> {
@@ -145,17 +142,13 @@ impl Kind for StarLine {
         locks.find(|lock| counter(code, lock).is_some()).map(|lock| Owner::new(key.name, lock))
     }
 
-    fn owned(code: &Code, owner: Option<&Owner>) -> Code {
+    fn owned(code: &mut Code, owner: Option<&Owner>) {
         let name = owner.map(|owner| *owner.name()).or(code.maker().name).or(Some(Name::UNKNOWN));
-        code.with(Extra::Maker(Maker { name, seed: None }))
+        code.set_extra(Extra::Maker(Maker { name, seed: None }));
     }
 
-    fn frame(code: &Code, _secret: &Secret) -> Result<u64, Refused> {
-        Ok(code.key())
-    }
-
-    fn pulse(key: &u64, at: u32) -> Option<Pulse> {
+    fn pulse(code: &Code, at: u32) -> Option<Pulse> {
         let mut find = Find(at);
-        find.times(6, &[Pulse::high(HEADER), Pulse::low(HEADER)]).or_else(|| PAIRS.send(&mut find, *key, BITS))
+        find.times(6, &[Pulse::high(HEADER), Pulse::low(HEADER)]).or_else(|| PAIRS.send(&mut find, code.key(), BITS))
     }
 }

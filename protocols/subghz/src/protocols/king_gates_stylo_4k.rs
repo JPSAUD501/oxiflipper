@@ -3,11 +3,10 @@
 use oxiflipper_signal::{Level, Pulse, bits};
 
 use super::pairs::{End, Heard, Pairs, Reading, Span};
-use super::{Kind, Listener};
-use crate::Lock;
+use super::{Found, Kind, Listener, tell_remote};
 use crate::keeloq::{decrypt, encrypt};
 use crate::sender::Find;
-use crate::{Code, Extra, Fact, Learning, MakerKey, Owner, Protocol, Refused, Remote, Secret};
+use crate::{Code, Extra, Fact, Learning, Lock, MakerKey, Owner, Refused, Remote, Secret};
 
 /// The Stylo 4K remotes of King Gates. They have the cipher of KeeLoq, in a longer code.
 ///
@@ -56,7 +55,7 @@ enum Step {
 }
 
 impl Listener for Ears {
-    fn hear(&mut self, pulse: Pulse) -> Option<Code> {
+    fn hear(&mut self, pulse: Pulse, found: &mut Found) {
         let is_high = pulse.level() == Level::High;
         let is_header = pulse.is_near(HEADER.length(), TOLERANCE);
         match &mut self.step {
@@ -81,12 +80,12 @@ impl Listener for Ears {
                     self.step = Step::Waiting;
                     let key = u64::from(self.early) << (FIXED - EARLY) | bits.number() >> REST;
                     let rest = bits.number() & ((1 << REST) - 1);
-                    let code = Code::heard(Protocol::KingGatesStylo4k, BITS.into(), key).with(Extra::Rest(rest));
-                    return (bits.count() == BITS).then_some(code);
+                    if bits.count() == BITS {
+                        found.code_with(BITS, key, Extra::Rest(rest));
+                    }
                 }
             },
         }
-        None
     }
 
     fn reset(&mut self) {
@@ -132,14 +131,10 @@ fn maker(secret: &Secret) -> Option<u64> {
 
 impl Kind for KingGatesStylo4k {
     type Listener = Ears;
-    /// The two parts of the code.
-    type Frame = [u64; 2];
 
-    fn facts(code: &Code, secret: &Secret, tell: &mut dyn FnMut(Fact)) {
-        if let Some(remote) = Self::remote(code, secret) {
-            tell(Fact::serial(remote.serial));
-            tell(Fact::Button(remote.button, None));
-            remote.counter.map(Fact::Counter).into_iter().for_each(tell);
+    fn facts(_code: &Code, _secret: &Secret, remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
+        if let Some(remote) = remote {
+            tell_remote(remote, None, tell);
         }
     }
 
@@ -149,7 +144,7 @@ impl Kind for KingGatesStylo4k {
         Some(Remote { serial: serial(fixed).into(), button: button(fixed), counter })
     }
 
-    fn make(code: &Code, remote: &Remote, secret: &Secret) -> Result<Code, Refused> {
+    fn make(code: &mut Code, remote: &Remote, secret: &Secret) -> Result<(), Refused> {
         let maker = maker(secret).ok_or(Refused::NoMaker)?;
         if remote.button > 0xF {
             return Err(Refused::NoSuchButton);
@@ -159,7 +154,9 @@ impl Kind for KingGatesStylo4k {
         let fixed = rest | high << 21 | u64::from(remote.button) << 17 | low;
         let plain = check(remote.serial as u32, remote.button) | remote.counter.unwrap_or(0) & 0xFFFF;
         let hopping = bits::reversed(encrypt(plain, maker).into(), 32) << 4;
-        Ok(code.with_key(bits::reversed(fixed, FIXED.into())).with(Extra::Rest(hopping)))
+        code.set_key(bits::reversed(fixed, FIXED.into()));
+        code.set_extra(Extra::Rest(hopping));
+        Ok(())
     }
 
     fn owner(code: &Code, key: &MakerKey) -> Option<Owner> {
@@ -167,19 +164,17 @@ impl Kind for KingGatesStylo4k {
         fits.then(|| Owner::new(key.name, Lock::Key(key.learning, key.key)))
     }
 
-    fn frame(code: &Code, _secret: &Secret) -> Result<[u64; 2], Refused> {
-        match *code.extra() {
-            Extra::Rest(rest) => Ok([code.key(), rest]),
-            _ => Err(Refused::CannotBeSent),
-        }
+    fn ready(code: &mut Code, _secret: &Secret) -> Result<(), Refused> {
+        if matches!(code.extra(), Extra::Rest(_)) { Ok(()) } else { Err(Refused::CannotBeSent) }
     }
 
-    fn pulse([key, rest]: &[u64; 2], at: u32) -> Option<Pulse> {
+    fn pulse(code: &Code, at: u32) -> Option<Pulse> {
+        let Extra::Rest(rest) = code.extra() else { return None };
         let mut find = Find(at);
         find.pulses(&[Pulse::low(9500)])
             .or_else(|| find.times(11, &[HEADER, Pulse::low(HEADER.length())]))
             .or_else(|| find.pulses(&[HEADER, HEADER_END, START]))
-            .or_else(|| PAIRS.send(&mut find, *key, FIXED))
+            .or_else(|| PAIRS.send(&mut find, code.key(), FIXED))
             .or_else(|| PAIRS.send(&mut find, *rest, REST))
     }
 }

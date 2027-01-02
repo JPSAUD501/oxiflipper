@@ -2,8 +2,8 @@
 
 use oxiflipper_signal::{Level, Pulse};
 
-use super::Kind;
 use super::fixed::{Ears, End, Paired, Sent, Shape, Window};
+use super::{Kind, tell_remote};
 use crate::{Action, Code, Fact, Key, Press, Protocol, Refused, Remote, Secret, Step};
 
 /// A fan with a remote that counts to 15.
@@ -34,19 +34,16 @@ impl Paired for Hay21 {
 
 impl Kind for Hay21 {
     type Listener = Ears<Self>;
-    type Frame = Code;
 
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
-        let [serial, button, counter] = parts(code);
-        tell(Fact::serial(serial.into()));
-        let action = match button {
+    fn facts(_code: &Code, _secret: &Secret, remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
+        let Some(remote) = remote else { return };
+        let action = match remote.button {
             0x5A => Some(Action::OnOff),
             0xC3 => Some(Action::Mode),
             0x88 => Some(Action::Hold),
             _ => None,
         };
-        tell(Fact::Button(button, action));
-        tell(Fact::Counter(counter.into()));
+        tell_remote(remote, action, tell);
     }
 
     fn remote(code: &Code, _secret: &Secret) -> Option<Remote> {
@@ -54,9 +51,10 @@ impl Kind for Hay21 {
         Some(Remote { serial: serial.into(), button, counter: Some(counter.into()) })
     }
 
-    fn make(code: &Code, remote: &Remote, _secret: &Secret) -> Result<Code, Refused> {
+    fn make(code: &mut Code, remote: &Remote, _secret: &Secret) -> Result<(), Refused> {
         let counter = u64::from(remote.counter.unwrap_or(0) & 0xF);
-        Ok(code.with_key(u64::from(remote.button) << 13 | (remote.serial & 0xFF) << 5 | counter << 1 | 1))
+        code.set_key(u64::from(remote.button) << 13 | (remote.serial & 0xFF) << 5 | counter << 1 | 1);
+        Ok(())
     }
 
     fn button(button: u8, key: Key, _secret: &Secret) -> Option<u8> {
@@ -76,10 +74,6 @@ impl Kind for Hay21 {
             Step::AroundZero => counter + 1,
         };
         if next > 0xF { 0 } else { next }
-    }
-
-    fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(*code)
     }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {

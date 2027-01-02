@@ -2,9 +2,9 @@
 
 use oxiflipper_signal::{Level, Pulse, bits};
 
-use super::fixed::{Ears, End, Paired, Sent, Shape, Window};
+use super::fixed::{Check, Ears, End, Paired, Sent, Shape, Window};
 use super::{Bits, Kind};
-use crate::{Action, Code, Fact, Protocol, Refused, Secret};
+use crate::{Action, Code, Fact, Protocol, Remote, Secret};
 
 /// A chip whose remote has a serial, and four switches that the buttons turn on and off.
 #[derive(Clone, Copy, Default, Debug)]
@@ -37,18 +37,18 @@ impl Paired for Holtek {
         one: [Window::near(LONG, TOLERANCE * 2), Window::near(SHORT, TOLERANCE)],
         end: End::First(Window::from(SHORT * 10 + TOLERANCE)),
     };
+    const CHECK: Option<Check> = Some(check);
+}
 
-    fn code(bits: Bits) -> Option<Code> {
-        let is_whole = u16::from(bits.count()) == BITS && has_start(bits.number());
-        is_whole.then(|| Code::heard(Protocol::Holtek, BITS, bits.number()))
-    }
+fn check(bits: Bits) -> Option<(u8, u64)> {
+    let is_whole = u16::from(bits.count()) == BITS && has_start(bits.number());
+    is_whole.then_some((BITS as u8, bits.number()))
 }
 
 impl Kind for Holtek {
     type Listener = Ears<Self>;
-    type Frame = Code;
 
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, _remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         const UNTOUCHED: u64 = 0xA;
         let key = code.key();
         if !has_start(key) {
@@ -63,10 +63,6 @@ impl Kind for Holtek {
             _ => None,
         };
         tell(Fact::Button(switch, action));
-    }
-
-    fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(*code)
     }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {

@@ -2,13 +2,6 @@
 
 //! The bus and the wires, one transfer at a time. Nothing here knows what a person wants.
 
-use core::convert::Infallible;
-
-use embedded_hal::delay::DelayNs as Pause;
-use embedded_hal::digital::{InputPin, OutputPin};
-use embedded_hal::spi::{Error as _, SpiBus};
-use embedded_hal_async::delay::DelayNs as Wait;
-
 use crate::registers::{Register, State, Status, Strobe, pin};
 use crate::{Path, Trouble};
 
@@ -28,57 +21,47 @@ const STEPS: u32 = 40;
 /// symbol more, which is 1.5 ms at the slowest rate. Each step also has 32 bits on the bus, 5 us or more.
 const HALT_STEPS: u32 = 110;
 
-/// The kinds of pins and bus that a board has. It is one type and not four parameters, so that whoever passes a radio
-/// around names one thing.
+/// What joins the processor to the chip. Dropping it lets go of every pin.
 pub trait Board {
-    type Bus: SpiBus;
-    type Output: OutputPin<Error = Infallible>;
-    type Input: InputPin<Error = Infallible>;
-    type Delay: Pause + Wait;
-}
+    /// The chip listens to the bus from here on, or does not any more.
+    fn select(&mut self, is_selected: bool);
 
-/// What joins the processor to the chip.
-pub struct Wiring<B: Board> {
-    /// In mode 0, and no faster than [`FASTEST_BUS`](crate::FASTEST_BUS).
-    pub bus: B::Bus,
-    pub select: B::Output,
-    /// The line of the bus that comes from the chip. While the chip is selected and nothing moves, it is low when the
-    /// crystal runs, and that is the only way to know. A module can be missing, so this line needs a pull-up there.
-    pub ready: B::Input,
-    pub delay: B::Delay,
+    /// Whether the line of the bus that comes from the chip is low. While the chip is selected and nothing moves, that
+    /// says that the crystal runs, and it is the only way to know. A module can be missing, so this line needs a pull-up.
+    fn is_ready(&mut self) -> bool;
+
+    /// Sends the bytes and puts what comes back in their place, in mode 0 and no faster than
+    /// [`FASTEST_BUS`](crate::FASTEST_BUS). It is over when the clock stands still.
+    fn pass(&mut self, bytes: &mut [u8]);
+
+    fn pause(&mut self, microseconds: u32);
+
+    fn front(&self) -> Front;
+
+    /// Our own pin of the [`Front`]. Where there is none, nothing happens.
+    fn steer(&mut self, is_high: bool);
 }
 
 /// What is between the chip and its antenna. The chip has a pin of its own for it, GDO2, and one more comes from us.
-pub enum Front<O> {
-    /// Of the chip inside: which of the three filters is joined.
-    Inside { switch: O },
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Front {
+    /// Of the chip inside: our pin is a switch, for which of the three filters is joined.
+    Inside,
     /// Of a module on the header. The pin of the chip says whether it listens or sends, and some modules have an
-    /// amplifier that has to be told too.
-    Header { amplifier: Option<O> },
+    /// amplifier that has to be told too, which is our pin.
+    Header { has_amplifier: bool },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Doing {
+pub(crate) enum Facing {
     Nothing,
     Listening(Path),
     Sending(Path),
 }
 
-/// Awake for as long as somebody uses it. Wherever that ends, it goes back to rest.
 pub(crate) struct Chip<B: Board> {
-    wiring: Wiring<B>,
-    front: Front<B::Output>,
+    board: B,
     is_awake: bool,
-}
-
-impl<B: Board> Drop for Chip<B> {
-    fn drop(&mut self) {
-        self.let_go();
-    }
-}
-
-fn drive(pin: &mut impl OutputPin<Error = Infallible>, high: bool) {
-    let Ok(()) = pin.set_state(high.into());
 }
 
 /// For a register that has bits which are always low. With all of them high, nobody holds the line: the chip left after it
@@ -88,68 +71,65 @@ fn there(answer: u8) -> Result<u8, Trouble> {
 }
 
 impl<B: Board> Chip<B> {
-    pub fn new(wiring: Wiring<B>, front: Front<B::Output>) -> Self {
-        Self { wiring, front, is_awake: false }
+    pub const fn new(board: B) -> Self {
+        Self { board, is_awake: false }
     }
 
-    fn pause(&mut self, microseconds: u32) {
-        Pause::delay_us(&mut self.wiring.delay, microseconds);
+    pub const fn is_awake(&self) -> bool {
+        self.is_awake
     }
 
-    pub async fn wait(&mut self, microseconds: u32) {
-        Wait::delay_us(&mut self.wiring.delay, microseconds).await;
-    }
-
-    /// The chip is selected, and has said that it is ready, while `job` runs.
-    fn selected<T>(&mut self, job: impl FnOnce(&mut B::Bus) -> Result<T, Trouble>) -> Result<T, Trouble> {
-        drive(&mut self.wiring.select, false);
-        let mut done = Err(Trouble::Absent);
-        for _ in 0..READY_STEPS {
-            let Ok(ready) = self.wiring.ready.is_low();
-            if ready {
-                done = job(&mut self.wiring.bus);
-                break;
+    /// None is only to see that the chip is there, which wakes it.
+    fn transfer(&mut self, bytes: Option<&mut [u8]>) -> Result<(), Trouble> {
+        let board = &mut self.board;
+        board.select(true);
+        let mut left = READY_STEPS;
+        let done = loop {
+            if board.is_ready() {
+                if let Some(bytes) = bytes {
+                    board.pass(bytes);
+                }
+                break Ok(());
             }
-            self.pause(READY_STEP);
-        }
-        drive(&mut self.wiring.select, true);
+            board.pause(READY_STEP);
+            left -= 1;
+            if left == 0 {
+                break Err(Trouble::Absent);
+            }
+        };
+        board.select(false);
         done
     }
 
     /// As after the power came. Selecting the chip wakes it, and it stays awake after.
     pub fn reset(&mut self) -> Result<(), Trouble> {
-        self.selected(|_| Ok(()))?;
+        self.transfer(None)?;
         self.is_awake = true;
         self.order(Strobe::Reset)?;
-        self.selected(|_| Ok(()))?;
-        self.face(Doing::Nothing)
-    }
-
-    pub fn transfer(&mut self, bytes: &mut [u8]) -> Result<(), Trouble> {
-        self.selected(|bus| {
-            bus.transfer_in_place(bytes).and_then(|()| bus.flush()).map_err(|error| Trouble::Bus(error.kind()))
-        })
+        self.transfer(None)?;
+        self.face(Facing::Nothing)
     }
 
     pub fn order(&mut self, strobe: Strobe) -> Result<(), Trouble> {
-        self.transfer(&mut [strobe as u8])
+        self.transfer(Some(&mut [strobe as u8]))
     }
 
     pub fn write(&mut self, register: Register, value: u8) -> Result<(), Trouble> {
-        self.transfer(&mut [register as u8, value])
+        self.pair(register as u8, value).map(drop)
     }
 
     pub fn read(&mut self, register: Register) -> Result<u8, Trouble> {
-        self.ask(register as u8 | READ)
+        self.pair(register as u8 | READ, 0)
     }
 
     pub fn status(&mut self, status: Status) -> Result<u8, Trouble> {
-        self.ask(status as u8 | READ | BURST)
+        self.pair(status as u8 | READ | BURST, 0)
     }
 
-    fn ask(&mut self, address: u8) -> Result<u8, Trouble> {
-        let mut bytes = [address, 0];
-        self.transfer(&mut bytes)?;
+    /// An address and what goes there. What comes back for the second is what was asked for, if anything was.
+    fn pair(&mut self, address: u8, value: u8) -> Result<u8, Trouble> {
+        let mut bytes = [address, value];
+        self.transfer(Some(&mut bytes))?;
         Ok(bytes[1])
     }
 
@@ -167,31 +147,28 @@ impl<B: Board> Chip<B> {
         Err(Trouble::Stuck)
     }
 
-    /// `None` while it changes: a look in the middle of a change can say anything (errata, "SPI Read Synchronization
-    /// Issue").
-    pub fn state(&mut self) -> Result<Option<State>, Trouble> {
+    /// A look in the middle of a change can say anything (errata, "SPI Read Synchronization Issue"), and is
+    /// [`State::Passing`].
+    pub fn state(&mut self) -> Result<State, Trouble> {
         let (first, second) = (self.status(Status::State)?, there(self.status(Status::State)?)?);
-        Ok(State::read(second).filter(|_| first == second))
+        Ok(if first == second { State::read(second) } else { State::Passing })
     }
 
     /// Only for a state that lasts. One that passes can be over before the first look.
     pub fn reach(&mut self, state: State) -> Result<(), Trouble> {
-        self.wait_until(|chip| Ok(chip.state()? == Some(state)))
+        self.wait_for(state, STEPS, STEP)
     }
 
-    /// Waits until the chip listens. A packet can come and be over before the first look, when another job had the
-    /// processor, and then its bytes say that it did listen.
-    pub fn reach_listening(&mut self) -> Result<(), Trouble> {
-        self.wait_until(|chip| Ok(chip.state()? == Some(State::Receiving) || chip.steady(Status::Received)? != 0))
-    }
-
-    /// For what the chip does by itself in less than a millisecond.
-    pub fn wait_until(&mut self, mut done: impl FnMut(&mut Self) -> Result<bool, Trouble>) -> Result<(), Trouble> {
-        for _ in 0..STEPS {
-            if done(self)? {
+    /// For what the chip does by itself in so many steps of so many microseconds.
+    ///
+    /// A packet can come and be over before the first look, when another job had the processor, and then its bytes say that
+    /// the chip did listen.
+    fn wait_for(&mut self, state: State, steps: u32, step: u32) -> Result<(), Trouble> {
+        for _ in 0..steps {
+            if self.state()? == state || state == State::Receiving && self.steady(Status::Received)? != 0 {
                 return Ok(());
             }
-            self.pause(STEP);
+            self.board.pause(step);
         }
         Err(Trouble::Stuck)
     }
@@ -203,101 +180,90 @@ impl<B: Board> Chip<B> {
         Ok(found & NOT_FOUND != NOT_FOUND)
     }
 
-    pub const fn has_amplifier(&self) -> bool {
-        matches!(self.front, Front::Header { amplifier: Some(_) })
+    /// Whether the data pin of the processor follows the one of the chip.
+    pub fn leads_to(&mut self, mut is: impl FnMut(bool) -> bool) -> Result<(), Trouble> {
+        'levels: for is_high in [false, true, false] {
+            self.write(Register::Iocfg0, if is_high { pin::HIGH } else { pin::LOW })?;
+            for _ in 0..STEPS {
+                if is(is_high) {
+                    continue 'levels;
+                }
+                self.board.pause(STEP);
+            }
+            return Err(Trouble::DataPin);
+        }
+        Ok(())
+    }
+
+    pub fn has_amplifier(&self) -> bool {
+        self.board.front() == Front::Header { has_amplifier: true }
     }
 
     pub fn write_power(&mut self, power: &[u8; 8]) -> Result<(), Trouble> {
         let mut bytes = [POWER_TABLE | BURST, 0, 0, 0, 0, 0, 0, 0, 0];
         bytes[1..].copy_from_slice(power);
-        self.transfer(&mut bytes)
+        self.transfer(Some(&mut bytes))
     }
 
     /// The first byte has room for the address.
     pub fn write_memory(&mut self, bytes: &mut [u8]) -> Result<(), Trouble> {
         bytes[0] = MEMORY | BURST;
-        self.transfer(bytes)
+        self.transfer(Some(bytes))
     }
 
     /// The first byte has room for the address.
     pub fn read_memory(&mut self, bytes: &mut [u8]) -> Result<(), Trouble> {
         bytes[0] = MEMORY | READ | BURST;
-        self.transfer(bytes)
+        self.transfer(Some(bytes))
     }
 
-    pub fn face(&mut self, doing: Doing) -> Result<(), Trouble> {
-        let theirs = self.steer(doing);
+    /// Our own pin goes where it has to be, and then the one of the chip.
+    pub fn face(&mut self, facing: Facing) -> Result<(), Trouble> {
+        let theirs = self.steer(facing);
         self.write(Register::Iocfg2, theirs)
     }
 
     /// Puts our own pin where it has to be, and gives what the pin of the chip needs.
-    fn steer(&mut self, doing: Doing) -> u8 {
-        match &mut self.front {
-            Front::Inside { switch } => {
-                let path = match doing {
-                    Doing::Nothing => Path::Isolated,
-                    Doing::Listening(path) | Doing::Sending(path) => path,
-                };
-                let (ours, theirs) = match path {
-                    Path::Isolated => (false, pin::LOW),
-                    Path::Low => (true, pin::LOW),
-                    Path::Middle => (false, pin::HIGH),
-                    Path::High => (true, pin::HIGH),
-                };
-                drive(switch, ours);
-                theirs
-            }
-            Front::Header { amplifier } => {
-                if let Some(amplifier) = amplifier {
-                    drive(amplifier, matches!(doing, Doing::Sending(_)));
-                }
-                match doing {
-                    Doing::Nothing => pin::OPEN,
-                    Doing::Listening(_) => pin::HIGH,
-                    Doing::Sending(_) => pin::LOW,
-                }
-            }
-        }
+    fn steer(&mut self, facing: Facing) -> u8 {
+        let (ours, theirs) = match (self.board.front(), facing) {
+            (Front::Inside, Facing::Nothing) => (false, pin::LOW),
+            (Front::Inside, Facing::Listening(path) | Facing::Sending(path)) => match path {
+                Path::Isolated => (false, pin::LOW),
+                Path::Low => (true, pin::LOW),
+                Path::Middle => (false, pin::HIGH),
+                Path::High => (true, pin::HIGH),
+            },
+            (Front::Header { .. }, Facing::Nothing) => (false, pin::OPEN),
+            (Front::Header { .. }, Facing::Listening(_)) => (false, pin::HIGH),
+            (Front::Header { .. }, Facing::Sending(_)) => (true, pin::LOW),
+        };
+        self.board.steer(ours);
+        theirs
     }
 
     /// Ends any signal, in either direction. A chip that does not stop is reset, so that nobody waits for it twice.
     pub fn halt(&mut self) -> Result<(), Trouble> {
         let stopped = self.order(Strobe::Idle);
         // Ours goes back also when nobody answers. After that a module that is gone is not asked again.
-        let theirs = self.steer(Doing::Nothing);
+        let theirs = self.steer(Facing::Nothing);
         stopped?;
         self.write(Register::Iocfg2, theirs)?;
-        for _ in 0..HALT_STEPS {
-            if self.state()? == Some(State::Idle) {
-                return Ok(());
-            }
-            self.pause(READY_STEP);
+        let done = self.wait_for(State::Idle, HALT_STEPS, READY_STEP);
+        if done == Err(Trouble::Stuck) {
+            self.order(Strobe::Reset)?;
+            self.write(Register::Iocfg2, theirs)?;
         }
-        self.order(Strobe::Reset)?;
-        self.write(Register::Iocfg2, theirs)?;
-        Err(Trouble::Stuck)
+        done
     }
 
-    /// Silent, asleep, and with every pin let go, whatever it was doing.
+    /// Silent, asleep, and with every pin let go, whatever it was doing. Who uses the chip next starts with a reset, and
+    /// finds out there when this failed.
     pub fn rest(&mut self) -> Result<(), Trouble> {
         self.is_awake = false;
-        match self.halt() {
-            Err(Trouble::Absent) => return Err(Trouble::Absent),
-            Err(Trouble::Stuck) | Ok(()) => {}
-            Err(_) => {
-                self.order(Strobe::Reset)?;
-                self.face(Doing::Nothing)?;
-            }
+        if self.halt() == Err(Trouble::Absent) {
+            return Err(Trouble::Absent);
         }
         self.write(Register::Iocfg0, pin::OPEN)?;
         self.order(Strobe::Sleep)
-    }
-
-    /// To rest, if it is not there yet. Nobody is told when that fails: whoever uses the chip next starts with a reset,
-    /// and finds out there.
-    pub fn let_go(&mut self) {
-        if self.is_awake {
-            let _ = self.rest();
-        }
     }
 }

@@ -256,15 +256,15 @@ fn whole(frame: Frame, is_right: impl FnOnce(u64) -> bool) -> Option<u64> {
     is_right(data).then_some(data)
 }
 
-/// The byte that starts at each of these bits.
-fn bytes<const N: usize>(data: u64, places: [u32; N]) -> [u8; N] {
-    places.map(|place| (data >> place) as u8)
+/// The last bytes before the one that has the sum.
+fn bytes<const N: usize>(data: u64) -> [u8; N] {
+    (data >> 8).to_be_bytes().last_chunk().copied().unwrap_or([0; N])
 }
 
 fn infactory(frame: Frame) -> Option<u64> {
     whole(frame, |data| {
         // The channel stands where the sum is, and the sum where the channel is.
-        let [first, second, third, last] = bytes(data, [32, 24, 16, 8]);
+        let [first, second, third, last] = bytes(data);
         let second = second & 0x0F | (data as u8 & 0x0F) << 4;
         let sum = crc4(&[first, second, third, last], 0x3, 0) ^ (data >> 4 & 0xF) as u8;
         u64::from(sum) == data >> 28 & 0xF
@@ -288,8 +288,8 @@ fn nexus(frame: Frame) -> Option<u64> {
 
 /// Solight and Rubicson sell the same sensor.
 fn has_rubicson_sum(data: u64) -> bool {
-    let [first, second, third, last] = bytes(data, [28, 20, 12, 0]);
-    crc8(&[first, second, third, 0xF0, last], 0x31, 0x6C) == 0
+    let [first, second, third] = bytes(data >> 4);
+    crc8(&[first, second, third, 0xF0, data as u8], 0x31, 0x6C) == 0
 }
 
 fn gt_wt02(frame: Frame) -> Option<u64> {
@@ -302,7 +302,7 @@ fn gt_wt02(frame: Frame) -> Option<u64> {
 fn gt_wt03(frame: Frame) -> Option<u64> {
     whole(frame, |data| {
         let mut sum = 0;
-        for byte in bytes(data, [33, 25, 17, 9]) {
+        for byte in bytes::<4>(data >> 1) {
             for bit in (0..8).rev().filter(|bit| byte >> bit & 1 != 0) {
                 sum ^= (0x3100_u16 >> (7 - bit)) as u8;
             }
@@ -312,15 +312,15 @@ fn gt_wt03(frame: Frame) -> Option<u64> {
 }
 
 fn acurite_606tx(frame: Frame) -> Option<u64> {
-    whole(frame, |data| digest(&bytes(data, [24, 16, 8]), 0x98, 0xF1) == data as u8)
+    whole(frame, |data| digest(&bytes::<3>(data), 0x98, 0xF1) == data as u8)
 }
 
 fn acurite_609txc(frame: Frame) -> Option<u64> {
-    whole(frame, |data| sum(&bytes(data, [32, 24, 16, 8])) == data as u8)
+    whole(frame, |data| sum(&bytes::<4>(data)) == data as u8)
 }
 
 fn acurite_986(frame: Frame) -> Option<u64> {
-    whole(frame, |data| crc8(&bytes(data, [32, 24, 16, 8]), 0x07, 0) == data as u8)
+    whole(frame, |data| crc8(&bytes::<4>(data), 0x07, 0) == data as u8)
 }
 
 fn lacrosse(frame: Frame) -> Option<u64> {
@@ -336,20 +336,20 @@ fn lacrosse(frame: Frame) -> Option<u64> {
 fn tx141(frame: Frame) -> Option<u64> {
     whole(frame, |data| {
         let data = if frame.count == 41 { data >> 1 } else { data };
-        digest_backwards(&bytes(data, [32, 24, 16, 8]), 0x31, 0xF4) == data as u8
+        digest_backwards(&bytes::<4>(data), 0x31, 0xF4) == data as u8
     })
 }
 
 fn acurite_592txr(frame: Frame) -> Option<u64> {
     whole(frame, |data| {
-        let bytes = bytes(data, [48, 40, 32, 24, 16, 8]);
+        let bytes = bytes::<6>(data);
         sum(&bytes) == data as u8 && is_even(&bytes[2..])
     })
 }
 
 fn acurite_5n1(frame: Frame) -> Option<u64> {
     whole(frame, |data| {
-        let bytes = bytes(data, [56, 48, 40, 32, 24, 16, 8]);
+        let bytes = bytes::<7>(data);
         // The other kind of message has the direction of the wind and the rain, and upstream does not know it either.
         sum(&bytes) == data as u8 && is_even(&bytes[2..]) && bytes[2] & 0x3F == 0x38
     })
@@ -373,7 +373,7 @@ fn tx8300(frame: Frame) -> Option<u64> {
 }
 
 fn wendox(frame: Frame) -> Option<u64> {
-    whole(frame, |data| u64::from(crc4(&bytes(data, [28, 20, 12, 4]), 0x9, 0xD)) == data & 0xF)
+    whole(frame, |data| u64::from(crc4(&bytes::<4>(data << 4), 0x9, 0xD)) == data & 0xF)
 }
 
 fn auriol_ahfl(frame: Frame) -> Option<u64> {
@@ -383,7 +383,7 @@ fn auriol_ahfl(frame: Frame) -> Option<u64> {
 
 fn kedsum(frame: Frame) -> Option<u64> {
     whole(frame, |data| {
-        let sum = crc4(&bytes(data, [32, 24, 16, 8]), 0x3, 0);
+        let sum = crc4(&bytes::<4>(data), 0x3, 0);
         u64::from(sum) ^ (data >> 4 & 0xF) == data & 0xF
     })
 }
@@ -395,7 +395,7 @@ fn emos(frame: Frame) -> Option<u64> {
 }
 
 fn bresser(frame: Frame) -> Option<u64> {
-    whole(frame, |data| sum(&bytes(data, [32, 24, 16, 8])) == data as u8)
+    whole(frame, |data| sum(&bytes::<4>(data)) == data as u8)
 }
 
 /// There is no sum, so this asks for values that make sense.

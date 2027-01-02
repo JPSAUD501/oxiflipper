@@ -4,7 +4,7 @@ use oxiflipper_signal::{Level, Pulse};
 
 use super::Kind;
 use super::fixed::{Ears, End, Paired, Sent, Shape, Window};
-use crate::{Code, Protocol, Refused, Secret};
+use crate::{Code, Protocol};
 
 /// The remotes P-11B and 3BK, also sold as E.C.A. Upstream does not say what their bits mean.
 #[derive(Clone, Copy, Default, Debug)]
@@ -35,11 +35,6 @@ impl Paired for Elplast {
 
 impl Kind for Elplast {
     type Listener = Ears<Self>;
-    type Frame = Code;
-
-    fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(*code)
-    }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {
         SENT.pulse(code, at)

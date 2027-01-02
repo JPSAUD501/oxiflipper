@@ -2,9 +2,9 @@
 
 use oxiflipper_signal::{Level, Pulse};
 
-use super::fixed::{Ears, End, Paired, Sent, Shape, Window};
+use super::fixed::{Check, Ears, End, Paired, Sent, Shape, Window};
 use super::{Bits, Kind};
-use crate::{Alert, Code, Device, Fact, Protocol, Refused, Secret, State};
+use crate::{Alert, Code, Device, Fact, Protocol, Remote, Secret, State};
 
 /// The wireless doorbells of Honeywell, and the motion sensors that ring the same chime.
 #[derive(Clone, Copy, Default, Debug)]
@@ -34,17 +34,18 @@ impl Paired for Honeywell {
     };
 
     /// The last bit makes the number of ones even.
-    fn code(bits: Bits) -> Option<Code> {
-        let is_whole = u16::from(bits.count()) == BITS && bits.number().count_ones().is_multiple_of(2);
-        is_whole.then(|| Code::heard(Protocol::Honeywell, BITS, bits.number()))
-    }
+    const CHECK: Option<Check> = Some(check);
+}
+
+fn check(bits: Bits) -> Option<(u8, u64)> {
+    let is_whole = u16::from(bits.count()) == BITS && bits.number().count_ones().is_multiple_of(2);
+    is_whole.then_some((BITS as u8, bits.number()))
 }
 
 impl Kind for Honeywell {
     type Listener = Ears<Self>;
-    type Frame = Code;
 
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, _remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         let key = code.key();
         tell(Fact::serial(key >> 28 & 0xF_FFFF));
         match key >> 20 & 3 {
@@ -61,10 +62,6 @@ impl Kind for Honeywell {
         tell(Fact::State(State::SecretKnock, is_set(4)));
         tell(Fact::State(State::Relayed, is_set(3)));
         tell(Fact::State(State::LowBattery, is_set(1)));
-    }
-
-    fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(*code)
     }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {

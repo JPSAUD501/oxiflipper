@@ -3,21 +3,17 @@
 //! What a band's limit makes of the levels of a preset. The levels here are those that the data sheet recommends (tables
 //! 37 and 39), and not the ones of the driver's own table, which comes from another document of TI.
 
-use oxiflipper_cc1101::{Airtime, Band, Direct, Frequency, Place, Preset, Range, Refusal, Rules, Trouble};
+use oxiflipper_cc1101::{Airtime, Band, Direct, Place, Preset, Range, Refusal, Rules, Trouble};
 
-use crate::pretend::Bench;
-
-fn at(hertz: u32) -> Frequency {
-    Frequency::new(hertz).expect("the chip has it")
-}
+use crate::pretend::{Bench, station};
 
 /// The levels that the chip has when it sends in a band with this limit.
 fn sent_with(place: &str, preset: &Preset<Direct>, hertz: u32, dbm: i8) -> Result<[u8; 8], Trouble> {
     let bands = [Band { from: 300_000_000, to: 928_000_000, power: dbm, duty: 100 }];
     let rules = Rules { range: Range::Usual, place: Place::Bands(&bands) };
     let (bench, airtime) = (Bench::new(None), Airtime::new(|| 0));
-    let tuned = bench.radio(place).tune(preset, at(hertz)).expect("it tunes");
-    let _sending = tuned.send(&rules, &airtime).map_err(|failed| failed.trouble)?;
+    let mut radio = bench.tuned(place, preset, hertz);
+    radio.send(&rules, &airtime)?;
     let power = bench.chip().power;
     Ok(power)
 }
@@ -87,15 +83,15 @@ fn each_signal_has_the_power_of_its_own_band() {
     let limited = Rules { range: Range::Usual, place: Place::Bands(&bands) };
     let ignored = Rules { place: Place::Ignored, ..limited };
     let (bench, airtime) = (Bench::new(None), Airtime::new(|| 0));
-    let mut tuned = bench.radio("inside").tune(&Preset::FM476, at(433_920_000)).expect("it tunes");
+    let mut radio = bench.radio("inside");
     for (hertz, rules, is_full) in [
         (433_920_000, limited, false),
         (868_350_000, limited, true),
         (433_920_000, limited, false),
         (433_920_000, ignored, true),
     ] {
-        let sending = tuned.retune(at(hertz)).expect("it tunes").send(&rules, &airtime).expect("it sends");
+        radio.tune(&station(&Preset::FM476, hertz)).expect("it tunes");
+        radio.send(&rules, &airtime).expect("it sends");
         assert_eq!(bench.chip().power[0] == 0xC0, is_full, "{hertz} Hz");
-        tuned = sending.stop().expect("it stops");
     }
 }

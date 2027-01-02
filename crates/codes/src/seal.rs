@@ -7,14 +7,15 @@ use core::fmt::{self, Write};
 
 use oxiflipper_files::{Data, Line, header};
 
-use crate::keys::{KEYS, TABLE, stir, through};
+use crate::keys::{KEYS, TABLE, stir};
 use crate::{Cipher, Secrets};
 
 /// Encrypts one secret after the other. Each block is mixed with the one before it, over all lines.
 #[derive(Debug)]
 pub struct Sealer {
     start: [u8; 16],
-    before: [u8; 16],
+    /// As the cipher takes it.
+    before: [u32; 4],
 }
 
 /// The digits of one secret, with the end of its line.
@@ -83,9 +84,11 @@ impl Sealer {
         const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
         for block in plain.chunks(16) {
             // What is left of the last one is zeros.
-            self.before.iter_mut().zip(block).for_each(|(byte, plain)| *byte ^= plain);
-            self.before = through(self.before, |words| cipher.encrypt(words));
-            for byte in self.before {
+            for (at, plain) in block.iter().enumerate() {
+                self.before[at / 4] ^= u32::from(*plain) << (8 * (at % 4));
+            }
+            self.before = cipher.encrypt(self.before);
+            for byte in self.before.into_iter().flat_map(u32::to_le_bytes) {
                 to.digits[to.length] = DIGITS[usize::from(byte >> 4)];
                 to.digits[to.length + 1] = DIGITS[usize::from(byte & 0xF)];
                 to.length += 2;

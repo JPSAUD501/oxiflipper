@@ -6,14 +6,13 @@
 
 use std::cell::{RefCell, RefMut};
 use std::collections::VecDeque;
-use std::convert::Infallible;
 use std::pin::{Pin, pin};
 use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
-use embedded_hal::digital::{ErrorType as PinType, InputPin, OutputPin};
-use embedded_hal::spi::{ErrorType as BusType, SpiBus};
-use oxiflipper_cc1101::{Board, DataPin, Front, Pull, Radio, Wiring};
+use oxiflipper_cc1101::{
+    Board, DataPin, Frequency, Front, LONGEST_PACKET, Preset, Pull, Radio, Received, Station, Trouble,
+};
 
 const IDLE: u8 = 1;
 const MANUAL_CALIBRATION: u8 = 5;
@@ -465,17 +464,11 @@ impl Chip {
 #[derive(Clone)]
 pub struct Bench(Rc<RefCell<Chip>>);
 
-#[derive(Clone, Copy)]
-pub enum Wire {
-    Select,
-    Switch,
-    Amplifier,
+/// The wires of one place.
+pub struct Wired {
+    bench: Bench,
+    front: Front,
 }
-
-pub struct Output(Bench, Wire);
-pub struct Ready(Bench);
-pub struct Bus(Bench);
-pub struct Clock(Bench);
 
 impl Bench {
     pub fn new(fault: Option<Fault>) -> Self {
@@ -486,124 +479,98 @@ impl Bench {
         self.0.borrow_mut()
     }
 
-    fn wiring(&self) -> Wiring<Self> {
-        Wiring {
-            bus: Bus(self.clone()),
-            select: Output(self.clone(), Wire::Select),
-            ready: Ready(self.clone()),
-            delay: Clock(self.clone()),
-        }
-    }
-
     /// By the names of the recorded cases. Which pin selects a module is not something that the driver knows.
-    pub fn radio(&self, place: &str) -> Radio<Self> {
+    pub fn radio<'a>(&self, place: &str) -> Radio<'a, Wired> {
         let front = match place {
-            "inside" => Front::Inside { switch: Output(self.clone(), Wire::Switch) },
-            "module" | "other-select" => Front::Header { amplifier: None },
-            "amplifier" => Front::Header { amplifier: Some(Output(self.clone(), Wire::Amplifier)) },
+            "inside" => Front::Inside,
+            "module" | "other-select" => Front::Header { has_amplifier: false },
+            "amplifier" => Front::Header { has_amplifier: true },
             _ => panic!("nobody has a chip at {place}"),
         };
-        Radio::new(self.wiring(), front)
+        Radio::new(Wired { bench: self.clone(), front })
     }
-}
 
-impl Board for Bench {
-    type Bus = Bus;
-    type Output = Output;
-    type Input = Ready;
-    type Delay = Clock;
-}
+    /// The same, already there.
+    pub fn tuned<'a, M: Copy>(&self, place: &str, preset: &Preset<M>, hertz: u32) -> Radio<'a, Wired> {
+        let mut radio = self.radio(place);
+        radio.tune(&station(preset, hertz)).expect("it tunes");
+        radio
+    }
 
-impl PinType for Output {
-    type Error = Infallible;
-}
+    /// Gives way once, so that the job can be dropped here.
+    async fn millisecond(&self) {
+        give_way().await;
+        let mut chip = self.chip();
+        let late = chip.late;
+        chip.wait(1_000 + late);
+    }
 
-impl OutputPin for Output {
-    fn set_low(&mut self) -> Result<(), Infallible> {
-        let mut chip = self.0.chip();
-        match self.1 {
-            Wire::Select => chip.select(),
-            Wire::Switch => chip.switch = false,
-            Wire::Amplifier => chip.amplifier = false,
+    /// The next packet, looked for as often as the firmware does.
+    pub async fn next(
+        &self,
+        radio: &mut Radio<'_, Wired>,
+        buffer: &mut [u8; LONGEST_PACKET],
+    ) -> Result<Received, Trouble> {
+        loop {
+            if let Some(received) = radio.look(buffer)? {
+                return Ok(received);
+            }
+            self.millisecond().await;
         }
-        Ok(())
     }
 
-    fn set_high(&mut self) -> Result<(), Infallible> {
-        let mut chip = self.0.chip();
-        match self.1 {
-            Wire::Select => chip.release(),
-            Wire::Switch => chip.switch = true,
-            Wire::Amplifier => chip.amplifier = true,
+    /// Waits until a packet is out.
+    pub async fn gone(&self, radio: &mut Radio<'_, Wired>) -> Result<(), Trouble> {
+        loop {
+            self.millisecond().await;
+            if radio.is_gone()? {
+                return Ok(());
+            }
         }
-        Ok(())
     }
 }
 
-impl PinType for Ready {
-    type Error = Infallible;
+pub fn station<M: Copy>(preset: &Preset<M>, hertz: u32) -> Station<M> {
+    Station::new(*preset, Frequency::new(hertz).expect("the chip has it"))
 }
 
-impl InputPin for Ready {
-    fn is_high(&mut self) -> Result<bool, Infallible> {
-        Ok(!self.0.chip().is_ready())
+impl Board for Wired {
+    fn select(&mut self, is_selected: bool) {
+        let mut chip = self.bench.chip();
+        if is_selected { chip.select() } else { chip.release() }
     }
 
-    fn is_low(&mut self) -> Result<bool, Infallible> {
-        self.is_high().map(|high| !high)
-    }
-}
-
-impl BusType for Bus {
-    type Error = Infallible;
-}
-
-impl SpiBus for Bus {
-    fn read(&mut self, words: &mut [u8]) -> Result<(), Infallible> {
-        words.fill(0);
-        self.transfer_in_place(words)
+    fn is_ready(&mut self) -> bool {
+        self.bench.chip().is_ready()
     }
 
-    fn write(&mut self, words: &[u8]) -> Result<(), Infallible> {
-        self.transfer_in_place(&mut words.to_vec())
-    }
-
-    fn transfer(&mut self, read: &mut [u8], write: &[u8]) -> Result<(), Infallible> {
-        read.copy_from_slice(write);
-        self.transfer_in_place(read)
-    }
-
-    fn transfer_in_place(&mut self, words: &mut [u8]) -> Result<(), Infallible> {
-        let mut chip = self.0.chip();
+    fn pass(&mut self, bytes: &mut [u8]) {
+        let mut chip = self.bench.chip();
         match chip.leaves_after {
             Some(0) => chip.fault = Some(Fault::Absent),
             Some(more) => chip.leaves_after = Some(more - 1),
             None => {}
         }
-        for word in words {
-            *word = chip.exchange(*word);
+        for byte in bytes {
+            *byte = chip.exchange(*byte);
         }
-        Ok(())
     }
 
-    fn flush(&mut self) -> Result<(), Infallible> {
-        Ok(())
+    fn pause(&mut self, microseconds: u32) {
+        self.bench.chip().wait(microseconds.into());
     }
-}
 
-impl embedded_hal::delay::DelayNs for Clock {
-    fn delay_ns(&mut self, ns: u32) {
-        self.0.chip().wait(u64::from(ns.div_ceil(1_000)));
+    fn front(&self) -> Front {
+        self.front
     }
-}
 
-impl embedded_hal_async::delay::DelayNs for Clock {
-    /// Gives way once, so that the job can be dropped here.
-    async fn delay_ns(&mut self, ns: u32) {
-        give_way().await;
-        let mut chip = self.0.chip();
-        let late = chip.late;
-        chip.wait(u64::from(ns.div_ceil(1_000)) + late);
+    fn steer(&mut self, on: bool) {
+        let mut chip = self.bench.chip();
+        match self.front {
+            Front::Inside => chip.switch = on,
+            Front::Header { has_amplifier: true } => chip.amplifier = on,
+            Front::Header { has_amplifier: false } => {}
+        }
     }
 }
 

@@ -5,7 +5,7 @@ use oxiflipper_signal::{Level, Pulse};
 use super::Kind;
 use super::fixed::{EarsForTwo, End, Paired, Repeated, Shape, Window};
 use crate::sender::Find;
-use crate::{Code, Extra, Fact, Pace, Protocol, Refused, Secret, Switches};
+use crate::{Code, Extra, Fact, Pace, Protocol, Remote, Secret, Switches};
 
 /// The chip SMC5326: eight switches of three positions and four buttons, as fast as a resistor says.
 #[derive(Clone, Copy, Default, Debug)]
@@ -29,16 +29,15 @@ impl Paired for Smc5326 {
 }
 
 impl Repeated for Smc5326 {
-    fn timed(code: Code, length: u32, _silence: u32) -> Code {
-        code.with(Extra::Pace(Pace { pulse: length / (u32::from(BITS) * 4 + 1), guard: None }))
+    fn timed(length: u32, _silence: u32) -> Extra {
+        Extra::Pace(Pace { pulse: length / (u32::from(BITS) * 4 + 1), guard: None })
     }
 }
 
 impl Kind for Smc5326 {
     type Listener = EarsForTwo<Self>;
-    type Frame = Code;
 
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, _remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         let key = code.key() as u32;
         tell(Fact::Switches(Switches::three(8, key >> 9)));
         // Two bits for each, which are both 1 when it is down.
@@ -47,10 +46,6 @@ impl Kind for Smc5326 {
         if let Extra::Pace(pace) = code.extra() {
             tell(Fact::Pulse(pace.pulse));
         }
-    }
-
-    fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(*code)
     }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {

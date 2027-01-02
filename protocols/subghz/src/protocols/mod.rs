@@ -5,11 +5,14 @@
 //! A protocol is a type without values that says how to do each thing as a [`Kind`]. Nothing here is a trait object: the
 //! compiler makes one function out of all of them for each question, and drops what nobody asks.
 
-use core::fmt::Debug;
+use core::mem;
 
 use oxiflipper_signal::Pulse;
 
-use crate::{Code, Fact, Key, MakerKey, Owner, Press, Protocol, Refused, Remote, Secret, Selection, count};
+use self::fixed::{Hearing, Row};
+use crate::{
+    Action, Code, Extra, Fact, Key, MakerKey, Owner, Press, Protocol, Refused, Remote, Secret, Selection, count,
+};
 
 mod alutech_at_4n;
 mod ansonic;
@@ -73,17 +76,16 @@ mod x10;
 pub(crate) trait Kind {
     /// What it remembers while it hears a code. All of them are in memory at once, so each byte counts.
     type Listener: Listener;
-    /// What [`pulse`](Self::pulse) needs: the code itself, or what is slow to work out from it.
-    type Frame: Copy + Debug;
 
-    fn facts(_code: &Code, _secret: &Secret, _tell: &mut dyn FnMut(Fact)) {}
+    /// With what [`remote`](Self::remote) says of the same code.
+    fn facts(_code: &Code, _secret: &Secret, _remote: Option<&Remote>, _tell: &mut dyn FnMut(Fact)) {}
 
     fn remote(_code: &Code, _secret: &Secret) -> Option<Remote> {
         None
     }
 
-    /// The code of the same remote with these numbers.
-    fn make(_code: &Code, _remote: &Remote, _secret: &Secret) -> Result<Code, Refused> {
+    /// Makes it the code of the same remote with these numbers. Nobody uses it when that is refused.
+    fn make(_code: &mut Code, _remote: &Remote, _secret: &Secret) -> Result<(), Refused> {
         Err(Refused::NoSuchButton)
     }
 
@@ -102,9 +104,9 @@ pub(crate) trait Kind {
         false
     }
 
-    /// A code with nothing in it yet, to make a new remote of.
-    fn blank(_bits: u16) -> Option<Code> {
-        None
+    /// Puts what every code has into one that is all zeros, to make a new remote of.
+    fn blank(_code: &mut Code) -> Result<(), Refused> {
+        Err(Refused::CannotBeSent)
     }
 
     /// Who made the remote, when the code or its file is enough to know.
@@ -117,39 +119,70 @@ pub(crate) trait Kind {
         None
     }
 
-    /// The code with what its file says about who made it, or that nobody knows.
-    fn owned(code: &Code, _owner: Option<&Owner>) -> Code {
-        *code
-    }
+    /// Adds what its file says about who made it, or that nobody knows.
+    fn owned(_code: &mut Code, _owner: Option<&Owner>) {}
 
-    /// The code once it was sent, when a remote changes more in it than the counter.
-    fn after(code: &Code) -> Code {
-        *code
-    }
+    /// What changes in it once it was sent, for a remote that changes more than the counter.
+    fn after(_code: &mut Code) {}
 
-    /// The code without what changes in it while a button is held, to know which ones come from one press.
-    fn of_press(code: &Code) -> Code {
-        *code
-    }
+    /// Takes away what changes in it while a button is held, to know which ones come from one press.
+    fn of_press(_code: &mut Code) {}
 
-    fn frame(_code: &Code, _secret: &Secret) -> Result<Self::Frame, Refused> {
-        Err(Refused::CannotBeSent)
+    /// The last look at it before its pulses are asked for.
+    fn ready(_code: &mut Code, _secret: &Secret) -> Result<(), Refused> {
+        Ok(())
     }
 
     /// The pulse at this place. None after the last one, which is where the code may start again.
-    fn pulse(_frame: &Self::Frame, _at: u32) -> Option<Pulse> {
+    fn pulse(_code: &Code, _at: u32) -> Option<Pulse> {
         None
     }
 }
 
 /// Hears one protocol.
 pub(crate) trait Listener: Default {
-    /// A code, when this pulse ends one. After it, the listener is as after a [`reset`](Self::reset), unless there is
+    /// For a protocol that is heard as most are. Then nobody asks for the rest of this.
+    const ROW: Option<Row> = None;
+
+    /// Says which code this pulse ends. After it, the listener is as after a [`reset`](Self::reset), unless there is
     /// something about this code that it has to remember, or its last pulse is the start of the next one too.
-    fn hear(&mut self, pulse: Pulse) -> Option<Code>;
+    fn hear(&mut self, _pulse: Pulse, _found: &mut Found) {}
 
     fn reset(&mut self) {
         *self = Self::default();
+    }
+}
+
+/// Where a listener puts the code that it heard.
+#[derive(Debug)]
+pub(crate) struct Found {
+    /// Whose turn it is to hear.
+    protocol: Protocol,
+    /// None until there is a code, because every code has some.
+    bits: u8,
+    key: u64,
+    extra: Extra,
+}
+
+impl Found {
+    const NOTHING: Self = Self { protocol: Protocol::GateTx, bits: 0, key: 0, extra: Extra::None };
+
+    pub fn code(&mut self, bits: u8, key: u64) {
+        (self.bits, self.key) = (bits, key);
+    }
+
+    pub fn code_with(&mut self, bits: u8, key: u64, extra: Extra) {
+        self.code(bits, key);
+        self.extra = extra;
+    }
+}
+
+/// What most codes say: whose they are, which button it was, and how often the remote was used.
+fn tell_remote(remote: &Remote, action: Option<Action>, tell: &mut dyn FnMut(Fact)) {
+    tell(Fact::serial(remote.serial));
+    tell(Fact::Button(remote.button, action));
+    if let Some(counter) = remote.counter {
+        tell(Fact::Counter(counter));
     }
 }
 
@@ -200,26 +233,55 @@ macro_rules! protocols {
             assert!(at == Protocol::COUNT);
         };
 
-        #[derive(Clone, Default, Debug)]
+        const EACH: [Option<Row>; Protocol::COUNT] = [$(<$file::$Name as Kind>::Listener::ROW,)+];
+
+        #[derive(Clone, Debug)]
         pub(crate) struct Listeners {
+            /// What is remembered for each of [`ROWS`].
+            rows: [Hearing; ROWS.len()],
             $($file: <$file::$Name as Kind>::Listener,)+
         }
 
-        #[derive(Clone, Copy, Debug)]
-        pub(crate) enum Frame {
-            $($Name(<$file::$Name as Kind>::Frame),)+
+        impl Default for Listeners {
+            fn default() -> Self {
+                Self { rows: [Hearing::default(); _], $($file: Default::default(),)+ }
+            }
         }
 
         impl Listeners {
             /// Whoever comes after the one that found a code hears its last pulse as the first of the next one, as
             /// upstream has it.
             pub fn hear(&mut self, selection: Selection, pulse: Pulse) -> Option<Code> {
-                let mut found = None;
-                $(if selection.has(Protocol::$Name) && let Some(code) = self.$file.hear(pulse) {
-                    found = found.or(Some(code));
-                    self.reset_but(Some(Protocol::$Name));
-                })+
-                found
+                let mut found = Found::NOTHING;
+                let mut first = None;
+                let mut at = 0;
+                for protocol in Protocol::all() {
+                    let row = ROWS.get(at).filter(|row| row.protocol == protocol);
+                    let here = at;
+                    at += usize::from(row.is_some());
+                    if !selection.has(protocol) {
+                        continue;
+                    }
+                    found.protocol = protocol;
+                    match row {
+                        Some(row) => row.hear(&mut self.rows[here], pulse, &mut found),
+                        None => self.hear_one(pulse, &mut found),
+                    }
+                    if found.bits > 0 {
+                        let Found { bits, key, extra, .. } = mem::replace(&mut found, Found::NOTHING);
+                        first.get_or_insert(Code::heard(protocol, bits.into(), key).with(extra));
+                        self.reset_but(Some(protocol));
+                    }
+                }
+                first
+            }
+
+            // Inside the loop above, all that each of them asks of the pulse would be worked out before the loop.
+            #[inline(never)]
+            fn hear_one(&mut self, pulse: Pulse, found: &mut Found) {
+                match found.protocol {
+                    $(Protocol::$Name => self.$file.hear(pulse, found),)+
+                }
             }
 
             pub fn reset(&mut self) {
@@ -227,6 +289,11 @@ macro_rules! protocols {
             }
 
             fn reset_but(&mut self, finder: Option<Protocol>) {
+                for (row, hearing) in ROWS.iter().zip(&mut self.rows) {
+                    if finder != Some(row.protocol) {
+                        *hearing = Hearing::default();
+                    }
+                }
                 $(if finder != Some(Protocol::$Name) {
                     self.$file.reset();
                 })+
@@ -234,8 +301,10 @@ macro_rules! protocols {
         }
 
         pub(crate) fn facts(code: &Code, secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+            let remote = remote(code, secret);
+            let remote = remote.as_ref();
             match code.protocol() {
-                $(Protocol::$Name => $file::$Name::facts(code, secret, tell),)+
+                $(Protocol::$Name => $file::$Name::facts(code, secret, remote, tell),)+
             }
         }
 
@@ -245,7 +314,7 @@ macro_rules! protocols {
             }
         }
 
-        pub(crate) fn make(code: &Code, remote: &Remote, secret: &Secret) -> Result<Code, Refused> {
+        pub(crate) fn make(code: &mut Code, remote: &Remote, secret: &Secret) -> Result<(), Refused> {
             match code.protocol() {
                 $(Protocol::$Name => $file::$Name::make(code, remote, secret),)+
             }
@@ -269,9 +338,9 @@ macro_rules! protocols {
             }
         }
 
-        pub(crate) fn blank(protocol: Protocol, bits: u16) -> Option<Code> {
-            match protocol {
-                $(Protocol::$Name => $file::$Name::blank(bits),)+
+        pub(crate) fn blank(code: &mut Code) -> Result<(), Refused> {
+            match code.protocol() {
+                $(Protocol::$Name => $file::$Name::blank(code),)+
             }
         }
 
@@ -287,37 +356,40 @@ macro_rules! protocols {
             }
         }
 
-        pub(crate) fn owned(code: &Code, owner: Option<&Owner>) -> Code {
+        pub(crate) fn owned(code: &mut Code, owner: Option<&Owner>) {
             match code.protocol() {
                 $(Protocol::$Name => $file::$Name::owned(code, owner),)+
             }
         }
 
-        pub(crate) fn after(code: &Code) -> Code {
+        pub(crate) fn after(code: &mut Code) {
             match code.protocol() {
                 $(Protocol::$Name => $file::$Name::after(code),)+
             }
         }
 
-        pub(crate) fn of_press(code: &Code) -> Code {
+        pub(crate) fn of_press(code: &mut Code) {
             match code.protocol() {
                 $(Protocol::$Name => $file::$Name::of_press(code),)+
             }
         }
 
-        pub(crate) fn frame(code: &Code, secret: &Secret) -> Result<Frame, Refused> {
+        pub(crate) fn ready(code: &mut Code, secret: &Secret) -> Result<(), Refused> {
             match code.protocol() {
-                $(Protocol::$Name => $file::$Name::frame(code, secret).map(Frame::$Name),)+
+                $(Protocol::$Name => $file::$Name::ready(code, secret),)+
             }
         }
 
-        pub(crate) fn pulse(frame: &Frame, at: u32) -> Option<Pulse> {
-            match frame {
-                $(Frame::$Name(frame) => $file::$Name::pulse(frame, at),)+
+        pub(crate) fn pulse(code: &Code, at: u32) -> Option<Pulse> {
+            match code.protocol() {
+                $(Protocol::$Name => $file::$Name::pulse(code, at),)+
             }
         }
     };
 }
+
+/// Those that are heard by their row, in the order in which all of them hear.
+static ROWS: [Row; Row::count(&EACH)] = Row::all(&EACH);
 
 // The order is upstream's (`lib/subghz/protocols/protocol_items.c`). Some signals can be read as more than one
 // protocol, and then the first of them counts.

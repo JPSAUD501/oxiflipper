@@ -5,13 +5,12 @@ use core::mem;
 use oxiflipper_signal::{Level, Pulse, bits};
 
 use super::pairs::{End, Heard, Pairs, Reading, Span};
-use super::{Bits, Kind, Listener};
-use crate::Lock;
+use super::{Bits, Found, Kind, Listener, tell_remote};
 use crate::count::{around, next};
 use crate::keeloq::{decrypt, discriminator, encrypt, key_of_remote};
 use crate::sender::Find;
 use crate::{
-    Code, Extra, Fact, Key, Learning, Maker, MakerKey, Name, Owner, Press, Protocol, Refused, Remote, Secret, Step,
+    Code, Extra, Fact, Key, Learning, Lock, Maker, MakerKey, Name, Owner, Press, Refused, Remote, Secret, Step,
 };
 
 /// The chips HCS200 to HCS410 of Microchip, which are in the remotes of a hundred makers.
@@ -55,7 +54,7 @@ enum Listening {
 }
 
 impl Listener for Ears {
-    fn hear(&mut self, pulse: Pulse) -> Option<Code> {
+    fn hear(&mut self, pulse: Pulse, found: &mut Found) {
         let is_header = pulse.is_near(HEADER.length(), HEADER_TOLERANCE);
         match &mut self.step {
             Listening::Waiting if is_header && pulse.level() == Level::High => {
@@ -78,11 +77,10 @@ impl Listener for Ears {
                     if is_whole(bits) {
                         self.header = 0;
                     }
-                    return unless_again(Protocol::KeeLoq, bits, &mut self.last);
+                    unless_again(bits, &mut self.last, found);
                 }
             },
         }
-        None
     }
 
     fn reset(&mut self) {
@@ -96,12 +94,10 @@ fn is_whole(bits: Bits) -> bool {
 }
 
 /// The code with these bits. A remote says the same again for as long as it is held, and that is not a new code.
-pub(super) fn unless_again(protocol: Protocol, bits: Bits, last: &mut Bits) -> Option<Code> {
-    if !is_whole(bits) {
-        return None;
+pub(super) fn unless_again(bits: Bits, last: &mut Bits, found: &mut Found) {
+    if is_whole(bits) && mem::replace(last, bits).number() != bits.number() {
+        found.code(BITS, bits.number());
     }
-    let last = mem::replace(last, bits).number();
-    (bits.number() != last).then(|| Code::heard(protocol, BITS.into(), bits.number()))
 }
 
 /// The two halves of a code.
@@ -174,14 +170,11 @@ pub(super) fn maker(code: &Code, secret: &Secret) -> Option<Name> {
 
 impl Kind for KeeLoq {
     type Listener = Ears;
-    type Frame = u64;
 
-    fn facts(code: &Code, secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, secret: &Secret, remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         let halves = Halves::of(code);
-        tell(Fact::serial(halves.serial().into()));
-        tell(Fact::Button(halves.button(), None));
-        if let Some(counter) = Self::remote(code, secret).and_then(|remote| remote.counter) {
-            tell(Fact::Counter(counter));
+        if let Some(remote) = remote {
+            tell_remote(remote, None, tell);
         }
         tell(Fact::Fixed(halves.fixed));
         tell(Fact::Hopping(halves.hopping));
@@ -204,7 +197,7 @@ impl Kind for KeeLoq {
         Some(Remote { serial: halves.serial().into(), button: halves.button(), counter })
     }
 
-    fn make(code: &Code, remote: &Remote, secret: &Secret) -> Result<Code, Refused> {
+    fn make(code: &mut Code, remote: &Remote, secret: &Secret) -> Result<(), Refused> {
         let Secret::Maker(owner) = secret else { return Err(Refused::NoMaker) };
         if remote.button > 0xF {
             return Err(Refused::NoSuchButton);
@@ -226,7 +219,8 @@ impl Kind for KeeLoq {
             }
         };
         let key = u64::from(fixed) << 32 | u64::from(hopping);
-        Ok(code.with_key(bits::reversed(key, BITS.into())))
+        code.set_key(bits::reversed(key, BITS.into()));
+        Ok(())
     }
 
     fn button(button: u8, key: Key, secret: &Secret) -> Option<u8> {
@@ -268,8 +262,9 @@ impl Kind for KeeLoq {
         button == TEACHING && matches!(name(secret), BFT | "Aprimatic" | "Dea_Mio")
     }
 
-    fn blank(bits: u16) -> Option<Code> {
-        Some(Code::new(Protocol::KeeLoq, bits, 0)?.with(Extra::Maker(Maker::default())))
+    fn blank(code: &mut Code) -> Result<(), Refused> {
+        code.set_extra(Extra::Maker(Maker::default()));
+        Ok(())
     }
 
     fn owner_without_key(code: &Code) -> Option<Owner> {
@@ -308,7 +303,7 @@ impl Kind for KeeLoq {
         Some(Owner::new(key.name, lock))
     }
 
-    fn owned(code: &Code, owner: Option<&Owner>) -> Code {
+    fn owned(code: &mut Code, owner: Option<&Owner>) {
         let before = code.maker();
         let maker = match owner {
             Some(owner) => {
@@ -319,18 +314,14 @@ impl Kind for KeeLoq {
             }
             None => Maker { name: before.name.or(Some(Name::UNKNOWN)), ..before },
         };
-        code.with(Extra::Maker(maker))
+        code.set_extra(Extra::Maker(maker));
     }
 
-    fn frame(code: &Code, _secret: &Secret) -> Result<u64, Refused> {
-        Ok(code.key())
-    }
-
-    fn pulse(key: &u64, at: u32) -> Option<Pulse> {
+    fn pulse(code: &Code, at: u32) -> Option<Pulse> {
         let mut find = Find(at);
         find.times(11, &[HEADER, Pulse::low(HEADER.length())])
             .or_else(|| find.pulses(&[HEADER, HEADER_END]))
-            .or_else(|| PAIRS.send(&mut find, *key, BITS))
+            .or_else(|| PAIRS.send(&mut find, code.key(), BITS))
             // Two more bits, of which the receiver only hears the first.
             .or_else(|| PAIRS.send(&mut find, 1, 1))
             .or_else(|| find.pulses(&[HEADER, Pulse::low(16_000)]))
