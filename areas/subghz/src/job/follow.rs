@@ -5,44 +5,35 @@
 use oxiflipper_app::Tell;
 use oxiflipper_files::Place;
 use oxiflipper_ports::codes::{BinRaw, Cipher, Code, Codes, Player, Radio as Tuned, SILENCE, Selection, Signal};
-use oxiflipper_ports::{Clock, Files, Radio};
+use oxiflipper_ports::{Files, Radio};
 use oxiflipper_signal::{Level, Pulse, Source as _};
 use oxiflipper_storage::Stamp;
 use oxiflipper_transmit::OnCard;
 
 use super::air::{News, There, listening};
-use super::{Trouble, card, place, read, secret};
+use super::{Bench, Trouble, card, place, read, secret};
 use crate::{Burst, Found, Gives, Hearing, Kind, Meaning, Opened, Setting};
 
-#[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send_file`")]
-pub async fn air(
-    setting: &Setting,
-    gives: Gives,
-    files: &mut Files<'_>,
-    clock: &dyn Clock,
-    radio: &mut dyn Radio,
-    cipher: &mut dyn Cipher,
-    codes: &mut dyn Codes,
-    tell: &Tell<'_, Found>,
-) -> Result<(), Trouble> {
+pub async fn air(setting: &Setting, gives: Gives, bench: &mut Bench<'_>, radio: &mut dyn Radio) -> Result<(), Trouble> {
     let frequency = setting.frequency;
-    let preset = card::preset_of(&setting.modulation, files, codes).await?;
+    let preset = card::preset_of(&setting.modulation, bench).await?;
+    let Bench { files, clock, cipher, codes, tell } = bench;
     let used = radio.tune(&listening(setting, &preset, frequency))?;
     let tuned = Tuned { frequency, preset, position: None };
-    let mut hearing = Hearing::new(codes, Selection::ALL);
-    let mut there = There::new(radio, clock, used);
+    let mut hearing = Hearing::new(*codes, Selection::ALL);
+    let mut there = There::new(radio, *clock, used);
     loop {
         match (there.news().await, gives) {
             (News::Pulses(count), Gives::Codes) => {
                 for pulse in &there.pulses[..count] {
-                    if let Some(code) = hearing.hear(codes, *pulse, clock.now()) {
-                        give(code, &tuned, clock.date(), files, cipher, codes, tell).await;
+                    if let Some(code) = hearing.hear(*codes, *pulse, clock.now()) {
+                        give(code, &tuned, clock.date(), files, *cipher, *codes, tell).await;
                     }
                 }
             }
             (News::Silence, Gives::Codes) => {
-                if let Some(code) = hearing.silence(codes, clock.now()) {
-                    give(code, &tuned, clock.date(), files, cipher, codes, tell).await;
+                if let Some(code) = hearing.silence(*codes, clock.now()) {
+                    give(code, &tuned, clock.date(), files, *cipher, *codes, tell).await;
                 }
             }
             (News::Pulses(count), Gives::Pulses) => {
@@ -50,7 +41,7 @@ pub async fn air(
             }
             (News::Loud(strength), Gives::Strength) => tell.fact(Found::Louder { strength, tenths: 0 }).await,
             (News::Lost, Gives::Codes | Gives::Pulses) => {
-                hearing.reset(codes);
+                hearing.reset(*codes);
                 tell.fact(Found::Lost).await;
             }
             (News::Gone, _) => return Err(there.gone.into()),
@@ -60,19 +51,13 @@ pub async fn air(
 }
 
 /// A recording as if it came now. First it says that there is one, of which nobody knows yet how long it is.
-pub async fn file(
-    path: &str,
-    gives: Gives,
-    files: &mut Files<'_>,
-    cipher: &mut dyn Cipher,
-    codes: &mut dyn Codes,
-    tell: &Tell<'_, Found>,
-) -> Result<(), Trouble> {
+pub async fn file(path: &str, gives: Gives, bench: &mut Bench<'_>) -> Result<(), Trouble> {
+    let Bench { files, cipher, codes, tell, .. } = bench;
     let when = files.stat(place(path)?).await?.modified;
-    let (tuned, from, mut file) = open(files, codes, path).await?;
+    let (tuned, from, mut file) = open(files, *codes, path).await?;
     tell.fact(Found::Opened(Opened::new(&tuned, Kind::Recording { milliseconds: 0, pulses: 0 }, when))).await;
 
-    let mut hearing = Hearing::new(codes, Selection::ALL);
+    let mut hearing = Hearing::new(*codes, Selection::ALL);
     let progress = |done, total| tell.progress(done, total);
     let mut player = Player::new(OnCard { files, file: &mut file, at: from.offset.into(), progress: &progress }, from);
     let mut pulses = [Pulse::low(0); 32];
@@ -85,16 +70,16 @@ pub async fn file(
                 for pulse in &pulses[..count] {
                     // As the ear of the radio says it, or the end of a press would count as another one.
                     let is_silent = pulse.level() == Level::Low && pulse.length() >= SILENCE;
-                    let last = if is_silent { hearing.silence(codes, at / 1_000) } else { None };
-                    if let Some(code) = last.or(hearing.hear(codes, *pulse, at / 1_000)) {
-                        give(code, &tuned, when, player.recording_mut().files, cipher, codes, tell).await;
+                    let last = if is_silent { hearing.silence(*codes, at / 1_000) } else { None };
+                    if let Some(code) = last.or(hearing.hear(*codes, *pulse, at / 1_000)) {
+                        give(code, &tuned, when, player.recording_mut().files, *cipher, *codes, tell).await;
                     }
                     at += u64::from(pulse.length());
                 }
                 if count == 0
-                    && let Some(code) = hearing.silence(codes, at / 1_000)
+                    && let Some(code) = hearing.silence(*codes, at / 1_000)
                 {
-                    give(code, &tuned, when, player.recording_mut().files, cipher, codes, tell).await;
+                    give(code, &tuned, when, player.recording_mut().files, *cipher, *codes, tell).await;
                 }
             }
             Gives::Pulses if count > 0 => tell.fact(Found::Pulses(Burst::of(&pulses[..count]))).await,
@@ -114,7 +99,7 @@ async fn open(
     path: &str,
 ) -> Result<(Tuned, Place, oxiflipper_storage::File), Trouble> {
     let mut bits = BinRaw::EMPTY;
-    let (saved, file) = read(files, codes, place(path)?, &mut bits).await?;
+    let (saved, file) = read(files, codes, place(path)?, Some(&mut bits)).await?;
     match saved.signal {
         Signal::Raw(from) => Ok((saved.radio, from, file)),
         Signal::Code(_) | Signal::BinRaw => Err(Trouble::Invalid),

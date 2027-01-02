@@ -36,7 +36,7 @@ mod seal;
 mod settings;
 mod strength;
 
-pub use bin_raw::{BinRaw, BinRawFinder, BinRawSender};
+pub use bin_raw::{BinRaw, BinRawFinder, BinRawSender, ShortPulse};
 pub use code::{Code, Extra, Maker, Name, Pace};
 pub use codes::{Codes, SILENCE, Saying};
 pub use fact::{Action, Alert, Channel, Device, Event, Fact, Model, PinKey, Serial, State, Switch, Switches};

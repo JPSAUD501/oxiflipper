@@ -8,7 +8,8 @@ use crate::receiver::Receiver;
 use crate::sender::Sender;
 use crate::{
     BinRaw, BinRawFinder, Cipher, Code, Codes, Extra, Fact, Key, Maker, MakerKey, New, Owner, Press, Refused, Remote,
-    Saved, Secret, SecretReader, Secrets, Selection, Sending, Settings, SettingsReader, Strength, SubReader,
+    Saved, Secret, SecretReader, Secrets, Selection, Sending, Settings, SettingsReader, ShortPulse, Strength,
+    SubReader,
 };
 
 /// Knows how each protocol does it. It has room for all of them to listen, and for one code that it says.
@@ -154,8 +155,14 @@ impl Codes for Engine {
         reader.read(part, settings)
     }
 
-    fn find_bits(&self, finder: &mut BinRawFinder<'_>, strength: Strength, found: &mut BinRaw) -> bool {
-        finder.hear(strength, found)
+    fn find_bits(
+        &self,
+        finder: &mut BinRawFinder,
+        room: &[ShortPulse],
+        strength: Strength,
+        found: &mut BinRaw,
+    ) -> bool {
+        finder.hear(room, strength, found)
     }
 }
 

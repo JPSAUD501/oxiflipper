@@ -45,7 +45,7 @@ pub(crate) async fn read_settings(files: &mut Files<'_>, settings: &mut Settings
 /// All that a file says, and the file to read a recording on from. `bits` gets those of a signal that nobody knows.
 pub(crate) async fn read(files: &mut Files<'_>, name: &str, bits: &mut BinRaw) -> Result<(Saved, File), Trouble> {
     let mut file = files.open(place(name)?).await?;
-    let mut reader = SubReader::new(bits);
+    let mut reader = SubReader::new(Some(bits));
     let each = |part: oxiflipper_files::Part<'_>| match reader.read(&part) {
         Ok(false) => ControlFlow::Continue(()),
         Ok(true) => ControlFlow::Break(Ok(())),

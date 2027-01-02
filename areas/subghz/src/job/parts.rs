@@ -8,7 +8,7 @@ use oxiflipper_app::Tell;
 use oxiflipper_ports::{Permit, Stop, apart};
 use oxiflipper_protocol::oxi::ProblemCode;
 
-use super::{Doing, Tools};
+use super::{Doing, Hears, Settles, Tools};
 use crate::part::{self, Cut};
 use crate::{DRAFT, Found, Held, Origin, Sending, What, Work};
 
@@ -18,22 +18,25 @@ macro_rules! works {
         ///
         /// It goes on to its end, or until it is told to stop. What there is to say about a failure was told before this
         /// gives its code.
-        pub async fn $name<P: Permit>(
-            work: &Work,
-            tools: Tools<'_, P>,
-            held: &mut Held,
-            stop: &Stop,
-            tell: &Tell<'_, Found>,
-        ) -> Result<(), ProblemCode> {
-            let mut $on = Doing { tools, held, stop, tell };
-            let done = match work {
-                $($work => apart(|| $does).await,)+
-                _ => return Err(ProblemCode::Unsupported),
-            };
-            match done {
-                Ok(Err(trouble)) => Err(trouble.tell(tell).await),
-                // Stopped, or done.
-                _ => Ok(()),
+        pub fn $name<'w, 't: 'w, P: Permit>(
+            work: &'w Work,
+            tools: Tools<'t, P>,
+            held: &'w mut Held,
+            stop: &'w Stop,
+            tell: &'w Tell<'w, Found>,
+        ) -> impl Future<Output = Result<(), ProblemCode>> {
+            // No `async fn`, because one keeps what it was given beside what it made of it.
+            let mut $on = Doing::new(tools, held, stop, tell);
+            async move {
+                let done = match work {
+                    $($work => apart(|| $does).await,)+
+                    _ => return Err(ProblemCode::Unsupported),
+                };
+                match done {
+                    Ok(Err(trouble)) => Err(trouble.tell(tell).await),
+                    // Stopped, or done.
+                    _ => Ok(()),
+                }
             }
         }
     };
@@ -84,37 +87,37 @@ parts! { on:
     }
     /// The list of what is heard.
     hears as Hears {
-        Work::Listen(how) => on.listen::<true>(how),
+        Work::Listen(how) => on.listen(how, Settles::default()),
         Work::Remove(at) => on.remove(*at),
     }
     /// One of that list.
     finds as Finds {
-        Work::Listen(how) => on.listen::<false>(how),
+        Work::Listen(how) => on.listen(how, Hears),
         Work::Open { what: What::Heard(at) } => on.open_heard(*at),
         Work::Send(how @ Sending { what: What::Heard(at), .. }) => on.send_heard(how, *at),
     }
     /// The names that one that was heard may get.
     names as Names {
-        Work::Listen(how) => on.listen::<false>(how),
+        Work::Listen(how) => on.listen(how, Hears),
         Work::LookForNames { word, when } => on.look_for_names(word, *when),
         Work::Open { what: What::Heard(at) } => on.open_heard(*at),
     }
     /// The name of a recording.
     names_recording as NamesRecording {
-        Work::Listen(how) => on.listen::<false>(how),
+        Work::Listen(how) => on.listen(how, Hears),
         Work::LookForNames { word, when } => on.look_for_names(word, *when),
         Work::Save { what: What::Draft, name } => on.name_draft(name.as_str()),
         Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_file(what),
     }
     /// All that is known of one that was heard.
     tells as Tells {
-        Work::Listen(how) => on.listen::<false>(how),
+        Work::Listen(how) => on.listen(how, Hears),
         Work::Open { what: What::Heard(at) } => on.open_heard(*at),
         Work::Watch(how) => on.watch(how),
     }
     /// What is heard, and where.
     sets as Sets {
-        Work::Listen(how) => on.listen::<false>(how),
+        Work::Listen(how) => on.listen(how, Hears),
         Work::ReadOwn => on.read_own(),
         Work::ReadLists => on.read_lists(),
     }
@@ -126,7 +129,7 @@ parts! { on:
     }
     /// What is in a recording.
     looks_inside as LooksInside {
-        Work::Listen(how) => on.listen::<false>(how),
+        Work::Listen(how) => on.listen(how, Hears),
         Work::Decode { what, .. } => on.decode(what),
         Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_file(what),
     }
@@ -200,7 +203,7 @@ parts! { on:
     }
     /// What went wrong, and what to do about it.
     fails as Fails {
-        Work::Listen(how) => on.listen::<false>(how),
+        Work::Listen(how) => on.listen(how, Hears),
     }
     /// The recording that has no name yet.
     drafts as Drafts {
@@ -218,7 +221,7 @@ parts! { on:
     }
     /// How the radio is set.
     tunes as Tunes {
-        Work::Listen(how) => on.listen::<false>(how),
+        Work::Listen(how) => on.listen(how, Hears),
         Work::ReadLists => on.read_lists(),
         Work::ChangeLists(edit) => on.change_lists(*edit),
         Work::ReadRegion => on.read_region(),

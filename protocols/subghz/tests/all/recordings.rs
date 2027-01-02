@@ -53,7 +53,7 @@ fn now<T>(future: impl Future<Output = T>) -> T {
 
 fn play(file: &str, piece: usize, room: usize) -> Result<Vec<Pulse>, Error> {
     let mut bin_raw = BinRaw::EMPTY;
-    let mut reader = SubReader::new(&mut bin_raw);
+    let mut reader = SubReader::new(Some(&mut bin_raw));
     parts(file.as_bytes(), |part| reader.read(&part).map(drop))?;
     let Signal::Raw(place) = reader.finish()?.signal else { panic!("it is no recording") };
     let mut player = Player::new(Card { file: &file.as_bytes()[place.offset as usize..], piece }, place);
@@ -89,7 +89,7 @@ fn a_recording_is_written_as_upstream_writes_it_and_comes_back() {
         assert_eq!(record(pulses.iter().copied()), file, "{}", case.name());
 
         let mut bin_raw = BinRaw::EMPTY;
-        let mut reader = SubReader::new(&mut bin_raw);
+        let mut reader = SubReader::new(Some(&mut bin_raw));
         let mut is_over = false;
         for line in file.split_inclusive('\n').take(6) {
             parts::<Error>(line.as_bytes(), |part| reader.read(&part).map(|over| is_over = over)).expect("it is good");

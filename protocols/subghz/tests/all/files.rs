@@ -12,7 +12,7 @@ use crate::support::{START, open, open_in, text, updated, write};
 /// Opens a file and saves it again.
 fn saved_again(file: &str) -> Result<String, Error> {
     let mut bin_raw = BinRaw::EMPTY;
-    let mut reader = SubReader::new(&mut bin_raw);
+    let mut reader = SubReader::new(Some(&mut bin_raw));
     parts(file.as_bytes(), |part| reader.read(&part).map(drop))?;
     let saved = reader.finish()?;
     let start = write(saved.radio.lines());

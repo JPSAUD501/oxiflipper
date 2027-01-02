@@ -1,21 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use core::fmt::Write as _;
 use core::ops::{ControlFlow, Range};
 
-use oxiflipper_app::Tell;
-use oxiflipper_design::Line;
+use oxiflipper_design::{LONGEST, Line};
 use oxiflipper_files::{Change, Data, Header, Kind as FileKind, Line as Written, Part, Place, Update, header};
 use oxiflipper_ports::codes::{
-    BinRaw, Cipher, Code, Codes, Edit, Extra, Maker, Name, Preset, Radio, RadioReader, Refused, Registers, Remote,
-    Saved, Secret, Settings, SettingsReader, Signal, lines,
+    BinRaw, Code, Codes, Edit, Extra, Maker, Name, Preset, Radio, RadioReader, Refused, Registers, Remote, Saved,
+    Secret, Settings, SettingsReader, Signal, lines,
 };
-use oxiflipper_ports::{Clock, Files, Folder, Listed, Path, Random, Saving, Stopped};
+use oxiflipper_ports::{Files, Folder, Listed, Path, Random, Saving, Stopped};
 use oxiflipper_storage::{Error, File, Place as From, Stamp};
 use oxiflipper_transmit::has_mode;
 use oxiflipper_ui::{NewNames, Words, first_free, options::Value as _};
 
 use super::air::{HOPS, go_through};
-use super::{SIGNALS, Trouble, owner, place, read, report, secret, secret_of_new, update};
+use super::{Bench, SIGNALS, Trouble, owner, place, read, report, secret, secret_of_new, update};
 use crate::{
     Again, Changes, Chosen, ENDING, Found, Given, Held, Kept, Kind, List, ListEdit, Lists, Meaning, Model, Modulation,
     Numbers, Opened, edit::fits_counter, folder::AUTOSAVE, held::is_same_remote, name::PROPOSED, name_of,
@@ -47,18 +47,14 @@ pub async fn free(files: &mut Files<'_>, folder: Folder, wanted: &str) -> Result
 }
 
 /// Puts a free path in the place of one that is taken, and says which. Without `is_numbered` that is all.
-pub async fn number(
-    path: &mut Line,
-    is_numbered: bool,
-    files: &mut Files<'_>,
-    tell: &Tell<'_, Found>,
-) -> Result<(), Trouble> {
+pub async fn number(path: &mut Line, is_numbered: bool, bench: &mut Bench<'_>) -> Result<(), Trouble> {
+    let files = &mut bench.files;
     let free =
         first_free(path.as_str(), async |path| is_there(files, place(path)?).await).await?.ok_or(Error::Exists)?;
     if free == *path {
         return Ok(());
     }
-    tell.fact(Found::NameTaken(free.clone())).await;
+    bench.tell.fact(Found::NameTaken(free.clone())).await;
     *path = free;
     if is_numbered { Ok(()) } else { Err(Error::Exists.into()) }
 }
@@ -100,16 +96,10 @@ pub async fn finish(ready: Result<Result<Saving<'_>, Trouble>, Stopped>) -> Resu
 }
 
 /// The file of a remote that nobody has yet.
-pub async fn make<'f>(
-    path: &str,
-    radio: &Radio,
-    code: &Code,
-    files: &'f mut Files<'_>,
-    tell: &Tell<'_, Found>,
-) -> Result<Saving<'f>, Trouble> {
+pub async fn make<'f>(path: &str, radio: &Radio, code: &Code, bench: &'f mut Bench<'_>) -> Result<Saving<'f>, Trouble> {
     let mut path = Line::of(path);
-    number(&mut path, false, files, tell).await?;
-    Ok(write(files, place(path.as_str())?, &Kept::Code(*code), radio).await?)
+    number(&mut path, false, bench).await?;
+    Ok(write(&mut bench.files, place(path.as_str())?, &Kept::Code(*code), radio).await?)
 }
 
 /// The place for a new file.
@@ -119,12 +109,12 @@ pub async fn is_free<'p>(path: &'p str, files: &mut Files<'_>) -> Result<Path<'p
 }
 
 /// Says which name is free when this one is not.
-pub async fn check_name(name: &str, files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
-    let free = free(files, SIGNALS, name).await?;
+pub async fn check_name(name: &str, bench: &mut Bench<'_>) -> Result<(), Trouble> {
+    let free = free(&mut bench.files, SIGNALS, name).await?;
     if free.as_str() == name {
         return Ok(());
     }
-    tell.fact(Found::NameTaken(free)).await;
+    bench.tell.fact(Found::NameTaken(free)).await;
     Err(Error::Exists.into())
 }
 
@@ -139,44 +129,37 @@ pub async fn name_draft(name: &str, files: &mut Files<'_>) -> Result<(), Trouble
 pub async fn roll(
     model: Model,
     typed: Option<Numbers>,
-    files: &mut Files<'_>,
-    cipher: &mut dyn Cipher,
-    codes: &dyn Codes,
+    bench: &mut Bench<'_>,
     random: &dyn Random,
-    tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
     let recipe = model.recipe();
     let numbers = match typed {
-        Some(typed) => recipe.checked(codes, typed).ok_or(Trouble::Invalid)?,
+        Some(typed) => recipe.checked(bench.codes, typed).ok_or(Trouble::Invalid)?,
         None => {
-            secret_of_new(files, cipher, codes, recipe).await?;
-            recipe.roll(codes, random)?
+            secret_of_new(bench, recipe).await?;
+            recipe.roll(bench.codes, random)?
         }
     };
-    tell.fact(Found::Rolled(numbers)).await;
+    bench.tell.fact(Found::Rolled(numbers)).await;
     Ok(())
 }
 
 /// A remote for a program. `path` is where it is in the end.
-#[allow(clippy::too_many_arguments, reason = "each is a part of the device, or says what to make")]
 pub async fn create<'f>(
     path: &mut Line,
     model: Model,
     given: &Given,
     is_numbered: bool,
-    files: &'f mut Files<'_>,
-    cipher: &mut dyn Cipher,
-    codes: &dyn Codes,
+    bench: &'f mut Bench<'_>,
     random: &dyn Random,
-    tell: &Tell<'_, Found>,
 ) -> Result<Saving<'f>, Trouble> {
     let recipe = model.recipe();
-    let numbers = recipe.given(recipe.roll(codes, random)?, given);
-    let numbers = numbers.and_then(|numbers| recipe.checked(codes, numbers)).ok_or(Trouble::Invalid)?;
-    number(path, is_numbered, files, tell).await?;
-    let secret = secret_of_new(files, cipher, codes, recipe).await?;
-    let code = recipe.code(codes, &numbers, &secret)?;
-    Ok(write(files, place(path.as_str())?, &Kept::Code(code), &recipe.radio()).await?)
+    let numbers = recipe.given(recipe.roll(bench.codes, random)?, given);
+    let numbers = numbers.and_then(|numbers| recipe.checked(bench.codes, numbers)).ok_or(Trouble::Invalid)?;
+    number(path, is_numbered, bench).await?;
+    let secret = secret_of_new(bench, recipe).await?;
+    let code = recipe.code(bench.codes, &numbers, &secret)?;
+    Ok(write(&mut bench.files, place(path.as_str())?, &Kept::Code(code), &recipe.radio()).await?)
 }
 
 pub async fn save_heard<'f>(
@@ -195,76 +178,58 @@ pub async fn save_new<'f>(
     model: Model,
     numbers: &Numbers,
     name: &str,
-    files: &'f mut Files<'_>,
-    cipher: &mut dyn Cipher,
-    codes: &dyn Codes,
+    bench: &'f mut Bench<'_>,
 ) -> Result<Saving<'f>, Trouble> {
     let recipe = model.recipe();
-    let secret = secret_of_new(files, cipher, codes, recipe).await?;
-    let code = recipe.code(codes, numbers, &secret)?;
-    Ok(write(files, SIGNALS.path(file_of(name).as_str())?, &Kept::Code(code), &recipe.radio()).await?)
+    let secret = secret_of_new(bench, recipe).await?;
+    let code = recipe.code(bench.codes, numbers, &secret)?;
+    Ok(write(&mut bench.files, SIGNALS.path(file_of(name).as_str())?, &Kept::Code(code), &recipe.radio()).await?)
 }
 
 /// One that was heard. Its maker is known from then on.
-pub async fn open_heard(
-    at: u8,
-    files: &mut Files<'_>,
-    cipher: &mut dyn Cipher,
-    codes: &dyn Codes,
-    again: Again,
-    held: &mut Held,
-    tell: &Tell<'_, Found>,
-) -> Result<(), Trouble> {
+pub async fn open_heard(at: u8, bench: &mut Bench<'_>, again: Again, held: &mut Held) -> Result<(), Trouble> {
     let (kept, radio, when) = held.get(at, again).ok_or(Trouble::Gone)?;
     let kind = match kept {
         Kept::Bits(bits) => Kind::Bits { bits: bits.bits(), pulse: bits.pulse() },
         Kept::Report { report, .. } => Kind::Report(report),
         Kept::Code(code) => {
-            let (code, kind) = code_kind(code, 0, files, cipher, codes).await;
+            let (code, kind) = code_kind(code, 0, bench).await;
             held.change(at, &code);
             kind
         }
     };
-    tell.fact(Found::Opened(Opened::new(&radio, kind, when))).await;
+    bench.tell.fact(Found::Opened(Opened::new(&radio, kind, when))).await;
     Ok(())
 }
 
 /// A file that may also be one of a sensor or of a page. Only a part that such a file can come to has this, because it is
 /// two more readers.
-pub async fn open_any(
-    path: &str,
-    files: &mut Files<'_>,
-    cipher: &mut dyn Cipher,
-    codes: &dyn Codes,
-    tell: &Tell<'_, Found>,
-) -> Result<(), Trouble> {
-    match open_file(path, files, cipher, codes, tell).await {
+pub async fn open_any(path: &str, bench: &mut Bench<'_>) -> Result<(), Trouble> {
+    match open_file(path, bench).await {
         Err(Trouble::File(fault)) if report::may_be(&fault) => {
-            let when = files.stat(place(path)?).await?.modified;
-            let opened = report::open(path, files, fault, when).await?;
-            tell.fact(Found::Opened(opened)).await;
+            let when = bench.files.stat(place(path)?).await?.modified;
+            let opened = report::open(path, &mut bench.files, fault, when).await?;
+            bench.tell.fact(Found::Opened(opened)).await;
             Ok(())
         }
         done => done,
     }
 }
 
-pub async fn open_file(
-    path: &str,
-    files: &mut Files<'_>,
-    cipher: &mut dyn Cipher,
-    codes: &dyn Codes,
-    tell: &Tell<'_, Found>,
-) -> Result<(), Trouble> {
-    let mut bits = BinRaw::EMPTY;
-    let when = files.stat(place(path)?).await?.modified;
-    let (saved, mut file) = read(files, codes, place(path)?, &mut bits).await?;
+pub async fn open_file(path: &str, bench: &mut Bench<'_>) -> Result<(), Trouble> {
+    let when = bench.files.stat(place(path)?).await?.modified;
+    let (saved, mut file, of_bits) = {
+        // Only as long as the file is read, because they need much room.
+        let mut bits = BinRaw::EMPTY;
+        let (saved, file) = read(&mut bench.files, bench.codes, place(path)?, Some(&mut bits)).await?;
+        (saved, file, Kind::Bits { bits: bits.bits(), pulse: bits.pulse() })
+    };
     let kind = match saved.signal {
-        Signal::Code(code) => code_kind(code, saved.mode, files, cipher, codes).await.1,
-        Signal::BinRaw => Kind::Bits { bits: bits.bits(), pulse: bits.pulse() },
+        Signal::Code(code) => code_kind(code, saved.mode, bench).await.1,
+        Signal::BinRaw => of_bits,
         Signal::Raw(from) => {
             let mut pulses = 0;
-            let length = go_through(files, &mut file, from, tell, async |_, _| {
+            let length = go_through(&mut bench.files, &mut file, from, bench.tell, async |_, _| {
                 pulses += 1;
                 ControlFlow::Continue(())
             })
@@ -272,29 +237,22 @@ pub async fn open_file(
             Kind::Recording { milliseconds: u32::try_from(length / 1_000).unwrap_or(u32::MAX), pulses }
         }
     };
-    tell.fact(Found::Opened(Opened::new(&saved.radio, kind, when))).await;
+    bench.tell.fact(Found::Opened(Opened::new(&saved.radio, kind, when))).await;
     Ok(())
 }
 
-async fn code_kind(
-    code: Code,
-    mode: u32,
-    files: &mut Files<'_>,
-    cipher: &mut dyn Cipher,
-    codes: &dyn Codes,
-) -> (Code, Kind) {
-    let (code, secret) = secret(files, cipher, codes, code).await;
-    (code, Kind::Code { code, means: Meaning::read(codes, &code, &secret), mode })
+async fn code_kind(code: Code, mode: u32, bench: &mut Bench<'_>) -> (Code, Kind) {
+    let (code, secret) = secret(&mut bench.files, bench.cipher, bench.codes, code).await;
+    (code, Kind::Code { code, means: Meaning::read(bench.codes, &code, &secret), mode })
 }
 
 pub async fn look_for_names(
     word: &Words,
     when: Option<Stamp>,
     names: NewNames,
-    files: &mut Files<'_>,
-    clock: &dyn Clock,
-    tell: &Tell<'_, Found>,
+    bench: &mut Bench<'_>,
 ) -> Result<(), Trouble> {
+    let Bench { files, clock, tell, .. } = bench;
     let language = names.language();
     let made = names.name(word.of(language), when.unwrap_or_else(|| clock.date()), clock.now());
     let made = free(files, SIGNALS, made.as_str()).await?;
@@ -310,43 +268,35 @@ pub async fn look_for_names(
     Ok(())
 }
 
-pub async fn change<'f>(
-    path: &str,
-    to: &Changes,
-    files: &'f mut Files<'_>,
-    cipher: &mut dyn Cipher,
-    codes: &dyn Codes,
-) -> Result<Saving<'f>, Trouble> {
-    let mut bits = BinRaw::EMPTY;
-    let (saved, _) = read(files, codes, place(path)?, &mut bits).await?;
+pub async fn change<'f>(path: &str, to: &Changes, bench: &'f mut Bench<'_>) -> Result<Saving<'f>, Trouble> {
+    let saved = {
+        // Only as long as the file is read, because they need much room.
+        let mut bits = BinRaw::EMPTY;
+        read(&mut bench.files, bench.codes, place(path)?, Some(&mut bits)).await?.0
+    };
     let code = match saved.signal {
         Signal::Code(code) if to.mode.is_some_and(|mode| !has_mode(code.protocol(), mode)) => {
             return Err(Trouble::Invalid);
         }
-        Signal::Code(code) if to.are_in_code() => Some(changed(code, to, files, cipher, codes).await?),
+        Signal::Code(code) if to.are_in_code() => Some(changed(code, to, bench).await?),
         Signal::BinRaw | Signal::Raw(_) if to.are_in_code() || to.mode.is_some() => {
             return Err(Refused::CannotBeSent.into());
         }
         _ => None,
     };
     let edit = Edit { code: code.as_ref(), mode: to.mode, frequency: to.frequency };
-    Ok(update(files, path, edit.update()).await?)
+    Ok(update(&mut bench.files, path, edit.update()).await?)
 }
 
 /// The remote as somebody wants it.
-async fn changed(
-    code: Code,
-    to: &Changes,
-    files: &mut Files<'_>,
-    cipher: &mut dyn Cipher,
-    codes: &dyn Codes,
-) -> Result<Code, Trouble> {
+async fn changed(code: Code, to: &Changes, bench: &mut Bench<'_>) -> Result<Code, Trouble> {
+    let Bench { files, cipher, codes, .. } = bench;
     let protocol = code.protocol();
-    let (mut code, mut secret) = secret(files, cipher, codes, code).await;
+    let (mut code, mut secret) = secret(files, *cipher, *codes, code).await;
     let old = codes.remote(&code, &secret).ok_or(Refused::CannotBeSent)?;
     if let Some(name) = &to.maker {
         let Extra::Maker(Maker { seed, .. }) = *code.extra() else { return Err(Trouble::Invalid) };
-        let owner = owner(files, cipher, codes, name.as_str()).await.ok_or(Refused::NoMaker)?;
+        let owner = owner(files, *cipher, *codes, name.as_str()).await.ok_or(Refused::NoMaker)?;
         code = code.with(Extra::Maker(Maker { name: Some(*owner.name()), seed }));
         secret = Secret::Maker(owner);
     }
@@ -379,8 +329,9 @@ async fn changed(
     if is_it { Ok(code) } else { Err(Trouble::Invalid) }
 }
 
-pub async fn list(folder: &str, files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
-    each(SIGNALS.path(folder)?, files, async |_, name, is_folder| {
+pub async fn list(folder: &str, bench: &mut Bench<'_>) -> Result<(), Trouble> {
+    let tell = bench.tell;
+    each(SIGNALS.path(folder)?, &mut bench.files, async |_, name, is_folder| {
         if let Some(name) = Line::whole(name) {
             tell.fact(Found::File { name, is_folder }).await;
         }
@@ -395,7 +346,6 @@ pub async fn known(code: &Code, files: &mut Files<'_>, codes: &dyn Codes) -> Opt
     /// Somebody may have a collection of thousands, and nothing is heard while they are read.
     const MOST_IN_FOLDERS: usize = 200;
     let (mut found, mut left) = (None, MOST_IN_FOLDERS);
-    let mut bits = BinRaw::EMPTY;
     let looked = each_within(
         files,
         |folder| folder != AUTOSAVE,
@@ -407,7 +357,7 @@ pub async fn known(code: &Code, files: &mut Files<'_>, codes: &dyn Codes) -> Opt
                 left -= 1;
             }
             if let Ok(path) = SIGNALS.path(name)
-                && let Ok((Saved { signal: Signal::Code(other), .. }, _)) = read(files, codes, path, &mut bits).await
+                && let Ok((Saved { signal: Signal::Code(other), .. }, _)) = read(files, codes, path, None).await
                 && is_same_remote(codes, &other, code)
             {
                 found = Some(Line::of(name_of(name)));
@@ -495,17 +445,19 @@ pub async fn each(
     files: &mut Files<'_>,
     mut give: impl AsyncFnMut(&mut Files<'_>, &str, bool) -> ControlFlow<()>,
 ) -> Result<(), Trouble> {
-    /// How many names wait to be given.
-    const AT_ONCE: usize = 4;
     let mut from = Some(From::default());
     while let Some(place) = from {
-        let mut names: [Option<(Line, bool)>; AT_ONCE] = [const { None }; AT_ONCE];
-        let mut count = 0;
+        // Names that wait to be given. None has a colon or a slash in it, so a colon ends that of a file, and a slash that
+        // of a folder. There is room for the longest one.
+        let mut names = Line::default();
         let next = files.list(folder, place, |listed| {
-            let Some(room) = names.get_mut(count) else { return ControlFlow::Break(()) };
             if is_ours(&listed) {
-                *room = Line::whole(listed.name).map(|name| (name, listed.info.is_folder));
-                count += usize::from(room.is_some());
+                let end = if listed.info.is_folder { '/' } else { ':' };
+                if names.as_str().len() + listed.name.len() + end.len_utf8() > 4 * LONGEST {
+                    return ControlFlow::Break(());
+                }
+                let _ = names.write_str(listed.name);
+                names.push(end);
             }
             ControlFlow::Continue(())
         });
@@ -514,8 +466,9 @@ pub async fn each(
             Err(Error::NotFound) if folder.rest().is_empty() => None,
             next => next?,
         };
-        for (name, is_folder) in names.iter().flatten() {
-            if give(files, name.as_str(), *is_folder).await.is_break() {
+        for name in names.as_str().split_inclusive(['/', ':']) {
+            let (name, is_folder) = (name.trim_end_matches(['/', ':']), name.ends_with('/'));
+            if give(files, name, is_folder).await.is_break() {
                 return Ok(());
             }
         }
@@ -554,10 +507,10 @@ async fn open_lists(files: &mut Files<'_>) -> Result<Option<File>, Trouble> {
 /// Gives each modulation of the person, until one was the last that somebody needs. One with the name of one of ours is
 /// left out, because nobody could tell the two apart.
 async fn own_presets(
-    files: &mut Files<'_>,
-    codes: &dyn Codes,
+    bench: &mut Bench<'_>,
     mut is_last: impl AsyncFnMut(Name, Registers) -> bool,
 ) -> Result<(), Trouble> {
+    let Bench { files, codes, .. } = bench;
     let Some(mut file) = open_lists(files).await? else { return Ok(()) };
     let mut from = Place::START;
     let mut reader = SettingsReader::default();
@@ -578,21 +531,22 @@ async fn own_presets(
     }
 }
 
-pub async fn read_own(files: &mut Files<'_>, codes: &dyn Codes, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
-    own_presets(files, codes, async |name, _| {
+pub async fn read_own(bench: &mut Bench<'_>) -> Result<(), Trouble> {
+    let tell = bench.tell;
+    own_presets(bench, async |name, _| {
         tell.fact(Found::Own(name)).await;
         false
     })
     .await
 }
 
-pub async fn preset_of(modulation: &Chosen, files: &mut Files<'_>, codes: &dyn Codes) -> Result<Preset, Trouble> {
+pub async fn preset_of(modulation: &Chosen, bench: &mut Bench<'_>) -> Result<Preset, Trouble> {
     let name = match modulation {
         Chosen::Ours(modulation) => return Ok(modulation.preset()),
         Chosen::Own(name) => name,
     };
     let mut found = None;
-    own_presets(files, codes, async |other, registers| {
+    own_presets(bench, async |other, registers| {
         if other == *name {
             found = Some(Preset::Custom(registers));
         }
@@ -630,7 +584,8 @@ fn first_in(part: &Part<'_>) -> Option<u32> {
     part.field.filter(|field| field.key == FIRST).and_then(|field| field.value.numbers().one().ok())
 }
 
-pub async fn read_lists(files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
+pub async fn read_lists(bench: &mut Bench<'_>) -> Result<(), Trouble> {
+    let Bench { files, tell, .. } = bench;
     let mut lists = Lists::NONE;
     let (mut has_ours, mut first) = (None, None);
     if let Some(mut file) = open_lists(files).await? {

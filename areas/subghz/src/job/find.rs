@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_app::Tell;
-use oxiflipper_ports::codes::{Codes, Preset, Registers, Settings, Strength};
-use oxiflipper_ports::{Clock, Copies, Files, Radio, Tuning, Untuned};
+use oxiflipper_ports::codes::{Preset, Registers, Settings, Strength};
+use oxiflipper_ports::{Clock, Copies, Radio, Tuning, Untuned};
 
-use super::Trouble;
 use super::air::{There, read_settings};
+use super::{Bench, Trouble};
 use crate::{Finding, Found, Strongest};
 
 /// What the radio needs to say how loud it is after it was tuned, in milliseconds (Read, in upstream's analyzer, as the
@@ -70,16 +69,10 @@ async fn strongest(
 }
 
 /// Goes through all known frequencies and those of the person, and then around the strongest, until enough of them rested.
-pub async fn find(
-    how: &Finding,
-    files: &mut Files<'_>,
-    clock: &dyn Clock,
-    radio: &mut dyn Radio,
-    codes: &dyn Codes,
-    tell: &Tell<'_, Found>,
-) -> Result<(), Trouble> {
+pub async fn find(how: &Finding, bench: &mut Bench<'_>, radio: &mut dyn Radio) -> Result<(), Trouble> {
+    let (clock, tell) = (bench.clock, bench.tell);
     let began = clock.now();
-    let own = read_settings(files, codes).await;
+    let own = read_settings(bench).await;
     let ours = Settings::<0, 0>::new();
     let mut press: Option<Press> = None;
     let mut left = how.presses;

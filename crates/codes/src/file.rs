@@ -167,7 +167,7 @@ pub struct SubReader<'b> {
     first_half: Option<u64>,
     maker: Option<Name>,
     radio: RadioReader,
-    bin_raw: &'b mut BinRaw,
+    bin_raw: Option<&'b mut BinRaw>,
 }
 
 /// Reads the [`Radio`] of any file that has one, among fields that belong to someone else.
@@ -236,8 +236,11 @@ impl RadioReader {
 
 impl<'b> SubReader<'b> {
     /// Blocks of bits go to `bin_raw`, because few files have them and they need much room.
-    pub fn new(bin_raw: &'b mut BinRaw) -> Self {
-        *bin_raw = BinRaw::EMPTY;
+    /// Without it, for whoever only wants the codes, such a file is as one whose protocol nobody knows.
+    pub fn new(mut bin_raw: Option<&'b mut BinRaw>) -> Self {
+        if let Some(bin_raw) = &mut bin_raw {
+            **bin_raw = BinRaw::EMPTY;
+        }
         Self {
             error: None,
             header: Header::new(KINDS),
@@ -276,7 +279,7 @@ impl<'b> SubReader<'b> {
             Says::Protocol => {
                 let named = match value.text()? {
                     "RAW" => Named::Raw,
-                    "BinRAW" => Named::BinRaw,
+                    "BinRAW" if self.bin_raw.is_some() => Named::BinRaw,
                     name => Named::Protocol(Protocol::named(name).ok_or(value.error(Fault::Unknown))?),
                 };
                 first(&mut self.named, named);
@@ -319,10 +322,16 @@ impl<'b> SubReader<'b> {
             Says::BlockBits => {
                 self.check_block()?;
                 let bits = number(value, u16::MAX.into())?;
-                self.bin_raw.start_block(bits as u16).map_err(|fault| value.error(fault))?;
-                self.filled = 0;
+                if let Some(bin_raw) = &mut self.bin_raw {
+                    bin_raw.start_block(bits as u16).map_err(|fault| value.error(fault))?;
+                    self.filled = 0;
+                }
             }
-            Says::BlockBytes => self.filled = collect(part, value, self.bin_raw.last_block(), self.filled)?,
+            Says::BlockBytes => {
+                if let Some(bin_raw) = &mut self.bin_raw {
+                    self.filled = collect(part, value, bin_raw.last_block(), self.filled)?;
+                }
+            }
             Says::Frequency | Says::Preset | Says::Registers | Says::Latitude | Says::Longitude => {
                 self.radio.take(says, value, part)?;
             }
@@ -350,9 +359,12 @@ impl<'b> SubReader<'b> {
         let radio = self.radio.finish(self.line)?;
         let signal = match self.named.ok_or(self.missing("Protocol"))? {
             Named::Raw => Signal::Raw(self.recording.ok_or(self.missing("RAW_Data"))?),
-            Named::BinRaw if self.bin_raw.bits() == 0 => return Err(self.missing("Bit_RAW")),
             Named::BinRaw => {
-                self.bin_raw.pulse = self.pulse()?;
+                let pulse = self.pulse();
+                match &mut self.bin_raw {
+                    Some(bin_raw) if bin_raw.bits() > 0 => bin_raw.pulse = pulse?,
+                    _ => return Err(self.missing("Bit_RAW")),
+                }
                 self.check_block()?;
                 Signal::BinRaw
             }
@@ -380,7 +392,7 @@ impl<'b> SubReader<'b> {
 
     /// The bytes of the last block have to be there before anything else.
     fn check_block(&mut self) -> Result<(), Error> {
-        let is_whole = self.bin_raw.last_block().len() == self.filled;
+        let is_whole = self.bin_raw.as_mut().is_none_or(|bin_raw| bin_raw.last_block().len() == self.filled);
         if is_whole { Ok(()) } else { Err(self.missing("Data_RAW")) }
     }
 

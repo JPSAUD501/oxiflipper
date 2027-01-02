@@ -2,20 +2,19 @@
 
 //! What the card has of the keys and tables of the makers, and a file of them that somebody encrypts.
 
-use oxiflipper_app::Tell;
 use oxiflipper_design::Line;
 use oxiflipper_files::{Error, Fault, Reader};
-use oxiflipper_ports::codes::{Cipher, Codes, Needs, Sealer, Secret, SecretReader, Secrets};
-use oxiflipper_ports::{Files, Random, Saving};
+use oxiflipper_ports::codes::{Needs, Sealer, Secret, SecretReader, Secrets};
+use oxiflipper_ports::{Random, Saving};
 
-use super::{KEYS, Trouble, card::number, place, read_secrets, secret_of_new, table};
+use super::{Bench, KEYS, Trouble, card::number, place, read_secrets, secret_of_new, table};
 use crate::{Brand, Found, Tables};
 
 /// Which of the files with keys of makers have any.
-pub async fn makers(files: &mut Files<'_>, cipher: &mut dyn Cipher, codes: &dyn Codes) -> [bool; KEYS.len()] {
+pub async fn makers(bench: &mut Bench<'_>) -> [bool; KEYS.len()] {
     let mut has_any = [false; KEYS.len()];
     for (path, has_any) in KEYS.into_iter().zip(&mut has_any) {
-        read_secrets(files, cipher, codes, path, &mut |secrets| {
+        read_secrets(&mut bench.files, bench.cipher, bench.codes, path, &mut |secrets| {
             *has_any |= matches!(secrets, Secrets::Key(_));
             *has_any
         })
@@ -24,46 +23,38 @@ pub async fn makers(files: &mut Files<'_>, cipher: &mut dyn Cipher, codes: &dyn 
     has_any
 }
 
-pub async fn tables(files: &mut Files<'_>, cipher: &mut dyn Cipher, codes: &dyn Codes) -> Tables {
-    let has_makers = makers(files, cipher, codes).await.contains(&true);
-    let has_nice = table(files, cipher, codes, Needs::NiceFlorSTable).await != Secret::None;
-    let has_alutech = table(files, cipher, codes, Needs::AlutechAt4nTable).await != Secret::None;
+pub async fn tables(bench: &mut Bench<'_>) -> Tables {
+    let has_makers = makers(bench).await.contains(&true);
+    let Bench { files, cipher, codes, .. } = bench;
+    let has_nice = table(files, *cipher, *codes, Needs::NiceFlorSTable).await != Secret::None;
+    let has_alutech = table(files, *cipher, *codes, Needs::AlutechAt4nTable).await != Secret::None;
     Tables { has_makers, has_nice, has_alutech }
 }
 
-pub async fn known(
-    brand: Option<Brand>,
-    files: &mut Files<'_>,
-    cipher: &mut dyn Cipher,
-    codes: &dyn Codes,
-    tell: &Tell<'_, Found>,
-) -> Result<(), Trouble> {
+pub async fn known(brand: Option<Brand>, bench: &mut Bench<'_>) -> Result<(), Trouble> {
     let Some(brand) = brand else { return Ok(()) };
     let mut known = 0;
     for (at, model) in brand.models().enumerate() {
-        if secret_of_new(files, cipher, codes, model.recipe()).await.is_ok() {
+        if secret_of_new(bench, model.recipe()).await.is_ok() {
             known |= 1 << at;
         }
     }
-    tell.fact(Found::Known(known)).await;
+    bench.tell.fact(Found::Known(known)).await;
     Ok(())
 }
 
 /// Goes through the plain file once, and has one secret in memory at a time.
-#[allow(clippy::too_many_arguments, reason = "each is a part of the device, or says what to make")]
 pub async fn encrypt<'f>(
     from: &str,
     to: &mut Line,
     start: Option<[u8; 16]>,
     is_numbered: bool,
-    files: &'f mut Files<'_>,
-    cipher: &mut dyn Cipher,
-    codes: &dyn Codes,
+    bench: &'f mut Bench<'_>,
     random: &dyn Random,
-    tell: &Tell<'_, Found>,
 ) -> Result<Saving<'f>, Trouble> {
-    let mut file = files.open(place(from)?).await?;
-    number(to, is_numbered, files, tell).await?;
+    let mut file = bench.files.open(place(from)?).await?;
+    number(to, is_numbered, bench).await?;
+    let Bench { files, cipher, codes, .. } = bench;
     let start = match start {
         Some(start) => start,
         None => {
@@ -85,12 +76,12 @@ pub async fn encrypt<'f>(
             let Some(part) = part else { break };
             line = part.place.line;
             // Everything in it is to be in the new file, so one line that makes no sense is enough to stop.
-            let Some(secret) = codes.read_secret(&mut secrets, &part, cipher)? else { continue };
+            let Some(secret) = codes.read_secret(&mut secrets, &part, *cipher)? else { continue };
             if !has_any {
                 saving.write_text(sealer.header(&secret)).await?;
                 has_any = true;
             }
-            saving.write(sealer.seal(&secret, cipher).as_bytes()).await?;
+            saving.write(sealer.seal(&secret, *cipher).as_bytes()).await?;
         }
         if count == 0 {
             return match secrets.missing() {

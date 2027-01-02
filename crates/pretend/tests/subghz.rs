@@ -283,7 +283,7 @@ fn counter_of(code: &Code) -> Option<u32> {
 
 fn saved(file: &[u8]) -> Code {
     let mut bits = BinRaw::EMPTY;
-    let mut reader = SubReader::new(&mut bits);
+    let mut reader = SubReader::new(Some(&mut bits));
     oxiflipper_files::parts(file, |part| reader.read(&part).map(drop)).expect("it is whole");
     match reader.finish().expect("it is a remote").signal {
         Signal::Code(code) => code,

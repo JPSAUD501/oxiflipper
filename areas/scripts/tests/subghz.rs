@@ -46,7 +46,7 @@ fn gate() -> Code {
 
 fn counter(file: &[u8]) -> Option<u32> {
     let mut bits = BinRaw::EMPTY;
-    let mut reader = SubReader::new(&mut bits);
+    let mut reader = SubReader::new(Some(&mut bits));
     oxiflipper_files::parts(file, |part| reader.read(&part).map(drop)).expect("it is whole");
     let Signal::Code(code) = reader.finish().expect("it is a remote").signal else { panic!("it is no code") };
     Engine::default().remote(&code, &Secret::None)?.counter

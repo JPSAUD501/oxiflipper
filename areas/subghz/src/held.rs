@@ -2,6 +2,7 @@
 
 use core::num::NonZeroU32;
 
+use oxiflipper_app::Tell;
 use oxiflipper_design::{LONGEST, Line};
 use oxiflipper_ports::codes::{
     BinRaw, Code, Codes, Debounce, Extra, Maker, Name, Pace, Preset, Protocol, Radio, Registers, Secret, Selection,
@@ -36,6 +37,27 @@ pub struct Held {
     pub(crate) is_on_card: bool,
     /// How fast the GPS turned out to speak.
     pub(crate) gps_speed: Option<NonZeroU32>,
+}
+
+/// What came of keeping one signal, until somebody tells it.
+pub(crate) struct Outcome {
+    /// Which ones had to go for it.
+    gone: [Option<u8>; 2],
+    /// As the list has it. None when there was no room for it.
+    pub heard: Option<Heard>,
+}
+
+impl Outcome {
+    const fn full(gone: Option<u8>) -> Self {
+        Self { gone: [gone, None], heard: None }
+    }
+
+    pub async fn tell(&self, tell: &Tell<'_, Found>) {
+        for gone in self.gone.into_iter().flatten() {
+            tell.fact(Found::Forgotten(gone)).await;
+        }
+        tell.fact(self.heard.clone().map_or(Found::Full, Found::Heard)).await;
+    }
 }
 
 /// A [`Code`] or a [`Report`] with short numbers in the place of what many of them have. There are a hundred, so each
@@ -575,37 +597,31 @@ impl Held {
         }
     }
 
-    /// Finds a place for a code, or the one that it has already. `found` gets at most two things: which old one went for
-    /// it, and what it is.
-    pub fn keep(
+    /// Finds a place for a code, or the one that it has already.
+    pub(crate) fn keep(
         &mut self,
         codes: &dyn Codes,
         code: &Code,
         moment: &Moment,
         repeats: Repeats,
         when_full: WhenFull,
-        found: &mut dyn FnMut(Found),
-    ) -> Option<u8> {
+    ) -> Outcome {
         let same = (0..Rows::MOST).find(|at| {
             repeats == Repeats::OneRow
                 && self.items[*at].is_some_and(|item| item.mark.is_of(moment.of))
                 && self.code(*at).is_some_and(|other| is_same_remote(codes, &other, code))
         });
         let before = same.and_then(|at| self.items[at]);
-        let Some(at) = same.or_else(|| self.place(when_full, moment.of, found)) else {
-            found(Found::Full);
-            return None;
+        let (place, gone) = match same {
+            Some(_) => (same, None),
+            None => self.place(when_full, moment.of),
         };
-        let Some(tuning) = self.tuning(moment) else {
-            found(Found::Full);
-            return None;
-        };
+        let Some((at, tuning)) = place.zip(self.tuning(moment)) else { return Outcome::full(gone) };
         let slim = self.slim(code.extra());
         self.items[at] = Some(Item { slim, ..Item::new(moment, tuning).with(code) }.after(before));
         self.last = at as u8;
-        let heard = self.says(at, of_code(codes, code), moment.strength)?;
-        found(Found::Heard(Heard { is_again: same.is_some(), ..heard }));
-        Some(at as u8)
+        let heard = self.says(at, of_code(codes, code), moment.strength);
+        Outcome { gone: [gone, None], heard: heard.map(|heard| Heard { is_again: same.is_some(), ..heard }) }
     }
 
     /// Where the sensor that said this has its place, or the same page.
@@ -678,23 +694,19 @@ impl Held {
         moment: &Moment,
         repeats: Repeats,
         when_full: WhenFull,
-        found: &mut dyn FnMut(Found),
-    ) -> Option<u8> {
+    ) -> Outcome {
         let same = self.place_of(again, &report, repeats, moment.of);
         let before = same.and_then(|at| self.items[at]);
         let report = match same.and_then(|at| self.report(at, again)) {
             Some(earlier) => report.after(&earlier),
             None => report,
         };
-        let place = match same {
-            None if !self.has_room_for(&report) => None,
-            None => self.place(when_full, moment.of, found),
-            same => same,
+        let (place, gone) = match same {
+            None if !self.has_room_for(&report) => (None, None),
+            None => self.place(when_full, moment.of),
+            same => (same, None),
         };
-        let Some((at, tuning)) = place.zip(self.tuning(moment)) else {
-            found(Found::Full);
-            return None;
-        };
+        let Some((at, tuning)) = place.zip(self.tuning(moment)) else { return Outcome::full(gone) };
         let mut item = Item::new(moment, tuning).with_report(&report).after(before);
         if before.is_some_and(|before| (before.key, before.slim) != (item.key, item.slim)) {
             // The file has what it said then.
@@ -705,9 +717,8 @@ impl Held {
         if let (Report::Page(page), None) = (&report, same) {
             self.put_text(at as u8, page.text.as_str());
         }
-        let heard = self.says(at, of_report(&report), moment.strength)?;
-        found(Found::Heard(Heard { is_again: same.is_some(), ..heard }));
-        Some(at as u8)
+        let heard = self.says(at, of_report(&report), moment.strength);
+        Outcome { gone: [gone, None], heard: heard.map(|heard| Heard { is_again: same.is_some(), ..heard }) }
     }
 
     /// The bits that a [`BinRawFinder`](oxiflipper_ports::codes::BinRawFinder) finds go here. Those of the one before are gone
@@ -717,20 +728,20 @@ impl Held {
     }
 
     /// There are new bits, in the place of those before.
-    pub fn keep_bits(&mut self, moment: &Moment, when_full: WhenFull, found: &mut dyn FnMut(Found)) {
+    pub(crate) fn keep_bits(&mut self, moment: &Moment, when_full: WhenFull) -> Outcome {
         let before = self.items.iter().position(|item| item.is_some_and(|item| item.is_bits()));
         if let Some(before) = before {
             self.items[before] = None;
             self.set_gone(before, true);
-            found(Found::Forgotten(before as u8));
         }
-        let place = self.place(when_full, moment.of, found);
-        let Some((at, tuning)) = place.zip(self.tuning(moment)) else { return found(Found::Full) };
+        let before = before.map(|before| before as u8);
+        let (place, gone) = self.place(when_full, moment.of);
+        let Some((at, tuning)) = place.zip(self.tuning(moment)) else {
+            return Outcome { gone: [before, gone], heard: None };
+        };
         self.items[at] = Some(Item::new(moment, tuning));
         self.last = at as u8;
-        if let Some(heard) = self.says(at, self.of_bits(), moment.strength) {
-            found(Found::Heard(heard));
-        }
+        Outcome { gone: [before, gone], heard: self.says(at, self.of_bits(), moment.strength) }
     }
 
     /// Makes one of this one and the next that is the same remote, and gives the place that is free now. What is left has
@@ -768,16 +779,17 @@ impl Held {
     }
 
     /// The next free place, or that of the oldest one in the same list.
-    fn place(&mut self, when_full: WhenFull, of: Of, found: &mut dyn FnMut(Found)) -> Option<usize> {
+    fn place(&mut self, when_full: WhenFull, of: Of) -> (Option<usize>, Option<u8>) {
         let (count, last) = (self.items.len(), usize::from(self.last));
         let mut places = (1..=count).map(|step| (last + step) % count);
         if let Some(free) = places.find(|at| self.items[*at].is_none()) {
-            return Some(free);
+            return (Some(free), None);
         }
-        let oldest = self.oldest(of).filter(|_| when_full == WhenFull::RemoveOld)?;
-        self.free(oldest);
-        found(Found::Forgotten(oldest as u8));
-        Some(oldest)
+        let oldest = self.oldest(of).filter(|_| when_full == WhenFull::RemoveOld);
+        if let Some(oldest) = oldest {
+            self.free(oldest);
+        }
+        (oldest, oldest.map(|oldest| oldest as u8))
     }
 
     fn code(&self, at: usize) -> Option<Code> {
