@@ -162,22 +162,31 @@ impl<R: Registry, M: Memory> Seat<R, M> {
     }
 
     fn load(part: PartId, memory: &mut M) -> Result<M::Code, Lack> {
-        let (area, gate) = (&R::AREAS[usize::from(part.area)], R::gate::<M>(part));
-        if let Some(gate) = gate.filter(|_| area.stays == Some(part.part)) {
+        let gate = R::gate::<M>(part);
+        if let Some(gate) = gate.filter(|_| Self::is_in_program(part)) {
             return Ok(M::always(gate));
         }
-        memory.code(area.card.name, part, gate).map_err(|why| Lack::new(why, Lack::Code))
+        memory.code(R::AREAS[usize::from(part.area)].card.name, part, gate).map_err(|why| Lack::new(why, Lack::Code))
     }
 
-    /// Brings the code of the screen that is on, when it is not there. The code of another part goes first, because there
-    /// may be no room for both.
-    pub(crate) fn wake(&mut self, memory: &mut M) -> Result<(), Lack> {
+    fn is_in_program(part: PartId) -> bool {
+        R::AREAS[usize::from(part.area)].stays == Some(part.part)
+    }
+
+    /// Whether its code is that of the part that [stays](Area::RESIDENT).
+    pub(crate) fn stays(&self) -> bool {
+        Self::is_in_program(self.part)
+    }
+
+    /// Brings the code of the screen that is on, when it is not there, and says whether it did. The code of another part goes
+    /// first, because there may be no room for both.
+    pub(crate) fn wake(&mut self, memory: &mut M) -> Result<bool, Lack> {
         if self.code.is_some() {
             let screen = self.screen();
             if screen == self.part.part {
                 let front = self.front();
                 (front.screen, front.from) = (screen, None);
-                return Ok(());
+                return Ok(false);
             }
             let (part, is_unsaved) = (self.part.part, self.is_unsaved());
             let front = self.front();
@@ -186,16 +195,16 @@ impl<R: Registry, M: Memory> Seat<R, M> {
             front.from = (screen != front.screen).then_some(part);
             front.screen = screen;
         }
-        self.bring(self.room.front().screen, memory)
+        self.bring(self.room.front().screen, memory).map(|()| true)
     }
 
-    /// Brings the code of this part, whatever screen is on, for somebody who is about to ask it for something.
-    pub(crate) fn turn_to(&mut self, part: u8, memory: &mut M) -> Result<(), Lack> {
+    /// The same for the code of this part, whatever screen is on, for somebody who is about to ask it for something.
+    pub(crate) fn turn_to(&mut self, part: u8, memory: &mut M) -> Result<bool, Lack> {
         if self.code.is_some() && self.part.part == part {
-            return Ok(());
+            return Ok(false);
         }
         self.rest();
-        self.bring(part, memory)
+        self.bring(part, memory).map(|()| true)
     }
 
     fn bring(&mut self, part: u8, memory: &mut M) -> Result<(), Lack> {
@@ -256,6 +265,16 @@ impl<R: Registry, M: Memory> Seat<R, M> {
     /// Whether what its works keep is with whoever does one of them. It cannot go away then.
     pub(crate) const fn is_lent(&self) -> bool {
         self.held.is_none()
+    }
+
+    /// As [`Memory::rises`], for all that it has.
+    pub(crate) fn rises(&mut self, memory: &mut M) -> bool {
+        memory.rises(&mut self.room) | self.held.as_mut().is_some_and(|held| memory.rises(held))
+    }
+
+    /// Whether it wants something while another of its screens is on.
+    pub(crate) fn goes_on_beside(&self) -> bool {
+        [Beside::Listening, Beside::Gps].into_iter().any(|one| self.beside(one).is_some())
     }
 
     pub(crate) const fn held(&mut self) -> &mut Option<M::Block<()>> {
@@ -541,6 +560,10 @@ impl<R: Registry, M: Memory> Seat<R, M> {
                     let mark = mark_of(&**code, begun, M::Cases::peek(&work));
                     front.marks.set(slot, Some(mark));
                     row.keep(slot as usize, work);
+                    debug_assert!(
+                        row.one(slot as usize).is_some(),
+                        "an area says all that it wants beside its screens"
+                    );
                     is_wanted = true;
                 }),
             );

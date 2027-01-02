@@ -1053,7 +1053,8 @@ impl<A: App> Shell<A> {
             }
         };
         let of_program = self.rest_of(&next).and_then(|rest| rest.number());
-        match of_program.or_else(|| begin(&next.work)) {
+        let is_clear = self.app.is_clear();
+        match is_clear.then(|| of_program.or_else(|| begin(&next.work))).flatten() {
             Some(number) => Some(self.give(number, next)),
             None => {
                 self.pending = Some(Pending { is_asked_for: true, ..next });

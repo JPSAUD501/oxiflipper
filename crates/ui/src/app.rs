@@ -284,8 +284,14 @@ pub trait App {
         Change::Stay
     }
 
-    /// A mod that the screen opened needs the memory, so the code of all that is open goes. What is on stays as it is, and its
-    /// work goes on, until [`App::gets_memory_back`].
+    /// Whether all that closed has given its memory back, so that the next work finds the place where it stays. Until then
+    /// it waits.
+    fn is_clear(&mut self) -> bool {
+        true
+    }
+
+    /// A mod that the screen opened needs the memory, so the code of all that is open goes, and the room of what is under
+    /// the one that is on. That one stays as it is, and its work goes on, until [`App::gets_memory_back`].
     fn gives_memory(&mut self) {}
 
     /// The mod is gone. What is on waits for its code like anything else, so [`App::arrived`] comes right after this.

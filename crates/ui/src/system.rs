@@ -218,8 +218,10 @@ pub struct System<R: Registry, M: Memory> {
     /// A program opened the last one, and nobody did anything on it since. The next one that a program opens takes its
     /// place, unless something would be lost with it.
     is_asked: bool,
-    /// Something could not make room because a work still ends that has what the area holds.
+    /// Something could not make room because a work still ends that has memory.
     is_in_use: bool,
+    /// How many works have what an area holds, also of one that closed since.
+    lent: u8,
     /// Nobody said anything about it yet.
     card: Option<SdCard>,
     /// How many have opened so far.
@@ -318,6 +320,7 @@ impl<R: Registry, M: Memory> System<R, M> {
             loading: None,
             aside: None,
             is_in_use: false,
+            lent: 0,
             card: None,
             began_with: None,
             lacks: None,
@@ -373,11 +376,14 @@ impl<R: Registry, M: Memory> System<R, M> {
     pub fn lend(&mut self, place: Place) -> Option<M::Held<R>> {
         let seat = self.seat_mut(place)?;
         let area = seat.part().area;
-        M::lend(seat.held().take()?, area).ok()
+        let held = M::lend(seat.held().take()?, area).ok()?;
+        self.lent += 1;
+        Some(held)
     }
 
     /// It is gone when the area closed meanwhile.
     pub fn give_back(&mut self, place: Place, held: M::Held<R>) {
+        self.lent = self.lent.saturating_sub(1);
         if let Some(seat) = self.seat_mut(place) {
             *seat.held() = Some(M::take_back(held));
         }
@@ -546,15 +552,18 @@ impl<R: Registry, M: Memory> System<R, M> {
 
     fn wake(&mut self, device: &mut Device<'_>) -> Result<(), Lack> {
         let place = self.place();
+        self.is_in_use = false;
         loop {
             let Some((_, here)) = self.rooms[place.at].as_mut().filter(|(opening, _)| *opening == place.opening) else {
                 return Ok(());
             };
             match here.wake(&mut self.memory) {
-                Ok(()) => break,
-                Err(Lack::Code) if self.rest() || self.make_room(Way::Back) => {}
-                Err(Lack::Code) if self.closes_mod(Way::Back) => return Err(Lack::Waits),
-                Err(lack) => return Err(lack),
+                Ok(false) => break,
+                woke => {
+                    if !self.clears_for(place, woke.map(|_| ()), Way::Back)? {
+                        break;
+                    }
+                }
             }
         }
         if let Some(card) = self.card
@@ -600,13 +609,66 @@ impl<R: Registry, M: Memory> System<R, M> {
         Change::Stay
     }
 
-    /// Lets go of the code of the lowest area that has any, whose room stays.
-    fn rest(&mut self) -> bool {
+    /// Lets go of the code of the lowest of the first areas that has any, whose room stays.
+    fn rest(&mut self, count: usize) -> bool {
         let chain = self.chain;
-        chain.into_iter().flatten().any(|link| match link {
+        chain.into_iter().flatten().take(count).any(|link| match link {
             Link::Open(at) => self.rooms[at].as_mut().is_some_and(|(_, here)| here.rest()),
             Link::Folded(_) => false,
         })
+    }
+
+    /// Whether to try once more when something has no memory, or when its works would have none. Whatever is in the way of
+    /// that and not on the display makes room. Then a work that still ends is waited for.
+    ///
+    /// It opens all the same when its works have no room with nothing else there. Whoever does one of them says so. For a
+    /// part that [stays](crate::Area::RESIDENT) everything makes room, because its works take all that there is.
+    fn clears(&mut self, came: Result<(), Lack>, stays: bool, way: Way, seating: Seating) -> Result<bool, Lack> {
+        match came {
+            Ok(()) if stays => {}
+            Ok(()) => match self.memory.has_room_for_works() {
+                Ok(()) => return Ok(false),
+                Err(NotHere::Waits) => return Err(Lack::Waits),
+                Err(_) => {}
+            },
+            Err(Lack::Code | Lack::Room) => {}
+            Err(lack) => return Err(lack),
+        }
+        // One that is open already is the last of them.
+        let is_open = seating == Seating::Instead;
+        if self.rest(self.links().count() - usize::from(is_open)) || self.make_room(way) {
+            return Ok(true);
+        }
+        // What an open area does may go on with another of its screens.
+        if came.is_err() || !is_open {
+            self.is_in_use |= self.is_any_ending();
+            if self.is_in_use {
+                return Err(Lack::Waits);
+            }
+        }
+        if came.is_err() && self.closes_mod(way) {
+            return Err(Lack::Waits);
+        }
+        came.map(|()| false)
+    }
+
+    /// The same for an open area that got other code. One that waits has none, and asks for all of it again.
+    fn clears_for(&mut self, place: Place, came: Result<(), Lack>, way: Way) -> Result<bool, Lack> {
+        let stays = self.seat_mut(place).is_some_and(|here| here.stays());
+        let clears = self.clears(came, stays, way, Seating::Instead);
+        if clears.is_err()
+            && let Some(here) = self.seat_mut(place)
+        {
+            here.rest();
+        }
+        clears
+    }
+
+    /// Whether a work has memory that nobody wants any more. What only an open area wants has no end, so nobody waits for
+    /// that.
+    fn is_any_ending(&self) -> bool {
+        let goes_on = self.rooms.iter().flatten().filter(|(_, here)| here.is_lent() && here.goes_on_beside());
+        usize::from(self.lent) > goes_on.count()
     }
 
     /// The area is on again after something that was over it. While the card is in its way it does not hear of that: only
@@ -737,14 +799,16 @@ impl<R: Registry, M: Memory> System<R, M> {
     fn make(&mut self, part: PartId, way: Way) -> Result<Seat<R, M>, Lack> {
         self.is_in_use = false;
         loop {
-            match Seat::make(part, &mut self.memory) {
-                Err(Lack::Code | Lack::Room) if self.rest() || self.make_room(way) => {}
-                Err(Lack::Code | Lack::Room) if self.is_in_use || self.closes_mod(way) => return Err(Lack::Waits),
+            let made = Seat::make(part, &mut self.memory);
+            let stays = made.as_ref().is_ok_and(Seat::stays);
+            match self.clears(made.as_ref().map(|_| ()).map_err(|lack| *lack), stays, way, Seating::Over) {
+                Ok(true) => {}
+                Ok(false) => return made,
                 // To go back frees nothing, so nobody is told to.
                 Err(Lack::Code | Lack::Room) if self.rooms.iter().all(Option::is_none) => {
                     return Err(Lack::Not(ProblemCode::Full));
                 }
-                made => return made,
+                Err(lack) => return Err(lack),
             }
         }
     }
@@ -810,9 +874,7 @@ impl<R: Registry, M: Memory> System<R, M> {
             None => match here.put_away(&mut self.memory) {
                 Ok(away) => Left::Away(away),
                 Err(here) => {
-                    // What only an open area wants has no end, so nobody waits for that.
-                    let is_beside = || [Beside::Listening, Beside::Gps].map(|one| here.beside(one));
-                    self.is_in_use |= here.is_lent() && is_beside().iter().all(Option::is_none);
+                    self.is_in_use |= here.is_lent() && !here.goes_on_beside();
                     self.rooms[room] = Some((opening, here));
                     return false;
                 }
@@ -1234,15 +1296,19 @@ impl<R: Registry, M: Memory> System<R, M> {
 
     /// Brings the code of this part of an open area.
     fn turn_to(&mut self, place: Place, part: u8, way: Way) -> Result<(), Lack> {
+        self.is_in_use = false;
         loop {
             let Some((_, here)) = self.rooms.get_mut(place.at).and_then(Option::as_mut) else {
                 return Err(Lack::Not(ProblemCode::NotFound));
             };
             debug_assert!(here.part().area != 0, "the first screen is one part");
             match here.turn_to(part, &mut self.memory) {
-                Err(Lack::Code) if self.rest() || self.make_room(way) => {}
-                Err(Lack::Code) if self.closes_mod(way) => return Err(Lack::Waits),
-                turned => return turned,
+                Ok(false) => return Ok(()),
+                turned => {
+                    if !self.clears_for(place, turned.map(|_| ()), way)? {
+                        return Ok(());
+                    }
+                }
             }
         }
     }
@@ -1789,10 +1855,17 @@ impl<R: Registry, M: Memory> App for System<R, M> {
         self.loading.as_ref()
     }
 
+    fn is_clear(&mut self) -> bool {
+        // What opened while something else still ended is under that, and would be between two gaps.
+        let is_clear = !self.is_any_ending();
+        while is_clear && self.rooms.iter_mut().flatten().any(|(_, here)| here.rises(&mut self.memory)) {}
+        is_clear
+    }
+
     fn gives_memory(&mut self) {
         let (place, work) = (self.place(), self.work());
         self.aside = Some(Aside { place, work, is: MemoryIs::Given, goes_back: false });
-        while self.rest() {}
+        while self.rest(DEEPEST_CHAIN) || self.make_room(Way::Back) {}
         self.memory.forgets();
     }
 

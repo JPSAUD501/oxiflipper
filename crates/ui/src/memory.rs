@@ -75,6 +75,16 @@ pub trait Memory: Sized + 'static {
         gate: Option<&'static dyn Gate<Self::Cases>>,
     ) -> Result<Self::Code, NotHere>;
 
+    /// Whether there is room for what the works of an area take, beside all that is open. There is always some on a computer.
+    fn has_room_for_works(&mut self) -> Result<(), NotHere> {
+        Ok(())
+    }
+
+    /// Nobody works with what is in this block now, so it may go to a better place. Says whether it did.
+    fn rises<H: Stays + Default>(&mut self, _: &mut Self::Block<H>) -> bool {
+        false
+    }
+
     /// The code of the first screen, or of a [part that stays](crate::Area::RESIDENT), which never goes.
     fn always(gate: &'static dyn Gate<Self::Cases>) -> Self::Code;
 

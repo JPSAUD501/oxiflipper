@@ -281,6 +281,10 @@ impl<A: App, D: Door> App for Beside<A, D> {
         self.system.gave(found)
     }
 
+    fn is_clear(&mut self) -> bool {
+        self.system.is_clear()
+    }
+
     fn place_for_picture(&mut self) -> Option<A::Picture> {
         self.system.place_for_picture()
     }
