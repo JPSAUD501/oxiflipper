@@ -231,7 +231,7 @@ def deleting(device: Device, cuts: int) -> None:
             holds(device.run(READS), f"cut {cut + 1} came after the last step, and it is as new", is_locked=0)
             device.run(SETS)
             device.run(TEN, lambda now: now.screen == "lock.erasing", seconds=0.1, card=True)
-    is_over(device, LOOKS)
+    is_over(device, LOOKS, starts=1)
     if device.files():
         raise Wrong(f"the card still has {device.files()}")
     print("ok  the card is empty", flush=True)
@@ -242,9 +242,14 @@ def deleting(device: Device, cuts: int) -> None:
     is_over(device, LOOKS, card=False)
 
 
-def is_over(device: Device, step: int, card: bool = True) -> None:
-    """It deletes everything, starts again by itself, and says so."""
-    report = device.run(step, lambda now: now.starts > 1 and now.is_ready, card=card)
+def is_over(device: Device, step: int, card: bool = True, starts: int = 2) -> None:
+    """It deletes everything, starts again by itself, and says so. The cut before can have come between the last step and that
+    start, so then one start is enough."""
+
+    def is_told(now: Report) -> bool:
+        return now.starts >= starts and bool(now.is_ready) and now.screen == "lock.erased"
+
+    report = device.run(step, is_told, card=card)
     holds(report, "everything is deleted, and it says so", found=RECORD, wrong=0, screen="lock.erased")
     holds(device.run(LOOKS), "still after a cut", found=RECORD, wrong=0, screen="lock.erased")
     holds(device.run(READS), "and it is as new when that is read", is_locked=0)
