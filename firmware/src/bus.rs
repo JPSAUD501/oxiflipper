@@ -66,7 +66,9 @@ impl Speed {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, defmt::Format)]
 pub enum Error {
     /// Nobody has this address, or whoever has it does not take what it was sent.
-    NoAnswer,
+    ///
+    /// From 1 on, so that a transfer that went well is all zeros, which takes no flash.
+    NoAnswer = 1,
     /// Somebody else moved the wires.
     Disturbed,
     /// It did not end in time: a wire is held low.

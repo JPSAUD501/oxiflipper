@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use core::fmt;
+
 use oxiflipper_hash::Sha256;
 
 use crate::file::origin;
@@ -40,6 +42,25 @@ pub enum Refusal<E> {
     Changed,
     /// The file could not be read.
     Unread(E),
+}
+
+/// For the log.
+impl<E: fmt::Debug> fmt::Display for Refusal<E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Unknown => "this firmware has none of that name",
+            Self::NoRoom => "there is no room for it",
+            Self::OtherBuild([major, minor, patch]) => {
+                return write!(f, "it is of another build, {major}.{minor}.{patch}");
+            }
+            Self::Cut => "its file ends too early",
+            Self::Changed => "its file is another one",
+            Self::Unread(why) => {
+                f.write_str("its file cannot be read: ")?;
+                return why.fmt(f);
+            }
+        })
+    }
 }
 
 /// Reads a module to where it will run. Every byte is right when this is `Ok`, and until then none of it may run.

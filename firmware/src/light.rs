@@ -226,14 +226,14 @@ pub fn has_colors() -> bool {
 
 #[embassy_executor::task(name = "light")]
 pub async fn run(bus: &'static Bus, motor: &'static Turns<Motor>) {
-    let mut lights = Lights::OFF;
+    let mut lights = Lights::off(Told::NOTHING);
     loop {
         let Err(error) = shine(bus, motor, &mut lights).await;
         TROUBLE.lock(|trouble| *trouble = Some(Trouble::NoAnswer));
         // The device works in the dark too, so it goes on. The LEDs are not of this part, and keep what they have.
         log::say!(Level::Warning, "light", "it does not answer: {error:?}");
         Timer::after_secs(1).await;
-        lights = Lights { told: lights.told, ..Lights::OFF };
+        lights = Lights::off(lights.told);
     }
 }
 
@@ -303,24 +303,26 @@ fn color_of(glow: Glow) -> [u8; 3] {
 }
 
 impl Lights {
-    const OFF: Self = Self {
-        shown: Shown { glow: Glow::Dark, display: 0, way: Way::Quick, is_forced: false },
-        strength: 0,
-        since: Instant::MIN,
-        registers: ([0; 3], 0),
-        tells: Tells { still: [[0; 2]; 3], programs: [Program::NOTHING; 3], steps: 0 },
-        level: 0,
-        end: 0,
-        white: 0,
-        look: None,
-        hue: 0,
-        moved: Instant::MIN,
-        told: Told::NOTHING,
-        has_night: false,
-        goes_out: false,
-        looked: None,
-        next: Instant::MIN,
-    };
+    fn off(told: Told) -> Self {
+        Self {
+            shown: Shown { glow: Glow::Dark, display: 0, way: Way::Quick, is_forced: false },
+            strength: 0,
+            since: Instant::MIN,
+            registers: ([0; 3], 0),
+            tells: Tells { still: [[0; 2]; 3], programs: [Program::NOTHING; 3], steps: 0 },
+            level: 0,
+            end: 0,
+            white: 0,
+            look: None,
+            hue: 0,
+            moved: Instant::MIN,
+            told,
+            has_night: false,
+            goes_out: false,
+            looked: None,
+            next: Instant::MIN,
+        }
+    }
 
     /// What both have to be at this moment. What is over by now is forgotten.
     fn look(&mut self, now: Instant) {

@@ -3,8 +3,7 @@
 use core::task::{Context, Poll};
 
 use oxiflipper_bluetooth::Profile;
-use oxiflipper_hid::UsbIdentity;
-use oxiflipper_ports::{NotReady, computer::Way};
+use oxiflipper_ports::NotReady;
 
 /// The cable and the radio, which have owners of their own. One of them at a time is taken for the keyboard.
 pub trait Ways {
@@ -15,7 +14,8 @@ pub trait Ways {
     fn is_radio_taken(&self) -> bool;
 
     /// Asks the owner for it. What there was is given back already.
-    fn take(&mut self, owner: Owner, what: &What, takes_over: bool) -> Result<(), NotReady>;
+    /// A profile is what the device is by radio, and without one it is the cable.
+    fn take(&mut self, owner: Owner, profile: Option<&Profile>, takes_over: bool) -> Result<(), NotReady>;
 
     /// How it is with what was taken.
     fn standing(&self) -> Standing;
@@ -36,27 +36,13 @@ pub enum Owner {
 }
 
 impl Owner {
+    pub(crate) const ALL: [Self; 2] = [Self::Script, Self::Remote];
+
     /// As the person knows it, for others who want the same way.
     pub const fn name(self) -> &'static str {
         match self {
             Self::Script => "BadUSB",
             Self::Remote => "Remote",
-        }
-    }
-}
-
-/// What the device is to the computer.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum What {
-    Cable(UsbIdentity),
-    Bluetooth(Profile),
-}
-
-impl What {
-    pub const fn way(&self) -> Way {
-        match self {
-            Self::Cable(_) => Way::Cable,
-            Self::Bluetooth(_) => Way::Bluetooth,
         }
     }
 }

@@ -4,10 +4,13 @@ mod apps;
 
 use oxiflipper_bluetooth::{Pairings, PairingsFault, RootKeys};
 use oxiflipper_files::SAVED_HEADER;
-use oxiflipper_ports::{Card, Files, Folder, Path, Store, Unkept};
+use oxiflipper_ports::{Card, Folder, Missed, Path, PlainFiles, Stand, Store, Unkept};
 use oxiflipper_storage::Error;
 
-use crate::kept::{keep, read};
+use crate::{
+    AppFolder, Wish,
+    kept::{keep, read},
+};
 
 /// The pairings of one of the devices that others take the Flipper for. Each has its own, as in Momentum, so a computer
 /// can know the remote and not the scripts.
@@ -21,6 +24,13 @@ pub enum Book {
     Scripts = 2,
 }
 
+/// Whose pairings they are.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Whose {
+    Book(Book),
+    App(AppFolder),
+}
+
 /// The file of an open book, in the memory that both cores share. After its first [`START`] bytes the second core reads
 /// and writes the devices, so a book is read and kept without another copy.
 pub type Sheet = [u8; Pairings::LONGEST];
@@ -32,20 +42,18 @@ pub const START: usize = Pairings::LONGEST - Pairings::MOST_DEVICE_BYTES;
 ///
 /// The copy on the device is the one that counts, so Bluetooth is the same without a card. A file on the card counts
 /// when it is not the one that this device wrote there last, because then another firmware did.
+///
+/// What needs the card is plain code that stands somewhere. The rest is over at once.
 pub struct Shelf<'p> {
     store: &'p dyn Store,
-    files: Files<'p>,
-    written: [Option<Written>; Book::ALL.len()],
+    card: &'p dyn Card,
+    written: [Written; Book::ALL.len()],
 }
 
-/// What was the same the last time that the card and the device met.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct Written {
-    /// The sum of the file on the card.
-    file: u32,
-    /// And of the one here. It is another one when the file was of an older kind, or shorter.
-    here: u32,
-}
+/// What was the same the last time that the card and the device met, as it is kept: the sum of the file on the card, and
+/// that of the one here. They differ when the file was of an older kind, or shorter. All of it is 0 when nothing was
+/// written.
+type Written = [[u8; 4]; 2];
 
 /// What a person has to know of.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -60,44 +68,47 @@ pub enum Trouble {
     NotForgottenByApp,
 }
 
-/// A file on the card.
-enum Found {
-    Nothing,
-    /// The one that is known here. It may still be where an older version of Momentum had it.
-    Ours(Path<'static>),
-    Others {
-        path: Path<'static>,
-        sum: u32,
-    },
+/// The file of a book on the card.
+struct Found {
+    path: Path<'static>,
+    /// None when it is the one that is known here. It may still be where an older version of Momentum had it.
+    others: Option<u32>,
 }
 
 /// How much of a file is in memory at once, when it is not the sheet.
 const PIECE: usize = 128;
 
-const INTERNAL: Folder = Folder::new(".int");
-const REMOTE: Folder = Folder::new("apps_data/hid_ble");
-const SCRIPTS: Folder = Folder::new("apps_data/bad_kb");
-const OLD_CONFIG: Folder = Folder::new(".config");
-const OLD_TOOLS: Folder = Folder::new("apps/Tools");
-
-/// Every file of pairings that Momentum has: the books, where an older version had them, and other apps. All of them go when
-/// the person forgets all.
-const OF_MOMENTUM: [Path<'static>; 9] = [
-    Book::Phones.path(),
-    Book::Remote.path(),
-    Book::Scripts.path(),
-    at(OLD_CONFIG, "bt.keys"),
-    at(OLD_TOOLS, ".bt_hid.keys"),
-    at(Folder::new("apps_data/air_mouse"), ".bt_hid.keys"),
-    at(Folder::new("apps_data/vgm_air_mouse"), ".bt_hid.keys"),
-    at(Folder::new("apps_data/pc_monitor"), ".bt_serial.keys"),
-    at(Folder::new("apps_data/totp"), ".bt_hid_00.keys"),
-];
-
-const fn at(folder: Folder, name: &'static str) -> Path<'static> {
-    match folder.path(name) {
+const fn at(folder: &'static str, name: &'static str) -> Path<'static> {
+    match Folder::new(folder).path(name) {
         Ok(path) => path,
         Err(_) => panic!("not a name"),
+    }
+}
+
+/// Where each book is, where an older version of Momentum had it, and its place when nobody can read it.
+const PATHS: [[Option<Path<'static>>; 3]; Book::ALL.len()] = [
+    [Some(at(".int", ".bt.keys")), Some(at(".config", "bt.keys")), Some(at(".int", ".bt.keys.bad"))],
+    [
+        Some(at("apps_data/hid_ble", ".bt_hid.keys")),
+        Some(at("apps/Tools", ".bt_hid.keys")),
+        Some(at("apps_data/hid_ble", ".bt_hid.keys.bad")),
+    ],
+    [Some(at("apps_data/bad_kb", ".bt_hid.keys")), None, Some(at("apps_data/bad_kb", ".bt_hid.keys.bad"))],
+];
+const PLACES: usize = 2;
+
+/// The pairings that other apps of Momentum have. They go with the books when the person forgets all.
+const OF_OTHER_APPS: [Path<'static>; 4] = [
+    at("apps_data/air_mouse", ".bt_hid.keys"),
+    at("apps_data/vgm_air_mouse", ".bt_hid.keys"),
+    at("apps_data/pc_monitor", ".bt_serial.keys"),
+    at("apps_data/totp", ".bt_hid_00.keys"),
+];
+
+impl Whose {
+    /// Those that this needs before it begins.
+    pub fn of(wish: &Wish) -> Option<Self> {
+        wish.app().map(|app| Self::App(app.folder)).or(wish.book().map(Self::Book))
     }
 }
 
@@ -112,26 +123,6 @@ impl Book {
             Self::Scripts => "bluetooth.scripts",
         }
     }
-
-    const fn path(self) -> Path<'static> {
-        const PATHS: [Path<'static>; 3] =
-            [at(INTERNAL, ".bt.keys"), at(REMOTE, ".bt_hid.keys"), at(SCRIPTS, ".bt_hid.keys")];
-        PATHS[self as usize]
-    }
-
-    /// Where an older version of Momentum has it.
-    const fn old_path(self) -> Option<Path<'static>> {
-        const PATHS: [Option<Path<'static>>; 3] =
-            [Some(at(OLD_CONFIG, "bt.keys")), Some(at(OLD_TOOLS, ".bt_hid.keys")), None];
-        PATHS[self as usize]
-    }
-
-    /// For a file that nobody can read.
-    const fn bad_path(self) -> Path<'static> {
-        const PATHS: [Path<'static>; 3] =
-            [at(INTERNAL, ".bt.keys.bad"), at(REMOTE, ".bt_hid.keys.bad"), at(SCRIPTS, ".bt_hid.keys.bad")];
-        PATHS[self as usize]
-    }
 }
 
 impl<'p> Shelf<'p> {
@@ -141,79 +132,95 @@ impl<'p> Shelf<'p> {
     pub const LONGEST: usize = size_of::<Written>() * Book::ALL.len();
 
     pub fn new(store: &'p dyn Store, card: &'p dyn Card) -> Self {
-        let mut bytes = [0; Self::LONGEST];
-        read(store, Self::SUMS, 0, &mut bytes);
-        let mut written = [None; Book::ALL.len()];
-        // Nothing was written when both are 0.
-        for (written, bytes) in written.iter_mut().zip(bytes.as_chunks::<8>().0).filter(|(_, bytes)| **bytes != [0; 8])
-        {
-            let [a, b, c, d, e, f, g, h] = *bytes;
-            *written = Some(Written { file: u32::from_le_bytes([a, b, c, d]), here: u32::from_le_bytes([e, f, g, h]) });
-        }
-        Self { store, files: Files::new(card), written }
+        let mut written = [[[0; 4]; 2]; Book::ALL.len()];
+        read(store, Self::SUMS, 0, written.as_flattened_mut().as_flattened_mut());
+        Self { store, card, written }
     }
 
     pub const fn store(&self) -> &'p dyn Store {
         self.store
     }
 
-    /// Opens a book, and gives the keys that all of its pairings come from. None when there is no such book yet, and then
-    /// the sheet is one for [`Shelf::begin`]. Only while no role is on, because the second core has the sheet then.
-    pub async fn open(&mut self, book: Book, has_card: bool, sheet: &mut Sheet) -> (Option<RootKeys>, Option<Trouble>) {
+    /// Puts pairings on the sheet, and gives the keys that all of them come from. None when there are none yet, and then
+    /// nobody is on the sheet: see [`begin`]. Only while no role is on, because the second core has the sheet then.
+    ///
+    /// When something on it came from the card and is not kept here yet, `is_new` says so.
+    pub fn open(&mut self, here: Stand<'_>, whose: &Whose, has_card: bool, sheet: &mut Sheet) -> Opened {
+        let mut opened = Opened::default();
         // A card that does not answer is like none.
-        let (keys, trouble) =
-            if has_card { self.open_file(book, sheet).await.unwrap_or_default() } else { (None, None) };
-        if keys.is_some() {
-            return (keys, trouble);
+        match whose {
+            Whose::Book(book) => {
+                if has_card {
+                    _ = self.open_file(here, *book, sheet, &mut opened);
+                }
+                if opened.keys.is_none() {
+                    let length = read(self.store, book.name(), 0, sheet);
+                    opened.keys = settle(sheet, length).ok();
+                }
+            }
+            Whose::App(folder) => {
+                let record = self.record(folder);
+                opened.keys = match &record {
+                    Some(record) => self.open_record(record, sheet),
+                    None if has_card => self.open_of_momentum(here, folder, sheet),
+                    None => None,
+                };
+                // An app that never paired here has the file of Momentum's.
+                opened.is_new = opened.keys.is_some() && record.is_none();
+            }
         }
-        let length = read(self.store, book.name(), 0, sheet);
-        let keys = settle(sheet, length).ok();
-        if keys.is_none() {
+        if opened.keys.is_none() {
             sheet.fill(0);
         }
-        (keys, trouble)
+        opened
     }
 
     /// Whether the card has a book of another firmware, for [`Shelf::open`] to take.
-    pub async fn has_another(&mut self, book: Book) -> bool {
-        matches!(self.find(book).await, Ok(Found::Others { .. }))
+    pub fn has_another(&self, here: Stand<'_>, book: Book) -> bool {
+        self.find(here, book).is_ok_and(|found| found.is_some_and(|found| found.others.is_some()))
     }
 
-    async fn open_file(&mut self, book: Book, sheet: &mut Sheet) -> Result<(Option<RootKeys>, Option<Trouble>), Error> {
-        let Found::Others { path, sum } = self.find(book).await? else { return Ok((None, None)) };
-        let Some(keys) = self.read_file(path, sheet).await? else {
-            self.files.replace(path, book.bad_path()).await?;
-            return Ok((None, Some(Trouble::Unreadable(book))));
-        };
-        let kept = self.keep(book, sheet).and_then(|_| {
-            self.written[book as usize] = Some(Written { file: sum, here: sum_of(sheet) });
-            self.keep_written()
-        });
-        Ok((Some(keys), kept.err().map(|_| Trouble::Unkept(book))))
+    fn open_file(&mut self, here: Stand<'_>, book: Book, sheet: &mut Sheet, opened: &mut Opened) -> Result<(), Missed> {
+        let Some(Found { path, others: Some(sum) }) = self.find(here, book)? else { return Ok(()) };
+        let keys = self.read_file(here, path, sheet)?;
+        if keys.is_none() {
+            let [.., Some(bad)] = PATHS[book as usize] else { return Ok(()) };
+            PlainFiles::new(self.card, here).replace(path, bad)?;
+            opened.trouble = Some(Trouble::Unreadable(book));
+            return Ok(());
+        }
+        opened.keys = keys;
+        let kept = self.keep_book(book, sheet).and_then(|_| self.wrote(book, sum, sum_of(sheet)));
+        opened.trouble = kept.err().map(|_| Trouble::Unkept(book));
+        Ok(())
     }
 
     /// Puts a file on the sheet, and gives its keys. None when it is no file of pairings.
-    async fn read_file(&mut self, path: Path<'_>, sheet: &mut Sheet) -> Result<Option<RootKeys>, Error> {
-        let mut file = self.files.open(path).await?;
+    fn read_file(&self, here: Stand<'_>, path: Path<'_>, sheet: &mut Sheet) -> Result<Option<RootKeys>, Missed> {
+        let files = PlainFiles::new(self.card, here);
+        let mut file = files.open(path)?;
         if file.size() > Pairings::LONGEST as u64 {
             return Ok(None);
         }
-        let length = self.files.read(&mut file, 0, sheet).await?;
+        let length = files.read(&mut file, 0, sheet)?;
         Ok(settle(sheet, length).ok())
     }
 
-    /// Starts a book with nobody in it.
-    pub fn begin(&mut self, book: Book, keys: RootKeys, sheet: &mut Sheet) -> Result<(), Unkept> {
-        sheet.fill(0);
-        head(sheet, keys);
-        self.keep(book, sheet).map(drop)
+    /// Keeps what is on the sheet on the device, and says whether something in it was new. The second core may not write
+    /// to the sheet meanwhile.
+    pub fn keep(&mut self, whose: &Whose, sheet: &mut Sheet) -> Result<bool, Unkept> {
+        match whose {
+            Whose::Book(book) => self.keep_book(*book, sheet),
+            Whose::App(folder) => {
+                head(sheet, keys_of(sheet));
+                self.keep_app(folder, sheet)
+            }
+        }
     }
 
-    /// Keeps an open book on the device, and says whether something in it was new. The second core may not write to the
-    /// sheet meanwhile.
-    pub fn keep(&mut self, book: Book, sheet: &mut Sheet) -> Result<bool, Unkept> {
-        let keys = keys_of(sheet);
-        head(sheet, keys);
+    /// The same for a book, which takes little of the stack.
+    pub fn keep_book(&mut self, book: Book, sheet: &mut Sheet) -> Result<bool, Unkept> {
+        head(sheet, keys_of(sheet));
         if self.sum(book) == Some(sum_of(sheet)) {
             return Ok(false);
         }
@@ -222,67 +229,68 @@ impl<'p> Shelf<'p> {
     }
 
     /// Brings the file on the card up to what is kept here. It leaves the file of another firmware as it is.
-    pub async fn write(&mut self, book: Book) -> Result<(), Error> {
-        let Some(here) = self.sum(book) else { return Ok(()) };
-        let path = book.path();
-        let old = match self.find(book).await? {
-            Found::Others { .. } => return Ok(()),
-            Found::Nothing => None,
-            Found::Ours(there) => {
-                if there == path && self.written[book as usize].is_some_and(|written| written.here == here) {
+    pub fn write(&mut self, here: Stand<'_>, book: Book) -> Result<(), Missed> {
+        let Some(sum) = self.sum(book) else { return Ok(()) };
+        let [Some(path), ..] = PATHS[book as usize] else { return Ok(()) };
+        let found = self.find(here, book)?;
+        let old = match &found {
+            Some(Found { others: Some(_), .. }) => return Ok(()),
+            Some(found) if found.path == path => {
+                if self.written[book as usize][1] == sum.to_le_bytes() {
                     return Ok(());
                 }
-                Some(there).filter(|there| *there != path)
+                None
             }
+            found => found.as_ref().map(|found| found.path),
         };
-        let store = self.store;
-        let mut saving = self.files.save(path).await?;
-        let mut from = 0;
-        let mut next = |room: &mut [u8]| {
-            let length = read(store, book.name(), from, room);
-            from += length;
-            length
-        };
-        saving.write_with(&mut next).await?;
-        saving.finish().await?;
+        let files = PlainFiles::new(self.card, here);
+        files.save(path, &mut |saving| {
+            let (mut piece, mut from) = ([0; PIECE], 0);
+            loop {
+                let length = read(self.store, book.name(), from, &mut piece);
+                saving.write(&piece[..length])?;
+                from += length;
+                if length < PIECE {
+                    return Ok(());
+                }
+            }
+        })?;
         if let Some(old) = old {
-            self.files.delete(old).await?;
+            files.delete(old)?;
         }
-        self.written[book as usize] = Some(Written { file: here, here });
         // When it is not kept, the file is taken for that of another firmware, and is the same.
-        _ = self.keep_written();
+        _ = self.wrote(book, sum, sum);
         Ok(())
     }
 
-    /// Takes every book from the device and from the card, the pairings of apps, and the files that those of Momentum have. Each begins again
-    /// when it is opened.
-    pub async fn clear(&mut self, has_card: bool) -> Result<(), Unkept> {
-        for name in Book::ALL.map(Book::name).into_iter().chain([Self::APPS]) {
-            keep(self.store, name, &[])?;
-        }
-        if has_card {
-            for path in OF_MOMENTUM {
-                // One that is not there is fine, and without the card there is nothing to do.
-                _ = self.files.delete(path).await;
-            }
-        }
-        Ok(())
+    /// Takes every book and the pairings of apps from the device. Each begins again when it is opened.
+    pub fn clear(&mut self) -> Result<(), Unkept> {
+        Book::ALL.map(Book::name).into_iter().chain([Self::APPS]).try_for_each(|name| keep(self.store, name, &[]))
     }
 
-    async fn find(&mut self, book: Book) -> Result<Found, Error> {
-        for path in [Some(book.path()), book.old_path()].into_iter().flatten() {
-            let mut file = match self.files.open(path).await {
-                Err(Error::NotFound) => continue,
+    /// And the files that those of Momentum have from the card. One that is not there is fine, and without the card there
+    /// is nothing to do.
+    pub fn clear_card(&self, here: Stand<'_>) {
+        for path in PATHS.iter().flat_map(|paths| &paths[..PLACES]).flatten().chain(&OF_OTHER_APPS) {
+            _ = PlainFiles::new(self.card, here).delete(*path);
+        }
+    }
+
+    fn find(&self, here: Stand<'_>, book: Book) -> Result<Option<Found>, Missed> {
+        let files = PlainFiles::new(self.card, here);
+        for path in PATHS[book as usize][..PLACES].iter().flatten().copied() {
+            let mut file = match files.open(path) {
+                Err(Missed::Card(Error::NotFound)) => continue,
                 file => file?,
             };
             if file.size() > Pairings::LONGEST as u64 {
                 // Longer than any file of pairings, so nobody needs to know it again.
-                return Ok(Found::Others { path, sum: 0 });
+                return Ok(Some(Found { path, others: Some(0) }));
             }
             let (mut sum, mut from) = (Sum::new(), 0);
             loop {
                 let mut piece = [0; PIECE];
-                let length = self.files.read(&mut file, from, &mut piece).await?;
+                let length = files.read(&mut file, from, &mut piece)?;
                 sum.add(piece.get(..length).unwrap_or_default());
                 from += length as u64;
                 if length < PIECE {
@@ -290,11 +298,11 @@ impl<'p> Shelf<'p> {
                 }
             }
             let sum = sum.end();
-            let is_written = self.written[book as usize].is_some_and(|written| written.file == sum);
-            let is_ours = is_written || path == book.path() && self.sum(book) == Some(sum);
-            return Ok(if is_ours { Found::Ours(path) } else { Found::Others { path, sum } });
+            let is_written = self.written[book as usize][0] == sum.to_le_bytes();
+            let is_ours = is_written || Some(path) == PATHS[book as usize][0] && self.sum(book) == Some(sum);
+            return Ok(Some(Found { path, others: (!is_ours).then_some(sum) }));
         }
-        Ok(Found::Nothing)
+        Ok(None)
     }
 
     /// The sum of the book that is kept here. None when there is none.
@@ -308,13 +316,26 @@ impl<'p> Shelf<'p> {
         (!is_empty).then(|| sum.end())
     }
 
-    fn keep_written(&self) -> Result<(), Unkept> {
-        let bytes = self.written.map(|written| {
-            let Written { file, here } = written.unwrap_or(Written { file: 0, here: 0 });
-            [file.to_le_bytes(), here.to_le_bytes()]
-        });
-        keep(self.store, Self::SUMS, &[bytes.as_flattened().as_flattened()])
+    /// The card and the device are the same from now on.
+    fn wrote(&mut self, book: Book, file: u32, here: u32) -> Result<(), Unkept> {
+        self.written[book as usize] = [file.to_le_bytes(), here.to_le_bytes()];
+        keep(self.store, Self::SUMS, &[self.written.as_flattened().as_flattened()])
     }
+}
+
+/// What [`Shelf::open`] found.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub struct Opened {
+    pub keys: Option<RootKeys>,
+    pub trouble: Option<Trouble>,
+    /// [`Shelf::keep`] has something to do.
+    pub is_new: bool,
+}
+
+/// Starts pairings with nobody in them, for [`Shelf::keep`].
+pub fn begin(keys: RootKeys, sheet: &mut Sheet) {
+    sheet.fill(0);
+    head(sheet, keys);
 }
 
 /// Makes a sheet of a file of so many bytes that is at the start of it, of any version. What is there is anything after

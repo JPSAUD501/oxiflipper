@@ -19,6 +19,7 @@
 #![no_main]
 
 use core::{
+    future::poll_fn,
     hint::black_box,
     sync::atomic::{AtomicU32, Ordering::Relaxed},
 };
@@ -27,10 +28,12 @@ use cortex_m::{asm, peripheral::SCB};
 use defmt_rtt as _;
 use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_stm32::{
+    Peri,
     gpio::{Input, Pull},
     interrupt,
     interrupt::{InterruptExt, Priority},
     pac::RCC,
+    peripherals::IPCC,
 };
 use embassy_time::{Duration, Instant, Ticker};
 use oxiflipper_bluetooth::{Address, AddressKind, Beacon, Name, Pace, Power, information};
@@ -45,6 +48,8 @@ use oxiflipper_second_core::{About, Book, Me, Shelf, Use};
 use oxiflipper_storage::Stamp;
 use panic_probe as _;
 
+#[path = "../src/arena.rs"]
+mod arena;
 #[path = "../src/platform/beacon.rs"]
 #[expect(dead_code, reason = "there is no screen here")]
 mod beacon;
@@ -72,6 +77,8 @@ mod ports {
     #[expect(dead_code, reason = "it has a trial of its own")]
     pub mod store;
 }
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/random.rs"]
 mod random;
 #[expect(dead_code, reason = "it does not try all that there is")]
@@ -92,7 +99,7 @@ mod sleep {
     }
 }
 #[path = "../src/stand.rs"]
-#[expect(dead_code, reason = "only the one stack is used here")]
+#[expect(dead_code, reason = "only errands stand here")]
 mod stand;
 #[path = "../src/time.rs"]
 mod time;
@@ -103,6 +110,7 @@ mod platform {
     pub(crate) use crate::{beacon, roles};
 }
 
+use arena::Arena;
 use beacon::Finder;
 use beacons::OfGuest;
 use bluetooth::{Bluetooth, State};
@@ -174,7 +182,6 @@ impl Permit for Pressed {}
 struct Parts {
     second_core: SecondCore,
     random: Random,
-    bluetooth: Bluetooth,
     flash: Flash,
 }
 
@@ -205,7 +212,6 @@ fn main() -> ! {
     let parts: &Parts = defmt::unwrap!(cortex_m::singleton!(: Parts = Parts {
         second_core: SecondCore::new(),
         random: Random::new(p.RNG),
-        bluetooth: Bluetooth::new(),
         flash: Flash::new(p.FLASH),
     }));
     let keys = Keys {
@@ -219,8 +225,7 @@ fn main() -> ! {
 
     interrupt::LCD.set_priority(Priority::P15);
     let spawner = EXECUTOR.start(interrupt::LCD);
-    spawner.spawn(defmt::unwrap!(bluetooth::run(p.IPCC, &parts.second_core, &parts.random, &parts.bluetooth)));
-    spawner.spawn(defmt::unwrap!(begin(keys, parts)));
+    spawner.spawn(defmt::unwrap!(begin(keys, p.IPCC, parts)));
     loop {
         asm::wfi();
     }
@@ -228,15 +233,19 @@ fn main() -> ! {
 
 /// What only one executor can have.
 #[embassy_executor::task]
-async fn begin(keys: Keys, parts: &'static Parts) {
+async fn begin(keys: Keys, mailbox: Peri<'static, IPCC>, parts: &'static Parts) {
     // SAFETY: this is a task of that executor, and all of them are there until the power goes.
     let spawner = unsafe { Spawner::for_current_executor().await };
+    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    arena.share();
+    let bluetooth: &Bluetooth = defmt::unwrap!(cortex_m::singleton!(: Bluetooth = Bluetooth::new()));
+    spawner.spawn(defmt::unwrap!(bluetooth::run(mailbox, &parts.second_core, &parts.random, bluetooth)));
     let roles: &Roles =
-        defmt::unwrap!(cortex_m::singleton!(: Roles = Roles::new(&parts.bluetooth, &parts.random, about(), me())));
+        defmt::unwrap!(cortex_m::singleton!(: Roles = Roles::new(bluetooth, &parts.random, about(), me())));
     let store: &Store = defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&parts.flash, &parts.second_core)));
     spawner.spawn(defmt::unwrap!(store::run(store)));
-    spawner.spawn(defmt::unwrap!(own(&parts.bluetooth, roles, store)));
-    spawner.spawn(defmt::unwrap!(watch(&parts.bluetooth)));
+    spawner.spawn(defmt::unwrap!(own(bluetooth, roles, store)));
+    spawner.spawn(defmt::unwrap!(watch(bluetooth)));
     spawner.spawn(defmt::unwrap!(person(keys, roles, store)));
 }
 
@@ -337,9 +346,9 @@ fn beacon() -> Option<Beacon> {
 /// Shows what the person would see.
 #[embassy_executor::task]
 async fn watch(bluetooth: &'static Bluetooth) {
-    let mut looker = defmt::unwrap!(bluetooth.state());
+    let mut seen = 0;
     loop {
-        let state = match looker.changed().await {
+        let state = match poll_fn(|cx| bluetooth.poll_state(cx, &mut seen)).await {
             State::Starting => state::STARTING,
             State::Resting => state::RESTING,
             State::Alone(_) => state::ALONE,

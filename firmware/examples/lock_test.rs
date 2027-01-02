@@ -288,6 +288,7 @@ unsafe impl Send for Place {}
 fn start() {
     let parts = take_apart();
     let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    arena.share();
     let place = take_place(arena);
     interrupt::LCD.set_priority(interrupts::TASKS);
     EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(parts, place)));

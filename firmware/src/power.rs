@@ -258,7 +258,7 @@ async fn start_gauge(bus: &Bus) -> Result<(), Trouble> {
     let mut trouble = Trouble::NoAnswer;
     for left in (0..TRIES).rev() {
         let Err(fault) = gauge::start(bus).await else { return Ok(()) };
-        log::say!(Level::Error, "power", "the gauge is not ready: {fault:?}");
+        log::say!(Level::Error, "power", "the gauge is not ready: {fault}");
         trouble = match fault {
             Fault::Bus(_) => Trouble::NoAnswer,
             Fault::IsNot(number) => Trouble::IsNotTheGauge(number),

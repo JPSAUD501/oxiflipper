@@ -2,12 +2,13 @@
 
 //! Every part that more than one driver uses, each with its own turns.
 
-use core::{cell::RefCell, sync::atomic::AtomicBool};
+use core::{cell::RefCell, ops::Deref, sync::atomic::AtomicBool};
 
+use cortex_m::peripheral::{SCB, scb::VectActive};
 use embassy_stm32::{
     Peri,
     gpio::{Flex, Level, Output, OutputOpenDrain, Speed},
-    pac,
+    interrupt, pac,
     peripherals::*,
 };
 use embassy_sync::blocking_mutex::CriticalSectionMutex;
@@ -38,10 +39,32 @@ pub struct Shared {
     pub random: Random,
     pub second_core: SecondCore,
     /// Apart, because it is most of what has to be moved to its place while the device starts.
-    pub bluetooth: &'static Bluetooth,
+    pub bluetooth: &'static OfTheTasks<Bluetooth>,
     pub bus: Bus,
     /// It is true from before the app or the script can write a file, until it can write no more.
     pub has_open_app: AtomicBool,
+}
+
+/// What only the tasks can look at. They take turns in one interrupt, so what is in here needs no lock.
+pub struct OfTheTasks<T>(T);
+
+impl<T> OfTheTasks<T> {
+    pub const fn new(it: T) -> Self {
+        Self(it)
+    }
+}
+
+// SAFETY: whoever looks is in the interrupt of the tasks. It does not interrupt itself, and what they get cannot leave it.
+unsafe impl<T> Sync for OfTheTasks<T> {}
+
+impl<T> Deref for OfTheTasks<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        let now = SCB::vect_active();
+        defmt::assert!(matches!(now, VectActive::Interrupt { irqn } if irqn == interrupt::LCD as u8));
+        &self.0
+    }
 }
 
 impl Shared {

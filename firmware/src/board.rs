@@ -25,7 +25,7 @@ use crate::{
     restart,
     second_core::SecondCore,
     secrets::Secrets,
-    shared::{DisplayAndCard, Motor, Shared, Speaker, Supply},
+    shared::{DisplayAndCard, Motor, OfTheTasks, Shared, Speaker, Supply},
     time,
     turns::Turns,
     urgent::Urgent,
@@ -158,7 +158,9 @@ impl Board {
                 secrets: Secrets::new(p.AES1),
                 flash: Flash::new(p.FLASH),
                 random: Random::new(p.RNG),
-                bluetooth: defmt::unwrap!(cortex_m::singleton!(: Bluetooth = Bluetooth::new())),
+                bluetooth: defmt::unwrap!(
+                    cortex_m::singleton!(: OfTheTasks<Bluetooth> = OfTheTasks::new(Bluetooth::new()))
+                ),
                 bus: Bus::new(bus::Wires { i2c: p.I2C1, clock: p.PA9, data: p.PA10 }, bus_speed(&identity)),
                 has_open_app: AtomicBool::new(false),
             },

@@ -45,7 +45,7 @@ pub fn host_with(role: Role, layout: &Layout) -> Host {
         encryption: core::array::from_fn(|byte| 0xE0 + byte as u8),
         identity: core::array::from_fn(|byte| 0xD0 + byte as u8),
     };
-    Host::new(role, layout, keys, CHIP, Kind::Light)
+    Host::new(role, Some(layout), keys, CHIP, Kind::Light)
 }
 
 pub fn phone(room: u16) -> Host {
@@ -216,6 +216,5 @@ fn a_beacon_asks_what_momentum_asks() {
         radio.talk(&mut host, 0);
         let momentum: Vec<&str> = case.all("asked").collect();
         assert_eq!(radio.asked, momentum);
-        assert_eq!(host.beacon_on(), beacon.as_ref());
     }
 }

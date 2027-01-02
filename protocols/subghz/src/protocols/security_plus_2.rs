@@ -36,7 +36,7 @@ const FIRST_COUNTER: u32 = 0xE50_0000;
 const WEIGHTS: [[u32; 3]; 2] = [[1, 3_u32.pow(8), 3_u32.pow(16)], [3_u32.pow(4), 3_u32.pow(12), 3_u32.pow(17)]];
 
 /// Where on the air the three parts of a half are, by its first two digits.
-const PLACES: [[usize; 3]; 9] =
+const PLACES: [[u8; 3]; 9] =
     [[0, 2, 1], [1, 2, 0], [0, 1, 2], [2, 0, 1], [1, 0, 2], [2, 1, 0], [2, 0, 1], [2, 1, 0], [0, 1, 2]];
 /// Which of them are inverted there, by the next two. The first one is the highest bit.
 const INVERTED: [u8; 9] = [0b110, 0b010, 0b001, 0b111, 0b101, 0b011, 0b100, 0b000, 0b101];
@@ -106,7 +106,7 @@ fn read_half(half: u64, weights: [u32; 3]) -> Option<(u32, u32)> {
         parts[at % 3] = parts[at % 3] << 1 | (half >> (29 - at)) as u32 & 1;
     }
     invert(&mut parts, INVERTED[(first % 9) as usize]);
-    let [high, low, digits] = PLACES[(first / 9) as usize].map(|place| parts[place]);
+    let [high, low, digits] = PLACES[(first / 9) as usize].map(|place| parts[usize::from(place)]);
     let digits = [first, from_pairs(digits >> 2, 4)?, from_pairs(digits & 3, 1)?];
     let counter = digits.iter().zip(weights).map(|(digits, weight)| digits * weight).sum();
     Some((counter, high << 10 | low))
@@ -118,7 +118,7 @@ fn make_half(counter: u32, fixed: u32, weights: [u32; 3]) -> u64 {
     let digits = to_pairs(next, 4) << 2 | to_pairs(last, 1);
     let mut parts = [0; 3];
     for (place, part) in PLACES[(first / 9) as usize].into_iter().zip([fixed >> 10 & 0x3FF, fixed & 0x3FF, digits]) {
-        parts[place] = part;
+        parts[usize::from(place)] = part;
     }
     invert(&mut parts, INVERTED[(first % 9) as usize]);
     let said = (0..30).fold(0, |said, at| said << 1 | u64::from(parts[at % 3] >> (9 - at / 3) & 1));

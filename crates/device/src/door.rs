@@ -367,10 +367,10 @@ impl Moment {
     /// The day of the week that the date falls on.
     pub(crate) fn weekday_of_date(&self) -> u8 {
         // By Sakamoto: how far each month moves the weekday, with the year starting in March.
-        const MONTHS: [u32; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
+        const MONTHS: [u8; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
         let month = usize::from(self.month.clamp(1, 12));
         let year = u32::from(self.year).saturating_sub(u32::from(month < 3));
-        let sum = year + year / 4 - year / 100 + year / 400 + MONTHS[month - 1] + u32::from(self.day);
+        let sum = year + year / 4 - year / 100 + year / 400 + u32::from(MONTHS[month - 1]) + u32::from(self.day);
         match (sum % 7) as u8 {
             0 => 7,
             day => day,

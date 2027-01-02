@@ -135,8 +135,8 @@ struct Spine {
 }
 
 impl Spine {
-    /// It has the room, and [`bend`](Self::bend) fills it there.
-    const STRAIGHT: Self = Self { points: [(0.0, 0.0); _], ways: [(0.0, 0.0); _], size: 0.0, middle: 0.0, width: 1.0 };
+    /// Only the room for it, and [`bend`](Self::bend) fills it there. All of it is 0, or it would be copied from the flash.
+    const ROOM: Self = Self { points: [(0.0, 0.0); _], ways: [(0.0, 0.0); _], size: 0.0, middle: 0.0, width: 0.0 };
 
     /// As the body is now. It is filled where it stays, because this is drawn at the end of a deep way.
     fn bend(&mut self, dolphin: &Dolphin) {
@@ -188,9 +188,7 @@ struct Corners {
 }
 
 impl Corners {
-    const fn new() -> Self {
-        Self { corners: [(0, 0); _], count: 0 }
-    }
+    const NONE: Self = Self { corners: [(0, 0); _], count: 0 };
 
     fn add(&mut self, place: (f32, f32)) {
         if let Some(corner) = self.corners.get_mut(self.count) {
@@ -237,7 +235,7 @@ impl Dolphin {
 
     /// Where a part of it is on the canvas, by how far from the beak and how far to the back, in parts of its size.
     pub fn place(&self, at: f32, up: f32) -> (f32, f32) {
-        let mut spine = Spine::STRAIGHT;
+        let mut spine = Spine::ROOM;
         spine.bend(self);
         spine.place(at, up)
     }
@@ -260,7 +258,7 @@ impl Dolphin {
 
     /// The same over something else, with a light line around it.
     pub fn draw_over(&self, canvas: &mut Canvas<'_>) {
-        let (mut spine, mut corners) = (Spine::STRAIGHT, Corners::new());
+        let (mut spine, mut corners) = (Spine::ROOM, Corners::NONE);
         spine.bend(self);
         self.outline(&spine, &mut corners, |corners| corners.clear_around(canvas));
         self.fill(canvas, &spine, &mut corners);
@@ -268,7 +266,7 @@ impl Dolphin {
 
     /// Dark, with a light belly and a light eye. Whoever draws the water after it covers what is under that.
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
-        let (mut spine, mut corners) = (Spine::STRAIGHT, Corners::new());
+        let (mut spine, mut corners) = (Spine::ROOM, Corners::NONE);
         spine.bend(self);
         self.fill(canvas, &spine, &mut corners);
     }

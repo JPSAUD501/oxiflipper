@@ -53,7 +53,7 @@ pub async fn run(counter: &'static Counter, news: &'static News, arena: &'static
         match load::<AboutSettings>(arena, keeper).await {
             Ok(code) => code.perform((counter, news)).await,
             Err(refusal) => {
-                log::say!(Level::Warning, "settings", "the code of the answers did not come: {refusal:?}");
+                log::say!(Level::Warning, "settings", "the code of the answers did not come: {refusal}");
                 counter.refuse(problem(refusal));
                 news.signal(());
             }

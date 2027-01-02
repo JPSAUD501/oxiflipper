@@ -108,6 +108,17 @@ impl Program {
         Ok(count)
     }
 
+    /// What a constant of the program has in it, which is given as [`Program::read`] takes it.
+    pub fn bytes_of(bytes: &[u8], value: &Value) -> Result<Vec<u8>, Box<dyn Error>> {
+        let file = object::File::parse(bytes)?;
+        for section in file.sections().filter(is_in_memory) {
+            if let Some(found) = section.data_range(value.address, value.size)? {
+                return Ok(found.to_vec());
+            }
+        }
+        Err(format!("{} is not in the program", value.name).into())
+    }
+
     pub fn name_of(&self, address: u64) -> String {
         let found = self.functions.binary_search_by_key(&address, |function| function.address);
         found.map_or_else(|_| format!("{address:#010x}"), |at| self.functions[at].name.clone())
@@ -230,7 +241,10 @@ fn sources(entries: &HashMap<usize, Entry>) -> HashMap<u64, String> {
 }
 
 /// `lines` takes the place of the section that has the lines, when there is one.
-fn dwarf<'a>(file: &object::File<'a>, lines: Option<&'a [u8]>) -> Result<gimli::Dwarf<Slice<'a>>, object::Error> {
+pub(crate) fn dwarf<'a>(
+    file: &object::File<'a>,
+    lines: Option<&'a [u8]>,
+) -> Result<gimli::Dwarf<Slice<'a>>, object::Error> {
     gimli::Dwarf::load(|id| {
         let own = lines.filter(|_| id == SectionId::DebugLine).map(Ok);
         let data = own.or_else(|| Some(file.section_by_name(id.name())?.data())).unwrap_or(Ok(&[]))?;

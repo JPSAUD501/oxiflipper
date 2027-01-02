@@ -14,7 +14,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use oxiflipper_modules::guard;
-use oxiflipper_pack::{Pieces, TARGET, Workspace, built::Program, run};
+use oxiflipper_pack::{Parts, Pieces, TARGET, Workspace, built::Program, run};
 
 use crate::STACK;
 use crate::measure::{Crates, owner};
@@ -79,7 +79,16 @@ impl Host {
     }
 }
 
-impl Oversized {
+/// A program that is linked with room for anything.
+pub struct Linked {
+    pub workspace: Workspace,
+    path: PathBuf,
+    pub bytes: Vec<u8>,
+    /// What it loads from the card, when it knows that.
+    pub parts: Option<Parts>,
+}
+
+impl Linked {
     pub fn build(which: Which<'_>) -> Result<Self, Box<dyn Error>> {
         let workspace = Workspace::find()?;
         // Not where the real one goes. What is built on the way is the same as for that.
@@ -89,6 +98,7 @@ impl Oversized {
         // The number has to be the same for the same source, whenever it is built.
         cargo.env("SOURCE_DATE_EPOCH", "0");
         cargo.arg("--target-dir").arg(&target);
+        let mut parts = None;
         let name = match which {
             Which::Firmware(features) => {
                 if let Some(features) = features {
@@ -98,7 +108,7 @@ impl Oversized {
             }
             Which::Whole(hosts) => {
                 // A firmware that knows no part never loads one, and then the linker leaves out all that does.
-                workspace.parts()?;
+                parts = Some(workspace.parts()?);
                 cargo.env("OXIFLIPPER_MODULES", workspace.parts_folder());
                 let hosts = hosts.iter().map(|host| host.name());
                 let features: Vec<_> = core::iter::once("begun").chain(hosts).collect();
@@ -107,9 +117,16 @@ impl Oversized {
             }
         };
         run(&mut cargo)?;
-        let limits = Limits(fs::read_to_string(workspace.root.join("firmware/memory.x"))?);
         let path = target.join(TARGET).join("release").join(name);
         let bytes = fs::read(&path)?;
+        Ok(Self { workspace, path, bytes, parts })
+    }
+}
+
+impl Oversized {
+    pub fn build(which: Which<'_>) -> Result<Self, Box<dyn Error>> {
+        let Linked { workspace, path, bytes, .. } = Linked::build(which)?;
+        let limits = Limits(fs::read_to_string(workspace.root.join("firmware/memory.x"))?);
         let mut program = Program::read(&bytes, &workspace.root)?;
         program.flash -= home_of_others(&bytes)?;
         Self::of(&program, &limits, Pieces::of(&path).table())

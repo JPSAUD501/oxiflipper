@@ -14,6 +14,7 @@ pub mod packages;
 mod parts;
 mod pieces;
 pub mod stack;
+pub mod types;
 
 use std::{
     collections::{BTreeMap, BTreeSet},

@@ -16,11 +16,14 @@
 //! cargo budget --whole --hosts # also without what runs apps, without what runs scripts, and without both
 //! cargo budget --whole --since firmware/whole.json    # fails when it is larger than what was written down there
 //! cargo budget --whole --keep firmware/whole.json     # writes it down, for a change that has to make it larger
+//! cargo budget --arena         # what of the finished firmware is in the arena at the same moment, and whether it fits
+//! cargo budget --arena nfc-scan    # the same for one part, app or script, block by block
 //! ```
 //!
 //! It only reads programs that are really linked. So a crate counts from when something uses it, and no list has to
 //! name it.
 
+mod arena;
 mod measure;
 mod oversized;
 mod parts;
@@ -49,7 +52,8 @@ const QUOTES: &str = "The firmware can write a text between quotes, which takes 
 
 const USAGE: &str = "usage: cargo budget [PART | --stack [PROGRAM]] [--since FILE] [--keep FILE]
        cargo budget --oversized [--features NAMES]
-       cargo budget --whole [--hosts] [--since FILE] [--keep FILE]";
+       cargo budget --whole [--hosts] [--since FILE] [--keep FILE]
+       cargo budget --arena [PART | APP]";
 
 /// How many places in its source a program may have in it. There is none now. A few would be of code that looks at them
 /// itself, and as soon as a panic does there are hundreds.
@@ -58,6 +62,7 @@ const PLACES: u64 = 16;
 fn main() -> Result<ExitCode, Box<dyn Error>> {
     let (mut part, mut since, mut keep, mut shows_stack) = (None, None, None, false);
     let (mut is_oversized, mut is_whole, mut has_hosts, mut features) = (false, false, false, None);
+    let mut is_arena = false;
     let mut arguments = env::args().skip(1);
     while let Some(argument) = arguments.next() {
         let file = match &*argument {
@@ -73,6 +78,10 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
             }
             "--whole" => {
                 is_whole = true;
+                continue;
+            }
+            "--arena" => {
+                is_arena = true;
                 continue;
             }
             "--hosts" => {
@@ -92,6 +101,9 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
         *file = Some(PathBuf::from(arguments.next().ok_or_else(|| format!("{argument} needs a file"))?));
     }
 
+    if is_arena {
+        return arena::look(part.as_deref());
+    }
     if is_whole {
         return whole::look(has_hosts, since.as_deref(), keep.as_deref());
     }

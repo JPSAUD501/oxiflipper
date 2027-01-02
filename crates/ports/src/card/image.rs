@@ -203,10 +203,13 @@ impl<'a> Blocks for Image<'a> {
     }
 
     fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault> {
-        for block in first..first.saturating_add(count) {
-            self.write(block, &[[0; BLOCK]])?;
+        let all = self.count();
+        let file = self.file.as_mut().ok_or(Fault::Gone)?;
+        if first.checked_add(count).is_none_or(|end| end > all) {
+            return Err(Fault::Damaged);
         }
-        Ok(())
+        let clear = Act::Clear(file, u64::from(first) * SIZE, u64::from(count) * SIZE);
+        self.card.act(clear).map_err(|error| self.slot.fault(error))
     }
 }
 

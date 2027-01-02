@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::{mem, ops::RangeInclusive};
+use core::mem;
 
 use oxiflipper_design::{Align, Area, Canvas, Drawing, Ink, LINE, Weight};
 use oxiflipper_packs::{Bubble, Form, Size, Stood, Tail};
@@ -152,27 +152,13 @@ impl Act {
 /// What the dolphin says, in a bubble with its corner at this place. One that would leave the display moves back into it,
 /// because our letters are not as wide as those that the animation was made with.
 pub fn balloon(canvas: &mut Canvas<'_>, x: i32, y: i32, text: &str, tail: Option<Tail>) {
-    speak(canvas, (x, y), text.lines(), tail);
-}
-
-/// How much of the display such a bubble takes, without its corner.
-pub fn balloon_size(text: &str) -> (i32, i32) {
-    size_of(text.lines())
-}
-
-pub(crate) fn speak<'a>(
-    canvas: &mut Canvas<'_>,
-    (x, y): (i32, i32),
-    lines: impl Iterator<Item = &'a str> + Clone,
-    tail: Option<Tail>,
-) {
-    let (width, height) = size_of(lines.clone());
+    let (width, height) = balloon_size(text);
     let x = x.min(canvas.width() - width).max(0);
     let y = y.min(canvas.height() - height).max(0);
     let frame = Area::new(x, y, width, height);
     canvas.fill(frame, Ink::Clear);
     canvas.outline(frame);
-    for (line, at) in lines.zip(0..) {
+    for (line, at) in text.lines().zip(0..) {
         canvas.write(line, x + 4, y + 4 + at * LINE, Align::Left, Weight::Regular);
     }
     if let Some(tail) = tail {
@@ -180,34 +166,34 @@ pub(crate) fn speak<'a>(
     }
 }
 
-pub(crate) fn size_of<'a>(lines: impl Iterator<Item = &'a str> + Clone) -> (i32, i32) {
-    let widest = lines.clone().map(|line| Weight::Regular.width(line)).max().unwrap_or(0);
-    (widest + 8, lines.count() as i32 * LINE + 4)
+/// How much of the display such a bubble takes, without its corner.
+pub fn balloon_size(text: &str) -> (i32, i32) {
+    let widest = text.lines().map(|line| Weight::Regular.width(line)).max().unwrap_or(0);
+    (widest + 8, text.lines().count() as i32 * LINE + 4)
 }
 
-/// Where the point is on its side, which way it comes out, the steps along the side, and how far each of them still does.
-type Point = ((i32, i32), (i32, i32), RangeInclusive<i32>, fn(i32) -> i32);
-
-/// A corner that comes out of one side of the frame, pointing up, down or straight away from it.
+/// A corner that comes out of one side of the frame, pointing up, down or straight away from it. Each step along the side
+/// away from its point it is one dot shorter.
 fn draw_tail(canvas: &mut Canvas<'_>, frame: Area, tail: Tail) {
     const REACH: i32 = Act::TAIL;
     let (left, right) = (frame.x, frame.right() - 1);
     let (top, bottom) = (frame.y, frame.bottom() - 1);
     let (across, along) = (frame.x + (frame.width - 1) / 2, frame.y + (frame.height - 1) / 2);
-    let (origin, out, steps, slopes): Point = match tail {
-        Tail::LeftTop => ((left, top), (-1, 0), 0..=REACH, |step| REACH - step),
-        Tail::LeftCenter => ((left, along), (-1, 0), -REACH..=REACH, |step| REACH - step.abs()),
-        Tail::LeftBottom => ((left, bottom), (-1, 0), -REACH..=0, |step| REACH + step),
-        Tail::RightTop => ((right, top), (1, 0), 0..=REACH, |step| REACH - step),
-        Tail::RightCenter => ((right, along), (1, 0), -REACH..=REACH, |step| REACH - step.abs()),
-        Tail::RightBottom => ((right, bottom), (1, 0), -REACH..=0, |step| REACH + step),
-        Tail::CenterTop => ((across, top), (0, -1), -REACH..=REACH, |step| REACH - step.abs()),
-        Tail::CenterBottom => ((across, bottom), (0, 1), -REACH..=REACH, |step| REACH - step.abs()),
+    // Where the point is on its side, which way it comes out, and how far the corner goes along the side, both ways.
+    let (origin, out, back, on) = match tail {
+        Tail::LeftTop => ((left, top), (-1, 0), 0, REACH),
+        Tail::LeftCenter => ((left, along), (-1, 0), REACH, REACH),
+        Tail::LeftBottom => ((left, bottom), (-1, 0), REACH, 0),
+        Tail::RightTop => ((right, top), (1, 0), 0, REACH),
+        Tail::RightCenter => ((right, along), (1, 0), REACH, REACH),
+        Tail::RightBottom => ((right, bottom), (1, 0), REACH, 0),
+        Tail::CenterTop => ((across, top), (0, -1), REACH, REACH),
+        Tail::CenterBottom => ((across, bottom), (0, 1), REACH, REACH),
     };
     // In a corner of the frame its edge goes on to the point.
-    let is_corner = !matches!(tail, Tail::LeftCenter | Tail::RightCenter | Tail::CenterTop | Tail::CenterBottom);
-    for step in steps {
-        let reach = slopes(step);
+    let is_corner = back != on;
+    for step in -back..=on {
+        let reach = REACH - step.abs();
         let base = if out.0 == 0 { (origin.0 + step, origin.1) } else { (origin.0, origin.1 + step) };
         for far in 0..=reach {
             let is_edge = far == reach || is_corner && step == 0;

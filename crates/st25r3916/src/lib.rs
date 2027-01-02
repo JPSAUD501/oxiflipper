@@ -40,6 +40,8 @@ mod registers;
 mod settings;
 mod v;
 
+use core::fmt;
+
 use embedded_hal::spi::SpiDevice;
 use oxiflipper_nfc::frame::LONGEST_STREAM;
 use oxiflipper_nfc::{Cycles, Frame};
@@ -64,6 +66,18 @@ pub enum Fault {
     Oscillator,
     /// The chip does not say that it did what it was told to.
     Stuck,
+}
+
+/// For a log.
+impl fmt::Display for Fault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Bus => "its bus does not work",
+            Self::WrongChip(says) => return write!(f, "another chip says {says:#04x}"),
+            Self::Oscillator => "its crystal does not start",
+            Self::Stuck => "it does not do what it is told",
+        })
+    }
 }
 
 /// What the register of the identity says, without its last three bits, which are the revision.

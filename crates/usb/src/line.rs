@@ -7,7 +7,6 @@ use core::{
 };
 
 use embassy_sync::waitqueue::WakerRegistration;
-use embassy_time::Instant;
 
 use crate::{End, Gone, Wires};
 
@@ -36,8 +35,8 @@ pub struct Line<'d> {
     /// The computer lets the device wake it.
     may_wake: Cell<bool>,
     has_to_wake: Cell<bool>,
-    /// Since when the computer has not asked what the device is.
-    starts_over: Cell<Option<Instant>>,
+    /// The computer asked what the device is since it started over, or sleeps and asks nothing.
+    has_asked: Cell<bool>,
     bell: RefCell<WakerRegistration>,
 }
 
@@ -50,7 +49,7 @@ impl<'d> Line<'d> {
             is_asleep: Cell::new(false),
             may_wake: Cell::new(false),
             has_to_wake: Cell::new(false),
-            starts_over: Cell::new(None),
+            has_asked: Cell::new(false),
             bell: RefCell::new(WakerRegistration::new()),
         }
     }
@@ -179,8 +178,8 @@ impl<'d> Line<'d> {
 
 /// The side of the device.
 impl Line<'_> {
-    pub(crate) fn starts_over(&self, since: Option<Instant>) {
-        self.starts_over.set(since);
+    pub(crate) fn starts_over(&self) {
+        self.has_asked.set(false);
         self.is_set_up.set(false);
         self.is_asleep.set(false);
         self.may_wake.set(false);
@@ -188,12 +187,12 @@ impl Line<'_> {
         self.ring();
     }
 
-    pub(crate) fn since_start(&self) -> Option<Instant> {
-        self.starts_over.get()
+    pub(crate) const fn has_asked(&self) -> bool {
+        self.has_asked.get()
     }
 
     pub(crate) fn was_asked(&self) {
-        self.starts_over.set(None);
+        self.has_asked.set(true);
     }
 
     pub(crate) fn set_up(&self, is_set_up: bool) {
@@ -210,8 +209,7 @@ impl Line<'_> {
 
     pub(crate) fn sleeps(&self, is_asleep: bool) {
         self.is_asleep.set(is_asleep);
-        // One that sleeps asks nothing.
-        self.starts_over.set(None);
+        self.has_asked.set(true);
         self.has_to_wake.set(false);
         self.ring();
     }

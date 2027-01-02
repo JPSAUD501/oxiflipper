@@ -1949,8 +1949,12 @@ macro_rules! areas {
             const CARDS: &'static [&'static $crate::Card] = CARDS;
             const GUESTS: &'static [&'static [&'static dyn $crate::Posed]] = &[$(<$Name as $crate::Area>::GUESTS),*];
             const AREAS: &'static [$crate::Resident] = AREAS;
-            const SHAPES: &'static [$crate::Shapes] =
-                &[$crate::Shapes::of::<$First>(), $($crate::Shapes::of::<$Name>(),)*];
+            const SHAPES: &'static [$crate::Shapes] = {
+                // With a name, so that `cargo budget --arena` finds it in the program.
+                static SHAPES: [$crate::Shapes; <Areas as $crate::Registry>::CARDS.len()] =
+                    [$crate::Shapes::of::<$First>(), $($crate::Shapes::of::<$Name>(),)*];
+                &SHAPES
+            };
 
             fn gate<M: $crate::Memory>(part: $crate::PartId) -> Option<&'static dyn $crate::Gate<M::Cases>> {
                 $crate::areas! { @gate M, part, $First $($Name)* }
