@@ -21,7 +21,7 @@ use std::{
 
 use object::{Object, ObjectSymbol, read::elf::ElfFile32};
 use oxiflipper_hash::sha256;
-use oxiflipper_modules::{Build, HEADER, Lengths, Listed, Version, header};
+use oxiflipper_modules::{Build, HEADER, Lengths, Version, header};
 
 use crate::{
     Program, TARGET, Workspace, engine, hex,
@@ -382,9 +382,9 @@ impl Origin {
     pub fn described(&self, workspace: &Workspace, name: &str, firmware: &[u8]) -> Result<PathBuf, Box<dyn Error>> {
         let path = self.files.join(name).with_extension(&END[1..]);
         let file = fs::read(&path).map_err(|why| format!("{}: {why}", path.display()))?;
-        // The firmware has the sum of each part that it loads.
-        let sum = Listed::sum(&sha256(&[&file]));
-        if !firmware.windows(sum.len()).any(|bytes| bytes == sum) {
+        // The firmware has the hash of each part that it loads.
+        let hash = sha256(&[&file]);
+        if !firmware.windows(hash.len()).any(|bytes| bytes == hash) {
             return Err(format!("{} is not of the same build as this firmware", path.display()).into());
         }
         let of_engine = self.engine.join(engine::library(name));
