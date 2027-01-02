@@ -75,7 +75,7 @@ impl Door<Scripts> for Running {
         let sends = area.run.uses.need_yes() && !matches!(area.screen, Screen::Paused { .. });
         let says = match (&area.screen, &area.body) {
             _ if sends => Says::Signal(Signal::Sending),
-            (Screen::Running, Body::View(view)) if view.shows.what != work::Screen::Printed => Says::Nothing,
+            (Screen::Running, Body::View(view)) if !matches!(view.shows.what, work::Screen::Printed) => Says::Nothing,
             (Screen::Running | Screen::Tried { .. }, _) => Says::Signal(Signal::Working),
             _ => Says::Nothing,
         };
