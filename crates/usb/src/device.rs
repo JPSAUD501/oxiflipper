@@ -28,6 +28,12 @@ const APP_ANSWERS_WITHIN: Duration = Duration::from_secs(1);
 /// By this number Windows asks which of its drivers the device wants. Any would do.
 const WINDOWS: u8 = 0x20;
 
+/// The ability that every device has to name: that of USB 2.0, and nothing of it.
+const USB_2: [u8; 7] = [7, 16, 2, 0, 0, 0, 0];
+/// The one that says by which number Windows asks.
+const PLATFORM: [u8; 20] =
+    [28, 16, 5, 0, 0xDF, 0x60, 0xDD, 0xD8, 0x89, 0x45, 0xC7, 0x4C, 0x9C, 0xD2, 0x65, 0x9D, 0x9E, 0x64, 0x8A, 0x9F];
+
 /// USB 2.0, table 9-4.
 const GET_STATUS: u8 = 0;
 const CLEAR_FEATURE: u8 = 1;
@@ -46,9 +52,7 @@ const TEXT: u8 = 3;
 /// What else the device can do, which only newer computers ask.
 const ABILITIES: u8 = 15;
 
-const ENGLISH: u16 = 0x0409;
-/// The longest text that its length, which is one byte, can say.
-const LONGEST_TEXT: usize = 126;
+const ENGLISH: [u8; 2] = 0x0409_u16.to_le_bytes();
 
 /// What a request and its answer have in common, for a part of the device.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -568,58 +572,49 @@ impl Device<'_> {
 
     fn describe(&self, page: &mut Page<'_>) -> Option<()> {
         let looks = self.role.looks();
-        let Looks { class: [class, subclass, protocol], texts, .. } = looks;
+        let Looks { class: [class, subclass, protocol], texts, is_for_windows, .. } = looks;
         match self.request.pair() {
             (DEVICE, 0) => {
                 self.line.was_asked();
+                let [v0, v1] = looks.vendor.to_le_bytes();
+                let [p0, p1] = looks.product.to_le_bytes();
+                let [r0, r1] = looks.release.to_le_bytes();
+                let [maker, name, number] = texts.map(|text| !text.is_empty() as u8);
                 // Only a device of version 2.1 is asked for its abilities.
-                page.put(&[18, DEVICE, if looks.is_for_windows { 0x10 } else { 0 }, 2, class, subclass, protocol]);
-                page.put(&[CONTROL_PACKET as u8]);
-                for number in [looks.vendor, looks.product, looks.release] {
-                    page.put_pair(number);
-                }
-                for (number, text) in (1..).zip(texts) {
-                    page.put(&[if text.is_empty() { 0 } else { number }]);
-                }
-                page.put(&[1]);
+                let version = if is_for_windows { 0x10 } else { 0 };
+                page.put(&[18, DEVICE, version, 2, class, subclass, protocol, CONTROL_PACKET as u8]);
+                page.put(&[v0, v1, p0, p1, r0, r1, maker, name * 2, number * 3, 1]);
             }
             (CONFIGURATION, 0) => {
                 let mut parts = Page::new(&mut [], 0);
                 self.role.parts(&mut parts);
-                page.put(&[9, CONFIGURATION]);
-                page.put_pair(9 + parts.length() as u16);
+                let [low, high] = (9 + parts.length() as u16).to_le_bytes();
                 let can = 0xC0 | u8::from(looks.can_wake) << 5;
-                page.put(&[parts.interfaces(), 1, 0, can, (looks.power / 2) as u8]);
+                page.put(&[9, CONFIGURATION, low, high, parts.interfaces(), 1, 0, can, (looks.power / 2) as u8]);
                 self.role.parts(page);
             }
-            (TEXT, 0) => {
-                page.put(&[4, TEXT]);
-                page.put_pair(ENGLISH);
-            }
+            (TEXT, 0) => page.put(&[4, TEXT, ENGLISH[0], ENGLISH[1]]),
             (TEXT, number) => {
                 let common = texts.get(usize::from(number) - 1).copied();
-                let text =
-                    common.map_or_else(|| self.role.text(number), |text| Some(text).filter(|it| !it.is_empty()))?;
-                let length = text.encode_utf16().count().min(LONGEST_TEXT);
-                page.put(&[2 + 2 * length as u8, TEXT]);
-                text.encode_utf16().take(LONGEST_TEXT).for_each(|letter| page.put_pair(letter));
+                let text = common.or_else(|| self.role.text(number)).filter(|text| !text.is_empty())?;
+                let mut letters = Page::new(&mut [], 0);
+                letters.put_text(text);
+                page.put(&[2 + letters.length() as u8, TEXT]);
+                page.put_text(text);
+            }
+            (ABILITIES, _) if is_for_windows => {
+                let mut all = Page::new(&mut [], 0);
+                self.role.windows(&mut all);
+                page.put(&[5, ABILITIES, 40, 0, 2]);
+                page.put(&USB_2);
+                page.put(&PLATFORM);
+                page.put(&Looks::ASKING_WINDOWS);
+                page.put_pair(all.length() as u16);
+                page.put(&[WINDOWS, 0]);
             }
             (ABILITIES, _) => {
-                /// The one that says by which number Windows asks.
-                const PLATFORM: [u8; 20] = [
-                    28, 16, 5, 0, 0xDF, 0x60, 0xDD, 0xD8, 0x89, 0x45, 0xC7, 0x4C, 0x9C, 0xD2, 0x65, 0x9D, 0x9E, 0x64,
-                    0x8A, 0x9F,
-                ];
-                let (length, count) = if looks.is_for_windows { (40, 2) } else { (12, 1) };
-                page.put(&[5, ABILITIES, length, 0, count, 7, 16, 2, 0, 0, 0, 0]);
-                if looks.is_for_windows {
-                    let mut all = Page::new(&mut [], 0);
-                    self.role.windows(&mut all);
-                    page.put(&PLATFORM);
-                    page.put(&Looks::ASKING_WINDOWS);
-                    page.put_pair(all.length() as u16);
-                    page.put(&[WINDOWS, 0]);
-                }
+                page.put(&[5, ABILITIES, 12, 0, 1]);
+                page.put(&USB_2);
             }
             _ => return None,
         }

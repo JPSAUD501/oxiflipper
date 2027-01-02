@@ -83,7 +83,8 @@ impl Shelf<'_> {
     /// An app that never paired here takes the file of Momentum's app from the card, once.
     pub(super) fn open_of_momentum(&self, here: Stand<'_>, folder: &AppFolder, sheet: &mut Sheet) -> Option<RootKeys> {
         for name in OF_MOMENTUM {
-            match with_path(folder, name, |path| self.read_file(here, path, sheet)) {
+            let path = of_momentum(folder, name);
+            match in_apps(&path).and_then(|path| self.read_file(here, path, sheet)) {
                 Ok(None) | Err(Missed::Card(Error::NotFound)) => {}
                 found => return found.ok()?,
             }
@@ -123,7 +124,8 @@ impl Shelf<'_> {
     /// Deletes what Momentum's app has on the card. Without the card there is nothing to do.
     pub fn delete_files_of_app(&self, here: Stand<'_>, folder: &AppFolder) {
         for name in OF_MOMENTUM {
-            _ = with_path(folder, name, |path| PlainFiles::new(self.card, here).delete(path));
+            let path = of_momentum(folder, name);
+            _ = in_apps(&path).and_then(|path| PlainFiles::new(self.card, here).delete(path));
         }
     }
 
@@ -159,8 +161,16 @@ impl Shelf<'_> {
     }
 }
 
-fn with_path<T>(folder: &AppFolder, name: &str, work: impl FnOnce(Path<'_>) -> Result<T, Missed>) -> Result<T, Missed> {
-    let mut path = Name::<{ "apps_data/".len() + AppFolder::LONGEST + 1 + 15 }>::new("apps_data/");
-    [folder.as_str(), "/", name].into_iter().for_each(|part| path.push(part));
-    work(Folder::CARD.path(path.as_str())?)
+/// Where an app of Momentum's has its file of this name, below the folder of the card.
+type Place = Name<{ "apps_data/".len() + AppFolder::LONGEST + 1 + 15 }>;
+
+#[inline(never)]
+fn of_momentum(folder: &AppFolder, name: &str) -> Place {
+    let mut place = Place::new("apps_data/");
+    [folder.as_str(), "/", name].into_iter().for_each(|part| place.push(part));
+    place
+}
+
+fn in_apps(place: &Place) -> Result<Path<'_>, Missed> {
+    Ok(Folder::CARD.path(place.as_str())?)
 }
