@@ -144,10 +144,9 @@ impl Packed {
 }
 
 /// Makes a list of what an area says, each with a name of its own. A [`Both`] takes 16 bytes wherever it is used, before
-/// its letters. A name from a list takes one or two, and a little more
-/// than 2 in the list, so an area with many words is KBs smaller. What
-/// says one of them has the whole list with it: what stays in the firmware and what comes from the card have lists of
-/// their own.
+/// its letters. A name from a list takes one or two, and a little more than 2 in the list, so an area with many words is
+/// KBs smaller. What says one of them has the whole list with it: what stays in the firmware and what comes from the card
+/// have lists of their own.
 ///
 /// ```
 /// use oxiflipper_ui::{Both, Language, words, words::common};
