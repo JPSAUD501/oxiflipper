@@ -574,6 +574,75 @@ fn set(table: &Table, all: &mut dyn Grouped, place: (usize, usize), to: Option<&
     if is_set { Ok(()) } else { Err(Unset::Invalid(*row.kind)) }
 }
 
+/// Where a setting is: its group in the list, and its row in the table of that.
+#[derive(Clone, Copy)]
+pub struct Place {
+    group: u8,
+    row: u8,
+}
+
+impl Place {
+    /// For a program that names the setting itself, such as "lock.after". A name that there is not does not compile.
+    pub const fn of<L: Listed>(name: &str) -> Self {
+        let mut group = 0;
+        while group < L::GROUPS.len() {
+            let (of, rows) = (L::GROUPS[group].name, L::GROUPS[group].table.rows);
+            let mut row = 0;
+            while row < rows.len() {
+                if is_called(name.as_bytes(), of.as_bytes(), rows[row].key.as_bytes()) {
+                    return Self { group: group as u8, row: row as u8 };
+                }
+                row += 1;
+            }
+            group += 1;
+        }
+        panic!("there is no such setting")
+    }
+
+    pub const fn kind<L: Listed>(self) -> &'static Kind {
+        L::GROUPS[self.group as usize].table.rows[self.row as usize].kind
+    }
+
+    /// What it is now, where it is no text: see [`Plain::Number`].
+    pub fn number(self, all: &dyn Grouped) -> i32 {
+        let mut numbers = [0; MOST];
+        all.numbers(self.group.into(), &mut numbers);
+        numbers[usize::from(self.row)]
+    }
+
+    /// Makes it what comes so many after it. A choice goes round, and a number stops at its ends.
+    pub fn step<G: Grouped + Listed>(self, all: &mut G, steps: i32) {
+        let (group, mut numbers) = (usize::from(self.group), [0; MOST]);
+        all.numbers(group, &mut numbers);
+        let number = &mut numbers[usize::from(self.row)];
+        *number = match *self.kind::<G>() {
+            Kind::Switch => i32::from(*number == 0),
+            Kind::Choice(keys) => (*number + steps).rem_euclid(keys.len() as i32),
+            Kind::Number { least, most, step } => number.saturating_add(steps * step).clamp(least, most),
+            Kind::Color | Kind::Text { .. } => *number,
+        };
+        all.take(group, &numbers);
+    }
+}
+
+/// Whether the name is that of the group and then, after a dot, the key.
+const fn is_called(name: &[u8], group: &[u8], key: &[u8]) -> bool {
+    let mut at = 0;
+    while at < name.len() {
+        let wanted = match at {
+            at if at < group.len() => group[at],
+            at if at == group.len() => b'.',
+            at if at - group.len() <= key.len() => key[at - group.len() - 1],
+            _ => return false,
+        };
+        if name[at] != wanted {
+            return false;
+        }
+        at += 1;
+    }
+    name.len() == group.len() + 1 + key.len()
+}
+
 /// The place of a group in the list, and that of the setting in its table.
 fn place_of(list: &[Group], name: &str) -> Option<(usize, usize)> {
     let (wanted, key) = name.split_once('.')?;
