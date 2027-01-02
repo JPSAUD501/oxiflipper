@@ -167,7 +167,10 @@ fn too_large(now: &Measure) -> Vec<String> {
                        `cargo crash` finds it without them.";
             format!("{what} has {} places of its source in it, such as {first}. {why}", places.len())
         });
-    let too_large = firmware.into_iter().chain(parts).filter(|(_, takes, most)| takes > most);
+    let own = [("the firmware".to_owned(), image.own)].into_iter();
+    let own = own.chain(now.parts.iter().map(|(name, part)| (format!("the part `{name}`"), part.own)));
+    let own = own.filter_map(|(of, own)| own.map(|(takes, most)| (format!("A stack in {of}"), takes.bytes, most)));
+    let too_large = firmware.into_iter().chain(parts).chain(own).filter(|(_, takes, most)| takes > most);
     too_large
         .map(|(what, takes, most)| {
             let [takes, most, over] = [takes, most, takes - most].map(number);

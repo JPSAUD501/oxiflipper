@@ -134,7 +134,7 @@ pub fn ways(ways: &Ways) -> String {
             None => format!("There are {room} bytes for the stack."),
         });
     }
-    for (of, stack) in [("the card", ways.card), ("the errands", ways.errands)] {
+    for (of, stack) in [("the card", ways.card), ("the errands", ways.errands), ("the work itself", ways.own)] {
         if let Some((takes, most)) = stack {
             lines.push(format!("The one of {of} takes {} bytes of {}.", depth(takes, None), number(most)));
         }

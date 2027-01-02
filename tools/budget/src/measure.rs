@@ -38,6 +38,13 @@ const CARD_STACK: &str = "::fiber::STACK";
 const ERRAND: &str = "::errand::Worker as ";
 const ERRANDS: &str = "::stand::work";
 const ERRAND_STACK: &str = "::errand::PLACE";
+/// What starts plain code on a stack of so many words in the memory of its own work, from `firmware/src/stand.rs` and
+/// `firmware/modules/src/known.rs`.
+const OWN: [&str; 2] = ["::stand::Own<", "::known::OwnStack<"];
+/// What is at the start of such a memory: what both sides know of it, and where a guard can begin.
+const BEFORE_OWN: u64 = 32 + 28;
+/// What lies below each of these stacks, for nobody.
+const GUARD: u64 = 32;
 /// What plain code goes through when it asks the card, which then waits, and what it waits for, from
 /// `crates/ports/src/here.rs`. Each is on the same stack, and gets there through a pointer.
 const ON_THE_WAY: [&str; 2] = ["::here::Here>::ask", "::here::Here>::stand"];
@@ -84,6 +91,9 @@ pub struct Image {
     /// The same for the stack of the errands, with the deepest of all that plain code waits for.
     #[serde(default)]
     pub errands: (Depth, u64),
+    /// The same for the work with the least to spare on a stack of its own.
+    #[serde(default)]
+    pub own: Option<(Depth, u64)>,
     /// How much there is for what comes and goes.
     pub arena: u64,
     /// The most that an `async` function or block keeps while it waits.
@@ -121,6 +131,9 @@ pub struct Part {
     pub stack: Depth,
     /// What a work of it takes besides, while it goes on.
     pub work: u64,
+    /// As of the firmware.
+    #[serde(default)]
+    pub own: Option<(Depth, u64)>,
     pub places: Vec<String>,
 }
 
@@ -146,6 +159,8 @@ pub struct Ways {
     pub card: Option<(Depth, u64)>,
     /// The same of the stack of the errands.
     pub errands: Option<(Depth, u64)>,
+    /// The same of the stack that some work has in its own memory. Of a part it is without the firmware and its interrupts.
+    pub own: Option<(Depth, u64)>,
     pub groups: Vec<(&'static str, Vec<Way>)>,
 }
 
@@ -209,6 +224,7 @@ impl Ways {
                 room: None,
                 card: None,
                 errands: None,
+                own: own(&program, &stack, |depth| depth),
                 groups: vec![("Into the part", all(&stack, &doors))],
             });
         }
@@ -218,6 +234,7 @@ impl Ways {
             room: Some(room(&program)?),
             card: Some(stacks.card(&program)),
             errands: Some(stacks.errands(&program)),
+            own: stacks.own(&program, &program, &stacks.running),
             groups: vec![
                 ("Before any task runs", all(&stacks.starting, &[stacks.main])),
                 ("The same without interrupts", all(&stacks.alone, &[stacks.main])),
@@ -236,16 +253,17 @@ impl Ways {
 impl Measure {
     pub fn of(programs: &Programs) -> Result<Self, Box<dyn Error>> {
         let firmware = programs.firmware()?;
+        let stacks = Stacks::of(&firmware)?;
         let mut parts = BTreeMap::new();
         for part in &programs.parts.all {
             // A library for scripts goes in the memory of the script, and has no program.
             let Some(path) = &part.program else { continue };
             let program = programs.read(path)?;
             let stack = Stack::of(&program, is_panic);
-            let stack = Depth::deepest(program.functions.iter().map(|function| stack.from(function.address)));
-            let memory = part.image as u64 + u64::from(part.zeros);
-            parts
-                .insert(part.stem().to_owned(), Part { memory, stack, work: part.work.into(), places: program.places });
+            let deepest = Depth::deepest(program.functions.iter().map(|function| stack.from(function.address)));
+            let (memory, own) = (part.image as u64 + u64::from(part.zeros), stacks.own(&firmware, &program, &stack));
+            let part_of = Part { memory, stack: deepest, work: part.work.into(), own, places: program.places };
+            parts.insert(part.stem().to_owned(), part_of);
         }
         Ok(Self { image: image(&firmware)?, crates: crates(&firmware), parts })
     }
@@ -264,6 +282,7 @@ fn image(program: &Program) -> Result<Image, Box<dyn Error>> {
         room: room(program)?,
         card: stacks.card(program),
         errands: stacks.errands(program),
+        own: stacks.own(program, program, &stacks.running),
         arena: arena.end.saturating_sub(arena.start),
         future: program.largest_future,
         quotes: program.functions.iter().any(|function| function.name.contains(QUOTES)),
@@ -326,6 +345,20 @@ fn is_alone(function: &Function) -> bool {
 
 fn is_panic(function: &Function) -> bool {
     ["core::panicking::panic_fmt", "rust_begin_unwind"].iter().any(|name| function.name.ends_with(name))
+}
+
+/// How many bytes of stack this has, when it is work on one of its own.
+fn has_own(name: &str) -> Option<u64> {
+    let words = OWN.iter().find_map(|own| name.split_once(own)).filter(|_| name.contains("::run::<"))?.1;
+    Some((words.split_once('>')?.0.parse::<u64>().ok()? * 4).saturating_sub(BEFORE_OWN + GUARD))
+}
+
+/// The work with the least to spare on a stack of its own: how deep it gets with all that `and` puts on it, and how much
+/// there is.
+fn own(program: &Program, stack: &Stack, and: impl Fn(Depth) -> Depth) -> Option<(Depth, u64)> {
+    let named = program.functions.iter().filter_map(|function| Some((function.address, has_own(&function.name)?)));
+    let all = named.map(|(address, most)| (and(stack.from(address)), most));
+    all.max_by_key(|(takes, most)| takes.bytes as i64 - *most as i64)
 }
 
 fn taken(way: &[(u64, u64)]) -> u64 {
@@ -403,6 +436,8 @@ impl Stacks {
             .partition::<Vec<_>, _>(|task| waits.is_some_and(|waits| running.between(*task, waits, &[]).is_some()));
         let is_named = |address: &u64, part: &str| program.name_of(*address).contains(part);
         let (errands, others) = others.into_iter().partition::<Vec<_>, _>(|one| is_named(one, ERRAND));
+        let is_on_own = |one: &u64| running.way(*one).iter().any(|(at, _)| has_own(&program.name_of(*at)).is_some());
+        let others: Vec<_> = others.into_iter().filter(|one| !is_on_own(one)).collect();
         let (waits, tasks_alone) = others.into_iter().partition::<Vec<_>, _>(|one| is_named(one, WAITED_FOR));
         let (deepest_on_card, deepest_tasks) = (sorted(deepest_on_card), sorted(tasks_alone));
         let (deepest_errands, deepest_waits) = (sorted(errands), sorted(waits));
@@ -450,19 +485,26 @@ impl Stacks {
         (self.interrupts().on(call).on(self.running.from(enter.address)), stack.size)
     }
 
-    /// The deepest errand, standing at the deepest that plain code waits for, as if one did both.
     fn errands(&self, program: &Program) -> (Depth, u64) {
-        let start = program.functions.iter().find(|function| function.name.ends_with(ERRANDS));
         let stack = program.values.iter().find(|value| value.name.ends_with(ERRAND_STACK));
-        let Some((start, stack)) = start.zip(stack) else { return (Depth::default(), 0) };
-        let deepest = |all: &[u64]| all.first().map(|address| self.running.from(*address)).unwrap_or_default();
+        let errand = self.deepest_errands.first().map(|address| self.running.from(*address)).unwrap_or_default();
+        stack.map_or((Depth::default(), 0), |stack| (self.standing(program, errand), stack.size - GUARD))
+    }
+
+    /// For a part, `program` is the firmware that it is loaded by.
+    fn own(&self, program: &Program, of: &Program, stack: &Stack) -> Option<(Depth, u64)> {
+        own(of, stack, |work| self.standing(program, work))
+    }
+
+    /// Plain code at its deepest, standing at the deepest that any waits for, as if one did both, with the interrupts.
+    fn standing(&self, program: &Program, work: Depth) -> Depth {
         let ways = |name: &str| {
             let named = program.functions.iter().filter(|function| function.name.ends_with(name));
             Depth::deepest(named.map(|function| self.running.from(function.address)))
         };
-        let call = ON_THE_WAY.iter().fold(deepest(&self.deepest_errands), |call, name| ways(name).on(call));
-        let call = deepest(&self.deepest_waits).on(call);
-        (self.interrupts().on(call).on(self.running.from(start.address)), stack.size)
+        let work = ON_THE_WAY.iter().fold(work, |work, name| ways(name).on(work));
+        let waits = self.deepest_waits.first().map(|address| self.running.from(*address)).unwrap_or_default();
+        self.interrupts().on(waits.on(work)).on(ways(ERRANDS))
     }
 
     fn interrupts(&self) -> Depth {
