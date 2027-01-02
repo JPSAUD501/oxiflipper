@@ -2,6 +2,7 @@
 
 use core::{
     alloc::Layout,
+    ops::{Deref, DerefMut},
     pin::Pin,
     ptr::NonNull,
     task::{Context, Poll},
@@ -20,6 +21,7 @@ pub struct Placed<'a, T = ()> {
 
 impl<'a, T> Placed<'a, T> {
     /// None when there is no room for it. It is inline so that the work is made where it stays, and not on the stack.
+    #[allow(dead_code, reason = "a trial can have no work there")]
     #[inline(always)]
     pub fn new<F: Future<Output = T> + 'a>(arena: &'a Arena, make: impl FnOnce() -> F) -> Option<Self> {
         Some(Self::inside(arena.block_beside(Layout::new::<F>())?, make))
@@ -63,5 +65,48 @@ impl<T> Drop for Placed<'_, T> {
     fn drop(&mut self) {
         // SAFETY: `new` wrote it there, and nobody uses it after this.
         unsafe { self.work.drop_in_place() };
+    }
+}
+
+/// Something that is in the arena, whose memory is free again when this is dropped.
+pub struct InArena<T> {
+    it: NonNull<T>,
+    /// Dropped after that.
+    _block: Block<'static>,
+}
+
+#[allow(dead_code, reason = "a trial can have only works there")]
+impl<T> InArena<T> {
+    /// None when there is no room for it. It is inline so that it is made where it stays, and not on the stack.
+    #[inline(always)]
+    pub fn new(arena: &'static Arena, make: impl FnOnce() -> T) -> Option<Self> {
+        let block = arena.block_beside(Layout::new::<T>())?;
+        let it = block.start().cast::<T>();
+        // SAFETY: the block is as large as this and lies as it has to, and is nobody else's.
+        unsafe { it.write(make()) };
+        Some(Self { it, _block: block })
+    }
+}
+
+impl<T> Deref for InArena<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        // SAFETY: `new` wrote it there, and only this has it.
+        unsafe { self.it.as_ref() }
+    }
+}
+
+impl<T> DerefMut for InArena<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        // SAFETY: as above.
+        unsafe { self.it.as_mut() }
+    }
+}
+
+impl<T> Drop for InArena<T> {
+    fn drop(&mut self) {
+        // SAFETY: as above, and nobody uses it after this.
+        unsafe { self.it.drop_in_place() };
     }
 }

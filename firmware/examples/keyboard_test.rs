@@ -270,6 +270,7 @@ async fn begin(bench: &'static Bench, mailbox: Peri<'static, IPCC>, keys: Keys, 
         arena: defmt::unwrap!(Arena::take()),
         script: Signal::new(),
     }));
+    local.arena.share();
     let roles: &Roles = defmt::unwrap!(singleton!(: Roles = Roles::new(bluetooth, &bench.random, about, me)));
     let place = defmt::unwrap!(singleton!(: Option<Keyboard> = None));
     let keyboard = keyboard::new(place, &local.users, roles, &me);

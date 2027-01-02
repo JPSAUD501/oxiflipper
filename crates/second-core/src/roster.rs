@@ -4,7 +4,7 @@ use oxiflipper_bluetooth::Address;
 use oxiflipper_ports::{Store, Unkept};
 use oxiflipper_storage::Stamp;
 
-use crate::{Book, Device, kept};
+use crate::{Book, Device, Devices, kept};
 
 const VERSION: u8 = 1;
 /// The book, the kind and the bytes of the address, and the time.
@@ -104,19 +104,19 @@ impl Roster {
     ///
     /// A phone often shows a passing address, and is in the book under another. It is found all the same when it is the
     /// only new one, because it paired just now, or the only one. None when it could be another.
-    pub fn update(&mut self, book: Book, devices: &[Option<Device>], there: Option<Device>, now: Stamp) -> Option<u32> {
+    pub fn update(&mut self, book: Book, devices: Devices<'_>, there: Option<Device>, now: Stamp) -> Option<u32> {
         let mut at = 0;
         while let Some(known) = self.at(at) {
-            if known.book == book && !devices.contains(&Some(known.device)) {
+            if known.book == book && !devices.has(known.device) {
                 self.remove(at);
             } else {
                 at += 1;
             }
         }
         let (mut newest, mut news) = (None, 0);
-        for device in devices.iter().flatten() {
-            if !self.iter().any(|known| known.book == book && known.device == *device) {
-                newest = Some(self.add(book, *device, now));
+        for device in devices {
+            if !self.iter().any(|known| known.book == book && known.device == device) {
+                newest = Some(self.add(book, device, now));
                 news += 1;
             }
         }
@@ -133,9 +133,20 @@ impl Roster {
 
     /// It is here now, or was until now.
     pub fn see(&mut self, number: u32, now: Stamp) {
-        if let Some(at) = self.numbers.iter().take(self.count).position(|known| u32::from(*known) == number) {
+        if let Some(at) = self.place(number) {
             self.bytes[1 + at * ENTRY..][ENTRY - SEEN..ENTRY].copy_from_slice(&bytes_of(now));
         }
+    }
+
+    /// It is paired no more.
+    pub fn forget(&mut self, number: u32) {
+        if let Some(at) = self.place(number) {
+            self.remove(at);
+        }
+    }
+
+    fn place(&self, number: u32) -> Option<usize> {
+        self.numbers.iter().take(self.count).position(|known| u32::from(*known) == number)
     }
 
     pub const fn clear(&mut self) {
@@ -192,20 +203,39 @@ mod tests {
     /// A phone with a passing address.
     const SOMEBODY: Option<Device> = Some(device(99, 3));
 
+    /// As the second core says them.
+    fn said<const N: usize>(devices: [Device; N]) -> [[u8; Devices::EACH]; N] {
+        devices.map(|Device { address, kind }| {
+            let [a, b, c, d, e, f] = address.reversed();
+            [kind, a, b, c, d, e, f]
+        })
+    }
+
     #[test]
     fn a_phone_is_found_behind_a_passing_address_when_it_can_be_no_other() {
         let now = Stamp::EARLIEST;
         let (first, second, third) = (device(1, 0), device(2, 1), device(3, 0));
         let mut roster = Roster::new();
-        assert_eq!(roster.update(Book::Remote, &[Some(first)], None, now), None);
-        assert_eq!(roster.update(Book::Phones, &[Some(first), Some(second)], SOMEBODY, now), None, "either of the two");
-        assert_eq!(roster.update(Book::Phones, &[Some(first), Some(second)], Some(second), now), Some(3));
+        assert_eq!(roster.update(Book::Remote, Devices(said([first]).as_flattened()), None, now), None);
         assert_eq!(
-            roster.update(Book::Phones, &[Some(first), Some(second), Some(third)], SOMEBODY, now),
+            roster.update(Book::Phones, Devices(said([first, second]).as_flattened()), SOMEBODY, now),
+            None,
+            "either of the two"
+        );
+        assert_eq!(
+            roster.update(Book::Phones, Devices(said([first, second]).as_flattened()), Some(second), now),
+            Some(3)
+        );
+        assert_eq!(
+            roster.update(Book::Phones, Devices(said([first, second, third]).as_flattened()), SOMEBODY, now),
             Some(4),
             "it paired just now"
         );
-        assert_eq!(roster.update(Book::Phones, &[None, Some(second)], SOMEBODY, now), Some(3), "there is no other");
+        assert_eq!(
+            roster.update(Book::Phones, Devices(said([second]).as_flattened()), SOMEBODY, now),
+            Some(3),
+            "there is no other"
+        );
         assert!(roster.iter().map(|known| known.number).eq([1, 3]), "the other book stays as it is");
     }
 
@@ -214,7 +244,7 @@ mod tests {
         let store = oxiflipper_pretend::Device::new().store;
         let now = Stamp { year: 2026, month: 12, day: 26, hour: 23, minute: 59, second: 58 };
         let mut roster = Roster::read(&store);
-        roster.update(Book::Phones, &[Some(device(1, 0)), Some(device(2, 1))], None, Stamp::EARLIEST);
+        roster.update(Book::Phones, Devices(said([device(1, 0), device(2, 1)]).as_flattened()), None, Stamp::EARLIEST);
         roster.see(2, now);
         roster.keep(&store).expect("room");
         assert!(Roster::read(&store).iter().eq(roster.iter()));

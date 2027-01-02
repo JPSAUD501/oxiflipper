@@ -255,9 +255,9 @@ pub struct Host {
 
 impl Host {
     /// `layout` is what is in [`Role::Own`], and `chip` is the number of the chip, which ST calls UDN.
-    pub fn new(role: Role, layout: &Layout, keys: RootKeys, chip: u32, kind: Kind) -> Self {
+    pub fn new(role: Role, layout: Option<&Layout>, keys: RootKeys, chip: u32, kind: Kind) -> Self {
         Self {
-            setup: Setup::new(role, *layout, keys, chip),
+            setup: Setup::new(role, layout, keys, chip),
             has_tests: kind == Kind::Full && role == Role::Alone,
             stage: Stage::Starting(Step::FIRST),
             waiting: None,

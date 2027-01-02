@@ -9,9 +9,17 @@ pub struct Device {
     pub(crate) kind: u8,
 }
 
-/// The devices that paired and are kept.
+/// The devices that paired and are kept, as the second core says them: each has [`Devices::EACH`] bytes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Devices<'e>(pub(crate) &'e [u8]);
+pub struct Devices<'e>(pub &'e [u8]);
+
+impl Devices<'_> {
+    pub const EACH: usize = 7;
+
+    pub fn has(mut self, device: Device) -> bool {
+        self.any(|one| one == device)
+    }
+}
 
 /// How often the two of a link meet, in units of 1.25 ms, and what goes with it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

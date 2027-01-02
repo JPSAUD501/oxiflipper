@@ -237,7 +237,7 @@ pub(crate) fn update(packet: &mut Packet, handles: Handles, value: &[u8]) {
 }
 
 impl Setup {
-    pub fn new(role: Role, layout: Layout, keys: RootKeys, chip: u32) -> Self {
+    pub fn new(role: Role, layout: Option<&Layout>, keys: RootKeys, chip: u32) -> Self {
         let mut facts = [0; FACTS];
         let [a, b, c, d] = chip.to_le_bytes();
         let (mut address, mut name) = (Address::of_chip(chip), "");
@@ -262,7 +262,11 @@ impl Setup {
             to.copy_from_slice(fact);
             rest = after;
         }
-        Self { role, layout, facts, handles: [0; MOST_ROWS] }
+        let mut setup = Self { role, layout: Layout::EMPTY, facts, handles: [0; MOST_ROWS] };
+        if let Some(layout) = layout {
+            setup.layout = *layout;
+        }
+        setup
     }
 
     fn fact(&self, fact: u8) -> Option<&[u8]> {

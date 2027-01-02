@@ -19,8 +19,8 @@ use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_bluetooth::{Beacon, RootKeys};
 use oxiflipper_ports::{LinkTrouble, Silent, Stand, Unkept};
 use oxiflipper_second_core::{
-    About, AppFolder, AppUse, BeaconOf, Book, Claim, Device, Known as Paired, Layout, Me, Opened, Role, Roster, Shelf,
-    Table, Taken, Trouble, Use, Whose, Wish, begin,
+    About, AppFolder, AppRole, AppUse, BeaconOf, Book, Claim, Device, Known as Paired, Layout, Me, Opened, Role,
+    Roster, Shelf, Table, Taken, Trouble, Use, Whose, Wish, begin,
 };
 use oxiflipper_storage::Stamp;
 
@@ -92,6 +92,8 @@ enum Errand {
 pub struct Hold<'r> {
     roles: &'r Roles,
     claim: Claim,
+    /// What is in it goes with it.
+    has_layout: bool,
 }
 
 /// How it is for who took the radio.
@@ -196,14 +198,24 @@ impl Roles {
     pub fn take(&self, who: &str, what: Use, takes_over: bool) -> Result<Hold<'_>, Taken> {
         let claim = self.change(|now| now.table.take(who, what, takes_over))?;
         self.wake();
-        Ok(Hold { roles: self, claim })
+        Ok(Hold { roles: self, claim, has_layout: false })
     }
 
     /// [`Roles::take`] for the app that the person has open and that a key of theirs began, so it takes over. `layout` is
-    /// what is in it when it is something of its own.
-    pub fn take_for_app(&self, who: &str, app: AppUse, layout: &Layout) -> Result<Hold<'_>, Taken> {
-        self.bluetooth.set_layout(layout);
-        self.take(who, Use::App(app), true)
+    /// what is in it when it is something of its own. None when there is no room for that.
+    pub fn take_for_app(&self, who: &str, app: AppUse, layout: &Layout) -> Option<Result<Hold<'_>, Taken>> {
+        let has_layout = matches!(app.what, AppRole::Own);
+        if has_layout && !self.bluetooth.set_layout(Some(layout)) {
+            return None;
+        }
+        let hold = self.take(who, Use::App(app), true);
+        if hold.is_err() {
+            self.bluetooth.set_layout(None);
+        }
+        Some(hold.map(|mut hold| {
+            hold.has_layout = has_layout;
+            hold
+        }))
     }
 
     /// Forgets who paired with this app, and with no other, before anything begins that was not on yet. False while that
@@ -340,6 +352,9 @@ impl Hold<'_> {
 
 impl Drop for Hold<'_> {
     fn drop(&mut self) {
+        if self.has_layout {
+            self.roles.bluetooth.set_layout(None);
+        }
         self.roles.change(|now| now.table.give_back(self.claim));
     }
 }
@@ -552,12 +567,12 @@ impl Owner<'_> {
             Task::MeetTheCard | Task::End | Task::Change => {}
             Task::Forget(_) if keys.is_none() => self.answer(Err(LinkTrouble::Failed)),
             Task::Forget(paired) => {
-                let is_gone = is_listed && !self.giver.listed().contains(&Some(paired.device));
+                let is_gone = is_listed && !self.giver.look_at_the_list(|devices| devices.has(paired.device));
                 self.then = Some(Task::Forgotten(paired, is_gone));
             }
             Task::Forgotten(_, false) => self.answer(Err(LinkTrouble::Failed)),
             Task::Forgotten(paired, true) => {
-                self.take_over(paired.book, None);
+                self.change_roster(|now| now.roster.forget(paired.number));
                 self.answer(Ok(()));
             }
             Task::ForgetAll => {
@@ -714,9 +729,9 @@ impl Owner<'_> {
 
     /// What the second core said last of an open book.
     fn take_over(&mut self, book: Book, there: Option<Device>) {
-        let (devices, date) = (self.giver.listed(), (self.date)());
+        let date = (self.date)();
         self.change_roster(|now| {
-            let here = now.roster.update(book, &devices, there, date);
+            let here = self.giver.look_at_the_list(|devices| now.roster.update(book, devices, there, date));
             // Once it was found it stays that one, until it leaves.
             now.here = here.or(now.here.filter(|_| there.is_some()));
         });

@@ -48,6 +48,8 @@ use oxiflipper_second_core::{About, Book, Me, Shelf, Use};
 use oxiflipper_storage::Stamp;
 use panic_probe as _;
 
+#[path = "../src/arena.rs"]
+mod arena;
 #[path = "../src/platform/beacon.rs"]
 #[expect(dead_code, reason = "there is no screen here")]
 mod beacon;
@@ -75,6 +77,8 @@ mod ports {
     #[expect(dead_code, reason = "it has a trial of its own")]
     pub mod store;
 }
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/random.rs"]
 mod random;
 #[expect(dead_code, reason = "it does not try all that there is")]
@@ -106,6 +110,7 @@ mod platform {
     pub(crate) use crate::{beacon, roles};
 }
 
+use arena::Arena;
 use beacon::Finder;
 use beacons::OfGuest;
 use bluetooth::{Bluetooth, State};
@@ -231,6 +236,8 @@ fn main() -> ! {
 async fn begin(keys: Keys, mailbox: Peri<'static, IPCC>, parts: &'static Parts) {
     // SAFETY: this is a task of that executor, and all of them are there until the power goes.
     let spawner = unsafe { Spawner::for_current_executor().await };
+    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    arena.share();
     let bluetooth: &Bluetooth = defmt::unwrap!(cortex_m::singleton!(: Bluetooth = Bluetooth::new()));
     spawner.spawn(defmt::unwrap!(bluetooth::run(mailbox, &parts.second_core, &parts.random, bluetooth)));
     let roles: &Roles =

@@ -39,7 +39,8 @@ impl Radio for RadioOfApp<'_> {
         if matches!(self.bluetooth().now(), State::Broken(_)) {
             return Err(Refusal::NotPossible);
         }
-        let hold = self.roles.take_for_app(self.name, app, layout);
+        self.end();
+        let hold = self.roles.take_for_app(self.name, app, layout).ok_or(Refusal::NotPossible)?;
         self.hold = Some(hold.map_err(|_| Refusal::InUse(By::Other))?);
         Ok(())
     }

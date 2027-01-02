@@ -45,7 +45,7 @@ pub fn host_with(role: Role, layout: &Layout) -> Host {
         encryption: core::array::from_fn(|byte| 0xE0 + byte as u8),
         identity: core::array::from_fn(|byte| 0xD0 + byte as u8),
     };
-    Host::new(role, layout, keys, CHIP, Kind::Light)
+    Host::new(role, Some(layout), keys, CHIP, Kind::Light)
 }
 
 pub fn phone(room: u16) -> Host {
