@@ -12,14 +12,14 @@ use oxiflipper_stays::Stays;
 
 use crate::{
     app::{App, Change, Device, Nature},
-    area::{Answer, Area, Around, At, Backdrop, Card, Returned, Route, Spot, Step, To, has},
+    area::{Answer, Area, Around, At, Backdrop, Returned, Route, Spot, Step, To, has},
     arrows::AtHome,
     beside::{Beside, Lasted, Lasting},
     cases::{Cases, OfAll, Shapes, sort},
     favorites::Favorites,
     gate::{About, Gate, Happens, Of},
     guests::{Arrival, Guest, Posed},
-    leads::{Leads, Resident},
+    leads::{Leads, PackedCard},
     loading::{Came, Lead, Loading, What, without_code},
     memory::{Found, Memory, NotHere, PartId, Typed, Wanted},
     options::{self, Groups, Listed, Words},
@@ -50,11 +50,10 @@ pub trait Registry: Sized + 'static {
     type Options: Groups + Listed + Default + Stays;
     /// What the works of one of the areas keep, for whoever does them.
     type Held<M: Memory>: 'static;
-    const CARDS: &'static [&'static Card];
+    /// What is always there of each, in the same order.
+    const CARDS: &'static [PackedCard];
     /// [`Area::GUESTS`] of each, in the same order.
     const GUESTS: &'static [&'static [&'static dyn Posed]];
-    /// What is always there of each, in the same order.
-    const AREAS: &'static [Resident];
     /// What is made for each, in the same order.
     const SHAPES: &'static [Shapes];
 
@@ -260,8 +259,8 @@ impl<R: Registry, M: Memory + Default> System<R, M> {
             give(words, system.ready());
         });
         // Whichever is the first in the menu says it as all others do.
-        if let Some((area, card)) = (0..).zip(R::CARDS).find(|(_, card)| card.is_in_menu) {
-            Loading::scenes(PartId { area, part: 0 }, card.name, &mut |card, loading| {
+        if let Some((area, card)) = (0..).zip(R::CARDS).find(|(_, card)| card.is_in_menu()) {
+            Loading::scenes(PartId { area, part: 0 }, card.name(), &mut |card, loading| {
                 give("", Self { card: Some(card), loading: Some(loading), ..Self::default() }.ready());
             });
         }
@@ -280,7 +279,7 @@ pub struct Begun<R: Registry, M: Memory> {
 }
 
 impl<R: Registry, M: Memory> System<R, M> {
-    const LEADS: Leads = Leads(R::AREAS);
+    const LEADS: Leads = Leads(R::CARDS);
 
     pub fn new(memory: M) -> Self {
         Self::with(Self::begin(memory))
@@ -319,8 +318,8 @@ impl<R: Registry, M: Memory> System<R, M> {
     }
 
     /// What there is on this device, for a list of it. One that is not begun has no name.
-    pub fn cards() -> impl Iterator<Item = &'static Card> {
-        R::CARDS.iter().copied().filter(|card| !card.name.is_empty())
+    pub fn cards() -> impl Iterator<Item = &'static PackedCard> {
+        R::CARDS.iter().filter(|card| !card.name().is_empty())
     }
 
     /// Whether this device has a screen, for whoever looks for things to show: "infrared.learn".
@@ -853,7 +852,7 @@ impl<R: Registry, M: Memory> System<R, M> {
 
     #[inline(never)]
     fn open_what_stays(&mut self, part: PartId, spot: &Spot, device: &mut Device<'_>) -> Option<Change> {
-        let stays = R::AREAS.get(usize::from(part.area))?.stays.filter(|stays| *stays != part.part)?;
+        let stays = R::CARDS.get(usize::from(part.area))?.stays().filter(|stays| *stays != part.part)?;
         let (_, entry) = parts(spot.screen.as_str());
         let to = To::Screen(At { entry, about: spot.about.as_str(), row: None });
         self.open_with(PartId { part: stays, ..part }, Way::Over, &Opens::To(to), device).ok()
@@ -1096,7 +1095,7 @@ impl<R: Registry, M: Memory> System<R, M> {
         let Some(Loading { part, what, .. }) = self.loading.take() else { return Change::Stay };
         let wanted = match &what {
             What::Opens { route: Route::Spot(spot) } => spot.screen.as_str(),
-            _ => R::CARDS.get(usize::from(part.area)).map_or("", |card| card.name),
+            _ => R::CARDS.get(usize::from(part.area)).map_or("", PackedCard::name),
         };
         let spot = Spot::new(REPAIRS).about(Line::of(wanted));
         self.goes(&Route::Spot(spot), device)
@@ -1381,7 +1380,7 @@ impl<R: Registry, M: Memory> App for System<R, M> {
     }
 
     fn has_unsaved(&self, area: &str) -> bool {
-        let is_it = |part: PartId| R::CARDS.get(usize::from(part.area)).is_some_and(|card| card.name == area);
+        let is_it = |part: PartId| R::CARDS.get(usize::from(part.area)).is_some_and(|card| card.name() == area);
         self.rooms.iter().flatten().any(|(_, here)| is_it(here.part()) && here.is_unsaved())
             || self.folded.iter().flatten().any(|left| match left {
                 Left::Away(away) => is_it(away.part()),
@@ -1399,12 +1398,12 @@ impl<R: Registry, M: Memory> App for System<R, M> {
     fn show(&self, to: &mut Shown<'_>, settings: &Settings, favorites: &Favorites) {
         if let Some(loading) = &self.loading {
             let title =
-                R::CARDS.get(usize::from(loading.part.area)).map_or("", |card| card.title.of(settings.language));
+                R::CARDS.get(usize::from(loading.part.area)).map_or("", |card| card.title().of(settings.language));
             let (can_repair, can_leave) = (self.can_repair(loading), self.can_leave(loading));
             return loading.show(to, title, self.card, can_repair, can_leave, settings.language);
         }
         match self.stand() {
-            Some(stand) => stand.show(to, self.top().card(), self.card, R::CARDS, settings.language),
+            Some(stand) => stand.show(to, self.top().card().title(), self.card, R::CARDS, settings.language),
             None => self.top().show(to, &self.options, settings, favorites),
         }
     }
@@ -1746,11 +1745,11 @@ impl<R: Registry, M: Memory> App for System<R, M> {
     }
 
     fn has(&self, area: &str) -> bool {
-        Self::cards().any(|card| card.name == area)
+        Self::cards().any(|card| card.name() == area)
     }
 
     fn question(&self, operation: Operation) -> Option<&'static dyn Guest> {
-        Self::cards().flat_map(|card| card.guests).copied().find(|guest| guest.operation() == Some(operation))
+        Self::cards().flat_map(|card| card.guests()).copied().find(|guest| guest.operation() == Some(operation))
     }
 
     fn options(&self) -> &dyn Groups {
@@ -1850,9 +1849,8 @@ macro_rules! areas {
             type Found = Found;
             type Options = Options;
             type Held<M: $crate::Memory> = Held<M>;
-            const CARDS: &'static [&'static $crate::Card] = CARDS;
+            const CARDS: &'static [$crate::PackedCard] = CARDS;
             const GUESTS: &'static [&'static [&'static dyn $crate::Posed]] = &[$(<$Name as $crate::Area>::GUESTS),*];
-            const AREAS: &'static [$crate::Resident] = AREAS;
             const SHAPES: &'static [$crate::Shapes] =
                 &[$crate::Shapes::of::<$First>(), $($crate::Shapes::of::<$Name>(),)*];
 
@@ -2050,16 +2048,20 @@ macro_rules! areas {
             $($Name,)*
         }
 
-        const CARDS: &[&$crate::Card] = &[$(&<$Name as $crate::Area>::CARD),*];
-
-        const AREAS: &[$crate::Resident] = &[$($crate::Resident {
+        /// As the areas say it, which is not in the program.
+        const UNPACKED: &[$crate::Unpacked] = &[$($crate::Unpacked {
             card: &<$Name as $crate::Area>::CARD,
             leads: <$Name as $crate::Area>::LEADS,
             stays: <$Name as $crate::Area>::RESIDENT,
         }),*];
 
+        const CARDS: &[$crate::PackedCard] = &[$($crate::PackedCard::new(
+            $crate::packed!($crate::write_area, [UNPACKED[AreaLine::$Name as usize]]),
+            <$Name as $crate::Area>::CARD.guests,
+        )),*];
+
         const _: () = assert!(
-            $crate::are_apart(AREAS),
+            $crate::are_apart(UNPACKED),
             "two areas do the same errand, read the same kind of tag or open the same files",
         );
 
@@ -2070,12 +2072,12 @@ macro_rules! areas {
                 concat!("the card of ", stringify!($field), " has another name"),
             );
             assert!(
-                $crate::leads_somewhere(&AREAS[AreaLine::$Name as usize], <$Name as $crate::Area>::PARTS),
+                $crate::leads_somewhere(&UNPACKED[AreaLine::$Name as usize], <$Name as $crate::Area>::PARTS),
                 concat!("a lead of ", stringify!($field), " is to nothing"),
             );
         };)*
 
-        const _: () = assert!($crate::have_own_marks(CARDS), "two areas have the same mark, so give one another name");
+        const _: () = assert!($crate::have_own_marks(UNPACKED), "two areas have the same mark, so give one another name");
 
         /// What one of the areas wants done.
         #[derive(Clone, PartialEq, $crate::Stays)]

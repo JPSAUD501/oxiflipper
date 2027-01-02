@@ -14,11 +14,12 @@ use oxiflipper_stays::Stays;
 
 use crate::{
     app::{Change, Nature},
-    area::{Area, Backdrop, Card, Spot, Step, To},
+    area::{Area, Backdrop, Spot, Step, To},
     beside::Beside,
     cases::{Block, Cases, Opened, Row, sort},
     favorites::Favorites,
     gate::{Asks, Gate, Happens, Hears, KNOWN, Like, Looks, Slot, Within},
+    leads::PackedCard,
     memory::{Found, Memory, NotHere, PartId},
     sdcard::{SdCard, Stand},
     settings::Settings,
@@ -162,11 +163,11 @@ impl<R: Registry, M: Memory> Seat<R, M> {
     }
 
     fn load(part: PartId, memory: &mut M) -> Result<M::Code, Lack> {
-        let (area, gate) = (&R::AREAS[usize::from(part.area)], R::gate::<M>(part));
-        if let Some(gate) = gate.filter(|_| area.stays == Some(part.part)) {
+        let (area, gate) = (&R::CARDS[usize::from(part.area)], R::gate::<M>(part));
+        if let Some(gate) = gate.filter(|_| area.stays() == Some(part.part)) {
             return Ok(M::always(gate));
         }
-        memory.code(area.card.name, part, gate).map_err(|why| Lack::new(why, Lack::Code))
+        memory.code(area.name(), part, gate).map_err(|why| Lack::new(why, Lack::Code))
     }
 
     /// Brings the code of the screen that is on, when it is not there. The code of another part goes first, because there
@@ -284,8 +285,8 @@ impl<R: Registry, M: Memory> Seat<R, M> {
         self.code.is_some()
     }
 
-    pub(crate) fn card(&self) -> &'static Card {
-        R::CARDS[usize::from(self.part.area)]
+    pub(crate) fn card(&self) -> &'static PackedCard {
+        &R::CARDS[usize::from(self.part.area)]
     }
 
     /// The one that has the screen that is on.
@@ -333,7 +334,7 @@ impl<R: Registry, M: Memory> Seat<R, M> {
     pub(crate) fn show(&self, to: &mut Shown<'_>, options: &R::Options, settings: &Settings, favorites: &Favorites) {
         let options = R::see_options::<M::Cases>(options, self.part.area);
         let looks = Looks { options, settings, favorites, known: to.known(), cards: R::CARDS };
-        self.asks(Asks::Show(&mut to.of(self.card().name), looks));
+        self.asks(Asks::Show(&mut to.of(self.card().name()), looks));
     }
 
     pub(crate) fn does(&mut self, what: Happens<'_, '_, M::Cases>, with: &mut With<'_, '_, R>) -> Step {

@@ -34,7 +34,7 @@ impl Bare {
                 // A screen that nobody here has a name for is not lost: its area opens.
                 let wants = area.wants.as_str();
                 let screen = shortcuts::find(wants).map(|place| place.screen);
-                let screen = screen.or_else(|| around.area_of(wants).map(|card| card.name));
+                let screen = screen.or_else(|| around.area_of(wants).map(|card| card.name()));
                 screen.map_or(Step::Leave, |screen| Step::Go(Route::to(screen)))
             }
             Page::Seek { .. } | Page::PutBack { .. } => Change::Stay.into(),

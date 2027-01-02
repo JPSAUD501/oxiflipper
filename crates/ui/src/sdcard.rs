@@ -10,10 +10,11 @@ use oxiflipper_storage::Error;
 
 use crate::{
     app::{Change, Nature, Says},
-    area::{Card, Errand, Kinds, Route, Spot, Thing, Title},
+    area::{Errand, Kinds, Route, Spot, Thing, Title, has},
+    leads::PackedCard,
     own::*,
     shown::{Notice, Shown},
-    words::{Language, Words},
+    words::{Both, Language, Words},
 };
 
 /// How the card is, as whoever has it says with [`Shell::sd_card`](crate::Shell::sd_card).
@@ -218,12 +219,8 @@ impl Stand {
     }
 
     /// What OK and Down do. A page that this device does not have yet has no key.
-    fn leads(&self, card: Option<SdCard>, cards: &[&Card]) -> [Option<Lead>; 2] {
-        let page = |words, screen: &'static str| {
-            let (area, name) = screen.split_once('.')?;
-            let has = |card: &&Card| card.name == area && card.entries.iter().any(|entry| entry.name == name);
-            cards.iter().any(has).then_some(Lead::Page(words, screen))
-        };
+    fn leads(&self, card: Option<SdCard>, cards: &[PackedCard]) -> [Option<Lead>; 2] {
+        let page = |words, screen: &'static str| has(cards, screen).then_some(Lead::Page(words, screen));
         let files = page(FILES, FILES_PAGE);
         let has_trash = matches!(card, Some(SdCard::Ready { has_trash: true, .. }));
         match self.looks(card) {
@@ -249,7 +246,14 @@ impl Stand {
     }
 
     #[inline(never)]
-    pub fn show(&self, to: &mut Shown<'_>, area: &Card, card: Option<SdCard>, cards: &[&Card], language: Language) {
+    pub fn show(
+        &self,
+        to: &mut Shown<'_>,
+        title: Both,
+        card: Option<SdCard>,
+        cards: &[PackedCard],
+        language: Language,
+    ) {
         let say = |words: Own| words.of(language);
         let to = &mut to.of("sdcard");
         if let Some(step) = self.details {
@@ -262,7 +266,7 @@ impl Stand {
             let details = Details { facts, scroll: &Scroll::default() };
             return to.view("details", &View::new(say(CARD), Content::Details(details)));
         }
-        let title = self.trouble.title.as_ref().map_or(area.title.of(language).into(), |title| title.label(language));
+        let title = self.trouble.title.as_ref().map_or(title.of(language).into(), |title| title.label(language));
         let [ok, down] = self.leads(card, cards);
         let needed;
         let put_one_in = self.trouble.put_one_in.as_ref();
@@ -310,7 +314,7 @@ impl Stand {
 
     /// Apart, because where it leads is made in here, and the way from there is a deep one.
     #[inline(never)]
-    pub(crate) fn touch(&mut self, touch: Touch, is_ok: bool, card: Option<SdCard>, cards: &[&Card]) -> Next {
+    pub(crate) fn touch(&mut self, touch: Touch, is_ok: bool, card: Option<SdCard>, cards: &[PackedCard]) -> Next {
         let is_back = touch == Touch::Press(Key::Back);
         if self.details.is_some() {
             return Next::Here(if is_back {

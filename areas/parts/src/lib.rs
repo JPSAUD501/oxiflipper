@@ -19,8 +19,8 @@ use oxiflipper_ports::parts::{Part, State};
 use oxiflipper_protocol::oxi::{JobFound, Operation, PartsListResult, ProblemCode, Request, UpdateProblem};
 use oxiflipper_shortcuts as shortcuts;
 use oxiflipper_ui::{
-    Area, Around, At, Both, Card, CardProblem, CardTrouble, Change, Door, Ending, Entry, Lead, Nature, NoOptions, Says,
-    SdCard, Shown, Sight, Stays, Step, Title, To, Told, Whole, Words,
+    Area, Around, At, Both, Card, CardProblem, CardTrouble, Change, Door, Ending, Entry, Lead, Nature, NoOptions,
+    PackedCard, Says, SdCard, Shown, Sight, Stays, Step, Title, To, Told, Whole, Words,
 };
 use oxiflipper_update::{Reason, Step as Stage};
 use oxiflipper_updating::Reader;
@@ -318,8 +318,8 @@ impl Parts {
 }
 
 /// What the person calls the area of a screen. One that this device cannot open now still has its name.
-fn title_of(screen: &str, area: Option<&Card>) -> Option<Both> {
-    let area = area.map(|card| card.title);
+fn title_of(screen: &str, area: Option<&PackedCard>) -> Option<Both> {
+    let area = area.map(PackedCard::title);
     area.or_else(|| shortcuts::find(screen.split('.').next()?).map(|place| place.words))
 }
 

@@ -64,10 +64,7 @@ impl Parts {
 
     fn looks(&self, name: &'static str, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let content = Content::Loading(LOOKING.of(sight.language()));
-        to.view(
-            name,
-            &View { back: Some(STOP.of(sight.language())), ..View::new(self.title(sight), content) },
-        );
+        to.view(name, &View { back: Some(STOP.of(sight.language())), ..View::new(self.title(sight), content) });
     }
 
     pub(crate) fn draw_bare(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {

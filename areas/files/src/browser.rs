@@ -3,7 +3,7 @@
 //! The first part: the folders, the trash and what a search found, what can be done with a thing, and what is in it. It
 //! only reads.
 
-use oxiflipper_ui::{Route, Spot, options::Number};
+use oxiflipper_ui::{PackedCard, Route, Spot, options::Number};
 
 use crate::menu::{Menu, Of, Opens};
 #[allow(clippy::wildcard_imports, reason = "it is one part of the same thing")]
@@ -38,7 +38,7 @@ impl Files {
         Menu::new(of, image_of(self.path.as_str()).is_none().then_some(is_favorite))
     }
 
-    pub(crate) fn opens(&self, mut cards: impl Iterator<Item = &'static Card>) -> Opens {
+    pub(crate) fn opens(&self, mut cards: impl Iterator<Item = &'static PackedCard>) -> Opens {
         let path = self.path.as_str();
         match names::kind_of(path) {
             _ if image_of(path).is_some() => Opens::Nobody,

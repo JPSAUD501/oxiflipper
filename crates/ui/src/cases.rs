@@ -91,13 +91,13 @@ const fn mark_of(name: &str) -> u16 {
 
 /// Whether no two of these names make the same mark.
 #[doc(hidden)]
-pub const fn have_own_marks(cards: &[&crate::Card]) -> bool {
+pub const fn have_own_marks(areas: &[crate::leads::Unpacked]) -> bool {
     let mut one = 0;
-    while one < cards.len() {
+    while one < areas.len() {
         let mut other = one + 1;
-        while other < cards.len() {
-            let are_both_there = !cards[one].name.is_empty() && !cards[other].name.is_empty();
-            if are_both_there && mark_of(cards[one].name) == mark_of(cards[other].name) {
+        while other < areas.len() {
+            let are_both_there = !areas[one].card.name.is_empty() && !areas[other].card.name.is_empty();
+            if are_both_there && mark_of(areas[one].card.name) == mark_of(areas[other].card.name) {
                 return false;
             }
             other += 1;

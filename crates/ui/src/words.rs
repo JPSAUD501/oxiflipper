@@ -4,6 +4,7 @@
 //! warning, because each is a constant of its own.
 
 use oxiflipper_design::{Text, Turn};
+use oxiflipper_packed::{Pack, Rows};
 use oxiflipper_stays::Stays;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
@@ -37,6 +38,19 @@ impl Both {
             Language::English => self.0,
             Language::Portuguese => self.1,
         }
+    }
+
+    /// Into a table of [`Rows`], where what is the same in both languages is there once.
+    pub const fn write<const ROOM: usize>(self, to: &mut Pack<ROOM>) {
+        to.text(self.0);
+        to.text(if is_same(self) { "" } else { self.1 });
+    }
+
+    /// As [`Both::write`] put it there.
+    #[inline(never)]
+    pub const fn read(rows: &mut Rows) -> Self {
+        let (english, portuguese) = (rows.text(), rows.text());
+        Self(english, if portuguese.is_empty() { english } else { portuguese })
     }
 }
 

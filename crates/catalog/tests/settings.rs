@@ -819,10 +819,10 @@ fn every_row_can_be_read_whatever_was_chosen() {
                     .for_each(|at| _ = chosen.alarms.put(None, Alarm::at(22, at as u8).expect("it exists")));
                 port
             };
-            for entry in System::cards().find(|card| card.name == "settings").expect("it is there").entries {
+            for entry in System::cards().find(|card| card.name() == "settings").expect("it is there").entries() {
                 for down in 0..25 {
                     let mut port = new();
-                    port.open(&format!("settings.{}", entry.name));
+                    port.open(&format!("settings.{entry}"));
                     port.press(&vec![Key::Down; down]);
                     let row = port.row();
                     let mut check = |port: &mut Port, when: &str| {
