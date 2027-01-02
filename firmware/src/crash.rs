@@ -25,7 +25,7 @@ use oxiflipper_services::{
     Text,
     calendar::Stamp,
     log::Level,
-    record::{self, Cause, DEPTH, Facts, Fault, Last, RadioCore, Record, Registers},
+    record::{Cause, DEPTH, Facts, Fault, Last, RadioCore, Record, Registers},
 };
 
 use crate::{
