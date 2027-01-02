@@ -266,7 +266,7 @@ impl Lent {
                 return to.view("lent", &View { action, ..View::new(title, content) });
             }
             _ if how == How::Ending => {
-                return to.view("lent", &View::new(title, Content::Loading(say(ENDING))));
+                return to.plain("lent", title, &Content::Loading(say(ENDING)));
             }
             Stage::Begins | Stage::Goes(State::Over(_)) => Content::Loading(say(common::OPENING)),
             Stage::Goes(State::NoCable) => message(Picture::Icon(Icon::Usb), (PLUG_IN, NOTHING)),

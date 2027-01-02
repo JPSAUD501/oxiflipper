@@ -3,11 +3,11 @@
 //! A mod that opens, and why it did not. Whoever loads mods says how it goes, and hears what the person chose. It is of
 //! the shell because a mod is no area, and can be opened from any of them.
 
-use oxiflipper_design::{Action, Content, Details, Fact, Icon, Key, Line, Name, Picture, Scroll, Text, Touch, View};
+use oxiflipper_design::{Action, Content, Details, Fact, Icon, Key, Line, Name, Picture, Scroll, Text, Touch};
 
 use crate::{
     app::Change,
-    shown::{Eye, Notice, Seen},
+    shown::{Eye, Notice, plain},
     words::{Both, Language, card, common},
 };
 
@@ -202,8 +202,7 @@ impl Opening {
         let title = Name(self.name.as_str());
         match &self.stage {
             Stage::Loading => {
-                let view = View::new(title, Content::Loading(common::OPENING.of(language)));
-                to.see("", "app.loading", Seen::View(&view));
+                plain("", "app.loading", title.into(), &Content::Loading(common::OPENING.of(language)), to);
             }
             Stage::Problem { problem, details: None } => {
                 let (heading, body, does) = problem.reason.seen();
@@ -224,8 +223,8 @@ impl Opening {
                 // The path is the last one that is always known.
                 let known = if problem.made_for.as_str().is_empty() { 3 } else { all.len() };
                 let known = if problem.path.as_str().is_empty() { 2 } else { known };
-                let view = View::new(title, Content::Details(Details { facts: &all[..known], scroll }));
-                to.see("", "app.problem.details", Seen::View(&view));
+                let details = Content::Details(Details { facts: &all[..known], scroll });
+                plain("", "app.problem.details", title.into(), &details, to);
             }
         }
     }

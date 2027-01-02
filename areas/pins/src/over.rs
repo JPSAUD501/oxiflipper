@@ -58,14 +58,14 @@ impl InUse {
         let selected = usize::from(self.is_yes);
         let question = Question { icon, thing, words: "", by: "", answers: &answers, selected };
         let name = if *is_cable { "serial.taken" } else { "taken" };
-        to.view(name, &View::new(sight.say(IN_USE), Content::Question(question)));
+        to.plain(name, sight.say(IN_USE), &Content::Question(question));
     }
 }
 
 pub(crate) fn show_not_opened(why: ProblemCode, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
     let why = if why == ProblemCode::TooManyOpen { sight.say(common::TOO_MANY) } else { "" };
     let content = message(Picture::Icon(Icon::Warning), sight.say(NOT_OPENED), why);
-    to.view("not-opened", &View::new(sight.say(words::MODULES), content));
+    to.plain("not-opened", sight.say(words::MODULES), &content);
 }
 
 /// So the same fault is told in the same way as when it comes later, over any other screen.

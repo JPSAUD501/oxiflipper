@@ -245,7 +245,7 @@ fn show_forget(arrival: &Arrival, selected: usize, to: &mut Shown<'_>, language:
     let answers = [Action::press(say(KEEP)), Action::press(say(FORGET))];
     let by = arrival.who.as_str();
     let question = Question { icon: Icon::Trash, thing: Name(thing), words: "", by, answers: &answers, selected };
-    to.view("forget.asked", &View::new(say(title), Content::Question(question)));
+    to.plain("forget.asked", say(title), &Content::Question(question));
 }
 
 impl Guest for Visit {

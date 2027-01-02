@@ -3,7 +3,7 @@
 //! Between a key and the screen that it opens, while the code of that screen comes from the card: the state "opening",
 //! what a person sees of it, and what is said when it does not come.
 
-use oxiflipper_design::{Action, Content, Icon, Picture, Signal, View};
+use oxiflipper_design::{Action, Content, Icon, Picture, Signal};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_stays::Stays;
 
@@ -204,10 +204,10 @@ impl Loading {
         let say = |words: Both| words.of(language);
         let (to, title) = (&mut to.of("opening"), say(title));
         let Some(trouble) = self.trouble(card) else {
-            return to.view("", &View::new(title, Content::Loading(say(common::OPENING))));
+            return to.plain("", title, &Content::Loading(say(common::OPENING)));
         };
         let (name, icon, heading, body) = match trouble {
-            Trouble::Reading => return to.view("reading", &View::new(title, Content::Loading(say(READING)))),
+            Trouble::Reading => return to.plain("reading", title, &Content::Loading(say(READING))),
             Trouble::NoCard => ("no-card", Icon::SdCard, card::MISSING, PUT_ONE_IN),
             Trouble::NotRead => ("not-read", Icon::SdCard, card::NOT_READ, card::TRY_ANOTHER),
             Trouble::Missing => ("missing", Icon::SdCard, PART_MISSING, NOT_ON_IT),
