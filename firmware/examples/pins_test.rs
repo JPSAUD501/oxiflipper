@@ -488,7 +488,7 @@ async fn front(room: &'static Room, desk: OwnDesk, adapter: &'static Adapter<Qui
         let done = if part == 0 {
             let kept = Kept::new(NAME, brings);
             let parts = Parts {
-                pins: &mut &kept,
+                pins: &mut &*kept,
                 power: &mut power,
                 modules: &Plugged,
                 slot: Slot::new(desk.card()),

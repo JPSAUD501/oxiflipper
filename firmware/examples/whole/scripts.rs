@@ -104,7 +104,7 @@ pub async fn work(doing: Doing<'_>, running: &Running<'_>, order: &Order<Work>, 
     let (tell, changes) = (Tell::new(&telling), running.changes());
     let permit = order.permit.as_ref().map(|permit| permit as &dyn Allows);
     let kept = Kept::new("Script", None);
-    let mut pins = &kept;
+    let mut pins = &*kept;
     let mut serial = serial_ear::Ear::default();
     let mut wires = TwoWires::default();
     let mut keyboard = world.keyboard;

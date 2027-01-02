@@ -5,6 +5,7 @@ use core::{
     future::poll_fn,
     hint::black_box,
     mem,
+    ops::Deref,
     task::{Context, Poll, Waker, ready},
 };
 
@@ -72,18 +73,18 @@ fn every() -> impl Iterator<Item = Pin> + Clone {
 
 /// The pins that one job has, until it lets go of them. `&Kept` is the port for that job. Beside it runs
 /// [`keep`](Kept::keep), which lets go for whoever takes over, also while the job does nothing.
-pub struct Kept<'b> {
+///
+/// Whoever makes one says how many pins it can have at once, and from there on all are the same: one without a size.
+pub struct Kept<'b, S: ?Sized = [Option<Taking<'b>>]> {
     by: Holder,
     brings: Cell<Option<Brings<'b>>>,
-    now: RefCell<Now<'b>>,
+    now: RefCell<Now<S>>,
 }
 
-struct Now<'b> {
+struct Now<S: ?Sized> {
     lent: Lent,
     /// What the job took of the header, to say who has it after.
     parts: Parts,
-    told: [Told; EVERY],
-    does: [Does<'b>; EVERY],
     /// Until then a level that is not there yet says nothing.
     settled_at: Instant,
     converter: Option<(Converter<'static>, Loan)>,
@@ -94,6 +95,14 @@ struct Now<'b> {
     keeper: Option<Waker>,
     /// The light of a module, which waits for A7 or has it.
     light: Option<Waker>,
+    pins: S,
+}
+
+/// A pin that the job took.
+pub struct Taking<'b> {
+    pin: Pin,
+    told: Told,
+    does: Does<'b>,
 }
 
 enum Lent {
@@ -205,25 +214,47 @@ impl<'b> Hears<'b> {
     }
 }
 
-impl<'b> Kept<'b> {
+impl<'b> Kept<'b, [Option<Taking<'b>>; EVERY]> {
     /// For a job with this name. Pin 17 and the infrared light are only for one that brings the bench, and so are waves on
     /// A7. The speaker is for one that brings it.
     pub fn new(by: &str, brings: Option<Brings<'b>>) -> Self {
+        Self::with_room(by, brings)
+    }
+}
+
+impl<'b> Kept<'b, [Option<Taking<'b>>; 1]> {
+    /// For a job that has one pin at a time, and brings nothing.
+    pub fn of_one(by: &str) -> Self {
+        Self::with_room(by, None)
+    }
+}
+
+impl<'b, const PINS: usize> Kept<'b, [Option<Taking<'b>>; PINS]> {
+    fn with_room(by: &str, brings: Option<Brings<'b>>) -> Self {
         let now = Now {
             lent: Lent::Nothing,
             parts: Parts::NOTHING,
-            told: [Told::Nothing; EVERY],
-            does: [const { Does::Nothing }; EVERY],
             settled_at: Instant::MIN,
             converter: None,
             line_7: None,
             awake: None,
             keeper: None,
             light: None,
+            pins: [const { None }; PINS],
         };
         Self { by: Holder::of(by), brings: Cell::new(brings), now: RefCell::new(now) }
     }
+}
 
+impl<'b, const PINS: usize> Deref for Kept<'b, [Option<Taking<'b>>; PINS]> {
+    type Target = Kept<'b>;
+
+    fn deref(&self) -> &Self::Target {
+        self
+    }
+}
+
+impl<'b> Kept<'b> {
     /// Goes on forever. Without it the job lets go only when it asks for something.
     pub async fn keep(&self) {
         poll_fn(|context| {
@@ -246,24 +277,25 @@ impl<'b> Kept<'b> {
                 }
                 Lent::Nothing | Lent::TakenAway(_) => return Poll::Ready(None),
             };
-            now.does[Pin::A7 as usize] = Does::Nothing;
+            let Some(taking) = find(&mut now.pins, Pin::A7) else { return Poll::Ready(None) };
+            taking.does = Does::Nothing;
             let pin = loan.lend::<PA7>().ok();
             if pin.is_some() {
-                now.does[Pin::A7 as usize] = Does::Shines;
+                taking.does = Does::Shines;
             }
             Poll::Ready(pin.map(|pin| Shining { pin: Some(pin), kept: self }))
         })
     }
 
     /// With all that came or went since the last time.
-    fn with<R>(&self, act: impl FnOnce(&mut Now<'b>) -> R) -> R {
+    fn with<R>(&self, act: impl FnOnce(&mut Now<[Option<Taking<'b>>]>) -> R) -> R {
         let now = &mut *self.now.borrow_mut();
         now.look(self);
         act(now)
     }
 }
 
-impl<'b> Now<'b> {
+impl<'b> Now<[Option<Taking<'b>>]> {
     fn look(&mut self, kept: &Kept<'b>) {
         let waker = self.keeper.as_ref();
         match &mut self.lent {
@@ -289,14 +321,14 @@ impl<'b> Now<'b> {
         if let Some(Line7::Comes(wish)) = &mut self.line_7
             && let Poll::Ready(Ok(loan)) = wish.look(self.keeper.as_ref())
         {
-            if let Some(Does::Listens { line, .. }) = self.does.get_mut(Pin::A7 as usize) {
+            if let Some(Taking { does: Does::Listens { line, .. }, .. }) = find(&mut self.pins, Pin::A7) {
                 *line = Hears::new(&loan, Wired::A7).ok();
             }
             self.line_7 = Some(Line7::Here { _loan: loan });
         }
-        for (pin, does) in every().zip(&mut self.does) {
+        for Taking { pin, does, .. } in self.pins.iter_mut().flatten() {
             let Does::Listens { line, seen, .. } = does else { continue };
-            let pin = wired(pin);
+            let pin = wired(*pin);
             let Some(line) = line else {
                 let is_high = edges::is_high(pin);
                 seen.changes = seen.changes.wrapping_add((is_high != seen.was_high).into());
@@ -324,7 +356,7 @@ impl<'b> Now<'b> {
     }
 
     fn let_go(&mut self) {
-        self.does = [const { Does::Nothing }; EVERY];
+        self.pins.iter_mut().flatten().for_each(|taking| taking.does = Does::Nothing);
         (self.converter, self.line_7, self.awake) = (None, None, None);
         self.lent = Lent::Nothing;
         self.light.take().into_iter().for_each(Waker::wake);
@@ -334,7 +366,7 @@ impl<'b> Now<'b> {
     fn act(&mut self, pin: Pin, kept: &Kept<'b>) {
         let Lent::Here(loan) = &self.lent else { return };
         let header = kept.brings.get().map_or(**loan, |brings| loan.with(brings));
-        let (Some(told), Some(does)) = (self.told.get(pin as usize), self.does.get_mut(pin as usize)) else { return };
+        let Some(Taking { told, does, .. }) = find(&mut self.pins, pin) else { return };
         if pin == Pin::A7 {
             self.line_7 = None;
         }
@@ -371,11 +403,15 @@ impl<'b> Now<'b> {
             let ask = Ask::new(kept.by.as_str(), Parts::line(7)).asleep();
             self.line_7 = ask.lend().ok().map(Line7::Comes);
         }
-        let listens = self.does.iter().any(|does| matches!(does, Does::Listens { .. }));
+        let listens = self.pins.iter().flatten().any(|taking| matches!(taking.does, Does::Listens { .. }));
         if listens != self.awake.is_some() {
             self.awake = listens.then(sleep::stay_awake);
         }
     }
+}
+
+fn find<'p, 'b>(pins: &'p mut [Option<Taking<'b>>], pin: Pin) -> Option<&'p mut Taking<'b>> {
+    pins.iter_mut().flatten().find(|taking| taking.pin == pin)
 }
 
 fn level(to: Drives) -> Level {
@@ -443,10 +479,11 @@ impl Pins for &Kept<'_> {
 
     fn take(&mut self, pins: PinSet, takes_over: bool) -> Result<(), Taken> {
         self.rest();
-        let of = every().filter(|pin| pins & pin.bit() != 0).map(wired);
+        let taken = every().filter(|pin| pins & pin.bit() != 0);
+        let of = taken.clone().map(wired);
         let mut parts = of.clone().fold(Parts::NOTHING, |all, pin| all.and(Parts::pin(pin)));
         let brings = self.brings.get().map_or(Parts::NOTHING, Brings::parts);
-        if !brings.has(parts.both(Parts::BROUGHT)) {
+        if !brings.has(parts.both(Parts::BROUGHT)) || of.clone().count() > self.now.borrow().pins.len() {
             return Err(Taken::default());
         }
         for pin in of {
@@ -463,6 +500,9 @@ impl Pins for &Kept<'_> {
         let keeper = {
             let mut now = self.now.borrow_mut();
             (now.lent, now.parts) = (Lent::Comes(wish), parts);
+            for (place, pin) in now.pins.iter_mut().zip(taken) {
+                *place = Some(Taking { pin, told: Told::Nothing, does: Does::Nothing });
+            }
             now.keeper.clone()
         };
         self.with(|_| {});
@@ -483,7 +523,7 @@ impl Pins for &Kept<'_> {
 
     fn is_high(&self, pin: Pin) -> bool {
         self.with(|now| {
-            let told = now.told.get(pin as usize).and_then(|told| match told {
+            let told = find(&mut now.pins, pin).and_then(|taking| match taking.told {
                 Told::Drives(Drives::High) => Some(true),
                 Told::Drives(Drives::Low) => Some(false),
                 _ => None,
@@ -498,7 +538,9 @@ impl Pins for &Kept<'_> {
 
     fn changes(&self, pin: Pin) -> u32 {
         self.with(|now| {
-            let Some(Does::Listens { line, seen, .. }) = now.does.get(pin as usize) else { return 0 };
+            let Some(Taking { does: Does::Listens { line, seen, .. }, .. }) = find(&mut now.pins, pin) else {
+                return 0;
+            };
             let heard = line.as_ref().and_then(|_| with_ear(wired(pin), |heard, _| heard.changes()));
             seen.changes.wrapping_add(heard.unwrap_or(0))
         })
@@ -506,9 +548,9 @@ impl Pins for &Kept<'_> {
 
     fn stays(&mut self, pin: Pin, into: &mut [u32]) -> usize {
         self.with(|now| {
-            if !matches!(now.does.get(pin as usize), Some(Does::Listens { line: Some(_), .. })) {
+            let Some(Taking { does: Does::Listens { line: Some(_), .. }, .. }) = find(&mut now.pins, pin) else {
                 return 0;
-            }
+            };
             let of = Some(wired(pin));
             EARS.with(|ears| if ears.last == of { ears.stays.take(into) } else { 0 }).unwrap_or(0)
         })
@@ -545,7 +587,7 @@ impl Pins for &Kept<'_> {
     fn rest(&mut self) {
         let now = &mut *self.now.borrow_mut();
         now.let_go();
-        now.told = [Told::Nothing; EVERY];
+        now.pins.fill_with(|| None);
     }
 }
 
@@ -564,7 +606,7 @@ impl Shining<'_, '_> {
     pub fn is_over(&self, cx: &Context<'_>) -> bool {
         self.kept.with(|now| {
             now.light = Some(cx.waker().clone());
-            !matches!(now.does[Pin::A7 as usize], Does::Shines)
+            !matches!(find(&mut now.pins, Pin::A7), Some(Taking { does: Does::Shines, .. }))
         })
     }
 }
@@ -574,8 +616,7 @@ impl Drop for Shining<'_, '_> {
         self.pin = None;
         self.kept.with(|now| {
             now.light = None;
-            let does = &mut now.does[Pin::A7 as usize];
-            if matches!(does, Does::Shines) {
+            if let Some(Taking { does: does @ Does::Shines, .. }) = find(&mut now.pins, Pin::A7) {
                 *does = Does::Nothing;
                 now.act(Pin::A7, self.kept);
             }
@@ -586,10 +627,10 @@ impl Drop for Shining<'_, '_> {
 impl Kept<'_> {
     fn tell(&self, pin: Pin, what: Told) {
         self.with(|now| {
-            if let Some(told) = now.told.get_mut(pin as usize) {
-                *told = what;
+            if let Some(taking) = find(&mut now.pins, pin) {
+                taking.told = what;
+                now.act(pin, self);
             }
-            now.act(pin, self);
         });
     }
 }

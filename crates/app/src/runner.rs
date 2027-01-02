@@ -2,6 +2,7 @@
 
 use core::cell::{Cell, RefCell};
 use core::future::{Future, poll_fn};
+use core::mem;
 use core::pin::pin;
 use core::task::{Context, Poll};
 
@@ -245,6 +246,21 @@ impl<W, F, const FACTS: usize> Runner<W, F, FACTS> {
 pub struct Loan<'r> {
     lent: &'r Cell<Needs>,
     needs: Needs,
+}
+
+impl Loan<'_> {
+    /// Has what another one of the same runner has too, and is the only one of the two from here on.
+    pub fn join(&mut self, other: Self) {
+        self.needs = self.needs.or(other.needs);
+        mem::forget(other);
+    }
+
+    /// Gives this back, and has the rest.
+    pub fn give_back(&mut self, needs: Needs) {
+        let rest = self.needs.without(needs);
+        self.lent.set(self.lent.get().without(self.needs).or(rest));
+        self.needs = rest;
+    }
 }
 
 impl Drop for Loan<'_> {

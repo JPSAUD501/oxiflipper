@@ -29,12 +29,12 @@ pub async fn drive(sets: Sets, stop: &Stop, does: WithInfrared<'_>) -> Done {
         Light::Inside => Lamp::Inside,
         Light::Module => Lamp::Module,
     };
-    let kept = Kept::new("Infrared", None);
+    let kept = Kept::of_one("Infrared");
     let mut power = Given::to_person(sets.shared);
     let mut ear = InfraredEar::new(bench.timer_2.reborrow(), bench.infrared_in.reborrow(), &lane);
     let (inside, pin) = (&mut bench.infrared_out, ModulePin::Kept(&kept));
     let mut emitter = InfraredLight::new(bench.timer_1.reborrow(), inside, pin, &lane, &lamp);
-    let mut pins = &kept;
+    let mut pins = &*kept;
     let does = does(Infrared {
         ear: &mut ear,
         emitter: &mut emitter,

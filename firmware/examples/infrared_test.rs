@@ -468,7 +468,7 @@ fn note_rest() {
 #[embassy_executor::task]
 async fn outside() {
     let kept = Kept::new("Trial", None);
-    let mut pins = &kept;
+    let mut pins = &*kept;
     let wires = [Pin::C3, Pin::B2, Pin::B3, Pin::A4];
     defmt::unwrap!(pins.take(wires.iter().fold(0, |all, pin| all | pin.bit()), false).ok());
     wires.iter().for_each(|pin| pins.listen(*pin, Pull::Down));

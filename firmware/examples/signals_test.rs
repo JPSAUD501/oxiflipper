@@ -957,7 +957,7 @@ const USUAL: Carrier = Carrier { frequency: 38_000, duty: 330_000 };
 /// From the slowest carrier to the fastest, with pulses as short as any code has.
 async fn send_infrared(bench: &mut Bench, rings: &mut Rings<'static>) {
     let pins = Kept::new("infrared", None);
-    defmt::unwrap!((&mut &pins).take(Pin::A7.bit(), false).ok());
+    defmt::unwrap!((&mut &*pins).take(Pin::A7.bit(), false).ok());
     let lane = Lane::new(dma!(bench, rings));
     let lamp = Cell::new(Lamp::Inside);
     {

@@ -172,13 +172,7 @@ pub struct Host<'r, W, F, const FACTS_OF: usize, const SIDES: usize> {
 impl<'r, W, F, const FACTS_OF: usize, const SIDES: usize> Host<'r, W, F, FACTS_OF, SIDES> {
     /// `runners` has the jobs of the screens.
     pub const fn new(turns: &'r Turns, runners: &'r Runners<W, F, FACTS_OF, SIDES>) -> Self {
-        Self {
-            turns,
-            runners,
-            loan: RefCell::new(None),
-            pins: RefCell::new([const { None }; _]),
-            is_shown: Cell::new(false),
-        }
+        Self { turns, runners, loan: RefCell::new(None), pins: RefCell::new(Loans::NONE), is_shown: Cell::new(false) }
     }
 
     /// Ready when a command wants something or gives something back, for whoever sleeps between two keys.
