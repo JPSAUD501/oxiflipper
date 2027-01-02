@@ -187,8 +187,7 @@ pub async fn run(wires: Wires, around: Around) {
             if has_drawn {
                 trial.shows(Instant::now());
             }
-            if let Some(picture) = shell.picture() {
-                display::show(picture).await;
+            if display::change(|glass| shell.show_on(glass)).await {
                 has_drawn = true;
                 guests.host.drawn(shell);
             }

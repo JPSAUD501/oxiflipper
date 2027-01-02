@@ -512,8 +512,7 @@ async fn interface(seat: Seat) {
         )
         .await
         {
-            if let Some(picture) = shell.picture() {
-                display::show(picture).await;
+            if display::change(|glass| shell.show_on(glass)).await {
                 if let Some(since) = pressed.take() {
                     REPORT.slowest.fetch_max(since.elapsed().as_millis() as u32, Relaxed);
                 }

@@ -558,7 +558,7 @@ impl Gallery {
 
     pub fn tick(&mut self, now: u32) {
         self.pass(now.wrapping_sub(self.now));
-        self.shell.picture();
+        self.shell.show_on(&mut Frame::new());
     }
 
     /// The same, before the display asks for the picture.

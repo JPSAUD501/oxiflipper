@@ -13,7 +13,7 @@ use oxiflipper_client::{
     pb::{Main, main::Content},
     request, result,
 };
-use oxiflipper_design::{HOLD, Key, Text, Turn};
+use oxiflipper_design::{Frame, HOLD, Key, Text, Turn};
 use oxiflipper_link::{Area as Part, Areas as Can, Heard, Link, Manners, PICTURE, SessionId, Ticket, Token};
 use oxiflipper_ports::{Deed, LinkTrouble, Links, Peer, Permit, Stack, StackKind, StackVersion, Which};
 use oxiflipper_pretend::Heap;
@@ -299,7 +299,7 @@ impl Flipper {
             }
             self.tell(order.number, Told::Over(Ending::Done));
         }
-        if self.shell.picture().is_some() {
+        if self.shell.show_on(&mut Frame::new()) {
             self.programs.drawn(&mut self.link, &mut self.shell);
         }
     }

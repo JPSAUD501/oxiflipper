@@ -5,7 +5,7 @@
 
 use core::ops::Range;
 
-use oxiflipper_design::{Frame, HEIGHT, WIDTH};
+use oxiflipper_design::{Display, Frame, HEIGHT, WIDTH, column};
 
 /// The memory of the display is in strips of eight rows, with a byte for each column.
 pub const STRIPS: usize = HEIGHT / 8;
@@ -26,21 +26,6 @@ impl Glass {
     /// Nobody knows what the display has, so all of the picture is late.
     pub fn forget(&mut self) {
         self.late = [const { 0..WIDTH as u8 }; STRIPS];
-    }
-
-    /// This is the picture from now on. Says whether any of it is late.
-    pub fn take(&mut self, frame: &Frame) -> bool {
-        for ((strip, late), new) in self.strips.iter_mut().zip(&mut self.late).zip(frame.strips()) {
-            if strip == new {
-                continue;
-            }
-            let is_other = |(old, new): (&u8, &u8)| old != new;
-            let first = strip.iter().zip(new).position(is_other).unwrap_or(0) as u8;
-            let end = strip.iter().zip(new).rposition(is_other).map_or(WIDTH, |last| last + 1) as u8;
-            *late = if Range::is_empty(late) { first..end } else { late.start.min(first)..late.end.max(end) };
-            *strip = *new;
-        }
-        self.is_late()
     }
 
     /// All of the newest picture, strip after strip.
@@ -67,6 +52,38 @@ impl Glass {
             *late = 0..0;
         }
     }
+}
+
+impl Display for Glass {
+    fn take(&mut self, picture: &Frame) {
+        for ((strip, late), new) in self.strips.iter_mut().zip(&mut self.late).zip(picture.strips()) {
+            if strip == new {
+                continue;
+            }
+            let is_other = |(old, new): (&u8, &u8)| old != new;
+            let first = strip.iter().zip(new).position(is_other).unwrap_or(0) as u8;
+            let end = strip.iter().zip(new).rposition(is_other).map_or(WIDTH, |last| last + 1) as u8;
+            is_late_too(late, first..end);
+            *strip = *new;
+        }
+    }
+
+    fn column(&self, x: usize) -> u64 {
+        column(&self.strips, x)
+    }
+
+    fn set_column(&mut self, x: usize, dots: u64) {
+        for ((strip, late), new) in self.strips.iter_mut().zip(&mut self.late).zip(dots.to_le_bytes()) {
+            if strip[x] != new {
+                strip[x] = new;
+                is_late_too(late, x as u8..x as u8 + 1);
+            }
+        }
+    }
+}
+
+fn is_late_too(late: &mut Range<u8>, more: Range<u8>) {
+    *late = if Range::is_empty(late) { more } else { late.start.min(more.start)..late.end.max(more.end) };
 }
 
 impl Default for Glass {
@@ -106,18 +123,24 @@ mod tests {
         let (mut glass, mut display) = (Glass::new(), [[0xa5; WIDTH]; STRIPS]);
         glass.forget();
         assert_eq!(send(&mut glass, &mut display, STRIPS), WIDTH * STRIPS);
-        assert!(!glass.take(&Frame::new()));
+        glass.take(&Frame::new());
+        assert!(!glass.is_late());
 
         let bar = picture(&[(10, 0, 5, 9)]);
-        assert!(glass.take(&bar));
+        glass.take(&bar);
         assert_eq!(send(&mut glass, &mut display, STRIPS), 10);
-        assert!(!glass.take(&bar));
+        glass.take(&bar);
+        assert!(!glass.is_late());
+        glass.set_column(12, 0b11 << 8);
+        assert_eq!(glass.column(12), 0b11 << 8);
+        assert_eq!(send(&mut glass, &mut display, STRIPS), 2);
+        assert!(!glass.is_late() && display[0][12] == 0 && display[1][12] == 0b11);
 
         // A newer one comes before all of the last is there, and takes some of it back.
         glass.take(&picture(&[(0, 0, 128, 64)]));
         send(&mut glass, &mut display, 3);
         let last = picture(&[(10, 0, 5, 9), (100, 60, 28, 4)]);
-        assert!(glass.take(&last));
+        glass.take(&last);
         send(&mut glass, &mut display, STRIPS);
         assert!(!glass.is_late() && display.iter().eq(last.strips()));
     }

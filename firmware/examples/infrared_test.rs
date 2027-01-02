@@ -537,10 +537,7 @@ async fn interface(
     shell.start_up(millis(now));
     let mut number = 0;
     loop {
-        if shell.is_due()
-            && let Some(picture) = shell.picture()
-        {
-            display::show(picture).await;
+        if shell.is_due() && display::change(|glass| shell.show_on(glass)).await {
             REPORT.pictures.fetch_add(1, Relaxed);
             // It takes longer than a picture, so nothing else waits for it.
             write_down(shell);

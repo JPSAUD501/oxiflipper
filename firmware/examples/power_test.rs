@@ -24,7 +24,7 @@ use embassy_stm32::{interrupt, interrupt::InterruptExt};
 use embassy_sync::blocking_mutex::CriticalSectionMutex;
 use embassy_time::{Instant, Timer};
 use oxiflipper_catalog::System;
-use oxiflipper_design::{Action, Content, Icon, Key, Message, Picture, View};
+use oxiflipper_design::{Action, Content, Frame, Icon, Key, Message, Picture, View};
 use oxiflipper_ports::{self as port, log::LONGEST};
 use oxiflipper_services::{
     Text,
@@ -217,7 +217,7 @@ impl Device {
         self.notices.look(self.shell);
         self.shell.tick(millis());
         DRAWN.lock(|drawn| drawn.0 = "");
-        if self.shell.picture().is_some() {
+        if self.shell.show_on(&mut Frame::new()) {
             self.on = DRAWN.lock(|drawn| drawn.0);
         }
     }

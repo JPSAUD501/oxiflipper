@@ -125,9 +125,7 @@ impl Passage {
                 1 => (self.then)(&mut gallery),
                 _ => gallery.pass(FRAME),
             }
-            if let Some(picture) = gallery.shell.picture() {
-                shown = picture.clone();
-            }
+            gallery.shell.show_on(&mut shown);
             shown.clone()
         })
     }

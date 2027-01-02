@@ -534,10 +534,8 @@ async fn interface(
             }
         }
         wishes.follow(bench, shell);
-        if shell.is_due()
-            && let Some(picture) = shell.picture()
-        {
-            display::show(picture).await;
+        if shell.is_due() {
+            display::change(|glass| shell.show_on(glass)).await;
         }
         write_down(bench, shell, arena);
     }

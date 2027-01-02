@@ -4,7 +4,7 @@
 
 use std::env;
 
-use oxiflipper_design::{Fit, Key};
+use oxiflipper_design::{Fit, Frame, Key};
 use oxiflipper_ui::{App, Shell};
 
 /// Uses the keys as a child would.
@@ -34,7 +34,7 @@ impl Child {
                 if let Some(record) = shell.lock_to_keep() {
                     shell.lock_is_kept(&record, true);
                 }
-                shell.picture();
+                shell.show_on(&mut Frame::new());
             }
             now
         };

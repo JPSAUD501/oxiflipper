@@ -2,13 +2,12 @@
 
 //! How one whole picture becomes the next. The language is in docs/design/interface.md, under Motion.
 //!
-//! There is one picture beside the new one: what is on the display right now. Each step turns more of it into the new
-//! one, in place. So a passage that is cut goes on from what the person sees, and never jumps.
+//! There is no picture beside the new one. Each step turns more of what is on the display into it, in place. So a passage that is cut goes on from what the person sees, and never jumps.
 
 use crate::{
     canvas::{Area, Canvas},
     curve::{WHOLE, mix, part, settle},
-    frame::{Frame, HEIGHT, WIDTH},
+    frame::{Display, Frame, HEIGHT, WIDTH},
     keys::Turn,
     motion::{FRAME, WAVES},
 };
@@ -295,24 +294,24 @@ pub enum Went {
     ByItself,
 }
 
-/// A picture on its way to the next one.
+/// The way of the display to the next picture.
 pub struct Passage {
-    /// What is on the display.
-    picture: Frame,
     way: Way,
     turn: Turn,
     /// Where it comes out of.
     from: Option<Place>,
+    /// Something went on, on the picture that it began with.
+    had_scene: bool,
     since: u32,
     /// When the last step was, if there was one.
     stepped: Option<u32>,
 }
 
 impl Passage {
-    /// From the picture that is on the display.
-    pub fn new(picture: Frame, way: Way, turn: Turn, now: u32) -> Self {
-        let from = picture.stage().origin();
-        Self { picture, way, turn, from, since: now, stepped: None }
+    /// From this picture, which is on the display.
+    pub fn new(before: &Frame, way: Way, turn: Turn, now: u32) -> Self {
+        let (from, had_scene) = (before.stage().origin(), before.stage().scene.is_some());
+        Self { way, turn, from, had_scene, since: now, stepped: None }
     }
 
     /// Goes another way from here, because a key went down or something came. `before` is the picture that it was on its
@@ -342,7 +341,7 @@ impl Passage {
     /// Whether the scene goes on in its place while the words around it change. Then its end comes out of it at once, and
     /// not after the passage.
     pub fn keeps_scene(&self, next: &Frame) -> bool {
-        self.way == Way::Change && self.picture.stage().scene.is_some() && next.stage().scene.is_some()
+        self.way == Way::Change && self.had_scene && next.stage().scene.is_some()
     }
 
     /// Whether what the person moves goes with it, and does not wait for its end: the mark goes to the next tab as the
@@ -351,8 +350,8 @@ impl Passage {
         matches!(self.way, Way::Aside(_))
     }
 
-    /// The picture for the display now, on the way to `next`, which may have changed since the last step.
-    pub fn step(&mut self, next: &Frame, now: u32) -> &Frame {
+    /// Takes the display on, on the way to `next`, which may have changed since the last step.
+    pub fn step(&mut self, next: &Frame, now: u32, display: &mut dyn Display) {
         let keeps_scene = self.keeps_scene(next);
         self.stepped = Some(now);
         let (way, turn, new) = (self.way, self.turn, next.stage());
@@ -391,9 +390,8 @@ impl Passage {
             };
             let (line, air) = (front & !inside, inside & !behind);
             let (dark, clear) = if is_turned_over { (air, line) } else { (line, air) };
-            self.picture.mix(next, x, [rows, clear, dark]);
+            display.set_column(x, (display.column(x) & !rows | next.column(x) & rows) & !clear | dark);
         }
-        &self.picture
     }
 }
 

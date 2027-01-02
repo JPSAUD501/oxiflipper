@@ -499,9 +499,7 @@ async fn run(device: Device, display: display::Wires, keys: keys::Wires, arena: 
     shell.start_up(millis());
     loop {
         if shell.is_due() {
-            if let Some(picture) = shell.picture() {
-                display::show(picture).await;
-            }
+            display::change(|glass| shell.show_on(glass)).await;
             let look = shell.revision();
             if shown.replace(look) != Some(look) {
                 say_what_is_there(shell);

@@ -32,7 +32,7 @@ use embassy_stm32::{
 use embassy_sync::blocking_mutex::CriticalSectionMutex as Mutex;
 use embassy_time::{Instant, Timer};
 use oxiflipper_catalog::System;
-use oxiflipper_design::{Action, Content, Icon, Key, Line, Message, Picture, View};
+use oxiflipper_design::{Action, Content, Frame, Icon, Key, Line, Message, Picture, View};
 use oxiflipper_parts::identity::{Identity, Make};
 use oxiflipper_ports::{Files, Folder, KeyDesk, Keys, Listed, NoCipher};
 use oxiflipper_rescue::Mode;
@@ -252,7 +252,7 @@ impl Device {
         self.home.tell(self.shell);
         self.shell.tick(millis());
         set(&DRAWN, "");
-        if self.shell.picture().is_some() {
+        if self.shell.show_on(&mut Frame::new()) {
             self.on = get(&DRAWN);
         }
     }

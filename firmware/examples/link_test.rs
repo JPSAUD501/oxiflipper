@@ -803,8 +803,7 @@ async fn interface(
         );
         match happened.await {
             Either3::First(()) => {
-                if let Some(picture) = shell.picture() {
-                    display::show(picture).await;
+                if display::change(|glass| shell.show_on(glass)).await {
                     people.host.drawn(shell);
                 }
             }

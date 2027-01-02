@@ -34,6 +34,7 @@ use oxiflipper_card::Seen;
 use oxiflipper_design::{Key, Text};
 use oxiflipper_firmware_modules::Marked;
 use oxiflipper_parts::{
+    glass::Glass,
     identity::Panel,
     keys::{BOUNCE, Contacts},
 };
@@ -566,11 +567,12 @@ async fn person(between: &'static Between, screens: Screens) {
                 Either4::Second(()) | Either4::Third(()) => break None,
                 Either4::Fourth(news) => break Some(news),
             }
-            if let Some(picture) = shell.picture() {
-                texts(|texts| {
-                    texts.picture.iter_mut().zip(picture.strips()).for_each(|(place, strip)| *place = *strip);
-                });
-                display::show(picture).await;
+            let show = |glass: &mut Glass| {
+                let is_new = shell.show_on(glass);
+                texts(|texts| texts.picture.as_flattened_mut().copy_from_slice(glass.picture()));
+                is_new
+            };
+            if display::change(show).await {
                 count(&REPORT.pictures, &REPORT.picture_at);
                 if let Some((number, at)) = asked.take() {
                     let after = at.elapsed();

@@ -603,15 +603,15 @@ fn the_finger_is_seen_on_what_is_done_as_it_comes_up() {
 #[test]
 fn the_marks_on_the_display_are_never_late() {
     let mut login = gallery(Screen::Login);
-    let mut shown = login.shell.picture().cloned();
+    let mut shown = Frame::new();
     for step in 0..200 {
         match step {
             100 => login.down(Key::Ok),
             150 => login.down(Key::Down),
             _ => {}
         }
-        shown = login.shell.picture().cloned().or(shown);
-        assert!(shown.as_ref() == Some(&login.draw()), "{step}");
+        login.shell.show_on(&mut shown);
+        assert!(shown == login.draw(), "{step}");
         login.now += 10;
         login.shell.tick(login.now);
     }
