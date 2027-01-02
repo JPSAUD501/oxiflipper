@@ -2,15 +2,11 @@
 
 //! I2C on the header.
 
-use core::pin::pin;
-
 use super::{Done, Lacks, OnHeader, WithHeader};
-use crate::ports::wires::{Desk, TwoWires, work};
+use crate::ports::wires::TwoWires;
 
 pub async fn drive(does: WithHeader<'_>) -> Done {
-    let desk = Desk::new();
-    let room = pin!(None);
-    let mut wires = TwoWires::new(&desk, room, work);
+    let mut wires = TwoWires::default();
     let does = does(OnHeader::Wires(&mut wires).into()).ok_or(Lacks::Room)?;
     Ok(does.await)
 }

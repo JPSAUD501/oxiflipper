@@ -3,7 +3,7 @@
 //! 1-Wire, as far as it is about the pin: when it is low, and what it is at which moment. What that means is for who asks:
 //! a key, a thermometer, or something that pretends to be one.
 
-use core::{cell::UnsafeCell, hint::black_box, task::Context};
+use core::{hint::black_box, task::Context};
 
 use cortex_m::peripheral::DWT;
 use embassy_futures::yield_now;
@@ -29,7 +29,11 @@ use super::{
     edges::Line,
     port,
 };
-use crate::{interrupts::Direct, turns::hold};
+use crate::{
+    interrupts::Direct,
+    placed::{Share, Spot},
+    turns::hold,
+};
 
 /// Beats of the core in a microsecond.
 const MICROSECOND: u32 = 64;
@@ -99,7 +103,7 @@ pub struct Answerer<'h> {
     // Nobody asks any more, nothing rings, and then the wire is let go.
     _line: Line<'h>,
     _alarm: Alarm<'h>,
-    _there: There,
+    _there: Share<Device<Chip, OnPin>>,
     _pull: Option<NoPull>,
     _pin: Loose<'h>,
     _timer: Claim<'h>,
@@ -114,24 +118,24 @@ impl<'h> Answerer<'h> {
         // A wire with nobody on it has to be quiet. Pin 17 has a pull of its own.
         wire.drive_open(Level::High, if pin == Pin::OneWire { Pull::None } else { Pull::Up });
         let pull = (pin == Pin::OneWire).then(NoPull::new);
-        let there = There::put(Device::new(chip, contact));
+        let there = DEVICE.share(|| Device::new(chip, contact)).ok_or(Refusal::NoRoom)?;
         // SAFETY: the claim to it is there once.
         let timer = unsafe { TIM1::steal() };
         // SAFETY: whoever forgets what this gives leaves the chip there for good, and that is a `static`.
         let alarm = Alarm::new(timer, || unsafe {
             Direct::<TIM1_UP_TIM16>::new().run_alone(&(), |()| {
                 if Alarm::has_rung() {
-                    There::answer(Device::ring);
+                    answer(Device::ring);
                 }
             })
         });
-        let line = Line::urgent(header, pin, || There::answer(Device::moved))?;
+        let line = Line::urgent(header, pin, || answer(Device::moved))?;
         Ok(Self { _line: line, _alarm: alarm, _there: there, _pull: pull, _pin: wire, _timer: claim })
     }
 
     /// Nobody asks the chip meanwhile, so this takes only a few microseconds.
     pub fn with<R>(&mut self, act: impl FnOnce(&mut Chip) -> R) -> Option<R> {
-        There::with(|device| device.first_mut().map(|device| act(device.key())))
+        DEVICE.with(|device| act(device.key()))
     }
 
     /// Wakes that one when a master told the chip something.
@@ -203,17 +207,7 @@ impl Drop for NoPull {
 }
 
 /// The chip that the interrupts answer for.
-struct There;
-
-/// None or one. While there is none nothing of it is written, so the flash does not keep what it is then.
-type Place = heapless::Vec<Device<Chip, OnPin>, 1>;
-
-struct Shared(UnsafeCell<Place>);
-
-// SAFETY: only `There` looks at it, and says there why nobody else does at the same time.
-unsafe impl Sync for Shared {}
-
-static DEVICE: Shared = Shared(UnsafeCell::new(Place::new()));
+static DEVICE: Spot<Device<Chip, OnPin>> = Spot::new();
 
 /// For whoever starts an app. An interrupt writes to these, so they are in the firmware even where all that answers is in
 /// a [piece](crate::piece).
@@ -221,39 +215,15 @@ pub fn stays() {
     black_box((&DEVICE, &TOLD));
 }
 
-impl There {
-    fn put(device: Device<Chip, OnPin>) -> Self {
-        Self::with(|place| {
-            place.clear();
-            // There is room, as it is empty.
-            _ = place.push(device);
-        });
-        Self
-    }
-
-    /// For a task.
-    fn with<R>(act: impl FnOnce(&mut Place) -> R) -> R {
-        cortex_m::interrupt::free(|_| {
-            // SAFETY: no interrupt comes meanwhile, and none was in the middle of something when a task runs.
-            act(unsafe { &mut *DEVICE.0.get() })
-        })
-    }
-
-    /// For the interrupts of the wire and of the alarm.
-    fn answer(act: impl FnOnce(&mut Device<Chip, OnPin>)) {
-        // SAFETY: both are as urgent as each other, so only one is here at a time, and a task keeps both out.
-        let device = unsafe { (*DEVICE.0.get()).first_mut() };
-        if let Some(device) = device {
+/// For the interrupts of the wire and of the alarm.
+fn answer(act: impl FnOnce(&mut Device<Chip, OnPin>)) {
+    // SAFETY: both are as urgent as each other, and nobody else uses it.
+    unsafe {
+        DEVICE.get(|device| {
             act(device);
             if device.key().has_news() {
                 TOLD.wake();
             }
-        }
-    }
-}
-
-impl Drop for There {
-    fn drop(&mut self) {
-        Self::with(Place::clear);
+        });
     }
 }

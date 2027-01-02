@@ -33,31 +33,30 @@ pub const RUN: Write = [0x00, 0b1110_1010];
 pub const BY_ENGINE: Write = [MAP, 0b00_01_10_11];
 pub const BY_REGISTER: Write = [MAP, 0];
 
-/// What one engine does.
+/// What one engine does, as it goes over the bus: the first of its registers, and the commands that follow each other from
+/// there.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Program {
-    commands: [u16; SLOTS],
-    count: usize,
+    bytes: [u8; 1 + 2 * SLOTS],
+    /// More than there are when it does not fit.
+    length: u8,
 }
 
 impl Program {
-    pub const DARK: Self = Self::of_two(set(0), END);
+    pub const NOTHING: Self = Self { bytes: [0; _], length: 0 };
 
-    const fn of_two(first: u16, second: u16) -> Self {
-        let mut commands = [0; SLOTS];
-        (commands[0], commands[1]) = (first, second);
-        Self { commands, count: 2 }
-    }
-
-    /// Follows this light, where `peak` is how much of this color there is when it is full. There is none when it has
-    /// more parts than the engine has room for.
-    pub fn of(light: Light, peak: u8) -> Option<Self> {
+    /// Follows this light with this engine, counted from 0, where `peak` is how much of this color there is when
+    /// it is full. There is none when the light has more parts than the engine has room for.
+    pub fn of(engine: u8, light: Light, peak: u8) -> Option<Self> {
+        let mut writer = Writer::from(engine, 0);
         if peak == 0 {
-            return Some(Self::DARK);
+            writer.write(set(0), 1);
+            writer.write(END, 1);
+            return Some(writer.program);
         }
         let comes_again = light.lasts() && light != Light::Steady;
         // The way back to the start takes a tick as well, and every engine has to come around at the same time.
-        let mut writer = Writer { spent: u32::from(comes_again), ..Writer::from(0) };
+        writer.spent = u32::from(comes_again);
         let mut milliseconds = 0;
         for Stroke { to, time } in light.strokes() {
             milliseconds += u32::from(time);
@@ -67,41 +66,34 @@ impl Program {
         }
         if comes_again {
             writer.wait_exactly();
-            writer.write(TO_START, 0);
-        } else {
-            writer.write(END, 1);
         }
-        writer.end()
+        writer.write(if comes_again { TO_START } else { END }, 1);
+        let program = writer.program;
+        (usize::from(program.length) <= program.bytes.len()).then_some(program)
     }
 
     /// Goes out softly from here.
-    pub fn fade(from: u8, milliseconds: u32) -> Self {
-        let mut writer = Writer::from(from);
+    pub fn fade(engine: u8, from: u8, milliseconds: u32) -> Self {
+        let mut writer = Writer::from(engine, from);
         writer.write(set(from), 1);
         writer.due = milliseconds * TICKS / 1000;
         writer.go(0);
         writer.write(END, 1);
-        writer.end().unwrap_or(Self::DARK)
+        writer.program
     }
 
     /// On for 10 ms and off for 78, again and again, as upstream does it in `lp5562_execute_blink`.
-    pub fn blink(peak: u8) -> Self {
-        let mut writer = Writer::from(0);
+    pub fn blink(engine: u8, peak: u8) -> Self {
+        let mut writer = Writer::from(engine, 0);
         for command in [set(peak), pause(false, 20), set(0), pause(true, 5), TO_START] {
             writer.write(command, 0);
         }
-        writer.end().unwrap_or(Self::DARK)
+        writer.program
     }
 
-    /// What to write so that this engine has it, counted from 0: the register, and the commands that follow each other
-    /// from there. It is the first so many of the bytes.
-    pub fn bytes(&self, engine: u8) -> ([u8; 1 + 2 * SLOTS], usize) {
-        let mut bytes = [0; _];
-        bytes[0] = 0x10 + 0x20 * engine;
-        for (place, command) in bytes[1..].as_chunks_mut::<2>().0.iter_mut().zip(self.commands) {
-            place.copy_from_slice(&command.to_be_bytes());
-        }
-        (bytes, 1 + 2 * self.count)
+    /// What to write so that its engine has it.
+    pub fn bytes(&self) -> &[u8] {
+        self.bytes.get(..self.length.into()).unwrap_or_default()
     }
 }
 
@@ -111,9 +103,7 @@ const fn set(level: u8) -> u16 {
 }
 
 struct Writer {
-    commands: [u16; SLOTS],
-    /// More than [`SLOTS`] when it does not fit.
-    count: usize,
+    program: Program,
     level: u8,
     /// How many ticks have gone by after the last command, and how many should have. What a ramp or a slow wait cannot
     /// say exactly goes over to the next.
@@ -122,19 +112,18 @@ struct Writer {
 }
 
 impl Writer {
-    const fn from(level: u8) -> Self {
-        Self { commands: [0; SLOTS], count: 0, level, spent: 0, due: 0 }
-    }
-
-    fn end(self) -> Option<Program> {
-        (self.count <= SLOTS).then_some(Program { commands: self.commands, count: self.count })
+    fn from(engine: u8, level: u8) -> Self {
+        let mut program = Program { length: 1, ..Program::NOTHING };
+        program.bytes[0] = 0x10 + 0x20 * engine;
+        Self { program, level, spent: 0, due: 0 }
     }
 
     fn write(&mut self, command: u16, ticks: u32) {
-        if let Some(place) = self.commands.get_mut(self.count) {
-            *place = command;
+        let Program { bytes, length } = &mut self.program;
+        if let Some(place) = bytes.get_mut(usize::from(*length)..).and_then(|rest| rest.first_chunk_mut()) {
+            *place = command.to_be_bytes();
         }
-        self.count += 1;
+        *length = length.saturating_add(2);
         self.spent += ticks;
     }
 
@@ -218,7 +207,8 @@ mod tests {
         let (mut level, mut seen, mut left) = (0u8, vec![], rounds);
         let mut at = 0;
         while left != 0 {
-            let command = program.commands[at % SLOTS];
+            let command =
+                u16::from_be_bytes([program.bytes[1 + 2 * (at % SLOTS)], program.bytes[2 + 2 * (at % SLOTS)]]);
             at += 1;
             let low = command as u8;
             match command {
@@ -267,7 +257,7 @@ mod tests {
         for (light, color) in all() {
             for peak in mix(color).into_iter().flat_map(|part| [10, 45, 100].map(|percent| part as u32 * percent / 100))
             {
-                let program = Program::of(light, peak as u8);
+                let program = Program::of(0, light, peak as u8);
                 let seen = run(program.unwrap_or_else(|| panic!("{light:?} is too long at {peak}")), 1);
                 for (age, wanted) in (0..light.length()).map(|age| (age, u32::from(light.level(age)) * peak / 255)) {
                     let tick = (age * TICKS / 1000) as usize;
@@ -290,7 +280,7 @@ mod tests {
     fn every_color_comes_around_at_the_same_time() {
         for (light, _) in all().filter(|(light, _)| light.lasts() && *light != Light::Steady) {
             for peak in 1..=u8::MAX {
-                let ticks = Program::of(light, peak).map(|program| run(program, 1).len());
+                let ticks = Program::of(0, light, peak).map(|program| run(program, 1).len());
                 assert_eq!(ticks, Some((light.length() * TICKS / 1000) as usize), "{light:?} at {peak}");
             }
         }
@@ -299,7 +289,7 @@ mod tests {
     #[test]
     fn it_goes_out_from_wherever_it_is() {
         for from in 0..=u8::MAX {
-            let seen = run(Program::fade(from, 160), 1);
+            let seen = run(Program::fade(0, from, 160), 1);
             assert!(seen.first() == Some(&from) && seen.last() == Some(&0) && seen.len() < 420, "{from}: {seen:?}");
         }
     }

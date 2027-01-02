@@ -134,7 +134,7 @@ use bench::Bench;
 use board::Board;
 use header::{
     owner::Ask,
-    serial::{Port, Which},
+    serial::{Port, Ways, Which, Wiring},
 };
 use keys::Keys;
 use ports::{antenna::Antenna, near};
@@ -380,9 +380,9 @@ type Screen = (display::Wires, Panel);
 async fn talk() {
     let ask = Ask::new("console", Parts::SERIAL).taking_over(true);
     let header = defmt::unwrap!(defmt::unwrap!(ask.lend().ok()).await.ok());
-    let mut port = defmt::unwrap!(Port::new(&header, Which::Usart, Line::at(921_600)).ok());
+    let mut port = defmt::unwrap!(Port::new(&header, Which::Usart, Line::at(921_600), Wiring::plain(Ways::Both)).ok());
     loop {
-        port.speaks.say(b"a line that nobody reads\n").await;
+        port.send(b"a line that nobody reads\n").await;
     }
 }
 

@@ -59,7 +59,7 @@ mod light {
     pub async fn blink(_: u64) {}
 }
 
-use bus::{Bus, Error, Speed, Wires};
+use bus::{Bus, Error, Speed, Step, Wires};
 use report::Findings;
 
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
@@ -114,7 +114,10 @@ async fn look(bus: &'static Bus) {
     let mut findings = Findings;
 
     let _ = bus.write(lamp::ADDRESS, &lamp::RESET).await;
-    findings.is("a table is written in one turn", bus.set(lamp::ADDRESS, &lamp::START).await.is_ok());
+    findings.is(
+        "a table is written in one turn",
+        bus.run(lamp::ADDRESS, &[Step::Set(&lamp::START)], &mut []).await.is_ok(),
+    );
     let mut are_there = true;
     for [register, value] in lamp::START {
         are_there &= bus.read(lamp::ADDRESS, register).await == Ok([value]);
@@ -125,7 +128,7 @@ async fn look(bus: &'static Bus) {
     findings.is("nobody takes what is written", bus.write(NOBODY, &[0, 0]).await == Err(Error::NoAnswer));
     findings.is("nobody says what is asked", bus.read::<1>(NOBODY, 0).await == Err(Error::NoAnswer));
     let table = [[0, 0]; 3];
-    findings.is("nobody takes a table", bus.set(NOBODY, &table).await == Err(Error::NoAnswer));
+    findings.is("nobody takes a table", bus.run(NOBODY, &[Step::Set(&table)], &mut []).await == Err(Error::NoAnswer));
     findings.is("after that the others answer", answers(bus).await);
     findings.is("too much is refused", bus.write(lamp::ADDRESS, &[0; 34]).await == Err(Error::TooLong));
 

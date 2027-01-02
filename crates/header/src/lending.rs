@@ -14,23 +14,29 @@ use crate::{Parts, Why};
 ///
 /// A job brings [`Parts::BROUGHT`] itself, because it has the turn of what they belong to. Who asks for them by name is
 /// only written down, so that others see who has them.
+///
+/// One job has many loans, and its name is here once.
 #[derive(Debug)]
-pub struct Lending<N, const PLACES: usize> {
+pub struct Lending<N, const NAMES: usize, const PLACES: usize> {
     /// Nobody gets anything before the board gave the parts away.
     is_open: bool,
     /// What is out of what somebody brought.
     brought: Parts,
     next: u32,
-    loans: Vec<Entry<N>, PLACES>,
+    /// One that no loan has any more is there until another needs its place.
+    names: [Option<N>; NAMES],
+    loans: Vec<Entry, PLACES>,
 }
 
 #[derive(Debug)]
-struct Entry<N> {
+struct Entry {
     number: u32,
-    by: N,
     parts: Parts,
     /// What the job took out of it, and out of what it brought, and still has.
     out: Parts,
+    waker: Option<Waker>,
+    /// Its place in the names.
+    by: u8,
     manner: Manner,
     /// The parts are its own, and nobody else has any of them.
     has: bool,
@@ -38,7 +44,6 @@ struct Entry<N> {
     is_over: bool,
     is_fed: bool,
     lost: Option<Lost>,
-    waker: Option<Waker>,
 }
 
 /// What to do about somebody who has a part.
@@ -62,27 +67,28 @@ pub enum Lost {
     NoPower(Why),
 }
 
-impl<N, const PLACES: usize> Lending<N, PLACES> {
+impl<N: PartialEq, const NAMES: usize, const PLACES: usize> Lending<N, NAMES, PLACES> {
     pub const fn new() -> Self {
-        Self { is_open: false, brought: Parts::NOTHING, next: 0, loans: Vec::new() }
+        Self { is_open: false, brought: Parts::NOTHING, next: 0, names: [const { None }; NAMES], loans: Vec::new() }
     }
 
     pub const fn open(&mut self) {
         self.is_open = true;
     }
 
-    /// The number of the loan, or who has a part of it. That is nobody when there are too many loans. One that is fed is
+    /// The number of the loan, or who has a part of it. That is nobody when there are too many loans or names. One that is fed is
     /// over with the 5 V.
     pub fn ask(&mut self, by: N, parts: Parts, manner: Manner, is_fed: bool) -> Result<u32, Option<&N>> {
-        let refuses = |entry: &Entry<N>| {
+        let refuses = |entry: &Entry| {
             manner == Manner::Asks && entry.is_wanted() && entry.manner != Manner::Behind && entry.keeps().meets(parts)
         };
         if let Some(place) = self.loans.iter().position(refuses) {
-            return Err(self.loans.get(place).map(|entry| &entry.by));
+            return Err(self.loans.get(place).and_then(|entry| self.name(entry)));
         }
         if self.loans.is_full() || !self.is_open {
             return Err(None);
         }
+        let by = self.place_of(by).ok_or(None)?;
         if manner != Manner::Behind {
             for entry in &mut self.loans {
                 // One that is behind and has nothing yet goes on waiting.
@@ -100,18 +106,31 @@ impl<N, const PLACES: usize> Lending<N, PLACES> {
             by,
             parts,
             out: Parts::NOTHING,
+            waker: None,
             manner,
             has: false,
             is_over: false,
             is_fed,
             lost: None,
-            waker: None,
         };
         self.loans.push(entry).map_err(|_| None)?;
         Ok(number)
     }
 
-    fn entry(&mut self, number: u32) -> Option<&mut Entry<N>> {
+    fn name(&self, entry: &Entry) -> Option<&N> {
+        self.names.get(usize::from(entry.by))?.as_ref()
+    }
+
+    /// Where this name is, or is from now on.
+    fn place_of(&mut self, name: N) -> Option<u8> {
+        let is_used = |place: usize| self.loans.iter().any(|entry| usize::from(entry.by) == place);
+        let known = self.names.iter().position(|known| known.as_ref() == Some(&name));
+        let place = known.or_else(|| (0..NAMES).find(|place| !is_used(*place)))?;
+        *self.names.get_mut(place)? = Some(name);
+        Some(place as u8)
+    }
+
+    fn entry(&mut self, number: u32) -> Option<&mut Entry> {
         self.loans.iter_mut().find(|entry| entry.number == number)
     }
 
@@ -126,7 +145,7 @@ impl<N, const PLACES: usize> Lending<N, PLACES> {
             return Poll::Ready(Ok(()));
         }
         let (parts, turn) = (entry.parts, entry.turn());
-        let goes_first = |other: &Entry<N>| {
+        let goes_first = |other: &Entry| {
             other.number != number
                 && other.keeps().meets(parts)
                 && (other.has || other.is_over || (other.lost.is_none() && other.turn() < turn))
@@ -220,17 +239,17 @@ impl<N, const PLACES: usize> Lending<N, PLACES> {
     pub fn user(&self, parts: Parts) -> Option<&N> {
         let entries = self.loans.iter();
         let mut users = entries.filter(|entry| entry.is_wanted() && entry.manner != Manner::Behind);
-        users.find(|entry| entry.keeps().meets(parts)).map(|entry| &entry.by)
+        users.find(|entry| entry.keeps().meets(parts)).and_then(|entry| self.name(entry))
     }
 }
 
-impl<N, const PLACES: usize> Default for Lending<N, PLACES> {
+impl<N: PartialEq, const NAMES: usize, const PLACES: usize> Default for Lending<N, NAMES, PLACES> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<N> Entry<N> {
+impl Entry {
     const fn is_wanted(&self) -> bool {
         !self.is_over && self.lost.is_none()
     }

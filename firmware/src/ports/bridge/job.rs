@@ -12,10 +12,7 @@ use oxiflipper_usb::{By, State, User};
 
 use super::{Between, Work, lines, needs};
 use crate::{
-    header::{
-        owner::{Ask, Loan, Wish},
-        serial::AWAY,
-    },
+    header::owner::{AWAY, Ask, Loan, Wish},
     platform::cable::{Claim, Role},
 };
 

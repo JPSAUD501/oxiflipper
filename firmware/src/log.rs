@@ -130,11 +130,6 @@ pub fn read<'l>(reader: &mut Reader, room: &'l mut [u8; LONGEST]) -> Option<Read
     LOG.lock(|log| log.lines().0.read(reader, room))
 }
 
-/// Whether there is something that this one did not read yet.
-pub fn has_more(reader: &Reader) -> bool {
-    LOG.lock(|log| log.lines().0.has_more(reader))
-}
-
 /// Waits until there is something that this one did not read yet.
 pub async fn more(reader: &Reader) {
     poll_fn(|context| {

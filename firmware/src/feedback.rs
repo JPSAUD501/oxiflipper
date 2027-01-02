@@ -2,12 +2,12 @@
 
 //! What the person feels and hears. The light is in `light.rs`, because it lasts for as long as what it says.
 
-use core::{convert::Infallible, slice};
-
-use embassy_futures::{
-    join::join,
-    select::{Either3, select3},
+use core::{
+    slice,
+    sync::atomic::{AtomicBool, Ordering::Relaxed},
 };
+
+use embassy_futures::select::{Either3, select3};
 use embassy_sync::{
     blocking_mutex::{CriticalSectionMutex, raw::CriticalSectionRawMutex},
     signal::Signal,
@@ -22,7 +22,7 @@ use crate::{
     light,
     shared::{Motor, Speaker},
     speaker::Tones,
-    turns::Turns,
+    turns::{Turn, Turns},
 };
 
 #[derive(Clone, Copy)]
@@ -37,6 +37,8 @@ enum Part {
     Push(u16),
     /// The same for a tone.
     Tone(Tone),
+    /// The push of a key.
+    Key(u8),
 }
 
 const NOTHING: Part = Part::Ours { vibration: &[], tones: &[], is_forced: false };
@@ -54,7 +56,8 @@ pub struct Touch {
 
 static TOUCH: CriticalSectionMutex<Touch> =
     CriticalSectionMutex::new(Touch { milliseconds: 0, when_pressed: false, when_let_go: false });
-static KEY: Signal<CriticalSectionRawMutex, u8> = Signal::new();
+/// Nothing goes on but the push of another key, so a key can be felt.
+static IS_QUIET: AtomicBool = AtomicBool::new(false);
 
 /// What begins ends what was still going on, except an alarm, which has the last word.
 pub fn play(pattern: Pattern) {
@@ -85,7 +88,10 @@ pub fn set_touch(touch: Touch) {
 pub fn key(is_down: bool) {
     let touch = TOUCH.lock(|touch| *touch);
     if touch.milliseconds != 0 && if is_down { touch.when_pressed } else { touch.when_let_go } {
-        KEY.signal(touch.milliseconds);
+        // Something that was said in this moment says more.
+        if IS_QUIET.load(Relaxed) && !NEXT.signaled() {
+            NEXT.signal(Part::Key(touch.milliseconds));
+        }
     }
 }
 
@@ -110,26 +116,53 @@ pub fn say_goodbye() {
 pub async fn run(motor: &'static Turns<Motor>, speaker: &'static Turns<Speaker>) {
     let mut part = NOTHING;
     loop {
-        // Stillness goes first, so that what is said in the same moment waits for its end and is not lost.
-        part = match select3(stillness(), NEXT.wait(), perform(&part, motor, speaker)).await {
-            Either3::First(()) => wait_for_the_end().await,
-            Either3::Second(newer) => newer,
-            Either3::Third(never) => match never {},
-        };
+        part = perform(&part, motor, speaker).await;
     }
 }
 
-async fn perform(part: &Part, motor: &Turns<Motor>, speaker: &Turns<Speaker>) -> Infallible {
+/// Until there is something newer, which it gives.
+async fn perform(part: &Part, motor: &Turns<Motor>, speaker: &Turns<Speaker>) -> Part {
+    let time = if let Part::Key(time) = part { u16::from(*time) } else { 0 };
     let (vibration, tones, is_forced): (&[u16], &[Tone], _) = match part {
         Part::Ours { vibration, tones, is_forced } => (vibration, tones, *is_forced),
         Part::Push(time) => (slice::from_ref(time), &[], false),
         Part::Tone(tone) => (&[], slice::from_ref(tone), false),
+        Part::Key(_) => (slice::from_ref(&time), &[], false),
     };
     let comfort = if is_forced { Comfort::MOST } else { light::comfort() };
     let can_vibrate = can_vibrate() || is_forced && !light::has_colors();
-    let rhythm = if can_vibrate { vibration } else { &[] };
-    join(vibrate(motor, rhythm), sound(speaker, tones, comfort)).await;
-    feel_keys(motor).await
+    let mut shakes = Shakes::new(motor, if can_vibrate { vibration } else { &[] });
+    // Nothing while an app or a radio has the speaker.
+    let mut turn = if tones.is_empty() || comfort.volume == 0 { None } else { speaker.try_take() };
+    loop {
+        let is_still = {
+            let mut parts = turn.as_deref_mut().map(|parts| (parts.timer.reborrow(), parts.pin.lend()));
+            let playing = parts.as_mut().map(|(timer, pin)| Tones::new(timer.reborrow(), pin.pin()));
+            let mut sings = playing.map(|playing| Sings { playing, tones: tones.iter(), age: 0, next: Instant::now() });
+            loop {
+                let sung = sings.as_mut().map_or(Instant::MAX, |sings| sings.go_on(comfort));
+                if sings.is_some() && sung == Instant::MAX {
+                    break false;
+                }
+                let next = shakes.go_on().min(sung);
+                IS_QUIET.store(time != 0 || next == Instant::MAX, Relaxed);
+                // Stillness goes first, so that what is said in the same moment waits for its end and is not lost.
+                match select3(stillness(), NEXT.wait(), Timer::at(next)).await {
+                    Either3::First(()) => break true,
+                    Either3::Second(newer) => return newer,
+                    Either3::Third(()) => {}
+                }
+            }
+        };
+        // Also when only the last tone is over, so that whoever wants the speaker next finds it free.
+        turn = None;
+        if is_still {
+            break;
+        }
+    }
+    IS_QUIET.store(false, Relaxed);
+    drop(shakes);
+    wait_for_the_end().await
 }
 
 /// Something needs the device to be still. What is said just before the end of that is said after it, and what is older is
@@ -148,52 +181,79 @@ async fn wait_for_the_end() -> Part {
     waiting.filter(is_new).map_or(NOTHING, |(part, _)| part)
 }
 
-async fn feel_keys(motor: &Turns<Motor>) -> Infallible {
-    KEY.reset();
-    loop {
-        let time = KEY.wait().await;
-        if can_vibrate() {
-            vibrate(motor, &[time.into()]).await;
-        }
-    }
-}
-
 /// Not when the person does not want it, or has the wire of other lights in the place of the motor.
 pub fn can_vibrate() -> bool {
     light::comfort().vibrates && !light::has_colors()
 }
 
 /// Vibrates and rests, by turns. Nothing while something else has the motor: when it is done, the moment is gone.
-pub async fn vibrate(motor: &Turns<Motor>, rhythm: &[u16]) {
-    if rhythm.is_empty() {
-        return;
+struct Shakes<'s> {
+    turn: Option<Turn<'s, Motor>>,
+    rhythm: slice::Iter<'s, u16>,
+    next: Instant,
+}
+
+impl<'s> Shakes<'s> {
+    fn new(motor: &'s Turns<Motor>, rhythm: &'s [u16]) -> Self {
+        let turn = if rhythm.is_empty() { None } else { motor.try_take() };
+        Self { turn, rhythm: rhythm.iter(), next: Instant::now() }
     }
-    let Some(mut turn) = motor.try_take() else { return };
-    for part in rhythm {
-        turn.0.toggle();
-        Timer::after_millis((*part).into()).await;
+
+    /// Does what it is time for, and says when to come back, which is never when it is over.
+    fn go_on(&mut self) -> Instant {
+        while let Some(turn) = &mut self.turn {
+            if Instant::now() < self.next {
+                return self.next;
+            }
+            match self.rhythm.next() {
+                Some(time) => {
+                    turn.0.toggle();
+                    self.next += Duration::from_millis((*time).into());
+                }
+                None => self.turn = None,
+            }
+        }
+        Instant::MAX
     }
 }
 
-/// Nothing while an app or a radio has the speaker, as above.
-async fn sound(speaker: &Turns<Speaker>, tones: &[Tone], comfort: Comfort) {
-    if tones.is_empty() || comfort.volume == 0 {
-        return;
-    }
-    let Some(mut turn) = speaker.try_take() else { return };
-    let parts = &mut *turn;
-    let mut pin = parts.pin.lend();
-    let mut playing = Tones::new(parts.timer.reborrow(), pin.pin());
-    let mut began = Instant::now();
-    for tone in tones {
-        let time = u32::from(tone.time);
-        let mut age = 0;
-        while age < time {
-            let heard = tone.at(age);
-            playing.play(Pitch::hertz(heard.hertz.into()), |most| comfort.push_part(heard.loud, most));
-            age = if tone.is_even() { time } else { (age + Tone::STEP).min(time) };
-            Timer::at(began + Duration::from_millis(age.into())).await;
+/// The same for who does nothing else meanwhile.
+#[allow(dead_code, reason = "only an app has rhythms of its own")]
+pub async fn vibrate(motor: &Turns<Motor>, rhythm: &[u16]) {
+    let mut shakes = Shakes::new(motor, rhythm);
+    loop {
+        let next = shakes.go_on();
+        if next == Instant::MAX {
+            return;
         }
-        began += Duration::from_millis(time.into());
+        Timer::at(next).await;
+    }
+}
+
+struct Sings<'s> {
+    playing: Tones<'s>,
+    tones: slice::Iter<'s, Tone>,
+    /// Of the first of them, in milliseconds.
+    age: u32,
+    next: Instant,
+}
+
+impl Sings<'_> {
+    /// As [`Shakes::go_on`].
+    fn go_on(&mut self, comfort: Comfort) -> Instant {
+        while Instant::now() >= self.next {
+            let Some(tone) = self.tones.as_slice().first() else { return Instant::MAX };
+            let (time, age) = (u32::from(tone.time), self.age);
+            if age < time {
+                let heard = tone.at(age);
+                self.playing.play(Pitch::hertz(heard.hertz.into()), |most| comfort.push_part(heard.loud, most));
+                self.age = if tone.is_even() { time } else { (age + Tone::STEP).min(time) };
+                self.next += Duration::from_millis((self.age - age).into());
+            } else {
+                self.tones.next();
+                self.age = 0;
+            }
+        }
+        self.next
     }
 }

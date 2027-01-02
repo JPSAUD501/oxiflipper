@@ -14,7 +14,7 @@ use oxiflipper_app_cards::{Heard, Host, Master, Served};
 use oxiflipper_edges::Slot;
 use oxiflipper_header::Pin as Wire;
 use oxiflipper_ibutton::Chip;
-use oxiflipper_kit::{By, Pin, Refusal};
+use oxiflipper_kit::{By, Missing, Pin, Refusal};
 use oxiflipper_ports::{Clock, Coil, Holder};
 
 use super::{
@@ -235,6 +235,7 @@ const fn refused(why: header::Refusal) -> Refusal {
         header::Refusal::InUse => Refusal::InUse(By::Other),
         header::Refusal::Unable => Refusal::NotPossible,
         header::Refusal::Broken => Refusal::Damaged,
+        header::Refusal::NoRoom => Refusal::Missing(Missing::Memory),
     }
 }
 

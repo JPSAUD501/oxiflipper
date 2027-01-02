@@ -122,7 +122,7 @@ use arena::Arena;
 use header::{
     five_volts, modules,
     owner::{Ask, Brings, Loan, Lost, Parts},
-    serial::{Came, Hears, Port, Which},
+    serial::{Came, Port, Ways, Which, Wiring},
 };
 use ports::{pins, power::Given};
 use shared::Shared;
@@ -181,7 +181,7 @@ impl Other {
 async fn front(shared: &'static Shared) {
     let console = defmt::unwrap!(Ask::new("console", Parts::SERIAL).lend().ok());
     let console = defmt::unwrap!(console.await.ok());
-    let mut port = defmt::unwrap!(Port::new(&console, Which::Usart, Line::at(115_200)).ok());
+    let mut port = defmt::unwrap!(Port::new(&console, Which::Usart, Line::at(115_200), Wiring::plain(Ways::Both)).ok());
     let mut text = Text::new();
     let other = Other { loan: RefCell::new(None), why: RefCell::new(None) };
     // First without the bench, as a job that needs no radio, and then with it. The line `bench` ends one, as a person who
@@ -200,14 +200,14 @@ async fn front(shared: &'static Shared) {
             let (mut person, mut guest) = (Given::to_person(shared), None);
             let work = async {
                 loop {
-                    let line = next(&mut port.hears, &mut text).await;
+                    let line = next(&mut port, &mut text).await;
                     if line.starts_with("bench") {
-                        port.speaks.say(b"ok\n").await;
+                        port.send(b"ok\n").await;
                         return;
                     }
                     let mut answer = answer(shared, &line, &kept, &mut person, &mut guest, &other).await;
                     _ = answer.push('\n');
-                    port.speaks.say(answer.as_bytes()).await;
+                    port.send(answer.as_bytes()).await;
                 }
             };
             match select3(work, kept.keep(), other.keep()).await {
@@ -217,10 +217,10 @@ async fn front(shared: &'static Shared) {
     }
 }
 
-async fn next(hears: &mut Hears, text: &mut Text) -> Text {
+async fn next(port: &mut Port<'_>, text: &mut Text) -> Text {
     loop {
         let mut byte = [0];
-        match hears.hear(&mut byte).await {
+        match port.hear(&mut byte).await {
             Came::Bytes(_) if byte == *b"\n" => return core::mem::take(text),
             Came::Bytes(_) => _ = text.push(byte[0].into()),
             Came::Quiet => {}

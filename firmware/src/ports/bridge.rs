@@ -27,7 +27,8 @@ use super::{
 use crate::{
     header::{
         Header, Loose,
-        serial::{self, AWAY, Closed, Ways, Which, Whole, Wiring},
+        owner::AWAY,
+        serial::{self, Closed, Port, Ways, Which, Wiring},
     },
     platform::cable::{Acts, CommandLine, Guest, Stage, Users},
     usb,
@@ -139,7 +140,7 @@ impl<C: CommandLine> Acts for Adapter<C> {
 
 /// All that it has of the header.
 struct Pins {
-    port: Whole,
+    port: Port<'static>,
     /// RTS and DTR.
     lines: Option<[Loose<'static>; 2]>,
     inverts: bool,
@@ -149,7 +150,7 @@ impl Pins {
     fn open(header: &Header<'static>, how: &Bridge) -> Result<Self, Closed> {
         let turns = how.sends_high.map(|sends_high| (TURNS, level(sends_high)));
         let wiring = Wiring { ways: Ways::Both, is_swapped: false, turns };
-        let port = Whole::new(header, Which::from(how.uart), START, wiring)?;
+        let port = Port::new(header, Which::from(how.uart), START, wiring)?;
         let lines = match lines(how) {
             Some([rts, dtr]) => Some([header.pin(rts)?, header.pin(dtr)?]),
             None => None,
@@ -160,8 +161,7 @@ impl Pins {
 
 impl Wire for Pins {
     fn poll_hear(&mut self, cx: &mut Context<'_>, room: &mut [u8]) -> Poll<Came> {
-        let Some(hears) = self.port.hears() else { return Poll::Pending };
-        hears.poll_hear(cx, room).map(|came| match came {
+        self.port.poll_hear(cx, room).map(|came| match came {
             serial::Came::Bytes(count) => Came::Bytes(count),
             serial::Came::Late(count) => Came::Lost(count),
             serial::Came::Wrong(_) => Came::Lost(1),

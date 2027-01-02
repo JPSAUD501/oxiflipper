@@ -68,6 +68,8 @@ impl Look {
 pub struct Told(Option<[Rgb; LIGHTS]>);
 
 impl Told {
+    pub const NOTHING: Self = Self(None);
+
     /// What is left to tell them. `wanted` is none for a person who has no such LEDs. Then nothing is ever sent, because
     /// their wire is another thing's. Only who had them a moment ago has them turned off first.
     pub fn lacks(self, wanted: Option<[Rgb; LIGHTS]>) -> Option<[Rgb; LIGHTS]> {
