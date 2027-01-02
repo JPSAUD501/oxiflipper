@@ -13,6 +13,7 @@
 mod bytes;
 mod callers;
 mod file;
+mod guard;
 mod lent;
 mod load;
 mod moves;
@@ -22,6 +23,7 @@ mod store;
 pub use bytes::{Bytes, Unfilled, fill};
 pub use callers::callers;
 pub use file::{ALIGN, Build, FOLDER, HEADER, Lengths, Listed, Manifest, Needed, Record, Version, header, origin};
+pub use guard::{GUARD, guard};
 pub use load::{Beside, Refusal, Source, read};
 pub use moves::{Mover, Moves, NotAMove};
 pub use shelf::Shelf;

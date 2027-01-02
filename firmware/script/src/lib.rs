@@ -89,7 +89,7 @@ impl Head {
     }
 }
 
-/// Makes a program a module that brings this.
+/// Makes a library a module that brings this.
 #[macro_export]
 macro_rules! module {
     ($brings:expr) => {

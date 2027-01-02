@@ -6,162 +6,164 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
+autobins = false
 
-# Each program is a module. `cargo modules` links them with module.x, which is not how the firmware is linked.
-[[bin]]
+# Each is a module, which `cargo modules` links with module.x. They are examples because a package has only one library, and
+# only an example can be one more.
+[[example]]
 name = "script_acts"
-test = false
-bench = false
+path = "src/bin/script_acts.rs"
+crate-type = ["staticlib"]
 
-[[bin]]
+[[example]]
 name = "script_asks"
-test = false
-bench = false
+path = "src/bin/script_asks.rs"
+crate-type = ["staticlib"]
 
-[[bin]]
+[[example]]
 name = "script_badusb"
-test = false
-bench = false
+path = "src/bin/script_badusb.rs"
+crate-type = ["staticlib"]
 
-[[bin]]
+[[example]]
 name = "script_blebeacon"
-test = false
-bench = false
+path = "src/bin/script_blebeacon.rs"
+crate-type = ["staticlib"]
 
-[[bin]]
+[[example]]
 name = "script_curves"
-test = false
-bench = false
+path = "src/bin/script_curves.rs"
+crate-type = ["staticlib"]
 
-[[bin]]
+[[example]]
 name = "script_drawing"
-test = false
-bench = false
+path = "src/bin/script_drawing.rs"
+crate-type = ["staticlib"]
 
-[[bin]]
-name = "script_screens"
-test = false
-bench = false
-
-[[bin]]
+[[example]]
 name = "script_event_loop"
-test = false
-bench = false
+path = "src/bin/script_event_loop.rs"
+crate-type = ["staticlib"]
 
-[[bin]]
+[[example]]
 name = "script_files"
-test = false
-bench = false
+path = "src/bin/script_files.rs"
+crate-type = ["staticlib"]
 
-[[bin]]
+[[example]]
 name = "script_flipper"
-test = false
-bench = false
+path = "src/bin/script_flipper.rs"
+crate-type = ["staticlib"]
 
-[[bin]]
+[[example]]
 name = "script_folders"
-test = false
-bench = false
+path = "src/bin/script_folders.rs"
+crate-type = ["staticlib"]
 
-[[bin]]
+[[example]]
 name = "script_gpio"
-test = false
-bench = false
+path = "src/bin/script_gpio.rs"
+crate-type = ["staticlib"]
 
-[[bin]]
+[[example]]
 name = "script_gui"
-test = false
-bench = false
+path = "src/bin/script_gui.rs"
+crate-type = ["staticlib"]
 
-[[bin]]
+[[example]]
 name = "script_i2c"
-test = false
-bench = false
+path = "src/bin/script_i2c.rs"
+crate-type = ["staticlib"]
 
-[[bin]]
+[[example]]
 name = "script_icon"
-test = false
-bench = false
+path = "src/bin/script_icon.rs"
+crate-type = ["staticlib"]
 
-[[bin]]
+[[example]]
 name = "script_image"
-test = false
-bench = false
+path = "src/bin/script_image.rs"
+crate-type = ["staticlib"]
 
-[[bin]]
+[[example]]
 name = "script_math"
-test = false
-bench = false
+path = "src/bin/script_math.rs"
+crate-type = ["staticlib"]
 
-[[bin]]
+[[example]]
 name = "script_notification"
-test = false
-bench = false
+path = "src/bin/script_notification.rs"
+crate-type = ["staticlib"]
 
-[[bin]]
+[[example]]
 name = "script_reader_js"
-test = false
-bench = false
+path = "src/bin/script_reader_js.rs"
+crate-type = ["staticlib"]
 
-[[bin]]
+[[example]]
 name = "script_reader_ts"
-test = false
-bench = false
+path = "src/bin/script_reader_ts.rs"
+crate-type = ["staticlib"]
 
-[[bin]]
+[[example]]
 name = "script_regexp"
-test = false
-bench = false
+path = "src/bin/script_regexp.rs"
+crate-type = ["staticlib"]
 
-[[bin]]
+[[example]]
 name = "script_runner"
-test = false
-bench = false
+path = "src/bin/script_runner.rs"
+crate-type = ["staticlib"]
 
-[[bin]]
+[[example]]
+name = "script_screens"
+path = "src/bin/script_screens.rs"
+crate-type = ["staticlib"]
+
+[[example]]
 name = "script_seldom"
-test = false
-bench = false
+path = "src/bin/script_seldom.rs"
+crate-type = ["staticlib"]
 
-[[bin]]
+[[example]]
 name = "script_send"
-test = false
-bench = false
+path = "src/bin/script_send.rs"
+crate-type = ["staticlib"]
 
-[[bin]]
+[[example]]
 name = "script_serial"
-test = false
-bench = false
+path = "src/bin/script_serial.rs"
+crate-type = ["staticlib"]
 
-[[bin]]
+[[example]]
 name = "script_storage"
-test = false
-bench = false
+path = "src/bin/script_storage.rs"
+crate-type = ["staticlib"]
 
-[[bin]]
+[[example]]
 name = "script_subghz"
-test = false
-bench = false
+path = "src/bin/script_subghz.rs"
+crate-type = ["staticlib"]
 
-[[bin]]
+[[example]]
 name = "script_tables"
-test = false
-bench = false
+path = "src/bin/script_tables.rs"
+crate-type = ["staticlib"]
 
-[[bin]]
+[[example]]
 name = "script_tests"
-test = false
-bench = false
+path = "src/bin/script_tests.rs"
+crate-type = ["staticlib"]
 
-[[bin]]
-name = "script_views"
-test = false
-bench = false
-
-[[bin]]
+[[example]]
 name = "script_usbdisk"
-test = false
-bench = false
+path = "src/bin/script_usbdisk.rs"
+crate-type = ["staticlib"]
+
+[[example]]
+name = "script_views"
+path = "src/bin/script_views.rs"
+crate-type = ["staticlib"]
 
 [lib]
 test = false

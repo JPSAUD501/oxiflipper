@@ -2508,9 +2508,9 @@ dependencies = [
 name = "oxiflipper-budget"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-modules",
  "oxiflipper-pack",
  "oxiflipper-rescue",
- "oxiflipper-services",
  "serde",
  "serde_json",
 ]
@@ -3466,6 +3466,7 @@ name = "oxiflipper-firmware-script"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-area-scripts",
+ "oxiflipper-design",
  "oxiflipper-modules",
  "oxiflipper-script",
 ]

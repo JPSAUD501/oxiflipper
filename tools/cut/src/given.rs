@@ -10,7 +10,7 @@ use std::process::Command;
 
 /// Everything that a program is linked from.
 pub struct Given {
-    linker: PathBuf,
+    pub linker: PathBuf,
     /// In the order of the linker, with [`Given::main`] and [`Given::out`] where they go.
     args: Vec<String>,
     /// The one object that has all of the program.

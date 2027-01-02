@@ -79,11 +79,15 @@ fn built() -> Result<String, Box<dyn Error>> {
     const UNTIL_2000: u64 = 946_684_800;
     println!("cargo::rerun-if-env-changed={COMMIT}");
     println!("cargo::rerun-if-env-changed={DATE}");
-    // With these it runs again after a commit and after a change, and not each time.
-    let history = ["HEAD", "logs/HEAD", "index"].into_iter().filter_map(|file| git(&["rev-parse", "--git-path", file]));
-    let source = ["src", "../crates", "../areas", "../protocols", "../Cargo.lock"].map(str::to_owned);
-    for path in history.chain(source).filter(|path| Path::new(path).exists()) {
-        println!("cargo::rerun-if-changed={path}");
+    // With these it runs again after a commit and after a change, and not each time. A program that only says how large it is
+    // knows nothing of either, so a change that is only in a test does not link it again.
+    if env::var_os(OVERSIZED).is_none() {
+        let history = ["HEAD", "logs/HEAD", "index"];
+        let history = history.into_iter().filter_map(|file| git(&["rev-parse", "--git-path", file]));
+        let source = ["src", "../crates", "../areas", "../protocols", "../Cargo.lock"].map(str::to_owned);
+        for path in history.chain(source).filter(|path| Path::new(path).exists()) {
+            println!("cargo::rerun-if-changed={path}");
+        }
     }
     let said = env::var(COMMIT).ok();
     let is_dirty = said.is_none()
