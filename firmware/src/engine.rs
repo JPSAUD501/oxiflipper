@@ -169,10 +169,10 @@ impl Memory {
         Ok(listed.room())
     }
 
-    /// A block for this, for which that of the script gets smaller when there is no gap.
-    fn gap(&mut self, arena: &'static Arena, room: usize) -> Option<Block<'static>> {
+    /// A block for this, for which that of the script gets smaller when there is no gap. It keeps so many bytes at least.
+    fn gap(&mut self, arena: &'static Arena, room: usize, least: usize) -> Option<Block<'static>> {
         if arena.widest() < room {
-            let left = self.block.bytes().len().saturating_sub(room);
+            let left = self.block.bytes().len().checked_sub(room).filter(|left| *left >= least)?;
             self.shrink(left);
         }
         arena.block(Layout::from_size_align(room, ALIGN).ok()?)
@@ -274,8 +274,12 @@ impl<F: Shelf> Machine for InArena<F> {
         let listed = self.files.find(extra.module())?;
         let memory = self.memory.as_mut().ok_or(ProblemCode::Failed)?;
         let room = listed.room().next_multiple_of(ALIGN);
-        let mut block = memory.gap(self.arena, room);
-        if let (None, Some(other)) = (&block, extra.in_place_of()) {
+        let other = extra.in_place_of().filter(|other| memory.extras.iter().flatten().any(|one| one.0 == *other));
+        // What it holds may fit into very little, and then it has no room to go on. So as long as there is another way, it
+        // gives half of its memory at most.
+        let least = if other.is_some() { memory.block.bytes().len() / 2 } else { 0 };
+        let mut block = memory.gap(self.arena, room, least);
+        if let (None, Some(other)) = (&block, other) {
             match other {
                 Extra::Device(which) => self.kit.drop(which),
                 _ => self.kit.folders = None,
@@ -286,7 +290,7 @@ impl<F: Shelf> Machine for InArena<F> {
                 .iter_mut()
                 .filter(|one| one.as_ref().is_some_and(|one| one.0 == other))
                 .for_each(|one| *one = None);
-            block = memory.gap(self.arena, room);
+            block = memory.gap(self.arena, room, 0);
         }
         let mut block = block.ok_or(ProblemCode::Full)?;
         let place = memory.extras.iter_mut().find(|one| one.is_none()).ok_or(ProblemCode::Full)?;
