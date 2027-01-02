@@ -55,17 +55,37 @@ impl Slope {
     }
 }
 
-/// The first by the second. The chip has no division for 64 bits, and the numbers of a shape in sight are small.
+/// The first by the second. The chip has no division for 64 bits, and the numbers of a shape in sight are small. So large
+/// ones go bit by bit here, and no app brings half a kilobyte for them. `by` is less than 2^63.
 fn quotient(all: u64, by: u64) -> u64 {
-    match (u32::try_from(all), u32::try_from(by)) {
-        (Ok(all), Ok(by)) => (all / by).into(),
-        _ => all / by,
+    if let (Ok(all), Ok(by)) = (u32::try_from(all), u32::try_from(by)) {
+        return (all / by).into();
     }
+    let (mut rest, mut quotient) = (0, 0);
+    for bit in (0..64).rev() {
+        rest = rest << 1 | all >> bit & 1;
+        quotient = quotient << 1 | u64::from(rest >= by);
+        if rest >= by {
+            rest -= by;
+        }
+    }
+    quotient
 }
 
 /// The same for a square root.
 fn root(square: i64) -> i64 {
-    u32::try_from(square).map_or_else(|_| square.isqrt(), |square| square.isqrt().into())
+    if let Ok(square) = u32::try_from(square) {
+        return square.isqrt().into();
+    }
+    let (mut rest, mut root) = (square, 0);
+    for step in (0..32).rev().map(|bit| 1 << (2 * bit)).filter(|step| *step <= square) {
+        let next = root + step;
+        root >>= 1;
+        if rest >= next {
+            (rest, root) = (rest - next, root + step);
+        }
+    }
+    root
 }
 
 /// How far from its middle a circle has its first dot and its last one, in the row that is so far from the middle.
