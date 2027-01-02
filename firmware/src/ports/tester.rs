@@ -10,7 +10,6 @@ use oxiflipper_firmware_modules::{Begun, commands::Tests};
 use oxiflipper_second_core::{Channel, Kind, Pattern, Speed, Test as Trial, Use};
 
 use crate::{
-    arena::Arena,
     bluetooth::{Order, State},
     calendar,
     platform::roles::{Hold, Roles, Standing},
@@ -141,9 +140,8 @@ pub struct Testing<'b> {
 }
 
 impl<'b> Testing<'b> {
-    /// None when there is no memory for a wait.
-    pub fn new(tester: &'b mut Tester, arena: &'b Arena) -> Option<Self> {
-        Some(Self { tester, room: WaitRoom::new(arena)? })
+    pub fn new(tester: &'b mut Tester, room: WaitRoom<'b, LARGEST>) -> Self {
+        Self { tester, room }
     }
 }
 
