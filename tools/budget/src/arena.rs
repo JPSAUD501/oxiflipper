@@ -4,14 +4,13 @@
 //! small enough by itself and together they are not, and a trial of one of them never shows that.
 //!
 //! The blocks go where the device puts them, because one in the middle makes two rooms of one. That also depends on what
-//! was there before: code that nobody uses any more stays until somebody needs its place, and a program that connects
-//! while something else is open keeps its block where that was. So every moment is played after everything that the person
-//! may have had open, and the worst one counts.
+//! was there before, so a [walk] opens everything that has room with nothing there before, one after the other.
 
 mod facts;
 mod known;
 mod place;
 mod recipes;
+mod walk;
 
 use std::error::Error;
 use std::process::ExitCode;
@@ -25,19 +24,10 @@ use facts::{Facts, Found};
 use known::Known;
 use place::{Ask, NoRoom, Outcome, Stage};
 use recipes::Open;
+use walk::{Lasts, Walked, walk};
 
 /// How many of the tightest ones are shown block by block.
 const SHOWN: usize = 4;
-
-/// What was there before a moment, and left its mark.
-#[derive(Clone, Copy)]
-enum Before<'a> {
-    Nothing,
-    /// The person had this open.
-    Had(&'a Open),
-    /// That, and a program connected meanwhile.
-    Connected(&'a Open),
-}
 
 /// What of an [`Open`] is there.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -48,13 +38,11 @@ enum Much {
 
 /// One of the moments of a case.
 struct Moment<'a> {
-    open: Option<&'a Open>,
+    open: &'a Open,
     much: Much,
     has_program: bool,
     /// What comes after all of that.
     more: &'a [Ask],
-    /// What has to be left in one piece in the end.
-    needs: usize,
 }
 
 /// All of the cases, and what is there in each of them.
@@ -62,112 +50,53 @@ struct Arena {
     facts: Facts,
     always: Vec<Ask>,
     console: Ask,
+    lock: Vec<Ask>,
     /// Each part with each set of its drivers.
     parts: Vec<Open>,
 }
 
-/// How a moment ends.
-struct Ends {
-    /// When nothing was there before.
-    plain: Outcome,
-    /// After what was the worst before it, when that is worse and the moment fits without.
-    after: Option<(Outcome, String)>,
-}
-
-impl Ends {
-    fn worst(&self) -> &Outcome {
-        self.after.as_ref().map_or(&self.plain, |(outcome, _)| outcome)
-    }
-}
-
 impl Arena {
-    fn play(&self, before: Before<'_>, moment: &Moment<'_>, stage: &mut Stage) -> Result<(), NoRoom> {
-        stage.take_all(&self.always)?;
-        if let Before::Had(had) | Before::Connected(had) = before {
-            let mut gone = stage.take_all(had.under.iter().chain(&had.room))?;
-            let code = stage.take(&had.code)?;
-            if let Before::Connected(_) = before {
-                gone.extend(stage.take_all(&had.work)?);
-                stage.take(&self.console)?;
-            }
-            gone.iter().for_each(|block| stage.give_back(block));
-            stage.leave(code);
-        }
-        if moment.has_program && !matches!(before, Before::Connected(_)) {
-            stage.take(&self.console)?;
-        }
-        if let Some(open) = moment.open {
-            stage.take_all(open.under.iter().chain(&open.room))?;
-            stage.take(&open.code)?;
-            if moment.much == Much::Work {
-                stage.take_all(&open.work)?;
-            }
-        }
-        stage.take_all(moment.more)?;
-        stage.forget();
-        let lacks = stage.lacks("what has to be left", moment.needs, oxiflipper_modules::ALIGN);
-        if lacks.lacks > 0 { Err(lacks) } else { Ok(()) }
+    fn play(&self, moment: &Moment<'_>, stage: &mut Stage) -> Result<(), NoRoom> {
+        let Moment { open, much, has_program, more } = *moment;
+        let program = (has_program && !open.has_cable).then_some(&self.console);
+        let work = if much == Much::Work { &open.work[..] } else { &[] };
+        let all = self.always.iter().chain(program).chain(&open.room).chain(&open.code).chain(work).chain(more);
+        stage.take_all(all, &mut Vec::new())?;
+        stage.leaves(open.needs)
     }
 
-    fn ends(&self, moment: &Moment<'_>) -> Ends {
-        let plain = Outcome::with_all(&self.facts.arena, |stage| self.play(Before::Nothing, moment, stage));
-        let mut ends = Ends { plain, after: None };
-        if ends.plain.left() < 0 {
-            return ends;
-        }
-        let others = self.parts.iter().filter(|had| moment.open.is_none_or(|open| open.file != had.file));
-        for had in others {
-            let mut ways = vec![(Before::Had(had), "after")];
-            if moment.has_program && !had.has_cable {
-                ways.push((Before::Connected(had), "connected during"));
-            }
-            for (before, how) in ways {
-                if !self.was_there(had, before) {
-                    continue;
-                }
-                let outcome = Outcome::of(self.facts.arena.clone(), |stage| self.play(before, moment, stage));
-                if outcome.left() < ends.worst().left() {
-                    ends.after = Some((outcome, format!("{how} {}", had.file)));
-                }
-            }
-        }
-        ends
+    fn ends(&self, moment: &Moment<'_>) -> Outcome {
+        Outcome::with_all(&self.facts.arena, |stage| self.play(moment, stage))
     }
 
-    /// What does not fit itself was never there before something else.
-    fn was_there(&self, had: &Open, before: Before<'_>) -> bool {
-        let has_program = matches!(before, Before::Connected(_));
-        let much = if has_program { Much::Work } else { Much::Screen };
-        let was = Moment { open: Some(had), much, has_program, more: &[], needs: 0 };
-        self.play(Before::Nothing, &was, &mut Stage::new(self.facts.arena.clone())).is_ok()
+    fn blocks_of(&self, open: &Open) -> Vec<Ask> {
+        let program = (!open.has_cable).then_some(&self.console);
+        let all = self.always.iter().chain(program).chain(&open.room).chain(&open.code).chain(&open.work);
+        all.cloned().collect()
     }
 }
 
 /// A line of a table.
 struct Case {
-    name: String,
-    moments: Vec<Ends>,
-    /// What is there in the last moment.
-    blocks: Vec<Ask>,
+    open: Open,
+    moments: Vec<Outcome>,
 }
 
 impl Case {
+    fn name(&self) -> &str {
+        &self.open.name
+    }
+
     fn left(&self) -> i64 {
         self.worst().map_or(0, Outcome::left)
     }
 
+    fn fits(&self) -> bool {
+        self.left() >= 0
+    }
+
     fn worst(&self) -> Option<&Outcome> {
-        self.moments.iter().map(Ends::worst).min_by_key(|outcome| outcome.left())
-    }
-
-    /// What was there before that is worse than nothing, and how it ends then.
-    fn after(&self) -> Option<&(Outcome, String)> {
-        self.moments.iter().filter_map(|ends| ends.after.as_ref()).min_by_key(|(outcome, _)| outcome.left())
-    }
-
-    /// Whether it does not even fit in an empty arena.
-    fn is_too_much(&self) -> bool {
-        self.moments.iter().any(|ends| ends.plain.left() < 0)
+        self.moments.iter().min_by_key(|outcome| outcome.left())
     }
 
     /// What has no room, or that it is in pieces.
@@ -191,7 +120,8 @@ pub fn look(only: Option<&str>) -> Result<ExitCode, Box<dyn Error>> {
     for file in facts.parts.keys().filter(|file| recipes::is_screen(file)) {
         parts.extend(recipes::open(&facts, file)?);
     }
-    let arena = Arena { always: recipes::always(&facts)?, console: recipes::console(&facts)?, parts, facts };
+    let (always, console) = (recipes::always(&facts)?, recipes::console(&facts)?);
+    let arena = Arena { always, console, lock: recipes::lock(&facts)?, parts, facts };
 
     let parts = arena.cases_of_parts()?;
     let scripts = arena.cases_of_scripts()?;
@@ -199,10 +129,11 @@ pub fn look(only: Option<&str>) -> Result<ExitCode, Box<dyn Error>> {
     let commands = arena.cases_of_commands()?;
     let beside = arena.beside(&parts)?;
     let unknown = recipes::unknown(&arena.facts);
+    let apart = recipes::apart(&arena.facts)?;
     if let Some(name) = only {
         let all = [&parts, &scripts, &apps, &commands];
-        let case = all.into_iter().flatten().find(|case| stem(&case.name) == stem(name));
-        println!("{}", arena.blocks(case.ok_or_else(|| format!("there is no case {name}"))?));
+        let case = all.into_iter().flatten().find(|case| stem(case.name()) == stem(name));
+        println!("{}", arena.table_of(case.ok_or_else(|| format!("there is no case {name}"))?));
         return Ok(ExitCode::SUCCESS);
     }
 
@@ -210,8 +141,7 @@ pub fn look(only: Option<&str>) -> Result<ExitCode, Box<dyn Error>> {
     println!("## The arena\n");
     println!(
         "{} bytes, of which the first screen and the sessions leave {}. What is left is the largest single block that \
-         could still come. **−** is what is missing: how much larger the arena would have to be, and after the worst that \
-         the person had open before, what the largest place lacks for the first block that has none.\n",
+         could still come. **−** is what is missing: how much larger the arena would have to be.\n",
         number(arena.facts.arena.len() as u64),
         number(free as u64)
     );
@@ -220,13 +150,18 @@ pub fn look(only: Option<&str>) -> Result<ExitCode, Box<dyn Error>> {
     print(&["An app", "Left", "With a program"], &apps);
     print(&["Asked by a program, over the first screen", "Left"], &commands);
     println!("{beside}");
+    println!("{}\n", table(&format!("Apart, in {} bytes", number(place::APART as u64)), &apart));
+
+    let all = [&parts, &scripts, &apps, &commands].into_iter().flatten();
+    let walked = arena.walk(all.filter(|case| case.fits()).map(|case| &case.open))?;
+    say_walk(&walked);
 
     let mut tightest: Vec<_> = [&parts, &scripts, &commands].into_iter().flatten().collect();
     tightest.sort_by_key(|case| case.left());
     println!("### The tightest, block by block\n");
-    let fits = tightest.iter().filter(|case| case.left() >= 0).take(SHOWN);
+    let fits = tightest.iter().filter(|case| case.fits()).take(SHOWN);
     for case in tightest.iter().take(SHOWN).chain(fits) {
-        println!("{}\n", arena.blocks(case));
+        println!("{}\n", arena.table_of(case));
     }
 
     why_missing();
@@ -239,7 +174,12 @@ pub fn look(only: Option<&str>) -> Result<ExitCode, Box<dyn Error>> {
             )
         })
         .collect();
-    wrong.extend(against_known(&[parts, scripts, commands], &apps));
+    let apart = Stage::new(arena.facts.arena.clone()).take_all(&apart, &mut Vec::new());
+    wrong.extend(
+        apart.err().map(|NoRoom { what, .. }| format!("{what} has no room beside what else is apart: `APART`.")),
+    );
+    wrong.extend(arena.too_much_beside());
+    wrong.extend(against_known(&[parts, scripts, commands], &apps, &walked));
     if wrong.is_empty() {
         return Ok(ExitCode::SUCCESS);
     }
@@ -253,31 +193,24 @@ fn stem(name: &str) -> &str {
 }
 
 /// What is missing and not [known], and what is known and fits.
-fn against_known(groups: &[Vec<Case>], apps: &[Case]) -> Vec<String> {
-    let has = |all: &[Known], name: &str| all.iter().any(|known| known.cases.contains(&name));
+fn against_known(groups: &[Vec<Case>], apps: &[Case], walked: &Walked) -> Vec<String> {
+    let is_known = |name: &str| known::CASES.iter().any(|known| known.cases.contains(&name));
     let mut wrong = Vec::new();
     for case in groups.iter().flatten() {
-        let (name, left) = (stem(&case.name), case.left());
-        let (is_alone, is_after) = (case.is_too_much(), left < 0 && !case.is_too_much());
-        let missing = number(left.unsigned_abs());
-        if is_alone && !has(known::ALONE, name) {
-            wrong.push(format!("`{name}` has no room, whatever was there before: {missing} bytes are missing."));
-        }
-        if is_after && !has(known::AFTER, name) {
-            let before = case.after().map(|(_, before)| before.as_str()).unwrap_or_default();
-            wrong.push(format!("`{name}` has no room {before}: {missing} bytes are missing."));
-        }
-        if !is_alone && has(known::ALONE, name) {
-            wrong.push(format!("`{name}` fits by itself now, so it goes out of ALONE in arena/known.rs."));
-        }
-        if !is_after && has(known::AFTER, name) {
-            wrong.push(format!("`{name}` is no case of AFTER in arena/known.rs any more, so it goes out of there."));
+        let (name, missing) = (stem(case.name()), number(case.left().unsigned_abs()));
+        match (case.fits(), is_known(name)) {
+            (false, false) => wrong.push(format!("`{name}` has no room: {missing} bytes are missing.")),
+            (true, true) => wrong.push(format!("`{name}` fits now, so it goes out of arena/known.rs.")),
+            _ => {}
         }
     }
-    let known = known::ALONE.iter().chain(known::AFTER).flat_map(|known| known.cases);
-    let gone = known.filter(|name| !groups.iter().flatten().any(|case| stem(&case.name) == **name));
+    wrong.extend(walked.troubles.iter().map(|(name, trouble)| {
+        format!("`{name}` has room, and not after {}: {}.", trouble.after, missing(&trouble.lacks))
+    }));
+    let known = known::CASES.iter().flat_map(|known| known.cases);
+    let gone = known.filter(|name| !groups.iter().flatten().any(|case| stem(case.name()) == **name));
     wrong.extend(gone.map(|name| format!("There is no `{name}` any more, so it goes out of arena/known.rs.")));
-    let closed = apps.iter().filter(|app| app.left() < 0).count();
+    let closed = apps.iter().filter(|app| !app.fits()).count();
     if closed != known::APPS {
         let (all, known) = (apps.len(), known::APPS);
         wrong.push(format!("{closed} of {all} apps do not open, and arena/known.rs says {known}. {}", known::WHY_APPS));
@@ -285,30 +218,38 @@ fn against_known(groups: &[Vec<Case>], apps: &[Case]) -> Vec<String> {
     wrong
 }
 
+fn missing(NoRoom { what, lacks }: &NoRoom) -> String {
+    format!("{} bytes are missing for {what}", number(*lacks as u64))
+}
+
+fn say_walk(walked: &Walked) {
+    println!("### One after the other\n");
+    println!(
+        "{} times one of them opened, in any order. Each time it had room with what lasted then and nothing else there \
+         before, it had room there too, except for {}.\n",
+        number(walked.opened as u64),
+        walked.troubles.len()
+    );
+}
+
 /// The reasons, with how many cases each has.
 fn why_missing() {
     println!("### Known\n");
-    for (known, what) in [(known::ALONE, "by themselves"), (known::AFTER, "after something else")] {
-        for Known { why, cases } in known {
-            println!("- {} {what}. {why}", cases.len());
-        }
+    for Known { why, cases } in known::CASES {
+        println!("- {}. {why}", cases.len());
     }
     println!("- {} apps. {}\n", known::APPS, known::WHY_APPS);
 }
 
 fn print(title: &[&str], cases: &[Case]) {
-    println!("{}", list(title.iter().copied().chain(["After the worst", "What that is"])));
-    println!("| ---{} | --- |", " | ---:".repeat(title.len()));
+    println!("{}", list(title.iter().copied().chain(["What has no room"])));
+    println!("| ---{} | --- |", " | ---:".repeat(title.len() - 1));
     for case in cases {
-        let after = case.after();
-        let cells = case.moments.iter().map(|ends| signed(ends.plain.left()));
-        let cells = cells.chain([after.map(|(outcome, _)| signed(outcome.left())).unwrap_or_default()]);
-        let note = [after.map(|(_, before)| before.clone()).unwrap_or_default(), case.note()];
-        let note = note.into_iter().filter(|text| !text.is_empty()).collect::<Vec<_>>().join(", ");
-        let cells: Vec<_> = std::iter::once(case.name.clone()).chain(cells).chain([note]).collect();
+        let cells = case.moments.iter().map(|outcome| signed(outcome.left()));
+        let cells: Vec<_> = std::iter::once(case.name().to_owned()).chain(cells).chain([case.note()]).collect();
         println!("{}", list(cells.iter().map(String::as_str)));
     }
-    let fit = cases.iter().filter(|case| case.left() >= 0).count();
+    let fit = cases.iter().filter(|case| case.fits()).count();
     println!("\n{fit} of {} fit.\n", cases.len());
 }
 
@@ -323,25 +264,28 @@ fn sorted(mut cases: Vec<Case>) -> Vec<Case> {
 }
 
 impl Arena {
+    fn case(&self, open: Open, moments: &[(Much, bool, &[Ask])]) -> Case {
+        let ends = |&(much, has_program, more)| self.ends(&Moment { open: &open, much, has_program, more });
+        Case { moments: moments.iter().map(ends).collect(), open }
+    }
+
+    /// Without a program and with one.
+    fn case_of_work(&self, open: Open) -> Case {
+        self.case(open, &[(Much::Work, false, &[]), (Much::Work, true, &[])])
+    }
+
     fn cases_of_parts(&self) -> Found<Vec<Case>> {
-        let lock = recipes::lock(&self.facts)?;
+        let moments: [(Much, bool, &[Ask]); 4] = [
+            (Much::Screen, false, &[]),
+            (Much::Work, false, &[]),
+            (Much::Work, true, &[]),
+            (Much::Work, true, &self.lock),
+        ];
         let mut cases: Vec<Case> = Vec::new();
         for open in &self.parts {
-            let moment = |much, has_program: bool, more| {
-                let has_program = has_program && !open.has_cable;
-                self.ends(&Moment { open: Some(open), much, has_program, more, needs: 0 })
-            };
-            let moments = vec![
-                moment(Much::Screen, false, &[]),
-                moment(Much::Work, false, &[]),
-                moment(Much::Work, true, &[]),
-                moment(Much::Work, true, &lock),
-            ];
-            let program = (!open.has_cable).then_some(&self.console);
-            let blocks = self.always.iter().chain(program).chain(blocks_of(open)).chain(&lock);
-            let case = Case { name: open.file.clone(), moments, blocks: blocks.cloned().collect() };
+            let case = self.case(open.clone(), &moments);
             // Of the works with different drivers the tightest counts.
-            match cases.iter_mut().find(|other| other.name == case.name) {
+            match cases.iter_mut().find(|other| other.name() == case.name()) {
                 Some(other) if other.left() <= case.left() => {}
                 Some(other) => *other = case,
                 None => cases.push(case),
@@ -354,88 +298,79 @@ impl Arena {
     fn cases_of_scripts(&self) -> Found<Vec<Case>> {
         let languages = [("JavaScript", Language::JavaScript), ("TypeScript", Language::TypeScript)];
         let cases = languages.into_iter().map(|(name, language)| {
-            let (open, halves) = recipes::runs(&self.facts, language)?;
-            let moments = [false, true].map(|has_program| {
-                let moment = Moment { open: Some(&open), much: Much::Work, has_program, more: &[], needs: halves + 1 };
-                let mut ends = self.ends(&moment);
-                for outcome in std::iter::once(&mut ends.plain).chain(ends.after.as_mut().map(|(outcome, _)| outcome)) {
-                    if let Outcome::Left { widest, free, .. } = outcome {
-                        *widest -= halves;
-                        *free -= halves;
-                    }
+            let (open, halves) = recipes::runs(&self.facts, name, language)?;
+            let mut case = self.case_of_work(open);
+            for outcome in &mut case.moments {
+                if let Outcome::Left { widest, free, .. } = outcome {
+                    *widest -= halves;
+                    *free -= halves;
                 }
-                ends
-            });
-            let blocks = self.always.iter().chain([&self.console]).chain(blocks_of(&open)).cloned();
-            Ok(Case { name: format!("a script in {name}"), moments: moments.into(), blocks: blocks.collect() })
+            }
+            Ok(case)
         });
         Ok(sorted(cases.collect::<Found<_>>()?))
     }
 
     fn cases_of_apps(&self) -> Found<Vec<Case>> {
-        let cases = self.facts.apps.iter().map(|(id, memory)| {
-            let open = recipes::app(&self.facts, *memory)?;
-            let moments = [false, true].map(|has_program| {
-                self.ends(&Moment { open: Some(&open), much: Much::Work, has_program, more: &[], needs: 0 })
-            });
-            let blocks = self.always.iter().chain([&self.console]).chain(blocks_of(&open)).cloned();
-            Ok(Case { name: id.clone(), moments: moments.into(), blocks: blocks.collect() })
-        });
+        let apps = self.facts.apps.iter();
+        let cases = apps.map(|(id, memory)| Ok(self.case_of_work(recipes::app(&self.facts, id, *memory)?)));
         Ok(sorted(cases.collect::<Found<_>>()?))
     }
 
     fn cases_of_commands(&self) -> Found<Vec<Case>> {
-        let cases = recipes::commands(&self.facts)?.into_iter().map(|(name, asks)| {
-            let moment = Moment { open: None, much: Much::Screen, has_program: true, more: &asks, needs: 0 };
-            let blocks = self.always.iter().chain([&self.console]).chain(&asks).cloned().collect();
-            Case { name: name.to_owned(), moments: vec![self.ends(&moment)], blocks }
-        });
-        Ok(sorted(cases.collect()))
+        let commands = recipes::commands(&self.facts)?.into_iter();
+        Ok(sorted(commands.map(|open| self.case(open, &[(Much::Work, true, &[])])).collect()))
     }
 
     /// For how many of the parts that fit there is still room for one more thing.
     fn beside(&self, cases: &[Case]) -> Found<String> {
-        let fits = |open: &&Open| cases.iter().any(|case| case.name == open.file && case.left() >= 0);
+        let fits = |open: &&Open| cases.iter().any(|case| case.name() == open.name && case.fits());
         let parts: Vec<_> = self.parts.iter().filter(fits).collect();
-        let title =
-            format!("Beside one of the {} parts that fit", cases.iter().filter(|case| case.left() >= 0).count());
+        let title = format!("Beside one of the {} parts that fit", cases.iter().filter(|case| case.fits()).count());
         let mut lines =
             vec![row([&title, "Bytes", "Its screen", "Its largest work"]), "| --- | ---: | ---: | ---: |".to_owned()];
-        for (name, asks) in recipes::beside(&self.facts)? {
+        for (name, more) in recipes::beside(&self.facts)? {
             let count = |much| {
                 let has_room = |open: &&&Open| {
-                    let has_program = !open.has_cable;
-                    let moment = Moment { open: Some(**open), much, has_program, more: &asks, needs: 0 };
-                    let mut stage = Stage::new(self.facts.arena.clone());
-                    self.play(Before::Nothing, &moment, &mut stage).is_ok()
+                    let moment = Moment { open, much, has_program: true, more: &more };
+                    self.play(&moment, &mut Stage::new(self.facts.arena.clone())).is_ok()
                 };
                 // One with two sets of drivers counts when there is room beside both.
-                let mut without: Vec<_> = parts.iter().filter(|open| !has_room(open)).map(|open| &open.file).collect();
+                let mut without: Vec<_> = parts.iter().filter(|open| !has_room(open)).map(|open| &open.name).collect();
                 without.dedup();
-                let mut all: Vec<_> = parts.iter().map(|open| &open.file).collect();
+                let mut all: Vec<_> = parts.iter().map(|open| &open.name).collect();
                 all.dedup();
                 (all.len() - without.len()).to_string()
             };
-            let size = number(asks.iter().map(|ask| ask.layout.size() as u64).sum());
-            lines.push(row([name, &size, &count(Much::Screen), &count(Much::Work)]));
+            let size = number(more.iter().map(|ask| ask.layout.size() as u64).sum());
+            lines.push(row([&name, &size, &count(Much::Screen), &count(Much::Work)]));
         }
         Ok(lines.join("\n") + "\n")
     }
 
-    fn blocks(&self, case: &Case) -> String {
-        let of = signed(case.left());
-        let mut lines =
-            vec![row([&format!("{}, {of} left", case.name), "Bytes", "From"]), "| --- | ---: | --- |".to_owned()];
-        lines.extend(case.blocks.iter().map(|ask| {
-            let end = if ask.end == place::End::Low { "the start" } else { "the end" };
-            row([&ask.what, &number(ask.layout.size() as u64), end])
-        }));
-        let all: usize = case.blocks.iter().map(|ask| ask.layout.size()).sum();
-        lines.push(row(["together", &number(all as u64), ""]));
-        lines.join("\n")
+    fn walk<'a>(&self, all: impl Iterator<Item = &'a Open>) -> Found<Walked> {
+        let lasts = recipes::lasts(&self.facts)?.into_iter().map(|(often, asks)| Lasts { asks, often });
+        Ok(walk(self, &all.collect::<Vec<_>>(), &lasts.collect::<Vec<_>>()))
+    }
+
+    /// The shell only keeps so much free for the works of an area.
+    fn too_much_beside(&self) -> Option<String> {
+        let all_of = |open: &Open| open.work.iter().chain(&self.lock).map(|ask| ask.layout.size()).sum::<usize>();
+        let (most, open) = self.parts.iter().map(|open| (all_of(open), &open.name)).max()?;
+        let is_too_much = most > oxiflipper_modules::BESIDE;
+        is_too_much.then(|| format!("The works of {open} take {} bytes: `BESIDE`.", number(most as u64)))
+    }
+
+    fn table_of(&self, case: &Case) -> String {
+        table(&format!("{}, {} left", case.name(), signed(case.left())), &self.blocks_of(&case.open))
     }
 }
 
-fn blocks_of(open: &Open) -> impl Iterator<Item = &Ask> {
-    open.under.iter().chain(&open.room).chain([&open.code]).chain(&open.work)
+/// Block by block.
+fn table(title: &str, blocks: &[Ask]) -> String {
+    let mut lines = vec![row([title, "Bytes", "From"]), "| --- | ---: | --- |".to_owned()];
+    let size = |ask: &Ask| ask.layout.size() as u64;
+    lines.extend(blocks.iter().map(|ask| row([&ask.what, &number(size(ask)), ask.end.said()])));
+    lines.push(row(["together", &number(blocks.iter().map(size).sum()), ""]));
+    lines.join("\n")
 }

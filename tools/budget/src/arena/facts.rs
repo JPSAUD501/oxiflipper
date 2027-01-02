@@ -15,7 +15,7 @@ use oxiflipper_pack::types::{Type, Types};
 use oxiflipper_pack::{PIECE, packages::Package};
 use oxiflipper_ui::mark_of;
 
-use super::place::{Ask, End, MOST};
+use super::place::{APART, Ask, End, MOST};
 use crate::oversized::Linked;
 
 /// How the record of a piece ends, behind the name of its file.
@@ -32,14 +32,14 @@ pub enum Maker {
     Kept,
     /// `placed.rs`: what an interrupt has too.
     Shared,
-    /// `placed.rs`: what only a module on the header has.
-    Boxed,
+    /// `arena.rs`: what stays and can move.
+    Movable,
     /// `works.rs` of the whole firmware: what never goes back.
     Lasting,
 }
 
 impl Maker {
-    const ALL: [Self; 5] = [Self::Placed, Self::Kept, Self::Shared, Self::Boxed, Self::Lasting];
+    const ALL: [Self; 5] = [Self::Placed, Self::Kept, Self::Shared, Self::Movable, Self::Lasting];
 
     /// The function or the type, and its parameter.
     const fn path(self) -> (&'static str, &'static str) {
@@ -47,14 +47,15 @@ impl Maker {
             Self::Placed => ("whole::placed::Placed", "F"),
             Self::Kept => ("whole::kept::Kept", "T"),
             Self::Shared => ("whole::placed::Kept", "T"),
-            Self::Boxed => ("whole::placed::Boxed", "T"),
+            Self::Movable => ("whole::arena::Movable", "T"),
             Self::Lasting => ("whole::works::lasting", "T"),
         }
     }
 
     const fn end(self) -> End {
         match self {
-            Self::Placed | Self::Shared | Self::Boxed => End::High,
+            Self::Placed | Self::Shared => End::High,
+            Self::Movable => End::Moves,
             Self::Kept | Self::Lasting => End::Low,
         }
     }
@@ -112,7 +113,7 @@ impl Facts {
         let arena = program.arena.as_ref().ok_or("the program does not say where its arena is")?;
         let arena = arena.start.try_into()?..arena.end.try_into()?;
         let types = Types::read(&linked.bytes)?;
-        let shelf = format!("oxiflipper_modules::shelf::Shelf<{MOST}>");
+        let shelf = format!("oxiflipper_modules::shelf::Shelf<{MOST}, {APART}>");
         types
             .named(&shelf)
             .ok_or_else(|| format!("the arena is no {shelf} any more: arena/place.rs has to say what"))?;

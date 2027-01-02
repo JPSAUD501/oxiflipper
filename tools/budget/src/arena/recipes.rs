@@ -7,25 +7,30 @@
 use oxiflipper_archive::WINDOW;
 use oxiflipper_script::Language;
 use std::alloc::Layout;
+use std::error::Error;
 
 use super::facts::{Facts, Found, Maker, ask};
 use super::place::{Ask, End};
 
-/// An area with the code of one part, and one of its works.
+/// An area with the code of one part, and one of its works. What is under it is no case of its own: that makes room, as
+/// soon as this or its works would have none.
+#[derive(Clone)]
 pub struct Open {
-    /// The file of the part.
-    pub file: String,
-    /// What is on top of another area has the room of that under it, because that waits for what this finds.
-    pub under: Vec<Ask>,
+    /// The file of the part, or what is done over it.
+    pub name: String,
     pub room: Vec<Ask>,
-    pub code: Ask,
+    /// None for what takes all that there is, and for what a program asks for over the first screen.
+    pub code: Option<Ask>,
+    /// The first is the order for it.
     pub work: Vec<Ask>,
+    /// What has to be left in one piece in the end.
+    pub needs: usize,
     /// The work has the cable itself, so no program is there at the same time.
     pub has_cable: bool,
 }
 
 /// A part whose work is done by its own code, with ports that are always there.
-const PLAIN: [&str; 7] = ["mine", "mods", "find", "settings", "connection", "parts", "computer"];
+const PLAIN: [&str; 6] = ["mine", "find", "settings", "connection", "parts", "computer"];
 
 /// The name of the area that a part is of, which its file begins with.
 fn area_of(file: &str) -> &str {
@@ -47,9 +52,24 @@ pub fn always(facts: &Facts) -> Found<Vec<Ask>> {
     Ok(always)
 }
 
+/// The future of what goes on while areas come and go.
+fn lasting(facts: &Facts, name: &str) -> Found<Ask> {
+    Ok(Ask { end: End::Apart, ..facts.made(Maker::Placed, name)? })
+}
+
 /// A program that is connected with the cable.
 pub fn console(facts: &Facts) -> Found<Ask> {
-    facts.made(Maker::Placed, "whole::platform::console::")
+    lasting(facts, "whole::platform::console::")
+}
+
+/// Everything that can be apart at the same time. One role has the cable, and the largest counts. What goes on while a disk
+/// is lent is larger than all of it, so that is beside the open area.
+pub fn apart(facts: &Facts) -> Found<Vec<Ask>> {
+    let role = facts.made(Maker::Placed, "whole::platform::at_cable::")?;
+    let role = [console(facts)?, role].into_iter().max_by_key(|ask| ask.layout.size());
+    let work = |name: &str| lasting(facts, &format!("whole::works::{name}"));
+    let works = [work("lasting_work::{closure#0}")?, work("beacon::")?];
+    Ok(role.into_iter().chain(works).collect())
 }
 
 /// The first screen does its work behind the lock.
@@ -60,7 +80,7 @@ pub fn lock(facts: &Facts) -> Found<Vec<Ask>> {
 
 /// The cable for something else than a program.
 fn role(facts: &Facts, piece: &str) -> Found<[Ask; 2]> {
-    Ok([facts.made(Maker::Placed, "whole::platform::at_cable::")?, facts.piece(piece)?])
+    Ok([lasting(facts, "whole::platform::at_cable::")?, facts.piece(piece)?])
 }
 
 /// Everything that is there while the largest work of a part goes on. There is more than one when the part has works with
@@ -96,8 +116,7 @@ pub fn open(facts: &Facts, file: &str) -> Found<Vec<Open>> {
             let window = Layout::new::<[u8; WINDOW]>();
             let window = ask("window of an archive", window, End::Low);
             let disk = future("disk_of")?;
-            // The window is for an archive and the disk for what is in an image. Every work asks for the first, and goes on
-            // without it when there is no room.
+            // The window is for an archive and the disk for what is in an image.
             if file == "files-unpack.mod" {
                 ways.push(vec![future("files")?, window, disk]);
             } else {
@@ -137,8 +156,12 @@ pub fn open(facts: &Facts, file: &str) -> Found<Vec<Open>> {
             ways.push(way);
         }
         "look" => ways.push(vec![future("look")?]),
+        "mods" => ways.push(vec![future("mods")?]),
         "update" => {
-            ways.push(vec![future("update")?, facts.made(Maker::Kept, "oxiflipper_update::work::Workspace")?]);
+            let space = facts.made(Maker::Kept, "oxiflipper_update::work::Workspace")?;
+            // What only looks goes without it.
+            let space = (file != "update.mod").then_some(space);
+            ways.push([future("update")?].into_iter().chain(space).collect());
         }
         // What it does before a script runs. What runs one is in `script`.
         "scripts" => ways.push(script(facts)?),
@@ -159,7 +182,6 @@ pub fn open(facts: &Facts, file: &str) -> Found<Vec<Open>> {
             return Err(format!("nobody said what the works of {area} take: tools/budget/src/arena/recipes.rs").into());
         }
     }
-    let errand = matches!(crate::parts::kind_of(file.trim_end_matches(".mod")), crate::parts::Kind::Errand);
     let open = ways.into_iter().map(|drivers| {
         let mut room = vec![facts.room(area)?];
         room.extend(facts.held(area)?);
@@ -167,24 +189,9 @@ pub fn open(facts: &Facts, file: &str) -> Found<Vec<Open>> {
         let mut work = vec![facts.slip(area)?];
         work.extend(drivers);
         work.push(facts.work(file)?);
-        let under = if errand { largest_room(facts)? } else { vec![] };
-        Ok(Open { file: file.to_owned(), under, room, code: facts.code(file)?, work, has_cable })
+        Ok(Open { name: file.to_owned(), room, code: Some(facts.code(file)?), work, needs: 0, has_cable })
     });
     open.collect()
-}
-
-/// Of all areas, what the one with the most has without its code.
-fn largest_room(facts: &Facts) -> Found<Vec<Ask>> {
-    let mut largest = Vec::new();
-    for file in facts.parts.keys().filter(|file| is_screen(file)) {
-        let mut room = vec![facts.room(area_of(file))?];
-        room.extend(facts.held(area_of(file))?);
-        let size = |asks: &[Ask]| asks.iter().map(|ask| ask.layout.size()).sum::<usize>();
-        if size(&room) > size(&largest) {
-            largest = room;
-        }
-    }
-    Ok(largest)
 }
 
 /// What is there beside the code of its screens before a script gets the widest gap: `firmware/examples/whole/scripts.rs`.
@@ -194,10 +201,11 @@ fn script(facts: &Facts) -> Found<Vec<Ask>> {
     Ok(all)
 }
 
-/// A script that runs from its own screen, and how much of the widest gap the engine needs for its halves.
-pub fn runs(facts: &Facts, language: Language) -> Found<(Open, usize)> {
+/// A script that runs from its own screen, and how much of the widest gap the engine needs for its halves. The screen that
+/// shows it is always in the flash, so the code of the others is gone by then.
+pub fn runs(facts: &Facts, name: &str, language: Language) -> Found<(Open, usize)> {
     let mut open = open(facts, "scripts.mod")?.swap_remove(0);
-    // The part has done its work by now, and its screen is still on.
+    // That was for the part.
     open.work.pop();
     open.work.push(facts.made(Maker::Placed, "whole::works::disk_of::")?);
     let room = |file: &str| facts.part(file).map(|(code, _)| code);
@@ -208,60 +216,79 @@ pub fn runs(facts: &Facts, language: Language) -> Found<(Open, usize)> {
     {
         half = half.max(room(file)? + other.scratch(language));
     }
-    Ok((open, half.next_multiple_of(oxiflipper_modules::ALIGN)))
+    let halves = half.next_multiple_of(oxiflipper_modules::ALIGN);
+    (open.name, open.code, open.needs) = (format!("a script in {name}"), None, halves + 1);
+    Ok((open, halves))
 }
 
-/// An app, in the order of `firmware/src/platform/app.rs`. The screen that opened it waits for its end.
-pub fn app(facts: &Facts, memory: usize) -> Found<Open> {
+/// An app, in the order of `firmware/src/platform/app.rs`. The screen that opened it has lent it the memory of its code.
+pub fn app(facts: &Facts, id: &str, memory: usize) -> Found<Open> {
     let mut open = open(facts, "mods.mod")?.swap_remove(0);
-    let kept = |name: &str| facts.made(Maker::Kept, name);
+    // That was for the part.
+    open.work.pop();
+    let beside = |name: &str| Ok::<_, Box<dyn Error>>(Ask { end: End::High, ..facts.made(Maker::Kept, name)? });
     open.work.extend([
-        kept("oxiflipper_sandbox::shelf::{impl#1}::serve::")?,
-        kept("whole::platform::app::{impl#5}::run::")?,
+        beside("oxiflipper_sandbox::shelf::{impl#0}::serve::")?,
+        beside("whole::platform::app::{impl#0}::open::")?,
         ask("the app", Layout::from_size_align(memory, oxiflipper_modules::ALIGN)?, End::Low),
-        kept("oxiflipper_sandbox::visit::Visit")?,
-        kept("whole::voice::Voice")?,
-        kept("oxiflipper_sandbox::guest::Guest<")?,
+        beside("oxiflipper_sandbox::visit::Visit")?,
+        beside("whole::voice::Voice")?,
+        beside("oxiflipper_sandbox::guest::Guest<")?,
     ]);
+    (open.name, open.code) = (id.to_owned(), None);
     Ok(open)
 }
 
 /// What a program asks for by name, with its code in a piece of its own: `firmware/src/platform/commands.rs`.
-pub fn commands(facts: &Facts) -> Found<Vec<(&'static str, Vec<Ask>)>> {
+pub fn commands(facts: &Facts) -> Found<Vec<Open>> {
     let bring = || facts.made(Maker::Kept, "whole::pieces::bring::");
     let space = Ask { end: End::High, ..facts.made(Maker::Kept, "oxiflipper_update::work::Workspace")? };
+    let asked =
+        |name: &str, work| Open { name: name.to_owned(), room: vec![], code: None, work, needs: 0, has_cable: false };
     Ok(vec![
-        ("a command for files", vec![bring()?, facts.piece("storage-command")?]),
-        ("a command for the device", vec![bring()?, facts.piece("device-commands")?]),
-        ("an install by command", vec![bring()?, facts.piece("updating")?, space]),
+        asked("a command for files", vec![bring()?, facts.piece("storage-command")?]),
+        asked("a command for the device", vec![bring()?, facts.piece("device-commands")?]),
+        asked("an install by command", vec![bring()?, facts.piece("updating")?, space]),
     ])
 }
 
 /// A role of Bluetooth, which is there from when the person turns it on, and how an app looks to who reads it.
 fn bluetooth(facts: &Facts) -> Found<Vec<Ask>> {
-    let boxed = |name: &str| facts.made(Maker::Boxed, name);
+    let movable = |name: &str| facts.made(Maker::Movable, name);
     Ok(vec![
-        boxed("oxiflipper_second_core::host::Host")?,
-        boxed("whole::bluetooth::Pipes")?,
-        boxed("oxiflipper_second_core::layout::Layout")?,
+        movable("oxiflipper_second_core::host::Host")?,
+        movable("whole::bluetooth::Pipes")?,
+        movable("oxiflipper_second_core::layout::Layout")?,
     ])
 }
 
 /// What goes on beside any screen for as long as the person wants it, or comes for a moment. What lasts has no slip: see
 /// `Work::Lasts` in `firmware/src/slips.rs`.
-pub fn beside(facts: &Facts) -> Found<Vec<(&'static str, Vec<Ask>)>> {
-    let lasting = |name: &str| facts.made(Maker::Placed, &format!("whole::works::{name}"));
-    let mut disk = vec![lasting("lasting_work::{closure#1}")?];
+pub fn beside(facts: &Facts) -> Found<Vec<(String, Vec<Ask>)>> {
+    let work = |name: &str| lasting(facts, &format!("whole::works::{name}"));
+    let mut disk = vec![Ask { end: End::High, ..work("lasting_work::{closure#1}")? }];
     disk.extend(role(facts, "disk-at-cable")?);
-    let mut beside = vec![
-        ("5 V on the header", vec![lasting("lasting_work::{closure#0}")?]),
-        ("the beacon", vec![lasting("beacon::")?]),
+    let beside = [
+        ("5 V on the header", vec![work("lasting_work::{closure#0}")?]),
+        ("the beacon", vec![work("beacon::")?]),
         ("the dolphin moves", vec![facts.piece("dolphin")?]),
         ("a disk lent to a computer", disk),
         ("Bluetooth", bluetooth(facts)?),
+        ("a module on the header", vec![facts.made(Maker::Movable, "whole::header::modules::Served")?]),
     ];
-    beside.extend(commands(facts)?);
-    Ok(beside)
+    let commands = commands(facts)?.into_iter().map(|open| (open.name, open.work));
+    Ok(beside.into_iter().map(|(name, asks)| (name.to_owned(), asks)).chain(commands).collect())
+}
+
+/// What goes on while areas come and go, and how many of eight of them it is there for.
+pub fn lasts(facts: &Facts) -> Found<Vec<(u32, Vec<Ask>)>> {
+    let work = |name: &str| lasting(facts, &format!("whole::works::{name}"));
+    Ok(vec![
+        (2, vec![work("lasting_work::{closure#0}")?]),
+        (2, vec![work("beacon::")?]),
+        (1, bluetooth(facts)?),
+        (1, vec![facts.made(Maker::Movable, "whole::header::modules::Served")?]),
+    ])
 }
 
 /// What no moment here has, and why. Whoever adds one says what it is.
@@ -271,7 +298,14 @@ const ELSEWHERE: &[(Maker, &str, &str)] = &[
         "whole::works::in_flash::{closure#",
         "a restart, or a part that is brought back, over the first screen",
     ),
-    (Maker::Kept, "oxiflipper_app_air::state::Space", "beside app-air.piece"),
+    (Maker::Kept, "oxiflipper_app_air::", "beside app-air.piece"),
+    (Maker::Kept, "oxiflipper_codes::settings::Settings", "beside app-air.piece"),
+    (Maker::Kept, "oxiflipper_app_nfc::", "beside app-nfc.piece"),
+    (
+        Maker::Kept,
+        "oxiflipper_sandbox::shelf::counter::Asked",
+        "while the screens ask the mods something, with no app open",
+    ),
     (Maker::Kept, "oxiflipper_sandbox::ask::folder::Folder", "while an app shows a folder"),
     (Maker::Kept, "oxiflipper_sandbox::shelf::make::Sorter", "while the list of the mods is made, with no app open"),
     (Maker::Kept, "oxiflipper_sandbox::guest::Screen", "an app that only says what went wrong"),
@@ -280,7 +314,7 @@ const ELSEWHERE: &[(Maker, &str, &str)] = &[
     (Maker::Kept, "whole::voice::Samples", "while an app plays a sound of its own"),
     (Maker::Kept, "[", "beside app-computer.piece"),
     (Maker::Shared, "whole::header::", "while an app watches the header"),
-    (Maker::Boxed, "whole::header::modules::", "while a module is on the header"),
+    (Maker::Movable, "whole::header::modules::Says", "while lines of the log go out on the header"),
 ];
 
 /// The same for pieces.

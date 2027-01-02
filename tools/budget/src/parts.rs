@@ -3,18 +3,16 @@
 //! The parts of the firmware that come from the card, and how large each may be. A part is a group of screens with their
 //! work, and one line in `firmware/modules`.
 //!
-//! With a program connected, the session takes 16,794 bytes of the arena, the room of Home 5,148, the room of the area that
-//! is open 9,216, and its job 10,240. Some more stay free for the gaps between them. What is left is for the code of one
-//! part, with its tables and its data. What a part asks for while it runs, such as the workspace of an update, is not in
-//! the program and not counted. `cargo budget --arena` adds up all of that.
+//! The sessions of programs take 16,000 bytes of the arena, the room of Home 6,712, and what lasts 1,224. The room of the
+//! area that is open and its job get 19,328. What is left is for the code of one part, with its tables and its data. What a
+//! part asks for while it runs, such as the workspace of an update, is not in the program and not counted. `cargo budget
+//! --arena` adds up all of that.
 
 #[derive(Clone, Copy)]
 pub enum Kind {
     Any,
     /// It hears 125 kHz, so the rings of its job are 4 KB longer.
     Hears125,
-    /// It picks, names, places or deletes for another area, whose room stays meanwhile.
-    Errand,
 }
 
 impl Kind {
@@ -23,7 +21,6 @@ impl Kind {
         let beside = match self {
             Self::Any => 43_264,
             Self::Hears125 => 46_264,
-            Self::Errand => 51_264,
         };
         arena.saturating_sub(beside)
     }
@@ -40,8 +37,8 @@ pub const PLANNED: &[(&str, Kind)] = &[
     ("diagnostics-reach", Kind::Any),
     ("files", Kind::Any),
     ("files-answer", Kind::Any),
-    ("files-delete", Kind::Errand),
-    ("files-errands", Kind::Errand),
+    ("files-delete", Kind::Any),
+    ("files-errands", Kind::Any),
     ("files-jobs", Kind::Any),
     ("files-make", Kind::Any),
     ("files-unpack", Kind::Any),
