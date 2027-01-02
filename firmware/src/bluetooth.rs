@@ -27,9 +27,8 @@ use oxiflipper_second_core::{
 };
 
 use crate::{
-    arena::Arena,
     clock,
-    placed::InArena,
+    placed::Boxed,
     random::Random,
     second_core::{self, Heard, Known, Mailbox, SecondCore},
 };
@@ -204,9 +203,9 @@ pub struct Bluetooth {
     said: RefCell<Said>,
     waiting: RefCell<MultiWakerRegistration<WAITING>>,
     /// There while there is a role.
-    pipes: RefCell<Option<InArena<Pipes>>>,
+    pipes: RefCell<Option<Boxed<Pipes>>>,
     /// What is in the next [`Role::Own`], while an app wants one.
-    layout: RefCell<Option<InArena<Layout>>>,
+    layout: RefCell<Option<Boxed<Layout>>>,
 }
 
 /// What a role needs room for, next to its [`Host`].
@@ -454,7 +453,7 @@ impl Bluetooth {
         // First, so that this leaves room for the other.
         *self.layout.borrow_mut() = None;
         let Some(layout) = layout else { return true };
-        let kept = Arena::shared().and_then(|arena| InArena::new(arena, || *layout));
+        let kept = Boxed::new(|| *layout);
         let is_there = kept.is_some();
         *self.layout.borrow_mut() = kept;
         is_there
@@ -510,19 +509,18 @@ impl Bluetooth {
     /// The role that is wanted, from its start, which is none when nobody wants one any more. None when there is no room
     /// yet for what it needs.
     #[inline(never)]
-    fn begin(&self, kind: Kind) -> Option<Option<InArena<Host>>> {
+    fn begin(&self, kind: Kind) -> Option<Option<Boxed<Host>>> {
         let wanted = &mut *self.wanted.borrow_mut();
         let Wish::Be(role, keys) = wanted.role else {
             wanted.role = Wish::Nothing;
             return Some(None);
         };
         let layout = self.layout.borrow();
-        let arena = Arena::shared()?;
         // An app that closed meanwhile took its layout along.
         let is_whole = layout.is_some() || !matches!(role, Role::Own { .. });
         let make = || Host::new(role, layout.as_deref(), keys, chip(), kind);
-        let host = if is_whole { InArena::new(arena, make) } else { None };
-        let pipes = InArena::new(arena, || Pipes::EMPTY);
+        let host = if is_whole { Boxed::new(make) } else { None };
+        let pipes = Boxed::new(|| Pipes::EMPTY);
         if host.is_none() || pipes.is_none() {
             // The app that is open is what takes the room, so it hears that there is none.
             if !matches!(role, Role::Own { .. } | Role::Serial { .. }) {
@@ -776,7 +774,7 @@ impl Driver {
         }
     }
 
-    async fn begin(&self, kind: Kind) -> Option<InArena<Host>> {
+    async fn begin(&self, kind: Kind) -> Option<Boxed<Host>> {
         loop {
             if let Some(begun) = self.bluetooth.begin(kind) {
                 return begun;
