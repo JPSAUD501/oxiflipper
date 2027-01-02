@@ -47,7 +47,7 @@ pub async fn read(
     if let ControlFlow::Break(Err(trouble)) = flow.await? {
         return Err(trouble);
     }
-    Ok((codes.finish(reader)?, file))
+    Ok((codes.finish(&mut reader)?, file))
 }
 
 /// Puts what changed into a file. It is there once the answer is finished.

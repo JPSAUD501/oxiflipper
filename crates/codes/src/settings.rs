@@ -6,7 +6,7 @@ use core::iter;
 
 use oxiflipper_files::{Error, Fault, Field, Header, Kind, Part};
 
-use crate::file::collect;
+use crate::file::{number, switch};
 use crate::{Name, Preset, Registers, preset};
 
 /// Upstream's list, which is for the whole world (`subghz_setting.c`).
@@ -78,7 +78,7 @@ const STANDARD_HOPPING: [u32; 4] = [315_000_000, 433_920_000, 434_420_000, 868_3
 const DEFAULT: u32 = 433_920_000;
 
 /// A preset has a name and nothing more.
-const NO_REGISTERS: Fault = Fault::Missing("Custom_preset_data");
+const NO_REGISTERS: Fault = Fault::Missing(preset::REGISTERS);
 
 const KINDS: &[Kind<()>] = &[Kind { name: "Flipper SubGhz Setting File", versions: 1..=1, kind: () }];
 
@@ -112,25 +112,35 @@ pub struct Settings<const FREQUENCIES: usize = 32, const PRESETS: usize = 8> {
 pub struct SettingsReader {
     header: Header<()>,
     has_header: bool,
-    /// The preset that is being read: its name, and as many bytes of its registers as came. Anything wrong ends it.
-    preset: Option<(Name, [u8; Registers::LONGEST], usize)>,
+    /// The preset that is being read, with as many of its registers as came. Anything wrong ends it.
+    preset: Option<(Name, Registers)>,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct List<T, const MOST: usize> {
-    items: [Option<T>; MOST],
+    items: [T; MOST],
+    count: usize,
 }
 
 impl<T: Copy, const MOST: usize> List<T, MOST> {
-    const EMPTY: Self = Self { items: [None; MOST] };
+    /// With this in the places where nothing is yet.
+    const fn of(nothing: T) -> Self {
+        Self { items: [nothing; MOST], count: 0 }
+    }
 
     fn add(&mut self, item: T) -> Result<(), Fault> {
-        *self.items.iter_mut().find(|place| place.is_none()).ok_or(Fault::TooMany)? = Some(item);
+        *self.items.get_mut(self.count).ok_or(Fault::TooMany)? = item;
+        self.count += 1;
         Ok(())
     }
 
-    fn iter(&self) -> impl Iterator<Item = &T> {
-        self.items.iter().flatten()
+    fn take_last(&mut self) -> Option<T> {
+        self.count = self.count.checked_sub(1)?;
+        Some(self.items[self.count])
+    }
+
+    fn all(&self) -> &[T] {
+        &self.items[..self.count]
     }
 }
 
@@ -143,7 +153,13 @@ impl<const FREQUENCIES: usize, const PRESETS: usize> Default for Settings<FREQUE
 impl<const FREQUENCIES: usize, const PRESETS: usize> Settings<FREQUENCIES, PRESETS> {
     /// Without a file of the person.
     pub const fn new() -> Self {
-        Self { has_standard: None, default: None, frequencies: List::EMPTY, hopping: List::EMPTY, presets: List::EMPTY }
+        Self {
+            has_standard: None,
+            default: None,
+            frequencies: List::of(0),
+            hopping: List::of(0),
+            presets: List::of((Name::NONE, Registers::NONE)),
+        }
     }
 
     /// In hertz, those of the person after the standard ones.
@@ -159,7 +175,7 @@ impl<const FREQUENCIES: usize, const PRESETS: usize> Settings<FREQUENCIES, PRESE
     }
 
     pub fn hopping(&self) -> impl Iterator<Item = u32> {
-        with_standard(&STANDARD_HOPPING, self.has_standard.unwrap_or(true), &self.hopping)
+        with_standard(&STANDARD_HOPPING, self.has_standard.unwrap_or(true), self.hopping.all())
     }
 
     /// The presets with their names. They are numbered in files, so those of the person stay between the others, where
@@ -169,29 +185,24 @@ impl<const FREQUENCIES: usize, const PRESETS: usize> Settings<FREQUENCIES, PRESE
             [("AM270", Preset::Am270), ("AM650", Preset::Am650), ("FM238", Preset::Fm238), ("FM476", Preset::Fm476)];
         const LAST: [(&str, &Registers); 3] =
             [("FM95", &preset::FM95), ("FM15k", &preset::FM15K), ("Pagers", &preset::PAGERS)];
-        let own = self.presets.iter().map(|(name, registers)| (name.as_str(), registers));
+        let own = self.presets.all().iter().map(|(name, registers)| (name.as_str(), registers));
         FIRST.into_iter().chain(own.chain(LAST).map(|(name, registers)| (name, Preset::Custom(*registers))))
     }
 
-    /// Takes out a preset of the person that was read, for whoever has no room for all of them.
+    /// Takes out the last preset of the person that was read, for whoever has no room for all of them.
     pub fn take_preset(&mut self) -> Option<(Name, Registers)> {
-        self.presets.items.iter_mut().find_map(Option::take)
+        self.presets.take_last()
     }
 
     fn listed(&self) -> impl Iterator<Item = u32> {
-        with_standard(&STANDARD, self.has_standard.unwrap_or(true), &self.frequencies)
+        with_standard(&STANDARD, self.has_standard.unwrap_or(true), self.frequencies.all())
     }
 }
 
 /// The standard ones are also there when there would be none.
-fn with_standard<const MOST: usize>(
-    standard: &'static [u32],
-    has_standard: bool,
-    own: &List<u32, MOST>,
-) -> impl Iterator<Item = u32> {
-    let is_empty = own.iter().next().is_none();
-    let standard = if has_standard || is_empty { standard } else { &[] };
-    iter::chain(standard, own.iter()).copied()
+fn with_standard(standard: &'static [u32], has_standard: bool, own: &[u32]) -> impl Iterator<Item = u32> {
+    let standard = if has_standard || own.is_empty() { standard } else { &[] };
+    iter::chain(standard, own).copied()
 }
 
 impl Default for SettingsReader {
@@ -212,44 +223,49 @@ impl SettingsReader {
             return Ok(());
         }
         let Some(Field { key, value }) = part.field else { return Ok(()) };
-        let frequency = || {
-            let frequency = value.numbers().one()?;
-            if is_frequency(frequency) { Ok(frequency) } else { Err(value.error(Fault::OutOfRange)) }
-        };
-        let added = match key {
+        match key {
             "Add_standard_frequencies" => {
-                settings.has_standard.get_or_insert(value.switches().one()?);
-                Ok(())
+                settings.has_standard.get_or_insert(switch(value)?);
             }
-            "Default_frequency" => {
-                settings.default.get_or_insert(frequency()?);
-                Ok(())
-            }
-            "Frequency" => settings.frequencies.add(frequency()?),
-            "Hopper_frequency" => settings.hopping.add(frequency()?),
-            "Custom_preset_name" => {
-                let before = self.preset.take();
-                let name = Name::new(value.text()?).ok_or(value.error(Fault::TooLong))?;
-                self.preset = Some((name, [0; Registers::LONGEST], 0));
-                before.map_or(Ok(()), |_| Err(NO_REGISTERS))
-            }
-            "Custom_preset_data" => match self.preset.take() {
-                Some((name, mut bytes, mut count)) => {
-                    collect(part, value, &mut bytes, &mut count)?;
-                    if part.is_last {
-                        Registers::new(&bytes[..count]).and_then(|new| settings.presets.add((name, new)))
-                    } else {
-                        self.preset = Some((name, bytes, count));
+            "Default_frequency" | "Frequency" | "Hopper_frequency" => {
+                let frequency = number(value, u32::MAX)?;
+                if !is_frequency(frequency) {
+                    return Err(value.error(Fault::OutOfRange));
+                }
+                match key {
+                    "Frequency" => settings.frequencies.add(frequency),
+                    "Hopper_frequency" => settings.hopping.add(frequency),
+                    _ => {
+                        settings.default.get_or_insert(frequency);
                         Ok(())
                     }
                 }
-                None if part.is_first => Err(Fault::Missing("Custom_preset_name")),
-                // The rest of a line that was wrong before.
-                None => Ok(()),
-            },
-            _ => Ok(()),
-        };
-        added.map_err(|fault| value.error(fault))
+                .map_err(|fault| value.error(fault))?;
+            }
+            "Custom_preset_name" => {
+                let before = self.preset.take();
+                let name = Name::new(value.text()?).ok_or(value.error(Fault::TooLong))?;
+                self.preset = Some((name, Registers::NONE));
+                if before.is_some() {
+                    return Err(value.error(NO_REGISTERS));
+                }
+            }
+            preset::REGISTERS => {
+                let Some((name, mut registers)) = self.preset.take() else {
+                    // What is not the first part is the rest of a line that was wrong before.
+                    return if part.is_first { Err(value.error(Fault::Missing("Custom_preset_name"))) } else { Ok(()) };
+                };
+                registers.collect(part, value)?;
+                if part.is_last {
+                    let added = registers.check().and_then(|()| settings.presets.add((name, registers)));
+                    added.map_err(|fault| value.error(fault))?;
+                } else {
+                    self.preset = Some((name, registers));
+                }
+            }
+            _ => {}
+        }
+        Ok(())
     }
 
     /// What is wrong with a file that ended here.

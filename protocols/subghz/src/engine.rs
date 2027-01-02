@@ -132,7 +132,7 @@ impl Codes for Engine {
         reader.read(part)
     }
 
-    fn finish(&self, reader: SubReader<'_>) -> Result<Saved, Error> {
+    fn finish(&self, reader: &mut SubReader<'_>) -> Result<Saved, Error> {
         reader.finish()
     }
 

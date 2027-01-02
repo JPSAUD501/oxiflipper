@@ -213,6 +213,8 @@ impl Name {
     /// What a file says when somebody looked for the maker, and no key was the right one.
     pub const UNKNOWN: Self = Self::literal("Unknown");
 
+    pub(crate) const NONE: Self = Self::literal("");
+
     pub(crate) const fn literal(text: &str) -> Self {
         let mut bytes = [0; Self::LONGEST];
         bytes.split_at_mut(text.len()).0.copy_from_slice(text.as_bytes());

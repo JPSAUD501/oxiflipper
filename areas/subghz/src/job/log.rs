@@ -238,7 +238,7 @@ async fn open(files: &mut Files<'_>) -> Result<Option<File>, Trouble> {
 fn code_of(text: &[u8], codes: &dyn Codes, bits: &mut BinRaw) -> Option<Saved> {
     let mut reader = SubReader::new(bits);
     parts(text, |part| codes.read(&mut reader, &part).map(drop)).ok()?;
-    codes.finish(reader).ok()
+    codes.finish(&mut reader).ok()
 }
 
 pub async fn recall(

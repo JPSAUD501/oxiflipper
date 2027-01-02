@@ -66,6 +66,84 @@ enum Named {
     Raw,
 }
 
+/// The fields that are one number. The first of each counts.
+#[derive(Clone, Copy)]
+enum Number {
+    Bits,
+    Pulse,
+    Guard,
+    Seed,
+    AllowsZero,
+    Checksum,
+    More,
+    Held,
+    Mode,
+    Repeats,
+}
+
+impl Number {
+    const COUNT: usize = Self::Repeats as usize + 1;
+}
+
+/// What a line of a file says.
+#[derive(Clone, Copy)]
+enum Says {
+    Protocol,
+    Recording,
+    Number(Number),
+    /// Four bytes that are one.
+    Seed,
+    /// `true` is 1.
+    Switch(Number),
+    Key,
+    Maker,
+    /// Two protocols have a field with the same key, one with a number and one with eight bytes.
+    Data,
+    FirstHalf,
+    BlockBits,
+    BlockBytes,
+    Frequency,
+    Preset,
+    Registers,
+    Latitude,
+    Longitude,
+}
+
+static FIELDS: [(&str, Says); 24] = [
+    ("Protocol", Says::Protocol),
+    ("RAW_Data", Says::Recording),
+    ("Bit", Says::Number(Number::Bits)),
+    ("Key", Says::Key),
+    ("TE", Says::Number(Number::Pulse)),
+    ("Guard_time", Says::Number(Number::Guard)),
+    ("Seed", Says::Seed),
+    ("AllowZeroSeed", Says::Switch(Number::AllowsZero)),
+    ("Manufacture", Says::Maker),
+    ("CRC", Says::Number(Number::Checksum)),
+    ("Data", Says::Data),
+    ("Secplus_packet_1", Says::FirstHalf),
+    ("Duration_Counter", Says::Number(Number::Held)),
+    ("CounterMode", Says::Number(Number::Mode)),
+    ("Repeat", Says::Number(Number::Repeats)),
+    ("Bit_RAW", Says::BlockBits),
+    ("Data_RAW", Says::BlockBytes),
+    ("Frequency", Says::Frequency),
+    ("Preset", Says::Preset),
+    (preset::REGISTERS, Says::Registers),
+    ("Lat", Says::Latitude),
+    ("Lon", Says::Longitude),
+    // How upstream wrote these two once.
+    ("Latitute", Says::Latitude),
+    ("Longitude", Says::Longitude),
+];
+
+/// What a part of a file is about, if that is anything we know.
+fn said<'a>(part: &Part<'a>) -> Option<(Says, Value<'a>)> {
+    let Field { key, value } = part.field?;
+    let (_, says) = FIELDS.iter().find(|(name, _)| *name == key)?;
+    Some((*says, value))
+}
+
 /// Reads a `.sub` file. The fields may come in any order.
 ///
 /// Of a line that is there twice the first counts, because that is the one that an [`Update`] changes. A second list of
@@ -77,71 +155,65 @@ pub struct SubReader<'b> {
     header: Header<()>,
     has_header: bool,
     line: u32,
-    radio: RadioReader,
-    named: Option<Named>,
-    recording: Option<Place>,
-    /// With its line, for when the protocol has no such codes.
-    bits: Option<(u16, u32)>,
-    key: ([u8; LONGEST_KEY], usize),
-    /// And in which line.
-    pulse: Option<(u32, u32)>,
-    guard: Option<u32>,
-    seed: Option<u32>,
-    allows_zero: Option<bool>,
-    maker: Option<Name>,
-    checksum: Option<u8>,
-    data: Option<Either>,
-    first_half: Option<u64>,
-    held: Option<u32>,
-    mode: Option<u32>,
-    repeats: Option<u32>,
-    bin_raw: &'b mut BinRaw,
     /// How many bytes of the last block came.
     filled: usize,
-}
-
-/// Two protocols have a field with the same key, one with a number and one with eight bytes.
-#[derive(Clone, Copy, Debug)]
-enum Either {
-    Number(u32),
-    Bytes(u64),
+    named: Option<Named>,
+    recording: Option<Place>,
+    /// With their lines, for when the protocol has no such codes. A line of 0 is that there is none.
+    numbers: [(u32, u32); Number::COUNT],
+    key: ([u8; LONGEST_KEY], usize),
+    /// Of the field that may also be a number.
+    rest: Option<u64>,
+    first_half: Option<u64>,
+    maker: Option<Name>,
+    radio: RadioReader,
+    bin_raw: &'b mut BinRaw,
 }
 
 /// Reads the [`Radio`] of any file that has one, among fields that belong to someone else.
-#[derive(Clone, Copy, Default, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct RadioReader {
     frequency: Option<u32>,
-    preset: Option<Result<Preset, Error>>,
-    registers: Option<([u8; Registers::LONGEST], usize)>,
+    /// With its line.
+    preset: Option<(preset::Named, u32)>,
     latitude: Option<Decimal>,
     longitude: Option<Decimal>,
+    /// As far as they came, which is before the preset or after it.
+    registers: Registers,
+}
+
+impl Default for RadioReader {
+    fn default() -> Self {
+        Self { frequency: None, preset: None, latitude: None, longitude: None, registers: Registers::NONE }
+    }
 }
 
 impl RadioReader {
     /// Whether the field was one about the radio.
     pub fn read(&mut self, part: &Part<'_>) -> Result<bool, Error> {
-        let Some(Field { key, value }) = part.field else { return Ok(false) };
-        match key {
-            "Frequency" => first(&mut self.frequency, value.numbers().one()?),
-            "Preset" => {
-                let preset = match value.text()? {
-                    // Its registers may come before it or after it.
-                    preset::CUSTOM => Err(value.error(Fault::Missing("Custom_preset_data"))),
-                    name => Ok(Preset::named(name).ok_or(value.error(Fault::Unknown))?),
-                };
-                first(&mut self.preset, preset);
+        let Some((says, value)) = said(part) else { return Ok(false) };
+        self.take(says, value, part)
+    }
+
+    fn take(&mut self, says: Says, value: Value<'_>, part: &Part<'_>) -> Result<bool, Error> {
+        match says {
+            Says::Frequency => first(&mut self.frequency, number(value, u32::MAX)?),
+            Says::Preset => {
+                let named = preset::Named::of(value.text()?).ok_or(value.error(Fault::Unknown))?;
+                first(&mut self.preset, (named, part.place.line));
             }
-            "Custom_preset_data" => {
-                let (bytes, count) = self.registers.get_or_insert(([0; Registers::LONGEST], 0));
-                collect(part, value, bytes, count)?;
+            Says::Registers => {
+                self.registers.collect(part, value)?;
                 // Before the preset, nobody knows whether they are wanted.
-                if part.is_last && matches!(self.preset, Some(Err(_))) {
-                    Registers::new(&bytes[..*count]).map_err(|fault| value.error(fault))?;
+                if part.is_last && matches!(self.preset, Some((preset::Named::Custom, _))) {
+                    self.registers.check().map_err(|fault| value.error(fault))?;
                 }
             }
-            // The other two are how upstream wrote them once.
-            "Lat" | "Latitute" => self.latitude = self.latitude.or(value.decimals().one()?),
-            "Lon" | "Longitude" => self.longitude = self.longitude.or(value.decimals().one()?),
+            Says::Latitude | Says::Longitude => {
+                let degrees = value.decimals().one()?;
+                let place = if let Says::Latitude = says { &mut self.latitude } else { &mut self.longitude };
+                *place = place.or(degrees);
+            }
             _ => return Ok(false),
         }
         Ok(true)
@@ -151,20 +223,14 @@ impl RadioReader {
     pub fn finish(&self, line: u32) -> Result<Radio, Error> {
         let missing = |key| Error { line, fault: Fault::Missing(key) };
         let frequency = self.frequency.ok_or(missing("Frequency"))?;
-        let preset = match (self.preset.ok_or(missing("Preset"))?, self.registers) {
-            (Err(Error { fault: Fault::Missing(_), line }), Some((bytes, count))) => {
-                Preset::Custom(Registers::new(&bytes[..count]).map_err(|fault| Error { line, fault })?)
-            }
-            (preset, _) => preset?,
-        };
+        let (named, line) = self.preset.ok_or(missing("Preset"))?;
+        if named == preset::Named::Custom {
+            self.registers.check().map_err(|fault| Error { line, fault })?;
+        }
+        let position = self.latitude.zip(self.longitude).map(|(latitude, longitude)| Position { latitude, longitude });
         // A place in the sea south of Ghana is where a file goes that did not know better.
-        let is_known =
-            self.latitude.unwrap_or_default() != Decimal(0) || self.longitude.unwrap_or_default() != Decimal(0);
-        let position = match (self.latitude, self.longitude) {
-            (Some(latitude), Some(longitude)) if is_known => Some(Position { latitude, longitude }),
-            _ => None,
-        };
-        Ok(Radio { frequency, preset, position })
+        let position = position.filter(|position| position.latitude.0 | position.longitude.0 != 0);
+        Ok(Radio { frequency, preset: named.with(&self.registers), position })
     }
 }
 
@@ -177,24 +243,16 @@ impl<'b> SubReader<'b> {
             header: Header::new(KINDS),
             has_header: false,
             line: 1,
-            radio: RadioReader::default(),
+            filled: 0,
             named: None,
             recording: None,
-            bits: None,
+            numbers: [(0, 0); _],
             key: ([0; LONGEST_KEY], 0),
-            pulse: None,
-            guard: None,
-            seed: None,
-            allows_zero: None,
-            maker: None,
-            checksum: None,
-            data: None,
+            rest: None,
             first_half: None,
-            held: None,
-            mode: None,
-            repeats: None,
+            maker: None,
+            radio: RadioReader::default(),
             bin_raw,
-            filled: 0,
         }
     }
 
@@ -213,12 +271,9 @@ impl<'b> SubReader<'b> {
             self.has_header = self.header.read(part)?.is_some();
             return Ok(false);
         }
-        if self.radio.read(part)? {
-            return Ok(false);
-        }
-        let Some(Field { key, value }) = part.field else { return Ok(false) };
-        match key {
-            "Protocol" => {
+        let Some((says, value)) = said(part) else { return Ok(false) };
+        match says {
+            Says::Protocol => {
                 let named = match value.text()? {
                     "RAW" => Named::Raw,
                     "BinRAW" => Named::BinRaw,
@@ -226,130 +281,157 @@ impl<'b> SubReader<'b> {
                 };
                 first(&mut self.named, named);
             }
-            "RAW_Data" => {
+            Says::Recording => {
                 first(&mut self.recording, part.place);
                 return Ok(self.named == Some(Named::Raw));
             }
-            "Bit" => first(&mut self.bits, (value.numbers().one()?, part.place.line)),
-            "Key" => collect(part, value, &mut self.key.0, &mut self.key.1)?,
-            "TE" => {
-                self.bin_raw.pulse = self.pulse.get_or_insert((value.numbers().one()?, part.place.line)).0;
+            Says::Number(which) => {
+                let most = match which {
+                    Number::Bits => u16::MAX.into(),
+                    Number::Checksum => u8::MAX.into(),
+                    _ => u32::MAX,
+                };
+                self.say(which, number(value, most)?);
             }
-            "Guard_time" => first(&mut self.guard, value.numbers().one()?),
-            "Seed" => first(&mut self.seed, u32::from_be_bytes(value.bytes().all()?)),
-            "AllowZeroSeed" => first(&mut self.allows_zero, value.switches().one()?),
-            "Manufacture" => {
+            Says::Switch(which) => self.say(which, switch(value)?.into()),
+            Says::Seed => self.say(Number::Seed, u32::from_be_bytes(value.bytes().all()?)),
+            Says::Key => self.key.1 = collect(part, value, &mut self.key.0, self.key.1)?,
+            Says::Maker => {
                 let name = value.text()?;
                 if !name.is_empty() {
                     // No key has a longer name than we take, so none of them is the one of this remote.
                     first(&mut self.maker, Name::new(name).unwrap_or(Name::UNKNOWN));
                 }
             }
-            "CRC" => first(&mut self.checksum, value.numbers().one()?),
-            "Data" => {
-                let data = if value.words().count() > 1 {
-                    Either::Bytes(eight(value)?)
-                } else {
-                    Either::Number(value.numbers().one()?)
-                };
-                first(&mut self.data, data);
+            Says::Data if value.words().count() > 1 => {
+                let rest = eight(value)?;
+                if self.number(Number::More).is_none() {
+                    first(&mut self.rest, rest);
+                }
             }
-            "Secplus_packet_1" => first(&mut self.first_half, eight(value)?),
-            "Duration_Counter" => first(&mut self.held, value.numbers().one()?),
-            "CounterMode" => first(&mut self.mode, value.numbers().one()?),
-            "Repeat" => first(&mut self.repeats, value.numbers().one()?),
-            "Bit_RAW" => {
+            Says::Data => {
+                let more = number(value, u32::MAX)?;
+                if self.rest.is_none() {
+                    self.say(Number::More, more);
+                }
+            }
+            Says::FirstHalf => first(&mut self.first_half, eight(value)?),
+            Says::BlockBits => {
                 self.check_block()?;
-                let bits = value.numbers().one()?;
-                self.bin_raw.start_block(bits).map_err(|fault| value.error(fault))?;
+                let bits = number(value, u16::MAX.into())?;
+                self.bin_raw.start_block(bits as u16).map_err(|fault| value.error(fault))?;
                 self.filled = 0;
             }
-            "Data_RAW" => collect(part, value, self.bin_raw.last_block(), &mut self.filled)?,
-            _ => {}
+            Says::BlockBytes => self.filled = collect(part, value, self.bin_raw.last_block(), self.filled)?,
+            Says::Frequency | Says::Preset | Says::Registers | Says::Latitude | Says::Longitude => {
+                self.radio.take(says, value, part)?;
+            }
         }
         Ok(false)
     }
 
+    fn say(&mut self, which: Number, number: u32) {
+        let place = &mut self.numbers[which as usize];
+        if place.1 == 0 {
+            *place = (number, self.line);
+        }
+    }
+
+    fn number(&self, which: Number) -> Option<u32> {
+        let (number, line) = self.numbers[which as usize];
+        (line != 0).then_some(number)
+    }
+
     /// What was in the file, once all of it was read.
-    pub fn finish(mut self) -> Result<Saved, Error> {
-        let line = self.line;
-        let missing = |key| Error { line, fault: Fault::Missing(key) };
-        if let Some(error) = self.error.or(self.header.missing().map(|fault| Error { line, fault })) {
+    pub fn finish(&mut self) -> Result<Saved, Error> {
+        if let Some(error) = self.error.or(self.header.missing().map(|fault| self.error(fault))) {
             return Err(error);
         }
-        let radio = self.radio.finish(line)?;
-        let signal = match self.named.ok_or(missing("Protocol"))? {
-            Named::Raw => Signal::Raw(self.recording.ok_or(missing("RAW_Data"))?),
-            Named::BinRaw if self.bin_raw.bits() == 0 => return Err(missing("Bit_RAW")),
+        let radio = self.radio.finish(self.line)?;
+        let signal = match self.named.ok_or(self.missing("Protocol"))? {
+            Named::Raw => Signal::Raw(self.recording.ok_or(self.missing("RAW_Data"))?),
+            Named::BinRaw if self.bin_raw.bits() == 0 => return Err(self.missing("Bit_RAW")),
             Named::BinRaw => {
-                self.pulse()?;
+                self.bin_raw.pulse = self.pulse()?;
                 self.check_block()?;
                 Signal::BinRaw
             }
             Named::Protocol(protocol) => Signal::Code(self.code(protocol)?),
         };
-        Ok(Saved { radio, signal, mode: self.mode.unwrap_or(0), repeats: self.repeats })
+        Ok(Saved { radio, signal, mode: self.number(Number::Mode).unwrap_or(0), repeats: self.number(Number::Repeats) })
+    }
+
+    const fn error(&self, fault: Fault) -> Error {
+        Error { line: self.line, fault }
+    }
+
+    const fn missing(&self, key: &'static str) -> Error {
+        self.error(Fault::Missing(key))
     }
 
     /// While pulses that last no time go out, nothing waits, and no other task has its turn.
     fn pulse(&self) -> Result<u32, Error> {
-        match self.pulse {
-            None => Err(Error { line: self.line, fault: Fault::Missing("TE") }),
-            Some((0, line)) => Err(Error { line, fault: Fault::OutOfRange }),
-            Some((pulse, _)) => Ok(pulse),
+        match self.numbers[Number::Pulse as usize] {
+            (_, 0) => Err(self.missing("TE")),
+            (0, line) => Err(Error { line, fault: Fault::OutOfRange }),
+            (pulse, _) => Ok(pulse),
         }
     }
 
     /// The bytes of the last block have to be there before anything else.
     fn check_block(&mut self) -> Result<(), Error> {
         let is_whole = self.bin_raw.last_block().len() == self.filled;
-        is_whole.then_some(()).ok_or(Error { line: self.line, fault: Fault::Missing("Data_RAW") })
+        if is_whole { Ok(()) } else { Err(self.missing("Data_RAW")) }
     }
 
     fn code(&self, protocol: Protocol) -> Result<Code, Error> {
-        let missing = |key| Error { line: self.line, fault: Fault::Missing(key) };
-        let (bits, line) = self.bits.ok_or(missing("Bit"))?;
+        let (bits, line) = self.numbers[Number::Bits as usize];
+        if line == 0 {
+            return Err(self.missing("Bit"));
+        }
         let (key, count) = &self.key;
         let expected = if protocol == Protocol::HormannBiSecur { LONGEST_KEY } else { 8 };
-        if *count == 0 {
-            return Err(missing("Key"));
-        }
-        if *count != expected {
-            let fault = if *count < expected { Fault::TooFew } else { Fault::TooMany };
-            return Err(Error { line: self.line, fault });
+        match *count {
+            0 => return Err(self.missing("Key")),
+            count if count < expected => return Err(self.error(Fault::TooFew)),
+            count if count > expected => return Err(self.error(Fault::TooMany)),
+            _ => {}
         }
         let first = u64::from_be_bytes(key.first_chunk().copied().unwrap_or_default());
-        let code = Code::new(protocol, bits, first).ok_or(Error { line, fault: Fault::OutOfRange })?;
-        let extra = match protocol {
-            Protocol::Princeton => {
-                let guard = self.guard.and_then(Pace::guard).or(Some(Pace::GUARD));
-                Extra::Pace(Pace { pulse: self.pulse()?, guard })
+        let mut code = Code::new(protocol, bits as u16, first).ok_or(Error { line, fault: Fault::OutOfRange })?;
+        let seed = self.number(Number::Seed);
+        let need = |which, key| self.number(which).ok_or(self.missing(key));
+        code.set_extra(match protocol {
+            Protocol::Princeton | Protocol::Smc5326 | Protocol::HoltekHt12x | Protocol::Legrand => {
+                let guard = || self.number(Number::Guard).and_then(Pace::guard).unwrap_or(Pace::GUARD);
+                Extra::Pace(Pace { pulse: self.pulse()?, guard: (protocol == Protocol::Princeton).then(guard) })
             }
-            Protocol::Smc5326 | Protocol::HoltekHt12x | Protocol::Legrand => {
-                Extra::Pace(Pace { pulse: self.pulse()?, guard: None })
-            }
-            Protocol::KeeLoq => Extra::Maker(Maker { name: self.maker, seed: self.seed }),
+            Protocol::KeeLoq => Extra::Maker(Maker { name: self.maker, seed }),
             Protocol::StarLine => Extra::Maker(Maker { name: self.maker, seed: None }),
             Protocol::FaacSlh => {
-                let seed = self.seed.ok_or(missing("Seed"))?;
-                Extra::Seed(Some(seed).filter(|seed| *seed != 0 || self.allows_zero == Some(true)))
+                let seed = need(Number::Seed, "Seed")?;
+                Extra::Seed(Some(seed).filter(|seed| *seed != 0 || self.number(Number::AllowsZero) == Some(1)))
             }
-            Protocol::NiceFlorS if bits == 72 => match self.data {
-                Some(Either::Number(more)) => Extra::More(more),
-                _ => return Err(missing("Data")),
-            },
-            Protocol::SecurityPlus2 => Extra::FirstHalf(self.first_half.ok_or(missing("Secplus_packet_1"))?),
-            Protocol::AlutechAt4n => Extra::Checksum(self.checksum.ok_or(missing("CRC"))?),
-            Protocol::KingGatesStylo4k => match self.data {
-                Some(Either::Bytes(rest)) => Extra::Rest(rest),
-                _ => return Err(missing("Data")),
-            },
-            Protocol::SomfyKeytis => Extra::Held(self.held.ok_or(missing("Duration_Counter"))?),
+            Protocol::NiceFlorS if bits == 72 => Extra::More(need(Number::More, "Data")?),
+            Protocol::SecurityPlus2 => Extra::FirstHalf(self.first_half.ok_or(self.missing("Secplus_packet_1"))?),
+            Protocol::AlutechAt4n => Extra::Checksum(need(Number::Checksum, "CRC")? as u8),
+            Protocol::KingGatesStylo4k => Extra::Rest(self.rest.ok_or(self.missing("Data"))?),
+            Protocol::SomfyKeytis => Extra::Held(need(Number::Held, "Duration_Counter")?),
             Protocol::HormannBiSecur => Extra::Long(key.last_chunk().copied().unwrap_or_default()),
             _ => Extra::None,
-        };
-        Ok(code.with(extra))
+        });
+        Ok(code)
     }
+}
+
+/// One number that is not above this.
+pub(crate) fn number(value: Value<'_>, most: u32) -> Result<u32, Error> {
+    let number = value.numbers().one()?;
+    if number <= most { Ok(number) } else { Err(value.error(Fault::OutOfRange)) }
+}
+
+pub(crate) fn switch(value: Value<'_>) -> Result<bool, Error> {
+    value.switches().one()
 }
 
 fn eight(value: Value<'_>) -> Result<u64, Error> {
@@ -360,19 +442,20 @@ fn first<T>(place: &mut Option<T>, value: T) {
     place.get_or_insert(value);
 }
 
-/// Adds the bytes of one part of a line to those of its other parts. All of them come from one line.
-pub(crate) fn collect(part: &Part<'_>, value: Value<'_>, bytes: &mut [u8], count: &mut usize) -> Result<(), Error> {
-    if part.is_first && *count > 0 {
+/// Adds the bytes of one part of a line to those of its other parts, and gives how many there are then. All of them come
+/// from one line.
+pub(crate) fn collect(part: &Part<'_>, value: Value<'_>, bytes: &mut [u8], mut count: usize) -> Result<usize, Error> {
+    if part.is_first && count > 0 {
         return Err(value.error(Fault::TooMany));
     }
     for byte in value.bytes() {
-        *bytes.get_mut(*count).ok_or(value.error(Fault::TooMany))? = byte?;
-        *count += 1;
+        *bytes.get_mut(count).ok_or(value.error(Fault::TooMany))? = byte?;
+        count += 1;
     }
-    if part.is_last && *count == 0 {
+    if part.is_last && count == 0 {
         return Err(value.error(Fault::TooFew));
     }
-    Ok(())
+    Ok(count)
 }
 
 /// The lines of one piece of a file, of which some may not be there. All pieces have the same type, because whatever writes
@@ -407,7 +490,7 @@ impl Radio {
         let [module, data] = match &self.preset {
             Preset::Custom(registers) => [
                 Some(Line::Field("Custom_preset_module", Data::Text("CC1101"))),
-                Some(Line::Field("Custom_preset_data", Data::Bytes(registers.bytes()))),
+                Some(Line::Field(preset::REGISTERS, Data::Bytes(registers.bytes()))),
             ],
             _ => [None, None],
         };
