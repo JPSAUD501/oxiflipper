@@ -209,7 +209,7 @@ impl<'a> Row<'a> {
         if self.icon.is_some() || self.picture.is_some() || self.animation.is_some() {
             name.take_left(if portrait { 11 } else { 12 });
         }
-        let needed = Weight::Regular.width(self.name.text);
+        let needed = Weight::Regular.width_or_more(self.name.text);
         let has_mark = selected && self.has_mark(portrait);
         let action = self.told().filter(|_| has_mark);
         let mark = action.map_or(0, |action| action.mark_width() + 5);
@@ -322,7 +322,7 @@ impl<'a> Row<'a> {
         let (lines, values) = if has_room { (laid.lines, laid.values) } else { (1, 0) };
         let mut place = Area { y: 1, height: lines * LINE, ..laid.name };
         let is_hidden = laid.is_under && values == 0;
-        if is_hidden && canvas.is_portrait() && Weight::Regular.width(self.name.text) + HIDDEN <= place.width {
+        if is_hidden && canvas.is_portrait() && Weight::Regular.width_or_more(self.name.text) + HIDDEN <= place.width {
             place.take_right(HIDDEN);
         }
         // Our own words are cut only there. They are whole as soon as the list goes on.
@@ -347,7 +347,7 @@ impl<'a> Row<'a> {
         let values = if is_under { laid.values.min(all - least - own(least)) } else { 0 };
         let most = all - values;
         let own = own(most);
-        let needed = name.x + Weight::Regular.width(self.name.text);
+        let needed = name.x + Weight::Regular.width_or_more(self.name.text);
         // What a press does is there beside what a held key does, when the name leaves room for both.
         let press = self.action.as_ref().filter(|_| self.held.is_some() && !portrait && has_label);
         let press = press.map(|press| (press, press.width())).filter(|(_, wide)| needed + wide + 9 <= name.right());

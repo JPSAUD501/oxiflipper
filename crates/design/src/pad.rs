@@ -198,15 +198,16 @@ impl<'a> Pad<'a> {
         // How much there is for words beside the center, in landscape. With a name over its arrow, both are in the
         // middle.
         let beside = button.x - 9 - 2 * EDGE;
-        let wide = |name| Weight::Regular.width(name) + Weight::Regular.width(" +") + 1;
+        let wide = |name| Weight::Regular.width_or_more(name) + Weight::Regular.width(" +") + 1;
         let over = name.filter(|name| !portrait && wide(name) > beside);
         let side_y = if over.is_some() { y + LINE / 2 } else { y };
         // Long words in portrait have their own rows, one over the center and one under it, and the arrows go there
         // with them.
         let beside_arrow = width - 9 - EDGE;
         let [left, right] = [Key::Left, Key::Right].map(|key| self.side(key).map_or("", Side::shown));
-        let has_rows =
-            portrait && name.is_none() && Weight::Regular.width(left) + Weight::Regular.width(right) + 10 > width;
+        let has_rows = portrait
+            && name.is_none()
+            && Weight::Regular.width_or_more(left) + Weight::Regular.width_or_more(right) + 10 > width;
         let rows = if has_rows { [left, right].map(|words| tall(words, beside_arrow)) } else { [0; 2] };
         let (left_y, right_y) = if has_rows { (y - 10 - rows[0] / 2, y + 10 + rows[1] / 2) } else { (side_y, side_y) };
         let (left_x, right_x) = if is_bare { (button.x - 8, button.right() + 5) } else { (2, width - 5) };
@@ -266,7 +267,8 @@ impl<'a> Pad<'a> {
             }
         }
         if let Some(name) = name.filter(|_| portrait) {
-            let is_between = Weight::Regular.width(name) <= across.width - 2 * (EDGE + 1) - 2 * (sign + 2 * EDGE);
+            let is_between =
+                Weight::Regular.width_or_more(name) <= across.width - 2 * (EDGE + 1) - 2 * (sign + 2 * EDGE);
             let under = if is_wide && !is_between { LINE + 1 } else { 0 };
             let place = Area { y: y + 10 + under, height: tall(name, across.width), ..across };
             canvas.write_lines(name, place, Align::Center, Weight::Regular);

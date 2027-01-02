@@ -371,7 +371,9 @@ impl<'a> View<'a> {
             let count = Number::of_all(selected + 1, list.count);
             let wide = Weight::Regular.width(count.as_str());
             // The name of what everything here acts on comes before how many there are.
-            if !matches!(content, Content::Menu(_)) || Weight::Bold.width(self.title.text) + 4 + wide <= room.width {
+            if !matches!(content, Content::Menu(_))
+                || Weight::Bold.width_or_more(self.title.text) + 4 + wide <= room.width
+            {
                 canvas.write(count.as_str(), room.right(), room.y + 1, Align::Right, Weight::Regular);
                 room.take_right(wide + 4);
             }

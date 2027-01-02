@@ -17,6 +17,6 @@ mod text;
 pub use dots::{Along, Ink, Strips, Strokes, fill, stroke};
 pub use text::{
     Break, Cut, Drawn, EVEN, Exact, Hand, JOINED, PART, Sums, at_least_one, boxes_and_digits, code, column_after,
-    cut_even, cut_exactly, cut_words, digest, digit, draw, end_within, goes_on, is_break, is_joined, kind, line_end,
-    look, part, past_spaces, splits, sums, wide, width,
+    cut_even, cut_exactly, cut_words, digest, digit, draw, end_within, first_behind, goes_on, is_break, is_space,
+    joins, kind, line_end, look, part, past_spaces, splits, sums, wide, width,
 };

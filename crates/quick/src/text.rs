@@ -28,10 +28,9 @@ impl Hand {
         matches!(self, Self::Bold | Self::BoldApart)
     }
 
-    /// Where its alphabet is on the sheet.
     #[inline(always)]
-    const fn alphabet(self) -> usize {
-        if self.is_bold() { COUNT } else { 0 }
+    const fn is_apart(self) -> bool {
+        matches!(self, Self::Apart | Self::BoldApart)
     }
 }
 
@@ -49,18 +48,19 @@ pub mod look {
 }
 use look::{BLANK, ENDS, LOOSE, OURS, UNKNOWN};
 
-/// The signs, in the order of the sheet, and whether only our own words have them. The last one joins two words, and looks like
-/// a space.
-static SIGNS: [(u16, u8); 8] = [
-    ('°' as u16, 0),
-    ('·' as u16, 0),
-    ('•' as u16, OURS),
-    ('…' as u16, OURS),
-    ('−' as u16, OURS),
-    ('␣' as u16, OURS),
-    ('¬' as u16, OURS),
-    (0xa0, OURS),
-];
+/// Where a sign is after the alphabets on the sheet, and whether only our own words have it.
+const fn sign(code: u32) -> Option<(usize, u8)> {
+    Some(match code {
+        0xb0 => (0, 0),
+        0xb7 => (1, 0),
+        0x2022 => (2, OURS),
+        0x2026 => (3, OURS),
+        0x2212 => (4, OURS),
+        0x2423 => (5, OURS),
+        0xac => (6, OURS),
+        _ => return None,
+    })
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Accent {
@@ -78,8 +78,8 @@ impl Accent {
         [Self::None, Self::Grave, Self::Acute, Self::Circumflex, Self::Tilde, Self::Diaeresis, Self::Cedilla];
 
     /// Its two rows, with the last column in the lowest bit, and how wide it is. The thin ones have two dots in a bold letter.
-    fn rows(self, is_bold: bool) -> (u32, u32, i32) {
-        static ROWS: [[u8; 3]; 7] = [
+    const fn rows(self, is_bold: bool) -> (u32, u32, i32) {
+        const ROWS: [[u32; 3]; 7] = [
             [0; 3],
             [0b10, 0b01, 2],
             [0b01, 0b10, 2],
@@ -88,7 +88,7 @@ impl Accent {
             [0b101, 0, 3],
             [0b01, 0b10, 2],
         ];
-        let [upper, lower, wide] = ROWS[self as usize].map(u32::from);
+        let [upper, lower, wide] = ROWS[self as usize];
         if is_bold && wide == 2 { (upper << 1 | upper, lower << 1 | lower, 3) } else { (upper, lower, wide as i32) }
     }
 }
@@ -111,6 +111,40 @@ static ACCENTED: [u8; 32] = {
     all
 };
 
+/// The letter on the sheet that one from "À" on is made of, and its accent.
+const fn parts_of(code: u32, alphabet: usize) -> Option<(usize, Accent)> {
+    let accented = ACCENTED[code as usize % 32];
+    if accented == 0 {
+        return None;
+    }
+    let letter = (accented & 0x1f | b'@') - FIRST + (code & 0x20) as u8;
+    Some((alphabet + letter as usize, Accent::ALL[accented as usize >> 5]))
+}
+
+/// The first letter with an accent. All of them are under 0x100.
+const LATIN: u32 = 0xc0;
+/// What comes before the first sign: the ends of lines, and much that is not here.
+const CONTROLS: usize = FIRST as usize;
+const OTHERS_COUNT: usize = CONTROLS + 128;
+
+/// How wide those are that are neither plain nor seldom: the controls, and then all from 0x80 up to 0x100. Text in our
+/// languages and lines of a file have many of them, and each is measured several times. It is for both weights, and then for
+/// those where no two letters look the same.
+static OTHERS_WIDE: [[u8; OTHERS_COUNT]; 4] = {
+    let (mut all, mut hand) = ([[0; OTHERS_COUNT]; 4], 0);
+    while hand < all.len() {
+        let (is_bold, is_apart, mut at) = (hand % 2 == 1, hand >= 2, 0);
+        while at < OTHERS_COUNT {
+            let code = if at < CONTROLS { at } else { at - CONTROLS + 0x80 } as u32;
+            let Found { wide, kind, .. } = find_other(code, is_bold);
+            all[hand][at] = if is_apart && kind != 0 { spelled(code, is_bold) as u8 } else { wide };
+            at += 1;
+        }
+        hand += 1;
+    }
+    all
+};
+
 /// A letter on the sheet.
 struct Found {
     number: u8,
@@ -129,46 +163,80 @@ impl Found {
 
 #[inline(always)]
 fn find(code: u32, is_bold: bool) -> Found {
-    let (alphabet, plain) = (if is_bold { COUNT } else { 0 }, code.wrapping_sub(FIRST.into()) as usize);
-    if plain < COUNT { Found::new(alphabet + plain, Accent::None, 0) } else { find_other(code, is_bold, alphabet) }
+    let (alphabet, plain) = (if is_bold { COUNT } else { 0 }, code.wrapping_sub(FIRST as u32) as usize);
+    if plain < COUNT { Found::new(alphabet + plain, Accent::None, 0) } else { find_other(code, is_bold) }
 }
 
 /// The signs, and the letters with an accent.
 #[inline(never)]
-fn find_other(code: u32, is_bold: bool, alphabet: usize) -> Found {
-    if let Some(sign) = SIGNS.iter().position(|sign| u32::from(sign.0) == code) {
-        let number = if code == JOINED.into() { 0 } else { OTHERS + sign };
-        return Found::new(number, Accent::None, SIGNS[sign].1);
+const fn find_other(code: u32, is_bold: bool) -> Found {
+    if code & !0x3f == LATIN
+        && let Some((number, accent)) = parts_of(code, if is_bold { COUNT } else { 0 })
+    {
+        // An "i" is thinner than most of its accents.
+        let (letter, mark) = (sheet::wide(number), accent.rows(is_bold).2);
+        let wide = if letter > mark { letter } else { mark } as u8;
+        return Found { wide, ..Found::new(number, accent, 0) };
     }
-    let accented = if code & !0x3f == 0xc0 { ACCENTED[code as usize % 32] } else { 0 };
-    if accented == 0 {
-        return Found::new(BOX, Accent::None, UNKNOWN);
+    match sign(code) {
+        Some((sign, kind)) => Found::new(OTHERS + sign, Accent::None, kind),
+        None if code == JOINED as u32 => Found::new(0, Accent::None, OURS),
+        None => Found::new(BOX, Accent::None, UNKNOWN),
     }
-    let accent = Accent::ALL[usize::from(accented >> 5) % 7];
-    let letter =
-        Found::new(alphabet + usize::from((accented & 0x1f | b'@') - FIRST) + (code & 0x20) as usize, accent, 0);
-    // An "i" is thinner than most of its accents.
-    Found { wide: letter.wide.max(accent.rows(is_bold).2 as u8), ..letter }
 }
 
 /// [`UNKNOWN`], [`OURS`] or neither.
 pub fn kind(code: u32) -> u8 {
-    find(code, false).kind
+    match code {
+        0x20..0x7f => 0,
+        LATIN..0x100 if ACCENTED[code as usize % 32] != 0 => 0,
+        _ if code == JOINED.into() => OURS,
+        _ => sign(code).map_or(UNKNOWN, |(_, kind)| kind),
+    }
 }
 
 /// How wide the letter with this code is, without the gap after it.
 #[inline(never)]
 pub fn wide(code: u32, hand: Hand) -> i32 {
-    let Found { wide, kind, .. } = find(code, hand.is_bold());
+    let others = others_of(hand);
+    let other = match code {
+        0x20..=0x7e if hand != Hand::Even => return sheet::alphabet(hand.is_bold())[code as usize - CONTROLS].wide(),
+        ..0x20 => code as usize,
+        0x80..0x100 => code as usize - 0x80 + CONTROLS,
+        _ => usize::MAX,
+    };
+    others.get(other).map_or_else(|| wide_seldom(code, hand), |wide| (*wide).into())
+}
+
+/// The same for one that is not in [`OTHERS_WIDE`]. It is a sign that only our own words have, or it is not here.
+#[inline(never)]
+fn wide_seldom(code: u32, hand: Hand) -> i32 {
     match hand {
         Hand::Even => EVEN,
-        Hand::Apart | Hand::BoldApart if kind != 0 => {
-            let (boxes, digits) = boxes_and_digits(code);
-            let digits = (0..digits).map(|at| sheet::wide(hand.alphabet() + usize::from(digit(code, at) - FIRST)) + 1);
-            boxes * (sheet::wide(BOX) + 1) + digits.sum::<i32>() - 1
-        }
-        _ => wide.into(),
+        Hand::Apart | Hand::BoldApart => spelled(code, hand.is_bold()),
+        _ => sheet::wide(sign(code).map_or(BOX, |(sign, _)| OTHERS + sign)),
     }
+}
+
+/// Those of [`OTHERS_WIDE`] for this hand. Where all are as wide, none is.
+#[inline(always)]
+fn others_of(hand: Hand) -> &'static [u8] {
+    match hand {
+        Hand::Even => &[],
+        _ => &OTHERS_WIDE[usize::from(hand.is_bold()) + 2 * usize::from(hand.is_apart())],
+    }
+}
+
+/// How wide a box is with the number of a letter behind it.
+#[inline(never)]
+const fn spelled(code: u32, is_bold: bool) -> i32 {
+    let (boxes, mut digits) = boxes_and_digits(code);
+    let mut wide = boxes * (sheet::wide(BOX) + 1) - 1;
+    while digits > 0 {
+        digits -= 1;
+        wide += sheet::wide(if is_bold { COUNT } else { 0 } + (digit(code, digits) - FIRST) as usize) + 1;
+    }
+    wide
 }
 
 /// How many boxes and how many digits stand for a letter that is not here. That is always as many, so that no other text looks
@@ -241,15 +309,15 @@ pub fn code(text: &[u8], at: usize) -> Option<(u32, usize)> {
 #[inline(never)]
 fn code_at(text: &[u8], at: usize) -> Option<(u32, NonZeroUsize)> {
     let first = u32::from(*text.get(at)?);
-    let more = match first {
-        ..0xc0 => return Some((first, NonZeroUsize::new(at + 1)?)),
-        0xc0..0xe0 => 1,
-        0xe0..0xf0 => 2,
-        _ => 3,
+    let next = |after: usize| text.get(at + after).map_or(0, |byte| u32::from(byte & 0x3f));
+    // The first one says how many there are, and each of the others has six bits.
+    let (code, count) = match first {
+        ..0xc0 => (first, 1),
+        0xc0..0xe0 => ((first & 0x1f) << 6 | next(1), 2),
+        0xe0..0xf0 => ((first & 0x0f) << 12 | next(1) << 6 | next(2), 3),
+        _ => ((first & 0x07) << 18 | next(1) << 12 | next(2) << 6 | next(3), 4),
     };
-    let rest = text.get(at + 1..=at + more)?;
-    let code = rest.iter().fold(first & (0x3f >> more), |code, byte| code << 6 | u32::from(byte & 0x3f));
-    Some((code, NonZeroUsize::new(at + more + 1)?))
+    Some((code, NonZeroUsize::new(at + count)?))
 }
 
 /// Goes along a text, letter for letter.
@@ -258,6 +326,8 @@ struct Walk<'t> {
     hand: Hand,
     /// Those that are as wide as the sheet says, from a space on.
     plain: &'static [Letter],
+    /// The same for the [`OTHERS_WIDE`].
+    others: &'static [u8],
     /// Where this letter starts, and the next one. At the end both are there.
     at: usize,
     next: usize,
@@ -272,7 +342,7 @@ impl<'t> Walk<'t> {
     #[inline(always)]
     fn new(text: &'t [u8], from: usize, hand: Hand) -> Self {
         let plain = if hand == Hand::Even { &[] } else { sheet::alphabet(hand.is_bold()) };
-        Self { text, hand, plain, at: from, next: from, code: 0, width: -1, may_end: false }
+        Self { text, hand, plain, others: others_of(hand), at: from, next: from, code: 0, width: -1, may_end: false }
     }
 
     #[inline(always)]
@@ -284,9 +354,27 @@ impl<'t> Walk<'t> {
             self.width += letter.wide() + 1;
             return true;
         }
-        let Some((code, next)) = code(self.text, self.at) else { return false };
-        (self.code, self.next, self.may_end) = (code, next, code < 0x100);
-        self.width += wide(code, self.hand) + 1;
+        let bits = |byte: u8| u32::from(byte & 0x3f);
+        let (code, next, other) = match (*byte, self.text.get(self.at + 1)) {
+            (control @ ..FIRST, _) => (control.into(), self.at + 1, control.into()),
+            (first @ 0xc2..0xe0, Some(second)) => {
+                let code = bits(first & 0x1f) << 6 | bits(*second);
+                (code, self.at + 2, code as usize - 0x80 + CONTROLS)
+            }
+            (first @ 0xe0..0xf0, Some(second)) => {
+                let third = self.text.get(self.at + 2).copied().unwrap_or(0);
+                (bits(first & 0x0f) << 12 | bits(*second) << 6 | bits(third), self.at + 3, usize::MAX)
+            }
+            _ => {
+                let Some((code, next)) = code_at(self.text, self.at) else { return false };
+                (code, next.get(), usize::MAX)
+            }
+        };
+        (self.code, self.next, self.may_end) = (code, next, code < LATIN);
+        self.width += match self.others.get(other) {
+            Some(wide) => i32::from(*wide) + 1,
+            None => wide_seldom(code, self.hand) + 1,
+        };
         true
     }
 
@@ -308,12 +396,23 @@ impl<'t> Walk<'t> {
     }
 }
 
-/// How wide the text is, without the gap after its last letter.
+/// How wide the text is, without the gap after its last letter. It stops as soon as that is more than `enough`.
 #[inline(never)]
-pub fn width(text: &[u8], hand: Hand) -> i32 {
+pub fn width(text: &[u8], hand: Hand, enough: i32) -> i32 {
     let mut walk = Walk::new(text, 0, hand);
-    while walk.step() {}
+    while walk.width <= enough && walk.step() {}
     walk.width.max(0)
+}
+
+/// The first letter of a text that does not end within so many dots, and how far from the start it is. All of them before it can
+/// be left out in one step.
+#[inline(never)]
+pub fn first_behind(text: &[u8], room: i32, hand: Hand) -> (usize, i32) {
+    let (mut walk, mut before) = (Walk::new(text, 0, hand), 0);
+    while walk.step() && walk.width <= room {
+        before = walk.width + 1;
+    }
+    (walk.at, before)
 }
 
 /// What is in a text, of what [`mod@look`] has.
@@ -326,9 +425,7 @@ pub fn look(text: &[u8]) -> u8 {
             found |= if was_space { LOOSE } else { 0 } | if code == u32::from(b'\n') { ENDS } else { 0 };
         } else {
             found &= !BLANK;
-            if code.wrapping_sub(FIRST.into()) >= COUNT as u32 {
-                found |= find(code, false).kind;
-            }
+            found |= kind(code);
         }
         (at, was_space) = (next, is_space);
     }
@@ -370,8 +467,16 @@ static UNITS_AND_MONTHS: [&str; 5] = [
 
 /// Whether the space, the "-" or the "/" at this place is inside of something that is read as one: a date, "25/12/2026" or
 /// "25 Dec 2026", or a number and its unit, "433.92 MHz".
+#[inline(always)]
+fn is_joined(text: &[u8], at: usize) -> bool {
+    // Only a digit before it can join anything, or the 2 of a year after it, so most of them are known at once.
+    let is_after_digit = at.checked_sub(1).and_then(|before| text.get(before)).is_some_and(u8::is_ascii_digit);
+    (is_after_digit || text.get(at + 1) == Some(&b'2')) && joins(text, at)
+}
+
+/// The same for one that has a digit before it, or a 2 after it.
 #[inline(never)]
-pub fn is_joined(text: &[u8], at: usize) -> bool {
+pub fn joins(text: &[u8], at: usize) -> bool {
     let byte = |at: usize| text.get(at).copied().unwrap_or(0);
     let Some(before) = at.checked_sub(1).map(byte) else { return false };
     let is_digit = |after: usize| byte(at + after).is_ascii_digit();
@@ -536,15 +641,15 @@ pub fn sums(text: &[u8], widths: &[u8]) -> Sums {
     while let Some((code, next)) = code(text, at) {
         let width = widths.get(code as usize).copied().unwrap_or(0);
         sums.has_unknown |= width == 0;
-        let is_part = width & PART != 0;
-        sums.whole += i32::from(width & !PART);
-        if is_part {
-            (before, sums.parts) = (sums.whole, sums.parts + 1);
-        } else {
+        if width & PART != 0 {
             sums.widest = sums.widest.max(sums.whole - before);
+            before = sums.whole + i32::from(width & !PART);
+            sums.parts += 1;
         }
+        sums.whole += i32::from(width & !PART);
         at = next;
     }
+    sums.widest = sums.widest.max(sums.whole - before);
     sums
 }
 
@@ -668,8 +773,12 @@ pub fn cut_even(text: &[u8], from: usize, most: i32) -> Cut {
     Cut { end: text.len(), next: text.len() }
 }
 
-/// A number that is almost never the same for two texts (FNV-1a).
+/// A number that is almost never the same for two texts (FNV-1a). Four bytes go in one step, because a picture has this of each
+/// name in it, however long that is.
 #[inline(never)]
 pub fn digest(before: u32, text: &[u8]) -> u32 {
-    text.iter().fold(before ^ 0x811c_9dc5, |sum, byte| (sum ^ u32::from(*byte)).wrapping_mul(0x0100_0193))
+    let add = |sum: u32, byte: &u8| (sum ^ u32::from(*byte)).wrapping_mul(0x0100_0193);
+    let (fours, rest) = text.as_chunks();
+    let whole = fours.iter().fold(before ^ 0x811c_9dc5, |sum, [a, b, c, d]| add(add(add(add(sum, a), b), c), d));
+    rest.iter().fold(whole, add)
 }

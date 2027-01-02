@@ -8,7 +8,7 @@
 use core::num::NonZeroU32;
 
 use oxiflipper_quick::{
-    self as quick, Break, Cut, EVEN, Exact, Hand, at_least_one, digest, is_break,
+    self as quick, Break, Cut, EVEN, Exact, Hand, JOINED, at_least_one, digest, is_break, is_space,
     look::{BLANK, ENDS, LOOSE, OURS, UNKNOWN},
     part, past_spaces,
 };
@@ -81,7 +81,17 @@ impl Weight {
 
     /// How wide the text is, without the gap after its last letter.
     pub fn width(self, text: &str) -> i32 {
-        quick::width(text.as_bytes(), self.hand())
+        quick::width(text.as_bytes(), self.hand(), i32::MAX)
+    }
+
+    /// The same for whoever only asks whether there is room for it. One that is wider than any display may be wider still.
+    pub(crate) fn width_or_more(self, text: &str) -> i32 {
+        quick::width(text.as_bytes(), self.hand(), WIDER)
+    }
+
+    /// How wide the text is, when it is no wider than this. It looks at no more of a long one than it has to.
+    pub(crate) fn width_within(self, text: &str, room: i32) -> Option<i32> {
+        Some(quick::width(text.as_bytes(), self.hand(), room)).filter(|width| *width <= room)
     }
 
     /// The same for the letter with this code.
@@ -89,6 +99,9 @@ impl Weight {
         quick::wide(code, self.hand())
     }
 }
+
+/// Nobody asks how much wider than this a text is.
+const WIDER: i32 = 2 * WIDTH as i32;
 
 /// The letters of two texts, one after the other, each by its code.
 pub(crate) fn codes<'a>(parts: [&'a [u8]; 2]) -> impl Iterator<Item = u32> + Clone + use<'a> {
@@ -159,10 +172,10 @@ impl<'a> Label<'a> {
         matches!(self.rule, Rule::Name)
     }
 
-    /// On one line, with all of it told apart.
+    /// On one line, with all of it told apart, as in [`Weight::width_or_more`].
     pub(crate) fn width(&self, weight: Weight) -> i32 {
         let mut told = Told::EMPTY;
-        quick::width(told.tell(self), weight.hand())
+        quick::width(told.tell(self, 0), weight.hand(), WIDER)
     }
 
     /// How many lines it takes when it is this wide, up to [`TOO_MANY`].
@@ -182,9 +195,9 @@ impl<'a> Label<'a> {
 
     fn shape_up_to(&self, most: i32, room: i32, weight: Weight) -> (i32, i32) {
         let mut told = Told::EMPTY;
-        let text = told.tell(self);
+        let text = told.tell(self, 0);
         let (count, last) = lay_up_to(text, 0, room, weight, self.rule.breaks(), most);
-        (count, quick::width(part(text, last.from, last.end), weight.hand()))
+        (count, quick::width(part(text, last.from, last.end), weight.hand(), i32::MAX))
     }
 
     /// Bold, unless that is what keeps a name from fitting in this many lines, or a word of it from being whole.
@@ -195,7 +208,7 @@ impl<'a> Label<'a> {
 
     /// A name with its middle cut, when it is longer than this.
     pub(crate) fn shortened_to(&self, room: i32) -> Option<Line> {
-        let is_long = self.is_from_outside() && Weight::Regular.width(self.text) > room;
+        let is_long = self.is_from_outside() && Weight::Regular.width_within(self.text, room).is_none();
         is_long.then(|| shortened(self.text, room, Weight::Regular))
     }
 }
@@ -296,9 +309,9 @@ fn cut_piece(text: &[u8], next: &mut usize, room: i32, hand: Hand, way: Break) -
     let mut sign = sign_at(end);
     if sign != Sign::None {
         // Whatever it needs there has the same width.
-        let with_sign = quick::width(sign.text(), hand) + 1;
-        if quick::width(part(text, from, end).trim_ascii_end(), hand) + with_sign > room {
-            end = quick::end_within(text, from, room - with_sign, hand);
+        let with_sign = quick::end_within(text, from, room - quick::width(sign.text(), hand, room) - 1, hand);
+        if with_sign < from + part(text, from, end).trim_ascii_end().len() {
+            end = with_sign;
         }
     }
     if end <= from || sign != Sign::None {
@@ -366,6 +379,18 @@ pub(crate) fn fits(text: &str, room: i32, lines: i32, weight: Weight) -> bool {
     lay_up_to(text.as_bytes(), 0, room, weight, Break::Letters, lines + 1).0 <= lines
 }
 
+/// Whether its letters alone would have room there. When they do not, no way to break its lines helps, and that is known sooner
+/// than from laying them out.
+fn has_room(text: &[u8], room: i32, lines: i32, weight: Weight) -> bool {
+    let mut left = lines.max(0) * (room + 1);
+    codes([text, b""]).all(|code| {
+        // At the end of a line a space takes nothing, and a letter that is wider than the line is a line of its own.
+        let is_space = code == JOINED.into() || code < 0x80 && is_space(code as u8);
+        left -= if is_space { 0 } else { weight.width_of(code).min(room) + 1 };
+        left >= 0
+    })
+}
+
 /// Bold, unless only regular letters keep every word, date and number with its unit whole on lines this wide.
 #[inline(never)]
 pub(crate) fn whole_weight(text: &str, room: i32) -> Weight {
@@ -393,12 +418,13 @@ struct Told(Text<MOST_BYTES>);
 impl Told {
     const EMPTY: Self = Self(Text::EMPTY);
 
-    /// The text of a label itself, when no other one looks like it.
+    /// The text of a label itself, when no other one looks like it. Whoever only measures it needs no number, because all of
+    /// them are as wide.
     #[inline(never)]
-    fn tell<'t>(&'t mut self, label: &Label<'t>) -> &'t [u8] {
+    fn tell<'t>(&'t mut self, label: &Label<'t>, number: u16) -> &'t [u8] {
         let (Self(told), text) = (self, label.text.as_bytes());
-        let is_plain = text.len() <= MOST_BYTES && quick::look(text) & (UNKNOWN | OURS | ENDS | LOOSE) == 0;
-        if is_plain || !label.is_name() {
+        let is_plain = || text.len() <= MOST_BYTES && quick::look(text) & (UNKNOWN | OURS | ENDS | LOOSE) == 0;
+        if !label.is_name() || is_plain() {
             return text;
         }
         let (mut at, mut was_space, mut is_whole) = (0, true, true);
@@ -421,16 +447,15 @@ impl Told {
         }
         if !is_whole {
             told.put(b" #");
-            told.put_hex(number_of(label.text).into(), 4);
+            told.put_hex(number.into(), 4);
         }
         told.as_bytes()
     }
 }
 
 /// Tells a name from another one that would look the same, in four digits.
-pub(crate) fn number_of(name: &str) -> u16 {
-    let number = digest(0, name.as_bytes());
-    (number >> 16 ^ number) as u16
+pub(crate) const fn number_of(name: NonZeroU32) -> u16 {
+    (name.get() >> 16 ^ name.get()) as u16
 }
 
 /// For the names that a person read: see [`NamesRead`](crate::NamesRead).
@@ -463,7 +488,7 @@ fn start_of(text: &[u8], from: usize, room: i32, weight: Weight) -> usize {
 /// Where the start of a name ends that has only this line, and where its end begins. The end gets more than half, because
 /// it may be a number and what kind of file it is. It begins with a word, when there is one that fits.
 fn ends_of(text: &[u8], room: i32, weight: Weight) -> (usize, usize) {
-    let width = |from: usize| quick::width(part(text, from, text.len()), weight.hand());
+    let width = |from: usize| quick::width(part(text, from, text.len()), weight.hand(), i32::MAX);
     let is_break_at = |at: &usize| text.get(*at).is_some_and(|byte| is_break(*byte));
     let at = longest_end(text, 0, room * 3 / 5, 1, weight);
     let end = if at > 0 && is_break_at(&(at - 1)) {
@@ -480,7 +505,10 @@ fn ends_of(text: &[u8], room: i32, weight: Weight) -> (usize, usize) {
 /// Where the longest end of a text begins that is behind `from` and fits in this many lines.
 fn longest_end(text: &[u8], from: usize, room: i32, lines: i32, weight: Weight) -> usize {
     let (mut at, hand) = (from, weight.hand());
-    let mut left = quick::width(part(text, from, text.len()), hand);
+    let mut left = quick::width(part(text, from, text.len()), hand, i32::MAX);
+    // What is before the last place from where so much is too wide goes in one step, as most of a long text does.
+    let (skipped, before) = quick::first_behind(part(text, from, text.len()), left - room * lines - 2, hand);
+    (at, left) = (at + skipped, left - before);
     while let Some((code, next)) = quick::code(text, at)
         && (left > room * lines || lay_up_to(text, at, room, weight, Break::Words, lines + 1).0 > lines)
     {
@@ -529,9 +557,9 @@ pub(crate) const fn exactly(weight: Weight, room: i32, further: i32, has_ends: b
     Exact { hand: weight.told_apart(), room, further, has_ends }
 }
 
-/// How wide a text is on one line, with every letter told apart.
-pub(crate) fn exact_width(text: &str, weight: Weight) -> i32 {
-    quick::width(text.as_bytes(), weight.told_apart())
+/// How wide a text is on one line, with every letter told apart, when it is no wider than this.
+pub(crate) fn exact_width_within(text: &str, room: i32, weight: Weight) -> Option<i32> {
+    Some(quick::width(text.as_bytes(), weight.told_apart(), room)).filter(|width| *width <= room)
 }
 
 /// How long each line of a name that goes by stays, in milliseconds.
@@ -545,13 +573,27 @@ struct Written<'a> {
 }
 
 impl Canvas<'_> {
-    /// Letters from there on, and where the next one would go.
+    /// Letters from there on, and where the next one would go, as far as anybody sees them: a text can be much longer.
     fn put(&mut self, text: &[u8], mut left: i32, y: i32, weight: Weight) -> i32 {
-        let mut at = 0;
-        while let Some((code, next)) = quick::code(text, at) {
+        let (columns, rows) = (self.columns_in_sight(), self.rows_in_sight());
+        let end = if y - ABOVE < rows.end && y - ABOVE + LINE > rows.start { columns.end } else { i32::MIN };
+        // Those before the edge are left out in one step, as most of a long text is.
+        let (first, before) = if left < columns.start && left < end {
+            quick::first_behind(text, columns.start - left, weight.hand())
+        } else {
+            (0, 0)
+        };
+        let mut at = first;
+        left += before;
+        while left < end
+            && let Some((code, next)) = quick::code(text, at)
+        {
             let is_space = code == u32::from(b' ');
             let wide = if is_space { weight.width_of(code) } else { self.letter(code, left, y, weight) };
             (at, left) = (next, left + wide + 1);
+        }
+        if part(text, 0, first).iter().chain(part(text, at, text.len())).any(|byte| *byte != b' ') {
+            self.worsen(Fit::Broken);
         }
         left
     }
@@ -584,7 +626,7 @@ impl Canvas<'_> {
         if align != Align::Left {
             let mut width = -1;
             for part in parts {
-                width += if part.is_empty() { 0 } else { quick::width(part, weight.hand()) + 1 };
+                width += if part.is_empty() { 0 } else { quick::width(part, weight.hand(), i32::MAX) + 1 };
             }
             left = align.left(align.point(*area), width);
         }
@@ -619,7 +661,7 @@ impl Canvas<'_> {
         }
         self.frame.said.names = digest(self.frame.said.names, label.text.as_bytes());
         let (name, mut told) = (id_of(label.text), Told::EMPTY);
-        let text = told.tell(&label);
+        let text = told.tell(&label, number_of(name));
         if most <= 0 || lay_up_to(text, 0, area.width, weight, Break::Letters, most + 1).0 <= most {
             self.frame.said.names_read.add(name);
             return self.write_text(text, Rule::Name, &area, align, weight);
@@ -696,7 +738,7 @@ impl Canvas<'_> {
         let mut count = 0;
         for way in ways {
             count = lines.lay(0, area.width, *way, most.max(0) + 1);
-            if count <= most {
+            if count <= most || rule == Rule::Name && !has_room(text, area.width, most, weight) {
                 break;
             }
         }
@@ -762,8 +804,8 @@ impl Canvas<'_> {
             return false;
         }
         for (piece, row) in pieces.iter().zip(0..) {
-            let widths =
-                parts(piece).map(|part| if part.is_empty() { 0 } else { quick::width(part, weight.hand()) + 1 });
+            let widths = parts(piece)
+                .map(|part| if part.is_empty() { 0 } else { quick::width(part, weight.hand(), i32::MAX) + 1 });
             let own = widths.iter().sum::<i32>().max(1) - 1;
             let room = Room { x: align.point(*area), align, top: area.y + row * LINE, own, most: area.width };
             if !self.write_in_theme(parts(piece), face, room) {

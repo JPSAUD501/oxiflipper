@@ -10,7 +10,7 @@ use crate::{
     frame::Ink,
     glide::{LANDS, Part as Moves},
     keys::{Key, Touch, Turn},
-    letters::{ABOVE, Align, LINE, MORE, Name, Weight, more, number_of, started},
+    letters::{ABOVE, Align, LINE, MORE, Name, Weight, id_of, more, number_of, started},
     line::{LONGEST, Line, Number, count_letters},
     theme::{Face, Room},
 };
@@ -340,7 +340,7 @@ impl Keyboard {
     /// What tells it from that one.
     fn number(&self) -> Number {
         let mut number = Number::of("#");
-        number.put_hex(number_of(self.text()).into(), 4);
+        number.put_hex(number_of(id_of(self.text())).into(), 4);
         number
     }
 
@@ -879,7 +879,7 @@ impl Keyboard {
                     letters.push(capital(letter));
                 }
                 let (text, room) = (letters.as_str(), width - 14);
-                if portrait && Weight::Regular.width(text) > room {
+                if portrait && Weight::Regular.width_within(text, room).is_none() {
                     canvas.write(started(text, room, Weight::Regular).as_str(), 14, y, Align::Left, Weight::Regular);
                 } else {
                     canvas.write(text, 14, y, Align::Left, Weight::Regular);

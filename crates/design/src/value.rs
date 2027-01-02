@@ -12,8 +12,8 @@ use crate::{
     glide::{Part as Moves, SLIDES},
     keys::Key,
     letters::{
-        Align, ExactLine, LINE, Label, Weight, count_lines, cut_words, exact_width, exactly, shortened, splits_word,
-        whole_weight,
+        Align, ExactLine, LINE, Label, Weight, count_lines, cut_words, exact_width_within, exactly, shortened,
+        splits_word, whole_weight,
     },
     line::{Line, cut},
     numerals::{NUMERAL_HEIGHT, Numerals, Size, numerals_width},
@@ -133,7 +133,7 @@ impl Value<'_> {
                 let y = area.take_top(STACKED).y + 2;
                 canvas.write(fact.name, middle, y, Align::Center, Weight::Regular);
                 let (most, weight) = (area.width - 12, fact.weight(area.width));
-                let right = middle + weight.width(fact.value).min(most) / 2;
+                let right = middle + weight.width_within(fact.value, most).unwrap_or(most) / 2;
                 fact.value(canvas, most + 6, right, y + LINE, weight, self);
             }
             return;
@@ -158,7 +158,7 @@ impl Value<'_> {
             let room = place.width - if is_beside { Weight::Regular.width(fact.name) + 4 } else { 0 };
             let weight = if packing < Packing::Tight { fact.weight(room) } else { Weight::Regular };
             // The values are in line, whether they have an arrow or not. One that is too wide for that has none.
-            let arrow = if fact.sideways || weight.width(fact.value) <= room - 9 { 9 } else { 0 };
+            let arrow = if fact.sideways || weight.width_within(fact.value, room - 9).is_some() { 9 } else { 0 };
             fact.value(canvas, room - arrow, place.right() - arrow, place.bottom() + 2 - ROW, weight, self);
         }
         if state > 0 {
@@ -249,29 +249,32 @@ impl Fact<'_> {
             (false, sideways) => (Weight::Regular, if sideways { 15 } else { 0 }),
         };
         let is_cut = packing == Packing::Least || packing == Packing::Short && !self.sideways;
-        let needed = Weight::Regular.width(self.name) + 4 + weight.width(self.value) + arrows;
-        let lines = if is_cut || needed <= width { LINE } else { 2 * LINE };
+        let room = width - arrows - 4;
+        let fits_after = |name| weight.width_within(self.value, room - name).is_some();
+        let is_beside = is_cut || Weight::Regular.width_within(self.name, room).is_some_and(fits_after);
+        let lines = if is_beside { LINE } else { 2 * LINE };
         lines + i32::from(packing == Packing::Airy)
     }
 
     /// Bold, unless it does not fit like that, with its arrows, on a line this wide.
     fn weight(&self, width: i32) -> Weight {
         let arrows = if self.sideways { 15 } else { 0 };
-        let has_room = Weight::Bold.width(self.value) <= width - arrows;
+        let has_room = Weight::Bold.width_within(self.value, width - arrows).is_some();
         if has_room { Weight::Bold } else { Weight::Regular }
     }
 
     /// Its value up to `right`, with the arrows that change it around. It has this much room on the left of that.
     fn value(&self, canvas: &mut Canvas<'_>, room: i32, right: i32, y: i32, weight: Weight, of: &Value<'_>) {
         let room = room - if self.sideways { 6 } else { 0 };
-        let (mut text, mut width) = (self.value, weight.width(self.value));
-        let is_whole = width <= room;
+        let whole = weight.width_within(self.value, room);
         let short;
-        if !is_whole {
-            short = shortened(text, room, weight);
-            (text, width) = (short.as_str(), weight.width(short.as_str()));
+        let (text, width) = if let Some(width) = whole {
+            (self.value, width)
+        } else {
+            short = shortened(self.value, room, weight);
             canvas.worsen(Fit::Shortened);
-        }
+            (short.as_str(), weight.width(short.as_str()))
+        };
         let write = |canvas: &mut Canvas<'_>, text: &str, aside: i32| {
             canvas.write(text, right + aside, y, Align::Right, weight);
         };
@@ -279,7 +282,7 @@ impl Fact<'_> {
         if !self.sideways {
             return;
         }
-        if is_whole {
+        if whole.is_some() {
             canvas.slide_choice(text, Area::new(right - width - 2, y - 1, width + 3, LINE), &write);
         }
         let sends = Aside::sends(self.name, false);
@@ -624,9 +627,13 @@ impl Known<'_> {
         if !is_name(of) || start > 0 {
             return None;
         }
-        let room = self.width - 12 - Weight::Regular.width(fact.name);
-        let needed = if self.is_exact { exact_width(fact.value, Weight::Bold) } else { Weight::Bold.width(fact.value) };
-        (needed <= room).then_some(needed)
+        let room = self.width - 12;
+        let room = room - Weight::Regular.width_within(fact.name, room)?;
+        if self.is_exact {
+            exact_width_within(fact.value, room, Weight::Bold)
+        } else {
+            Weight::Bold.width_within(fact.value, room)
+        }
     }
 
     /// The line that starts here, of a name that has its value under it, or of a value.

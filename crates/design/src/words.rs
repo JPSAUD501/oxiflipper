@@ -59,17 +59,27 @@ fn rows<'a>(spans: &'a [Span<'a>], room: i32) -> impl Iterator<Item = Row> {
     })
 }
 
-/// Whether the letter at this place joins what is around it: see [`quick::is_joined`]. That may be in other spans.
+/// Whether the letter at this place joins what is around it: see [`quick::joins`]. That may be in other spans.
 fn is_joined(spans: &[Span<'_>], (at, byte): Place) -> bool {
+    let text = spans[at].text.as_bytes();
+    let last = match byte.checked_sub(1) {
+        Some(before) => text.get(before),
+        None => spans[..at].iter().rev().find_map(|span| span.text.as_bytes().last()),
+    };
+    // Only a digit before it can join anything, or the 2 of a year after it, so most of them are known at once.
+    let may_join = |last: &u8| last.is_ascii_digit() || text.get(byte + 1).is_none_or(|next| *next == b'2');
+    last.is_some_and(|last| may_join(last) && joins(spans, *last, (at, byte)))
+}
+
+#[inline(never)]
+fn joins(spans: &[Span<'_>], last: u8, (at, byte): Place) -> bool {
     /// More than the longest word that counts.
     const NEAR: usize = 16;
-    let (before, after) = spans[at].text.as_bytes().split_at(byte);
-    let last = before.last().or_else(|| spans[..at].iter().rev().find_map(|span| span.text.as_bytes().last()));
-    let Some(last) = last else { return false };
-    let mut near = [*last; NEAR];
-    let all = after.iter().chain(spans[at + 1..].iter().flat_map(|span| span.text.as_bytes()));
+    let (_, here) = spans[at].text.as_bytes().split_at(byte);
+    let all = here.iter().chain(spans[at + 1..].iter().flat_map(|span| span.text.as_bytes()));
+    let mut near = [last; NEAR];
     let count = near[1..].iter_mut().zip(all).map(|(to, byte)| *to = *byte).count();
-    quick::is_joined(&near[..=count], 1)
+    quick::joins(&near[..=count], 1)
 }
 
 fn row(spans: &[Span<'_>], start: Place, room: i32) -> Option<Row> {
@@ -107,7 +117,7 @@ fn row(spans: &[Span<'_>], start: Place, room: i32) -> Option<Row> {
                 continue;
             }
             b'.' => before_dot = from.map(|_| (end, wide, here)),
-            b'A'..=b'Z' | b'a'..=b'z' => within_word = dot.or(within_word),
+            b'A'..=b'Z' | b'a'..=b'z' if dot.is_some() => within_word = dot,
             _ => {}
         }
         if let Some(from) = from

@@ -329,7 +329,7 @@ impl Lock<'_> {
         canvas.rule(0);
         let track = if self.is_held { 2 + TRACK.width() } else { 0 };
         let marks = Icon::BACK.width() + track + 3;
-        let width = marks + Weight::Regular.width(self.hint);
+        let width = marks + Weight::Regular.width_or_more(self.hint);
         let x = if canvas.is_portrait() { (whole.width - width) / 2 } else { 2 };
         let nods = shaken(canvas, self.tried_for, [-1, 0, -1, 0]);
         canvas.draw(&Icon::BACK, x, 3 + nods);
