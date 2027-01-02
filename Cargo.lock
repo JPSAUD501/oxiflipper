@@ -3873,7 +3873,6 @@ dependencies = [
 name = "oxiflipper-kept"
 version = "0.1.0"
 dependencies = [
- "embassy-futures",
  "oxiflipper-design",
  "oxiflipper-rescue",
  "oxiflipper-ui",
@@ -4329,6 +4328,10 @@ dependencies = [
  "oxiflipper-update",
  "oxiflipper-updating",
 ]
+
+[[package]]
+name = "oxiflipper-packed"
+version = "0.1.0"
 
 [[package]]
 name = "oxiflipper-packs"

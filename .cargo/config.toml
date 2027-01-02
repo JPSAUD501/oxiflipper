@@ -84,6 +84,7 @@ device-lint = [
     "--package=oxiflipper-old-settings",
     "--package=oxiflipper-operations",
     "--package=oxiflipper-packages",
+    "--package=oxiflipper-packed",
     "--package=oxiflipper-packs",
     "--package=oxiflipper-parts",
     "--package=oxiflipper-player",
