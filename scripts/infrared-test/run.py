@@ -17,10 +17,8 @@ did not run.
 """
 
 import argparse
-import json
 import os
 import shutil
-import socket
 import struct
 import subprocess
 import sys
@@ -33,6 +31,7 @@ from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "emulator"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "signals-test"))
+from fingers import KEYS, Fingers
 from run import BEATS, Pulses, Signals, Stuck, golden, joined, made, unpack, with_highest_bit, without_ends
 from trial import PATIENCE, NoEmulator
 
@@ -43,7 +42,6 @@ TEXT = 1024
 DONE, STOPPED, FAILED, DROPPED = 1, 2, 3, 4
 LEFT_ON = "a channel of DMA", "timer 1", "timer 2", "the light inside", "pin 2"
 
-KEYS = {"up": "up", "down": "down", "left": "left", "right": "right", "ok": "ret", "back": "backspace"}
 AT_ONCE = 60
 """Milliseconds in which a job that nobody wants any more is over and at rest. A picture takes some of them."""
 
@@ -151,20 +149,16 @@ class Remote(Signals):
     MARK, REPORT = MARK, Report
 
     def __init__(self, firmware: Path, emulator: Path, card: Path | None, laid_out: Path):
-        # The monitor puts one key after the other. This one has them down together.
-        self.folder = tempfile.TemporaryDirectory(prefix="keys-")
-        self.socket = Path(self.folder.name) / "keys"
-        self.keys: socket.socket | None = None
-        super().__init__(firmware, emulator, card=card, parts=("-qmp", f"unix:{self.socket},server=on,wait=off"))
+        # The monitor puts one key after the other. These have them down together.
+        self.fingers = Fingers(PATIENCE)
+        super().__init__(firmware, emulator, card=card, parts=self.fingers.parts)
         self.card = card
         self.libraries = laid_out / "infrared/assets"
         self.asked_at = 0
 
     def __exit__(self, *how: object) -> None:
-        if self.keys:
-            self.keys.close()
         super().__exit__(*how)
-        self.folder.cleanup()
+        self.fingers.close()
 
     def until(self, is_so: Callable[[Report], bool], what: str) -> Report:
         """Only of what the device has written down whole."""
@@ -176,33 +170,11 @@ class Remote(Signals):
 
     # -------------------------------------------------------------------- keys
 
-    def command(self, what: str, **given: object) -> None:
-        assert self.keys
-        self.keys.sendall(json.dumps({"execute": what, "arguments": given}).encode() + b"\n")
-        answer = b""
-        # What it tells by itself comes between.
-        while not any(line.startswith((b'{"return"', b'{"error"')) for line in answer.splitlines()):
-            if not (more := self.keys.recv(4096)):
-                raise NoEmulator("the emulator is gone")
-            answer += more
-        if b'"error"' in answer:
-            raise NoEmulator(answer.decode())
-
-    def key(self, key: str, is_down: bool) -> None:
-        if not self.keys:
-            self.keys = socket.socket(socket.AF_UNIX)
-            self.keys.settimeout(PATIENCE)
-            self.keys.connect(str(self.socket))
-            self.keys.recv(4096)
-            self.command("qmp_capabilities")
-        event = {"down": is_down, "key": {"type": "qcode", "data": KEYS[key]}}
-        self.command("input-send-event", events=[{"type": "key", "data": event}])
-
     @contextmanager
     def held(self, key: str) -> Iterator[None]:
-        self.key(key, True)
+        self.fingers.put(key, True)
         yield
-        self.key(key, False)
+        self.fingers.put(key, False)
 
     def press(self, *keys: str, millis: int = 60) -> Report:
         """The monitor lets go of it by the time of the device, which goes on while this reads what it says."""
@@ -497,7 +469,7 @@ class Remote(Signals):
         self.hear(joined(long + [-100_000] + long + [-100_000] + long))
         self.is_told("one that is too long", "Just a quick tap")
         self.rest(2200)
-        self.set("Hear as", "Known only")
+        self.set("Learning", "Known only")
         self.rest(500)
         self.hear(short)
         self.is_told("one that is not known", "Unknown. Try again")
@@ -600,7 +572,7 @@ class Remote(Signals):
         self.ends()
         count = len(self.plays())
         # A person needs a moment for the key, so it is the one before that, and one more can begin until then.
-        self.expect("the one that the TV heard is told", any(now.says(f"Power {count - back}") for back in (1, 2)),
+        self.expect("the one that the TV heard is told", any(now.says(f"Was it {count - back}?") for back in (1, 2)),
                     f"{count} went out: {now}")
         self.press("back")
 
@@ -651,7 +623,7 @@ class Remote(Signals):
             ("whoever drops the job", DROPS, DROPPED, 0, ""),
             ("a module that takes too much", TOO_MUCH, FAILED, 50, "The module asks for too much. Unplug it"),
             ("somebody else who takes the pin", WANTS_THE_PIN, FAILED, 0, "Pin 2 is in use"),
-            ("a device that is too busy", BUSY, FAILED, 150, "The device was too busy"),
+            ("a device that is too busy", BUSY, FAILED, 150, "Not sent"),
         ):
             self.open("Held.ir")
             # One of 45 ms.
@@ -662,7 +634,7 @@ class Remote(Signals):
                 if pin:
                     self.wire(pin, True)
                 else:
-                    self.key("back", True)
+                    self.fingers.put("back", True)
                 self.is_over_at_once(what, how, millis)
                 if words:
                     self.is_told(what, words)
@@ -671,7 +643,7 @@ class Remote(Signals):
                 self.rest(500)
                 self.is_quiet("after that, with OK still down")
                 if not pin:
-                    self.key("back", False)
+                    self.fingers.put("back", False)
             if pin == WANTS_THE_PIN:
                 # The other one has it still.
                 self.open("Held.ir")
