@@ -36,11 +36,12 @@ impl Paired for HormannHsm {
         one: [Window::near(LONG, TOLERANCE), Window::near(SHORT, TOLERANCE)],
         end: End::First(Window::from(SHORT * 5)),
     };
+    const CODE: fn(Protocol, Bits) -> Option<Code> = code;
+}
 
-    fn code(bits: Bits) -> Option<Code> {
-        let is_whole = u16::from(bits.count()) == BITS && bits.number() & FIXED == FIXED;
-        is_whole.then(|| Code::heard(Protocol::HormannHsm, BITS, bits.number()))
-    }
+fn code(protocol: Protocol, bits: Bits) -> Option<Code> {
+    let is_whole = u16::from(bits.count()) == BITS && bits.number() & FIXED == FIXED;
+    is_whole.then(|| Code::heard(protocol, BITS, bits.number()))
 }
 
 impl Kind for HormannHsm {

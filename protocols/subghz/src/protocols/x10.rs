@@ -29,11 +29,13 @@ impl Paired for X10 {
     };
 
     /// Every second byte is the one before it with all bits turned around.
-    fn code(bits: Bits) -> Option<Code> {
-        let [first, second, third, fourth] = (bits.number() as u32).to_be_bytes();
-        let is_whole = u16::from(bits.count()) == BITS && second == !first && fourth == !third;
-        is_whole.then(|| Code::heard(Protocol::X10, BITS, bits.number()))
-    }
+    const CODE: fn(Protocol, Bits) -> Option<Code> = code;
+}
+
+fn code(protocol: Protocol, bits: Bits) -> Option<Code> {
+    let [first, second, third, fourth] = (bits.number() as u32).to_be_bytes();
+    let is_whole = u16::from(bits.count()) == BITS && second == !first && fourth == !third;
+    is_whole.then(|| Code::heard(protocol, BITS, bits.number()))
 }
 
 impl Kind for X10 {

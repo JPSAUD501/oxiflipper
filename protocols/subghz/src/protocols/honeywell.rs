@@ -34,10 +34,12 @@ impl Paired for Honeywell {
     };
 
     /// The last bit makes the number of ones even.
-    fn code(bits: Bits) -> Option<Code> {
-        let is_whole = u16::from(bits.count()) == BITS && bits.number().count_ones().is_multiple_of(2);
-        is_whole.then(|| Code::heard(Protocol::Honeywell, BITS, bits.number()))
-    }
+    const CODE: fn(Protocol, Bits) -> Option<Code> = code;
+}
+
+fn code(protocol: Protocol, bits: Bits) -> Option<Code> {
+    let is_whole = u16::from(bits.count()) == BITS && bits.number().count_ones().is_multiple_of(2);
+    is_whole.then(|| Code::heard(protocol, BITS, bits.number()))
 }
 
 impl Kind for Honeywell {

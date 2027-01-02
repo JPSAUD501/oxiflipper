@@ -29,11 +29,12 @@ impl Paired for Came {
         one: [Window::near(LONG, TOLERANCE), Window::near(SHORT, TOLERANCE)],
         end: End::First(Window::from(SHORT * 4)),
     };
+    const CODE: fn(Protocol, Bits) -> Option<Code> = code;
+}
 
-    fn code(bits: Bits) -> Option<Code> {
-        let is_known = matches!(bits.count(), 12 | AIRFORCE | 24) || PRASTEL.contains(&bits.count());
-        is_known.then(|| Code::heard(Protocol::Came, bits.count().into(), bits.number()))
-    }
+fn code(protocol: Protocol, bits: Bits) -> Option<Code> {
+    let is_known = matches!(bits.count(), 12 | AIRFORCE | 24) || PRASTEL.contains(&bits.count());
+    is_known.then(|| Code::heard(protocol, bits.count().into(), bits.number()))
 }
 
 impl Kind for Came {

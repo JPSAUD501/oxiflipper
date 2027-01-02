@@ -37,12 +37,13 @@ impl Paired for Hollarm {
         one: [Window::near(SHORT, TOLERANCE), Window::near(SHORT * 8, TOLERANCE)],
         end: End::Stop(Window::near(SHORT * 12, TOLERANCE)),
     };
+    const CODE: fn(Protocol, Bits) -> Option<Code> = code;
+}
 
-    fn code(bits: Bits) -> Option<Code> {
-        let key = bits.number() >> 1;
-        let is_whole = u16::from(bits.count()) == BITS - 1 && sum(key) == key as u8;
-        is_whole.then(|| Code::heard(Protocol::Hollarm, BITS, key))
-    }
+fn code(protocol: Protocol, bits: Bits) -> Option<Code> {
+    let key = bits.number() >> 1;
+    let is_whole = u16::from(bits.count()) == BITS - 1 && sum(key) == key as u8;
+    is_whole.then(|| Code::heard(protocol, BITS, key))
 }
 
 impl Kind for Hollarm {

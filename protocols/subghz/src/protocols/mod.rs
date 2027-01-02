@@ -9,6 +9,7 @@ use core::fmt::Debug;
 
 use oxiflipper_signal::Pulse;
 
+use self::fixed::{Hearing, Row};
 use crate::{Code, Fact, Key, MakerKey, Owner, Press, Protocol, Refused, Remote, Secret, Selection, count};
 
 mod alutech_at_4n;
@@ -144,9 +145,14 @@ pub(crate) trait Kind {
 
 /// Hears one protocol.
 pub(crate) trait Listener: Default {
+    /// For a protocol that is heard as most are. Then nobody asks for the rest of this.
+    const ROW: Option<Row> = None;
+
     /// A code, when this pulse ends one. After it, the listener is as after a [`reset`](Self::reset), unless there is
     /// something about this code that it has to remember, or its last pulse is the start of the next one too.
-    fn hear(&mut self, pulse: Pulse) -> Option<Code>;
+    fn hear(&mut self, _pulse: Pulse) -> Option<Code> {
+        None
+    }
 
     fn reset(&mut self) {
         *self = Self::default();
@@ -200,8 +206,12 @@ macro_rules! protocols {
             assert!(at == Protocol::COUNT);
         };
 
+        const EACH: [Option<Row>; Protocol::COUNT] = [$(<$file::$Name as Kind>::Listener::ROW,)+];
+
         #[derive(Clone, Default, Debug)]
         pub(crate) struct Listeners {
+            /// What is remembered for each of [`ROWS`].
+            rows: [Hearing; ROWS.len()],
             $($file: <$file::$Name as Kind>::Listener,)+
         }
 
@@ -215,11 +225,30 @@ macro_rules! protocols {
             /// upstream has it.
             pub fn hear(&mut self, selection: Selection, pulse: Pulse) -> Option<Code> {
                 let mut found = None;
-                $(if selection.has(Protocol::$Name) && let Some(code) = self.$file.hear(pulse) {
-                    found = found.or(Some(code));
-                    self.reset_but(Some(Protocol::$Name));
-                })+
+                let mut at = 0;
+                for protocol in Protocol::all() {
+                    let row = ROWS.get(at).filter(|row| row.protocol == protocol);
+                    let here = at;
+                    at += usize::from(row.is_some());
+                    if !selection.has(protocol) {
+                        continue;
+                    }
+                    let code = match row {
+                        Some(row) => row.hear(&mut self.rows[here], pulse),
+                        None => self.hear_one(protocol, pulse),
+                    };
+                    if code.is_some() {
+                        found = found.or(code);
+                        self.reset_but(Some(protocol));
+                    }
+                }
                 found
+            }
+
+            fn hear_one(&mut self, protocol: Protocol, pulse: Pulse) -> Option<Code> {
+                match protocol {
+                    $(Protocol::$Name => self.$file.hear(pulse),)+
+                }
             }
 
             pub fn reset(&mut self) {
@@ -227,6 +256,11 @@ macro_rules! protocols {
             }
 
             fn reset_but(&mut self, finder: Option<Protocol>) {
+                for (row, hearing) in ROWS.iter().zip(&mut self.rows) {
+                    if finder != Some(row.protocol) {
+                        *hearing = Hearing::default();
+                    }
+                }
                 $(if finder != Some(Protocol::$Name) {
                     self.$file.reset();
                 })+
@@ -318,6 +352,9 @@ macro_rules! protocols {
         }
     };
 }
+
+/// Those that are heard by their row, in the order in which all of them hear.
+static ROWS: [Row; Row::count(&EACH)] = Row::all(&EACH);
 
 // The order is upstream's (`lib/subghz/protocols/protocol_items.c`). Some signals can be read as more than one
 // protocol, and then the first of them counts.

@@ -39,12 +39,13 @@ impl Paired for Magellan {
         one: [Window::near(SHORT, TOLERANCE), Window::near(LONG, TOLERANCE)],
         end: End::Stop(Window::from(LONG * 3)),
     };
+    const CODE: fn(Protocol, Bits) -> Option<Code> = code;
+}
 
-    fn code(bits: Bits) -> Option<Code> {
-        let [data @ .., check] = (bits.number() as u32).to_be_bytes();
-        let is_whole = u16::from(bits.count()) == BITS && CHECK.of(&data) == check.into();
-        is_whole.then(|| Code::heard(Protocol::Magellan, BITS, bits.number()))
-    }
+fn code(protocol: Protocol, bits: Bits) -> Option<Code> {
+    let [data @ .., check] = (bits.number() as u32).to_be_bytes();
+    let is_whole = u16::from(bits.count()) == BITS && CHECK.of(&data) == check.into();
+    is_whole.then(|| Code::heard(protocol, BITS, bits.number()))
 }
 
 impl Kind for Magellan {

@@ -30,16 +30,18 @@ impl Paired for HoltekHt12x {
 
     /// In what upstream recorded, both pulses of a 1 are equally long. The shape has the two bits the other way around,
     /// because such a pair counts as its 0.
-    fn code(bits: Bits) -> Option<Code> {
-        let is_whole = u16::from(bits.count()) == BITS;
-        is_whole.then(|| Code::heard(Protocol::HoltekHt12x, BITS, !bits.number() & 0xFFF))
-    }
+    const CODE: fn(Protocol, Bits) -> Option<Code> = code;
 }
 
 impl Repeated for HoltekHt12x {
     fn timed(code: Code, length: u32, _silence: u32) -> Code {
         code.with(Extra::Pace(Pace { pulse: length / (u32::from(BITS) * 3 + 1), guard: None }))
     }
+}
+
+fn code(protocol: Protocol, bits: Bits) -> Option<Code> {
+    let is_whole = u16::from(bits.count()) == BITS;
+    is_whole.then(|| Code::heard(protocol, BITS, !bits.number() & 0xFFF))
 }
 
 impl Kind for HoltekHt12x {

@@ -37,11 +37,12 @@ impl Paired for Holtek {
         one: [Window::near(LONG, TOLERANCE * 2), Window::near(SHORT, TOLERANCE)],
         end: End::First(Window::from(SHORT * 10 + TOLERANCE)),
     };
+    const CODE: fn(Protocol, Bits) -> Option<Code> = code;
+}
 
-    fn code(bits: Bits) -> Option<Code> {
-        let is_whole = u16::from(bits.count()) == BITS && has_start(bits.number());
-        is_whole.then(|| Code::heard(Protocol::Holtek, BITS, bits.number()))
-    }
+fn code(protocol: Protocol, bits: Bits) -> Option<Code> {
+    let is_whole = u16::from(bits.count()) == BITS && has_start(bits.number());
+    is_whole.then(|| Code::heard(protocol, BITS, bits.number()))
 }
 
 impl Kind for Holtek {
