@@ -84,13 +84,25 @@ impl Beside {
 }
 
 /// What one that [lasts](Beside::lasts) does. It goes on with no area open and while an app has all of the memory, so it is
-/// kept as it is, with nothing of its area.
+/// kept as it is, with nothing of its area. The path is by far the largest thing in it, so who passes it on can have `P` in
+/// its place, which says where the path is.
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the path in")]
 #[derive(Clone, PartialEq, Debug, Stays)]
-pub enum Lasting {
+pub enum Lasting<P = Line> {
     FiveVolts,
     Beacon { every: Number<1, 10>, strength: Number<0, 6> },
-    Disk { path: Line, is_read_only: bool },
+    Disk { path: P, is_read_only: bool },
+}
+
+impl<P> Lasting<P> {
+    /// The same with this in the place of the path.
+    pub fn with_path<Q>(&self, path: impl FnOnce(&P) -> Q) -> Lasting<Q> {
+        match self {
+            Self::FiveVolts => Lasting::FiveVolts,
+            Self::Beacon { every, strength } => Lasting::Beacon { every: *every, strength: *strength },
+            Self::Disk { path: of, is_read_only } => Lasting::Disk { path: path(of), is_read_only: *is_read_only },
+        }
+    }
 }
 
 impl Lasting {

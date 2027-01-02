@@ -40,7 +40,7 @@ use oxiflipper_parts::{
 use oxiflipper_ports::{Files as OnCard, Folder, ImageSlot, Path};
 use oxiflipper_protocol::oxi::{DiskLend, JobFound, ProblemCode, Request, ScreenContent};
 use oxiflipper_ui::{
-    App as _, Area as _, BadCard, Ending, Order, Permit, Place, SdCard, Settings, Shell, Ticket, Told, Work as _,
+    App as _, BadCard, Ending, Lasting, Order, Permit, Place, SdCard, Settings, Shell, Ticket, Told, Work as _,
     settings::LockAfter,
 };
 use oxiflipper_usb::{By, Gone, Serial, User};
@@ -457,8 +457,8 @@ async fn work_beside(bench: &'static Bench, disk: &'static OwnDisk) {
     loop {
         let (running, task) = bench.jobs.next_beside(0).await;
         // Whatever goes on there lasts.
-        let slips::Work::Lasts(what) = &task.work else { defmt::panic!("it is a disk") };
-        let work = defmt::unwrap!(Files::work_of(what));
+        let slips::Work::Lasts(Lasting::Disk { path, is_read_only }) = task.work else { defmt::panic!("it is a disk") };
+        let work = area::Work::Lend { path: defmt::unwrap!(path.read()), is_read_only };
         let telling = task.work.telling::<Files>(running.tell());
         let tell = Tell::new(&telling);
         let lends = Lends { clock: &Ticking, stop: running.stop(), tell: &tell, disk };

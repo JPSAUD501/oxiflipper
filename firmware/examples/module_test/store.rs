@@ -16,7 +16,7 @@ use crate::{
     loader::Loaded,
     made,
     rooms::{self, Erased, Room, Rooms, Shelves},
-    slips::{Found, Work},
+    slips::{DiskPath, Found, Work},
 };
 
 pub struct Store {
@@ -29,7 +29,7 @@ pub struct Store {
 
 impl Store {
     pub const fn new(arena: &'static Arena) -> Self {
-        let shelves = Shelves(modules::Store::new(arena, &made::MANIFEST));
+        let shelves = Shelves(modules::Store::new(arena, &made::MANIFEST), DiskPath::new());
         Self { arena, shelves, is_on_card: Cell::new(false), loads: Cell::new(0) }
     }
 

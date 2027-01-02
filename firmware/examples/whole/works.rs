@@ -28,7 +28,8 @@ use oxiflipper_ports::{
 };
 use oxiflipper_storage::sd;
 use oxiflipper_ui::{
-    Area, Beside, Block as _, Cases as _, Ending, Lasting, Needs, NewNames, Order, Permit, Work as _,
+    Area, Block as _, Cases as _, Ending, Lasting, Needs, NewNames, Order, Permit, Work as _,
+    options::Number,
     oxi::{Effect, ProblemCode},
     sort,
 };
@@ -203,20 +204,19 @@ fn placed<'j, F: Future<Output = Ending> + 'j>(arena: &'static Arena, make: impl
 fn lasting_work<'j>(running: &'j Running<'_>, order: &'j Order<Work>, world: &'static World) -> Put<'j> {
     let Work::Lasts(lasting) = &order.work else { return Err(Ending::Failed(ProblemCode::Unsupported)) };
     let (arena, permit, stop) = (world.arena, order.permit.as_ref(), running.stop());
-    match order.beside {
-        Some(Beside::FiveVolts) => placed(arena, async move || {
+    match *lasting {
+        Lasting::FiveVolts => placed(arena, async move || {
             let telling = order.work.telling::<area::Pins>(running.tell());
             five_volts(stop, Tell::new(&telling), permit, world).await
         }),
-        Some(Beside::Disk) => {
-            let work = area::Files::work_of(lasting).ok_or(Ending::Failed(ProblemCode::Refused))?;
+        Lasting::Disk { path, is_read_only } => {
+            let work = oxiflipper_area_files::Work::Lend { path: path.read().ok_or(Ending::Stopped)?, is_read_only };
             placed(arena, async move || {
                 let telling = order.work.telling::<area::Files>(running.tell());
                 lend(&work, stop, Tell::new(&telling), permit, world).await
             })
         }
-        Some(Beside::Beacon) => placed(arena, || beacon(lasting, permit, stop, world)),
-        _ => Err(Ending::Failed(ProblemCode::Unsupported)),
+        Lasting::Beacon { every, strength } => placed(arena, move || beacon((every, strength), permit, stop, world)),
     }
 }
 
@@ -631,11 +631,14 @@ fn mods(world: &'static World) -> ModsPorts<'static> {
 }
 
 /// The device sends by itself, and whoever has the shell ends it.
-async fn beacon(lasting: &Lasting, permit: Option<&Permit>, stop: &Stop, world: &World) -> Ending {
-    let (Lasting::Beacon { every, strength }, Some(permit)) = (lasting, permit) else {
-        return Ending::Failed(ProblemCode::Refused);
-    };
-    match oxiflipper_area_find::begin(world.finder, *every, *strength, permit, handed()) {
+async fn beacon(
+    (every, strength): (Number<1, 10>, Number<0, 6>),
+    permit: Option<&Permit>,
+    stop: &Stop,
+    world: &World,
+) -> Ending {
+    let Some(permit) = permit else { return Ending::Failed(ProblemCode::Refused) };
+    match oxiflipper_area_find::begin(world.finder, every, strength, permit, handed()) {
         Err(code) => Ending::Failed(code),
         Ok(()) => stop.race(pending::<Ending>).await.unwrap_or(Ending::Stopped),
     }

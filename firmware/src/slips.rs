@@ -4,13 +4,14 @@
 //! what is on a [`Slip`], so whoever passes it on is there once for all areas and keeps nothing as large as a work.
 
 use core::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     marker::PhantomData,
     ptr::NonNull,
     task::{Context, Poll, ready},
 };
 
 use oxiflipper_app::{Hears, Progress, Tell};
+use oxiflipper_design::Line as Path;
 use oxiflipper_firmware_modules::{Lent, Line, Marked, Seen};
 use oxiflipper_ports::WakerSlot;
 use oxiflipper_ui::{Area, Cases as _, Lasted, Lasting, PartId, Shape, sort};
@@ -22,11 +23,46 @@ use crate::{
 
 /// What there is to do. Its clones are the same one.
 #[derive(Clone)]
-#[allow(clippy::large_enum_variant, reason = "what lasts goes on while the arena has no room for it")]
 pub enum Work {
     /// It takes no memory, so it can begin while an app has all of it.
-    Lasts(#[allow(dead_code, reason = "nobody does it yet, except in a trial")] Lasting),
+    Lasts(#[allow(dead_code, reason = "nobody does it yet, except in a trial")] Lasting<PathOfDisk>),
     Of(Slip),
+}
+
+/// The path of the disk that the person lends. One is lent at a time, and its path is here once for all that pass its work
+/// on.
+pub struct DiskPath(RefCell<(u32, Path)>);
+
+/// That path, for as long as the same disk is lent.
+#[derive(Clone, Copy)]
+pub struct PathOfDisk {
+    at: &'static DiskPath,
+    /// Each path that took the place of another one has the next number.
+    number: u32,
+}
+
+impl DiskPath {
+    pub const fn new() -> Self {
+        Self(RefCell::new((0, Path::EMPTY)))
+    }
+
+    pub fn keep(&'static self, path: &Path) -> PathOfDisk {
+        let (number, kept) = &mut *self.0.borrow_mut();
+        if kept != path {
+            *number = number.wrapping_add(1);
+            kept.clone_from(path);
+        }
+        PathOfDisk { at: self, number: *number }
+    }
+}
+
+#[allow(dead_code, reason = "nobody lends a disk yet, except in a trial")]
+impl PathOfDisk {
+    /// None when another disk is lent by now.
+    pub fn read(self) -> Option<Path> {
+        let (number, path) = &*self.at.0.borrow();
+        (*number == self.number).then(|| path.clone())
+    }
 }
 
 /// What was found.
