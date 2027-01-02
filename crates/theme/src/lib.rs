@@ -27,6 +27,8 @@ mod read;
 mod wardrobe;
 mod worn;
 
+use core::fmt;
+
 use oxiflipper_design::Text;
 use oxiflipper_packs::LONGEST_PACK_NAME;
 use oxiflipper_ports::{Files, Folder};
@@ -73,6 +75,20 @@ pub enum NoCode {
     NoRoom,
     /// It is not there, or not as this firmware knows it.
     Missing,
+}
+
+/// For the log.
+impl fmt::Display for Unused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::NotPrepared => "it is not prepared there",
+            Self::Damaged => "its prepared file makes no sense",
+            Self::Card(why) => return fmt::Debug::fmt(why, f),
+            Self::NotWritten => "the flash did not take it",
+            Self::NoCode(NoCode::NoRoom) => "there is no room for its code",
+            Self::NoCode(NoCode::Missing) => "its code is not on the card",
+        })
+    }
 }
 
 impl From<Error> for Unused {

@@ -42,6 +42,6 @@ pub fn rest(bench: &mut Bench) {
         output: spi_out.reborrow(),
     };
     if let Err(why) = oxiflipper_st25r3916::rest(Selected { bus: wires.for_nfc(), select: nfc_select }) {
-        log::say!(Level::Error, "start", "the NFC chip does not say that it is off: {why:?}");
+        log::say!(Level::Error, "start", "the NFC chip does not say that it is off: {why}");
     }
 }

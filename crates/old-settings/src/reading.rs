@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use core::fmt;
+
 use oxiflipper_files::{Fault, Header, Kind, Part, Reader};
 
 use crate::checked::{self, ROOM};
@@ -22,6 +24,17 @@ pub enum Unusable {
     OtherKind,
     /// It is of a firmware that is older or newer than those that can be read.
     OtherVersion(u32),
+}
+
+impl fmt::Display for Unusable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Cut => "it ends too soon",
+            Self::Damaged => "it is damaged",
+            Self::OtherKind => "it is of another kind",
+            Self::OtherVersion(version) => return write!(f, "it is of version {version}"),
+        })
+    }
 }
 
 /// Reads a file, in pieces of any size.

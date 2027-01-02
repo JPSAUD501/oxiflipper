@@ -137,12 +137,12 @@ pub async fn run(wardrobe: &'static Wardrobe, tools: Tools) {
             }
             let has_old = has_old(&mut Files::new(tools.desk.lock().await.card())).await;
             if has_old && let Err(why) = tools.does(Errand::MoveOld).await {
-                log::say!(Level::Warning, "theme", "the old themes stay where they are: {why:?}");
+                log::say!(Level::Warning, "theme", "the old themes stay where they are: {why}");
             }
         }
         light::starts(Color::Purple);
         if let Err(why) = wardrobe.fetch(&tools).await {
-            log::say!(Level::Warning, "theme", "the chosen theme is not taken from this card: {why:?}");
+            log::say!(Level::Warning, "theme", "the chosen theme is not taken from this card: {why}");
         }
     }
 }
