@@ -30,7 +30,7 @@ use crate::{
     arena::Arena,
     bluetooth::Bluetooth,
     calendar,
-    card::Keeper,
+    card::{Keeper, OfCard},
     platform::ending::{self, Working},
     power,
     shared::Shared,
@@ -96,59 +96,79 @@ impl Machine {
     }
 
     async fn act(&self, what: Deed, progress: &dyn Fn(u32, u32)) -> Result<Told, Trouble> {
-        let mut working = None;
-        let end = match what {
+        let is_all = what == Deed::Erase(Erase::Everything);
+        // The device does not turn off in the middle of an erase.
+        let working = if is_all || matches!(what, Deed::Erase(Erase::Card { .. })) { Some(begin()?) } else { None };
+        if is_all {
+            // When the power goes now, the next start says so. The settings are still there then, and the lock.
+            calendar::keep(Wiped::WORD, Wiped::Halfway.word());
+        }
+        let then = match what {
             Deed::Facts => return Ok(Told::Facts(self.facts())),
             Deed::Power => return Ok(Told::Power(power())),
             Deed::SetDate(stamp) => return calendar::set(stamp).then_some(Told::Done).ok_or(Trouble::Failed),
-            Deed::Card | Deed::Release | Deed::TakeBack | Deed::Measure | Deed::Erase(Erase::Card { .. }) => {
-                return self.act_on_the_card(what, progress).await;
-            }
-            Deed::Restart(Start::Again) => End::then(Next::Again),
-            Deed::Restart(Start::Recovery) => End::then(Next::Bootloader),
-            Deed::Restart(Start::OwnRecovery) => End::then(Next::Recovery),
-            Deed::Install => {
-                files::turn(self.keeper).await.map_err(trouble)?.stat(POINTER).await.map_err(trouble)?;
-                End::then(Next::Updater)
-            }
+            Deed::Restart(start) => End::then(match start {
+                Start::Again => Next::Again,
+                Start::Recovery => Next::Bootloader,
+                Start::OwnRecovery => Next::Recovery,
+            }),
             Deed::Erase(Erase::Settings) => End { next: Next::Again, settings: Settings::Erased(None) },
-            Deed::Erase(Erase::Everything) => {
-                working = Some(begin()?);
-                // When the power goes now, the next start says so. The settings are still there then, and the lock.
-                calendar::keep(Wiped::WORD, Wiped::Halfway.word());
-                let wiped = self.format(progress).await.map_or_else(Wiped::ButTheCard, |()| Wiped::Whole);
-                End { next: Next::Again, settings: Settings::Erased(Some(wiped)) }
-            }
+            _ => match self.act_on_the_card(what, progress).await {
+                result if is_all => End {
+                    next: Next::Again,
+                    settings: Settings::Erased(Some(result.map_or_else(Wiped::ButTheCard, |_| Wiped::Whole))),
+                },
+                Ok(_) if what == Deed::Install => End::then(Next::Updater),
+                result => return result,
+            },
         };
         // First this, or somebody who turns the device off could be faster, and the settings would stay.
-        ending::ask(end);
+        ending::ask(then);
         drop(working);
         // Nobody hears an answer, because the device is gone before.
         pending().await
     }
 
     async fn act_on_the_card(&self, what: Deed, progress: &dyn Fn(u32, u32)) -> Result<Told, Trouble> {
-        // The device does not turn off in the middle of an erase.
-        let _working = if matches!(what, Deed::Erase(_)) { Some(begin()?) } else { None };
+        if let Deed::Erase(Erase::Card { serial }) = what {
+            self.is_this_card(serial)?;
+        }
+        if what != Deed::TakeBack {
+            self.has_a_turn().await?;
+        }
         match what {
-            Deed::Release => {
-                self.has_a_turn().await?;
-                self.keeper.release().await.map_err(trouble)?;
-            }
-            // What it is now says why, when it could not be read.
-            Deed::TakeBack => {
-                if self.keeper.use_again().await == Err(Error::Gone) {
-                    return Err(Trouble::NoCard);
-                }
+            Deed::Install => {
+                self.keeper.files().await.run(&mut |card| card.stat(POINTER).map(drop)).await.map_err(trouble)?;
+                return Ok(Told::Done);
             }
             Deed::Measure => return self.measure(progress).await,
-            Deed::Erase(Erase::Card { serial }) => {
-                self.is_this_card(serial)?;
-                self.format(progress).await?;
+            Deed::Release => self.keeper.release().await.map_err(trouble)?,
+            // What it is now says why, when it could not be read.
+            Deed::TakeBack if self.keeper.use_again().await == Err(Error::Gone) => return Err(Trouble::NoCard),
+            Deed::Erase(erase) => {
+                self.keeper.format(&mut |percent| progress(percent.into(), 100)).await.map_err(trouble)?;
+                if erase == Erase::Everything {
+                    return Ok(Told::Done);
+                }
             }
             _ => {}
         }
-        self.card().await
+        self.has_a_turn().await?;
+        let state = self.keeper.state();
+        let mut is = match state {
+            State::Empty => CardIs::None,
+            State::Released => CardIs::Released { is_power_needed: self.shared.needs_low_rail() },
+            State::Unread { .. } => CardIs::NotRead,
+            State::Starting | State::Formatting | State::Ready { .. } => CardIs::Starting,
+        };
+        if let State::Ready { system, identity } = state {
+            let look = &mut |card: &mut OfCard| {
+                is = CardIs::InUse(card_facts(card, system, &identity)?);
+                Ok(())
+            };
+            self.keeper.files().await.run(look).await.map_err(trouble)?;
+        }
+        Ok(Told::Card(is))
     }
 
     fn facts(&self) -> Facts {
@@ -187,44 +207,7 @@ impl Machine {
         }
     }
 
-    async fn card(&self) -> Result<Told, Trouble> {
-        self.has_a_turn().await?;
-        let State::Ready { system, identity } = self.keeper.state() else {
-            return Ok(Told::Card(match self.keeper.state() {
-                State::Empty => CardIs::None,
-                State::Released => CardIs::Released { is_power_needed: self.shared.needs_low_rail() },
-                State::Unread { .. } => CardIs::NotRead,
-                State::Starting | State::Formatting | State::Ready { .. } => CardIs::Starting,
-            }));
-        };
-        let mut files = self.keeper.files().await;
-        let space = files.space().await.map_err(trouble)?;
-        let name = Text::from_format(format_args!("{}", files.label().await.map_err(trouble)?));
-        let (year, month) = identity.made();
-        let product = identity.product();
-        Ok(Told::Card(CardIs::InUse(CardFacts {
-            name,
-            format: Text::of(match system {
-                System::Fat12 => "FAT12",
-                System::Fat16 => "FAT16",
-                System::Fat32 => "FAT32",
-                System::ExFat => "exFAT",
-            }),
-            kilobytes: space.total / 1024,
-            free_kilobytes: space.free / 1024,
-            maker: maker(&identity),
-            product: Text::of(printable(&product)),
-            revision: identity.revision(),
-            serial: identity.serial(),
-            month,
-            year,
-            // Nothing here reads that register of the card yet, so a card that is locked only says so when it is written.
-            is_locked: false,
-        })))
-    }
-
     async fn measure(&self, progress: &dyn Fn(u32, u32)) -> Result<Told, Trouble> {
-        self.has_a_turn().await?;
         // Of the memory for apps, so that nobody keeps this for a measurement that is made once.
         let mut block = self.arena.block(Layout::new::<Piece>()).ok_or(Trouble::Failed)?;
         let piece = block.bytes().first_chunk_mut().ok_or(Trouble::Failed)?;
@@ -241,11 +224,6 @@ impl Machine {
         };
         self.keeper.measure(piece, &mut each).await.map_err(trouble)?;
         Ok(Told::Speeds(speeds))
-    }
-
-    async fn format(&self, progress: &dyn Fn(u32, u32)) -> Result<(), Trouble> {
-        self.has_a_turn().await?;
-        self.keeper.format(&mut |percent| progress(percent.into(), 100)).await.map_err(trouble)
     }
 
     /// The person said yes to one card, and it may have been changed for another one since.
@@ -266,6 +244,31 @@ impl Machine {
 /// The device does not turn off in the middle of it.
 fn begin() -> Result<Working, Trouble> {
     ending::begin(Kind::Critical).ok_or(Trouble::Failed)
+}
+
+fn card_facts(card: &mut OfCard, system: System, identity: &sd::Identity) -> Result<CardFacts, Error> {
+    let space = card.space()?;
+    let name = Text::from_format(format_args!("{}", card.label()?));
+    let (year, month) = identity.made();
+    Ok(CardFacts {
+        name,
+        format: Text::of(match system {
+            System::Fat12 => "FAT12",
+            System::Fat16 => "FAT16",
+            System::Fat32 => "FAT32",
+            System::ExFat => "exFAT",
+        }),
+        kilobytes: space.total / 1024,
+        free_kilobytes: space.free / 1024,
+        maker: maker(identity),
+        product: Text::of(printable(&identity.product())),
+        revision: identity.revision(),
+        serial: identity.serial(),
+        month,
+        year,
+        // Nothing here reads that register of the card yet, so a card that is locked only says so when it is written.
+        is_locked: false,
+    })
 }
 
 fn power() -> Option<Power> {

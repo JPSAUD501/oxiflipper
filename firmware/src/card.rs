@@ -21,9 +21,10 @@ use embassy_stm32::{
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_card::Outside;
+use oxiflipper_ports::Disk;
 use oxiflipper_storage::{
-    Fault, Stamp,
-    sd::{Cause, Pace, Slot},
+    Fault, Stamp, Volume,
+    sd::{Card, Cause, Pace, Slot},
 };
 
 use crate::{
@@ -35,6 +36,10 @@ use crate::{
 };
 
 pub type Keeper = oxiflipper_card::Keeper<CriticalSectionRawMutex, Socket, Device>;
+
+/// The files of the card, for plain code that has it until it is done.
+#[allow(dead_code, reason = "a trial may have nobody who needs it")]
+pub type OfCard = Volume<Disk<'static, Card<Socket>>>;
 
 pub fn keeper(contact: Peri<'static, PC10>, shared: &'static Shared) -> Keeper {
     Keeper::new(socket(contact, shared), Device(shared))
