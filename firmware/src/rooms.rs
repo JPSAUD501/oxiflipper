@@ -12,6 +12,7 @@ use core::{
     ptr::NonNull,
 };
 
+use oxiflipper_design::Line;
 use oxiflipper_firmware_modules::{AREAS, Errand, Lent, Listed, Marked, Seen, Works};
 use oxiflipper_modules::{self as modules, Lack, Manifest, Refusal, Trouble};
 use oxiflipper_storage::Error;
@@ -23,7 +24,7 @@ use oxiflipper_ui::{
 use crate::{
     arena::{Arena, Block},
     loader::{Doing, Loaded, why_not},
-    slips::{Found, LentDisk, Slip, Work},
+    slips::{Found, LentDisk, PathOfDisk, Slip, Work},
 };
 
 pub type Store = modules::Store<&'static Arena, Error>;
@@ -300,8 +301,13 @@ impl<const IS_ON_CARD: bool> Memory for Rooms<IS_ON_CARD> {
     type Work<R: Registry> = Work;
     type Found<R: Registry> = Found;
     type Held<R: Registry> = Erased<()>;
+    type Path = PathOfDisk;
 
     const LIBRARY: Library = Library::Whole { except: if IS_ON_CARD { AREAS } else { &[] } };
+
+    fn keep_path(&mut self, path: &Line) -> PathOfDisk {
+        self.0.1.keep(path)
+    }
 
     fn place<T: Stays + Default>(&mut self) -> Result<Room<T>, NotHere> {
         const { assert!(!needs_drop::<T>(), "nothing would drop it") }
@@ -331,9 +337,9 @@ impl<const IS_ON_CARD: bool> Memory for Rooms<IS_ON_CARD> {
         defmt::unwrap!(self.block(shape).ok())
     }
 
-    fn work<R: Registry>(&mut self, part: PartId, wanted: Wanted<'_, Marked>) -> Option<Work> {
+    fn work<R: Registry>(&mut self, part: PartId, wanted: Wanted<'_, Marked, PathOfDisk>) -> Option<Work> {
         Some(match wanted {
-            Wanted::Lasts(what) => Work::Lasts(what.with_path(|path| self.0.1.keep(path))),
+            Wanted::Lasts(what) => Work::Lasts(what),
             Wanted::Work(work) => {
                 Work::Of(Slip::new(&self.0.0, &R::SHAPES.get(usize::from(part.area))?.job, part, work)?)
             }

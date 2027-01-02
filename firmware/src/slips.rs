@@ -14,7 +14,7 @@ use oxiflipper_app::{Hears, Progress, Tell};
 use oxiflipper_design::Line as Path;
 use oxiflipper_firmware_modules::{Lent, Line, Marked, Seen};
 use oxiflipper_ports::{WakerSlot, disk::User};
-use oxiflipper_ui::{Area, Cases as _, Lasted, Lasting, PartId, Shape, sort};
+use oxiflipper_ui::{Area, Cases as _, KeptPath, Lasted, Lasting, PartId, Shape, sort};
 
 use crate::{
     arena::Block,
@@ -66,14 +66,14 @@ impl LentDisk {
     }
 }
 
-#[allow(dead_code, reason = "nobody lends a disk yet, except in a trial")]
-impl PathOfDisk {
-    /// None when another disk is lent by now.
-    pub fn read(self) -> Option<Path> {
+impl KeptPath for PathOfDisk {
+    fn read(&self) -> Option<Path> {
         let words = self.at.0.borrow();
         (words.number == self.number).then(|| words.path.clone())
     }
+}
 
+impl PathOfDisk {
     fn keep_user(self, user: &User) -> UserOfCable {
         self.at.0.borrow_mut().user.clone_from(user);
         UserOfCable(self.at)

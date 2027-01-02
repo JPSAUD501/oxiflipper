@@ -40,8 +40,8 @@ use oxiflipper_parts::{
 use oxiflipper_ports::{Files as OnCard, Folder, ImageSlot, Path};
 use oxiflipper_protocol::oxi::{DiskLend, JobFound, ProblemCode, Request, ScreenContent};
 use oxiflipper_ui::{
-    App as _, BadCard, Ending, Lasting, Order, Permit, Place, SdCard, Settings, Shell, Ticket, Told, Work as _,
-    settings::LockAfter,
+    App as _, BadCard, Ending, KeptPath as _, Lasting, Order, Permit, Place, SdCard, Settings, Shell, Ticket, Told,
+    Work as _, settings::LockAfter,
 };
 use oxiflipper_usb::{By, Gone, Serial, User};
 use panic_probe as _;

@@ -228,7 +228,7 @@ pub struct System<R: Registry, M: Memory> {
     loading: Option<Loading>,
     /// The works that are of no room, for as long as they go on: those that [last](Beside::lasts), and the one that a
     /// program asked for.
-    lasting: Lasts,
+    lasting: Lasts<M::Path>,
     folded: [Option<Left<M>>; FOLDED],
     pub options: R::Options,
 }
@@ -334,13 +334,9 @@ impl<R: Registry, M: Memory> System<R, M> {
 
     /// The work of a job, by what it was given with, for whoever does it. When there is none, this is how the job ended.
     pub fn work_of(&mut self, order: &Order<Ticket>) -> Result<M::Work<R>, Ending> {
-        let what;
         let wanted = match order.beside {
             Some(Beside::Asked) => return self.asked.clone().ok_or(Ending::Stopped),
-            Some(beside) if beside.lasts() => {
-                what = self.lasting.of(beside).ok_or(Ending::Stopped)?.1;
-                Wanted::Lasts(&what)
-            }
+            Some(beside) if beside.lasts() => Wanted::Lasts(self.lasting.given(beside).ok_or(Ending::Stopped)?),
             beside => {
                 let whose = beside.map_or(Whose::Front(&order.work), Whose::Beside);
                 let here = match self.rooms.get(order.place.at) {
@@ -1517,7 +1513,7 @@ impl<R: Registry, M: Memory> App for System<R, M> {
     fn begins_beside(&mut self, beside: Beside, place: Place, is_new: bool) {
         if beside.lasts() {
             if let Some((area, what, _)) = R::lasting(beside, &self.options) {
-                self.lasting.begins(beside, area, what);
+                self.lasting.begins(beside, area, &what, |path| self.memory.keep_path(path));
             }
             return;
         }

@@ -10,7 +10,7 @@ use oxiflipper_stays::Stays;
 use crate::{
     beside::{Beside, Lasting},
     gate::{About, KNOWN, Like, Slot},
-    memory::PartId,
+    memory::{KeptPath, PartId},
     options::Number,
     work::Work,
 };
@@ -78,16 +78,20 @@ pub(crate) const fn mark_beside((number, version): Mark, like: Like) -> Mark {
 pub(crate) const FIRST: Mark = (1, 0);
 
 /// What began of those that [last](Beside::lasts), for as long as it goes on: a place for each, with only what that one
-/// has to say. So the path of the disk has room once.
-#[derive(Default)]
-pub(crate) struct Lasts {
+/// has to say. The path of the disk is where `P` says.
+pub(crate) struct Lasts<P> {
     five_volts: Option<Kept<()>>,
     beacon: Option<Kept<Beacon>>,
-    disk: Option<Kept<Disk>>,
+    disk: Option<Kept<(P, bool)>>,
 }
 
 type Beacon = (Number<1, 10>, Number<0, 6>);
-type Disk = (Line, bool);
+
+impl<P> Default for Lasts<P> {
+    fn default() -> Self {
+        Self { five_volts: None, beacon: None, disk: None }
+    }
+}
 
 #[derive(Clone, Copy)]
 struct Kept<T> {
@@ -97,14 +101,20 @@ struct Kept<T> {
     what: T,
 }
 
-impl Lasts {
+impl<P: KeptPath> Lasts<P> {
     /// It, and the line of the area that has it.
     pub fn of(&self, beside: Beside) -> Option<(u8, Lasting)> {
-        self.kept(beside).map(|Kept { area, what, .. }| (area, what))
+        let Kept { area, what, .. } = self.kept(beside)?;
+        Some((area, what.read()?))
     }
 
-    fn kept(&self, beside: Beside) -> Option<Kept<Lasting>> {
-        fn with<T>(kept: &Option<Kept<T>>, what: impl FnOnce(&T) -> Lasting) -> Option<Kept<Lasting>> {
+    /// The same for who passes it on.
+    pub fn given(&self, beside: Beside) -> Option<Lasting<P>> {
+        self.kept(beside).map(|kept| kept.what)
+    }
+
+    fn kept(&self, beside: Beside) -> Option<Kept<Lasting<P>>> {
+        fn with<T, P>(kept: &Option<Kept<T>>, what: impl FnOnce(&T) -> Lasting<P>) -> Option<Kept<Lasting<P>>> {
             kept.as_ref().map(|kept| Kept { mark: kept.mark, area: kept.area, what: what(&kept.what) })
         }
         match beside {
@@ -120,12 +130,14 @@ impl Lasts {
 
     /// What this is to the one that goes on: see [`mark_beside`].
     pub fn mark_of(&self, beside: Beside, what: &Lasting) -> Mark {
-        self.kept(beside).map_or(FIRST, |kept| mark_beside(kept.mark, kept.what.like(what)))
+        self.kept(beside).map_or(FIRST, |kept| {
+            mark_beside(kept.mark, kept.what.read().map_or(Like::Other, |before| before.like(what)))
+        })
     }
 
-    pub fn begins(&mut self, beside: Beside, area: u8, what: Lasting) {
-        let mark = self.mark_of(beside, &what);
-        match what {
+    pub fn begins(&mut self, beside: Beside, area: u8, what: &Lasting, keep: impl FnOnce(&Line) -> P) {
+        let mark = self.mark_of(beside, what);
+        match what.with_path(keep) {
             Lasting::FiveVolts => self.five_volts = Some(Kept { mark, area, what: () }),
             Lasting::Beacon { every, strength } => {
                 self.beacon = Some(Kept { mark, area, what: (every, strength) });
