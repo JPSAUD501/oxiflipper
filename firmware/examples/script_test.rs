@@ -402,10 +402,7 @@ const fn is_of_engine(name: &str) -> bool {
         | b"script_tests"
         | b"script_badusb"
         | b"script_usbdisk" => false,
-        name => matches!(
-            name,
-            [b's', b'c', b'r', b'i', b'p', b't', b'_', ..] | [.., b'.', b'j', b's', b'.', b'm', b'o', b'd']
-        ),
+        name => matches!(name, [b's', b'c', b'r', b'i', b'p', b't', b'_', ..] | [.., b'.', b'j', b's']),
     }
 }
 
