@@ -423,11 +423,11 @@ pub async fn subghz(doing: cut::Doing<'_>, card: &dyn Card) -> Ending {
     };
     let (mut codes, mut ears, mut gps) = (Codes::default(), Ears::default(), Receiver::new(shared));
     let mut ours = Some((doing, &mut cipher, &mut codes, &mut ears, &mut gps));
-    let done = radio_desk::lend(desk, stop, &mut |radio_desk::Lent { radio, .. }| {
+    let done = cut::Resident(radio_desk::lend(desk, stop, &mut |radio_desk::Lent { radio, .. }| {
         let (doing, cipher, codes, ears, gps) = ours.take()?;
         let (files, clock, names) = (Files::new(card), &Ticking, NewNames::START);
         doing.begin::<area::Subghz>(SubghzPorts { files, clock, radio, gps, cipher, codes, ears, random, names })
-    })
+    }))
     .await;
     done.unwrap_or_else(|ending| ending)
 }
