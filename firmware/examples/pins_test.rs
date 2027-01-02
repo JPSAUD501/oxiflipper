@@ -49,10 +49,7 @@ use oxiflipper_parts::{
     keys::Contacts,
 };
 use oxiflipper_ports::{Files, Permit, Slot};
-use oxiflipper_protocol::{
-    oxi::{Effect, ProblemCode, Request, ScreenContent},
-    read,
-};
+use oxiflipper_protocol::oxi::{Effect, ProblemCode, Request, ScreenContent};
 use oxiflipper_ui::{
     Ending, Needs, Order, Place, SdCard, Settings, Shell, Ticket, Told, Work as _,
     settings::{LockAfter, StaysLit},
@@ -819,10 +816,9 @@ impl Device {
             *place = u8::from_str_radix(pair, 16).unwrap_or_default();
             count += 1;
         }
-        let mut request = Request::default();
-        let understood = read(&bytes[..count], &mut request).is_ok();
         let number = self.jobs + 1;
-        let begun = if understood { self.shell.ask(number, &request, None) } else { Err(ProblemCode::Invalid) };
+        let request = Request::read(&bytes[..count]).map_err(|_| ProblemCode::Invalid);
+        let begun = request.and_then(|request| self.shell.ask(number, &request, None));
         REPORT.gave.say(|_| Ok(()));
         REPORT.answer.say(|text| write!(text, "{:?}", begun.as_ref().map(|_| ())));
         if let Ok(order) = begun {
