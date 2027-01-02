@@ -3,8 +3,8 @@
 use std::fmt;
 
 use oxiflipper_files::{
-    Change, Data, Decimal, Error, Fault, Field, Header, Items, Kind, Line, Part, Piece, Place, Reader, Update, Writer,
-    header, parts,
+    Change, Data, Decimal, Error, Fault, Field, Header, Items, Key, Kind, Line, Part, Piece, Place, Reader, Update,
+    Writer, header, parts,
 };
 use proptest::prelude::*;
 
@@ -199,7 +199,7 @@ fn reading_goes_on_from_a_place_that_was_seen() {
     }
 }
 
-fn write<'a, K: fmt::Display>(lines: impl IntoIterator<Item = Line<'a, K>>, size: usize) -> String {
+fn write<'a, K: Key>(lines: impl IntoIterator<Item = Line<'a, K>>, size: usize) -> String {
     let mut writer = Writer::new(lines);
     let mut piece = vec![0; size];
     let mut text = Vec::new();
@@ -295,6 +295,14 @@ fn a_save_keeps_what_it_does_not_change() {
 }
 
 proptest! {
+    #[test]
+    fn a_number_has_the_digits_that_core_gives_it(number: u32, signed: i32, bits: u64) {
+        let lines = [Data::Number(number), Data::Signed(signed), Data::Hex(bits), Data::EightBytes(bits.to_be_bytes())];
+        let bytes = bits.to_be_bytes().map(|byte| format!("{byte:02X}")).join(" ");
+        let expected = format!("A: {number}\nA: {signed}\nA: {bits:016X}\nA: {bytes}\n");
+        prop_assert_eq!(write(lines.map(|data| Line::Field("A", data)), 100), expected);
+    }
+
     #[test]
     fn any_text_passes_through_as_it_is(
         text in prop::collection::vec(prop_oneof![Just(b'\n'), Just(b' '), Just(b':'), Just(b'\r'), any::<u8>()], 0..300),

@@ -24,6 +24,8 @@ pub enum Key {
     Record(Place),
 }
 
+impl oxiflipper_files::Key for Key {}
+
 impl Display for Key {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

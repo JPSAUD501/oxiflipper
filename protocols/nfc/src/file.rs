@@ -5,9 +5,7 @@
 //! Who opens a file gives its lines to a [`HeadReader`]. That ends with a [`Head`], which says whose the rest is. The
 //! family takes it with a [`Load`]. Who saves one takes the text out of the [`Writer`] that [`save`] gives.
 
-use core::fmt::Display;
-
-use oxiflipper_files::{Data, Error, Fault, Header, Kind, Line, Part, Value, Writer, parts};
+use oxiflipper_files::{Data, Error, Fault, Header, Key, Kind, Line, Part, Value, Writer, parts};
 
 use crate::{Bytes, Protocol};
 
@@ -63,7 +61,7 @@ pub trait Load {
 /// A card that can be saved.
 pub trait Stored {
     /// The first words of its lines, such as `Page 12`. It has those of the parts below it as they are.
-    type Key: Display + From<&'static str>;
+    type Key: Key + From<&'static str>;
 
     fn protocol(&self) -> Protocol;
     fn uid(&self) -> &[u8];

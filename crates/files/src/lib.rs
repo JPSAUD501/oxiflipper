@@ -28,4 +28,4 @@ pub use reader::{Field, Part, Place, Reader, parts};
 pub use save::{Change, Piece, Update};
 pub use saved::{SAVED_HEADER, Saved, SavedFault, saved_header};
 pub use value::{List, Value, hex_byte};
-pub use writer::{Data, Items, Line, Writer};
+pub use writer::{Data, Items, Key, Line, Writer};
