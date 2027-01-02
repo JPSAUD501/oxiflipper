@@ -41,8 +41,8 @@ pub struct From<'f> {
     pub whole: &'f Whole,
     pub base: &'f Base,
     pub beside: &'f Pieces,
-    /// Of the files that a piece owns.
-    pub lines: &'f [Line],
+    /// Of the files that a piece owns, unless nobody knows them.
+    pub lines: Option<&'f [Line]>,
 }
 
 /// A piece as the linker made it.
@@ -164,6 +164,7 @@ impl Piece {
     /// It has something of each file that it owns, and nothing of one that another piece owns.
     fn look_at_files(&self, from: &From<'_>, others: &[Self]) -> Vec<String> {
         let From { workspace, whole, lines, .. } = *from;
+        let Some(lines) = lines else { return Vec::new() };
         let (mut there, mut of_others) = (BTreeSet::new(), BTreeMap::new());
         for Line { section, file, .. } in lines.iter().filter(|line| self.inside.contains(&line.section)) {
             let Some(section) = whole.sections.get(section) else { continue };
@@ -210,7 +211,7 @@ fn is_made_for(function: &str, file: &str, root: &Path) -> bool {
 pub fn past_the_gate(pieces: &[Piece], from: &From<'_>) -> Vec<String> {
     let From { workspace, whole, base, lines, .. } = *from;
     let mut found = BTreeMap::new();
-    for Line { section, at, file } in lines.iter().filter(|line| base.inside.contains(&line.section)) {
+    for Line { section, at, file } in lines.into_iter().flatten().filter(|line| base.inside.contains(&line.section)) {
         if let Some(function) = whole.sections.get(section).filter(|function| !function.is_anyones) {
             // What is at its start says where the function itself was written.
             let (_, first) = found.entry((file, &function.label)).or_insert((*section, u64::MAX));

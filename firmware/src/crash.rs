@@ -46,13 +46,13 @@ unsafe extern "C" {
     static _card_stack: u32;
     static _card_stack_end: u32;
     // From the linker script of cortex-m-rt.
-    static __sheap: u32;
+    static _stack_end: u32;
     static _stack_start: u32;
     static __stext: u32;
 }
 
 fn guard() -> Range<u32> {
-    oxiflipper_modules::guard(addr_of!(__sheap) as u32)
+    oxiflipper_modules::guard(addr_of!(_stack_end) as u32)
 }
 
 /// The stack of `main` and of every task.

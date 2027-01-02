@@ -20,7 +20,6 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "scripts/emulator"), str(ROOT / "scripts/usb-test")]
 import boot  # noqa: E402
 from computer import Computer, Refused  # noqa: E402, F401
-from trial import more_flash  # noqa: E402
 
 MARK = b"oxi link test  1"
 MESSAGES = ROOT / "crates/protocol/tests/old_messages.txt"
@@ -52,13 +51,7 @@ class Device(boot.Flipper):
     def __init__(self, firmware: Path, card: Path, *options: str):
         with socket.create_server(("127.0.0.1", 0)) as free:
             self.port = free.getsockname()[1]
-        if (more := more_flash(firmware.read_bytes())) is None:
-            raise ValueError("this firmware was built without OXIFLIPPER_LARGE_EXAMPLE")
-        self.more = tempfile.NamedTemporaryFile(prefix="oxiflipper-", suffix=".bin")
-        self.more.write(more)
-        self.more.flush()
-        more = "-global", f"stm32wb55-soc.more-memory={self.more.name}"
-        super().__init__(firmware, card, ["--usbip", str(self.port), *options, "--", *more], PATIENCE)
+        super().__init__(firmware, card, ["--usbip", str(self.port), *options], PATIENCE)
         self.has_cable = True
 
     def report(self) -> Report:
