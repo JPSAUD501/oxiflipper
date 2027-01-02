@@ -5,7 +5,7 @@
 //! one, and Back takes the display back at once. The lock, an alarm and an empty battery come over it, and Back is for
 //! those then.
 
-use oxiflipper_design::{Content, Drawing, Icon, Key, Label, Name, Picture, Text, Turn, View, system};
+use oxiflipper_design::{Content, Drawing, Icon, Key, Label, Name, Picture, Text, Turn, system};
 use oxiflipper_protocol::{
     gui::{InputKey, InputType},
     oxi::{ActorWay, ProblemCode},
@@ -16,7 +16,7 @@ use super::Shell;
 use crate::{
     app::App,
     own::*,
-    shown::{Eye, Notice, Seen},
+    shown::{Eye, Notice, plain},
 };
 
 /// How long the person has to read whose the pictures are, in milliseconds. No key is for the program before that.
@@ -282,7 +282,7 @@ impl<A: App> Shell<A> {
         let picture = (lent.is_read && lent.has_picture).then(|| Drawing::of(128, 64, &lent.picture.0)).flatten();
         if let Some(picture) = picture {
             let draw = |canvas: &mut oxiflipper_design::Canvas<'_>| system::draw_lent(canvas, &picture);
-            return eye.see("", "lent.picture", Seen::View(&View::new(title, Content::Drawing(&draw))));
+            return plain("", "lent.picture", title, &Content::Drawing(&draw), eye);
         }
         let picture = Picture::Icon(match lent.way {
             ActorWay::Bluetooth => Icon::Bluetooth,

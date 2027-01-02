@@ -466,6 +466,7 @@ impl Area for Badusb {
         // It names a file as well, and is work of the first part.
         (Lead::Operation(Operation::BadusbAssign), 0),
     ];
+    const DOES: &'static [Operation] = &[Operation::BadusbAssign];
     type Options = Options;
     type Work = Work;
     type Found = Found;

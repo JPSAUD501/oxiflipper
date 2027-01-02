@@ -2,7 +2,7 @@
 
 //! A program may ask for an installation, and never does one alone. This is its question.
 
-use oxiflipper_design::{Action, Content, Icon, Name, Question, View};
+use oxiflipper_design::{Action, Content, Icon, Name, Question};
 use oxiflipper_protocol::oxi::Operation;
 use oxiflipper_ui::{Arrival, Guest, Language, Posed, Rank, Shown, words::common};
 
@@ -36,7 +36,7 @@ impl Guest for Installs {
             answers: &answers,
             selected,
         };
-        to.view("install.asked", &View::new(INSTALL_THIS.of(language), Content::Question(question)));
+        to.plain("install.asked", INSTALL_THIS.of(language), &Content::Question(question));
     }
 
     fn operation(&self) -> Option<Operation> {

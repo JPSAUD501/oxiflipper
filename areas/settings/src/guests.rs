@@ -3,7 +3,7 @@
 //! What comes by itself about the settings and the device as a whole: the three things that a program may ask for and
 //! never does alone, how an erase of everything went, and what a card brought.
 
-use oxiflipper_design::{Action, Content, Details, Fact, Icon, Name, Question as Asking, Scroll, Signal, Text, View};
+use oxiflipper_design::{Action, Content, Details, Fact, Icon, Name, Question as Asking, Scroll, Signal, Text};
 use oxiflipper_ports::machine::Trouble;
 use oxiflipper_protocol::oxi::{Operation, ProblemCode};
 use oxiflipper_storage::Error;
@@ -227,7 +227,7 @@ impl Guest for Tells {
     ) {
         let facts = [Fact::new(NOW_IN.of(language), arrival.thing.as_str())];
         let details = Details { facts: &facts, scroll };
-        to.view("card.unreadable.where", &View::new(SETTINGS_NOT_READ.of(language), Content::Details(details)));
+        to.plain("card.unreadable.where", SETTINGS_NOT_READ.of(language), &Content::Details(details));
     }
 }
 
@@ -283,7 +283,7 @@ impl Guest for Asks {
         let answers = [Action::press(say(NO)), Action::press(say(DETAILS)), Action::press(say(USE)).commits()];
         let thing = Name(what.as_str());
         let question = Asking { icon: Icon::Settings, thing, words: "", by: "", answers: &answers, selected };
-        to.view("card.asks", &View::new(say(SETTINGS_ON_CARD), Content::Question(question)));
+        to.plain("card.asks", say(SETTINGS_ON_CARD), &Content::Question(question));
     }
 
     fn show_details(
@@ -306,7 +306,7 @@ impl Guest for Asks {
             count += 1;
         }
         let details = Details { facts: &facts[..count], scroll };
-        to.view("card.asks.details", &View::new(DETAILS.of(language), Content::Details(details)));
+        to.plain("card.asks.details", DETAILS.of(language), &Content::Details(details));
     }
 }
 

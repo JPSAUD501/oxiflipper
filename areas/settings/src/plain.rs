@@ -4,7 +4,7 @@
 //! what a person cannot do without, in the order of the large pages, and it says what the card is for.
 
 use oxiflipper_design::{
-    Action, Content, Detail, Icon, Key, List, Name, Row as Shows, Scroll, Signal, Touch, Turn, View, leap, step,
+    Action, Content, Detail, Icon, Key, List, Name, Row as Shows, Scroll, Signal, Touch, Turn, leap, step,
 };
 use oxiflipper_ports::machine::Start;
 use oxiflipper_ui::{
@@ -302,7 +302,7 @@ impl Small {
             show(row.detail(detail));
         };
         let list = List { count: seen.rows().count(), selected, row: &list, empty: None };
-        to.view("plain", &View::new(sight.say(SETTINGS), Content::List(list)));
+        to.plain("plain", sight.say(SETTINGS), &Content::List(list));
     }
 }
 
@@ -317,7 +317,7 @@ fn show_lengths(selected: usize, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions
         show(Shows::new(Name(count.as_str()), Action::press(sight.say(NEXT))).detail(detail));
     };
     let list = List { count: LENGTHS, selected, row: &row, empty: None };
-    to.view("lock.passcode.length", &View::new(sight.say(HOW_MANY_KEYS), Content::List(list)));
+    to.plain("lock.passcode.length", sight.say(HOW_MANY_KEYS), &Content::List(list));
 }
 
 impl Door<Settings> for Small {

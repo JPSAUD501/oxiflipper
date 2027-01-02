@@ -127,6 +127,12 @@ impl<'a> Notice<'a> {
     }
 }
 
+/// See [`Shown::plain`]. Apart for the same reason as [`Notice::show`].
+#[inline(never)]
+pub(crate) fn plain(area: &'static str, name: &'static str, title: Label<'_>, content: &Content<'_>, to: &mut dyn Eye) {
+    to.see(area, name, Seen::View(&View::new(title, *content)));
+}
+
 /// Whoever looks at it.
 pub(crate) trait Eye {
     fn see(&mut self, area: &'static str, name: &'static str, seen: Seen<'_>);
@@ -161,6 +167,11 @@ impl<'a> Shown<'a> {
 
     pub fn view(&mut self, name: &'static str, view: &View<'_>) {
         self.eye.see(self.area, name, Seen::View(view));
+    }
+
+    /// A screen that has a title and its content, and nothing beside them.
+    pub fn plain<'v>(&mut self, name: &'static str, title: impl Into<Label<'v>>, content: &Content<'v>) {
+        plain(self.area, name, title.into(), content, self.eye);
     }
 
     pub(crate) fn notice(&mut self, name: &'static str, notice: &Notice<'_>) {

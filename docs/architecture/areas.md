@@ -75,7 +75,7 @@ What goes on while the person looks at something else is one of a [closed list](
 
 ## Without a screen
 
-An operation that has nothing to show gives its work with `Area::does`, and whatever is open stays open, also with a finger on a key. It never sends. `gave` turns what it found into the answer, which `Shell::found_by` has for that number until the next one begins. One runs at a time, and it takes nothing from anybody: where it needs a part of the device that the work in front or another one beside it has, the program hears `BUSY`. The same holds for a screen that a program asks for by name while something goes on beside, and then nothing opens.
+An operation that has nothing to show is in `Area::DOES` and gives its work with `Area::does`, and whatever is open stays open, also with a finger on a key. It never sends. `gave` turns what it found into the answer, which `Shell::found_by` has for that number until the next one begins. One runs at a time, and it takes nothing from anybody: where it needs a part of the device that the work in front or another one beside it has, the program hears `BUSY`. The same holds for a screen that a program asks for by name while something goes on beside, and then nothing opens.
 
 ## The SD card
 

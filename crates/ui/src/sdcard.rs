@@ -3,7 +3,7 @@
 //! What a person meets when the card is not there, is not read, is full or refuses to be written. Every area says it with
 //! these screens and these words, and has none of its own.
 
-use oxiflipper_design::{Act, Action, Content, Details, Fact, Icon, Key, Line, Picture, Scroll, Signal, Touch, View};
+use oxiflipper_design::{Act, Action, Content, Details, Fact, Icon, Key, Line, Picture, Scroll, Signal, Touch};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_stays::Stays;
 use oxiflipper_storage::Error;
@@ -264,7 +264,7 @@ impl Stand {
             };
             let facts = &[Fact::new(say(STEP), say(step))];
             let details = Details { facts, scroll: &Scroll::default() };
-            return to.view("details", &View::new(say(CARD), Content::Details(details)));
+            return to.plain("details", say(CARD), &Content::Details(details));
         }
         let title = self.trouble.title.as_ref().map_or(title.of(language).into(), |title| title.label(language));
         let [ok, down] = self.leads(card, cards);
@@ -272,7 +272,7 @@ impl Stand {
         let put_one_in = self.trouble.put_one_in.as_ref();
         let put_one_in = put_one_in.map_or(say(PUT_ONE_IN), |words| words.of(language));
         let (name, heading, body) = match self.looks(card) {
-            Looks::Reading => return to.view("reading", &View::new(title, Content::Loading(say(READING)))),
+            Looks::Reading => return to.plain("reading", title, &Content::Loading(say(READING))),
             Looks::Missing => ("missing", NO_CARD, put_one_in),
             Looks::Gone => ("gone", CARD_GONE, say(PUT_IT_BACK)),
             Looks::Bad(_) => ("bad", NOT_READ, say(TRY_ANOTHER)),

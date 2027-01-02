@@ -11,7 +11,7 @@ use crate::{
     area::Spot,
     arrows::AtHome,
     favorites::Favorites,
-    look::{Look, Reader},
+    look::Look,
     shown::Shown,
 };
 
@@ -77,10 +77,10 @@ impl<A: App> Shell<A> {
     /// milliseconds.
     pub fn each_unanswered(&self, give: &mut dyn FnMut(&str, u32)) {
         for (arrival, since) in self.guests.unanswered() {
-            let mut look = Look::new(0, ScreenSays::Nothing, false);
-            let reader = &mut Reader { look: &mut look, first: 0 };
-            let to = &mut Shown::to(reader, self.known());
-            arrival.guest().show(arrival, 0, &mut to.of_guest(arrival, since, self.now), self.settings.language);
+            let look = Look::of(0, ScreenSays::Nothing, false, 0, &|eye| {
+                let to = &mut Shown::to(eye, self.known());
+                arrival.guest().show(arrival, 0, &mut to.of_guest(arrival, since, self.now), self.settings.language);
+            });
             give(look.name(), self.now.wrapping_sub(since));
         }
     }

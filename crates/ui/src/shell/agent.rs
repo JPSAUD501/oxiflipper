@@ -17,7 +17,7 @@ use super::{Digest, Does, Pending, Shell};
 use crate::{
     app::{App, Change, Device, Says},
     guests::Yes,
-    look::{Finder, Look, Reader, Way},
+    look::{Finder, Look, Way},
     shown::{Eye, Seen},
     work::{By, Order, Place, Program, Work as _},
 };
@@ -51,9 +51,8 @@ impl<A: App> Shell<A> {
 
     /// The screen as data, with the rows from this one on.
     pub fn look(&mut self, first: usize) -> Look {
-        let mut look = Look::new(self.revision(), self.says(), self.is_locked());
-        self.see(&mut Reader { look: &mut look, first });
-        look
+        let revision = self.revision();
+        Look::of(revision, self.says(), self.is_locked(), first, &|eye| self.see(eye))
     }
 
     /// The number of what the screen says. It is another one, and higher, when that is something else. It is only

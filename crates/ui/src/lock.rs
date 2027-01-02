@@ -12,7 +12,7 @@ use crate::{
     condition::Condition,
     own::{self, Own},
     settings::Settings,
-    shown::{Eye, Known, Notice, Seen},
+    shown::{Eye, Known, Notice, Seen, plain},
     words::Language,
 };
 
@@ -568,7 +568,7 @@ impl Locked {
             (Screen::Erases(percent), _) => {
                 let why = if settings.tries.wrong() >= LAST { own::TEN_WRONG } else { own::CODE_LOST };
                 let journey = Journey { heading: say(own::ERASING), body: say(why), percent };
-                to.see("", "lock.erasing", Seen::View(&View::new("", Content::Journey(journey))));
+                plain("", "lock.erasing", "".into(), &Content::Journey(journey), to);
             }
             (Screen::NotErased, _) => {
                 let (heading, body) = (own::NOT_ERASED, own::STAYS_LOCKED);

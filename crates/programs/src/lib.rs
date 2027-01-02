@@ -774,6 +774,6 @@ fn reply<A: App, const N: usize>(
         }
     }
     // Whoever pressed something wants to know what came of it.
-    shell.look(first).lend(|screen| answer.give(screen));
+    answer.give(&shell.look(first));
     Ok(())
 }

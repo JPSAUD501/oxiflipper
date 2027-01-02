@@ -312,6 +312,13 @@ impl<A: Area> Knows for Answers<A> {
     const KNOWN: Operations = Operations::of(A::ANSWERS);
 }
 
+/// The ones that are done without a screen.
+pub(crate) struct Does<A>(PhantomData<A>);
+
+impl<A: Area> Knows for Does<A> {
+    const KNOWN: Operations = Operations::of(A::DOES);
+}
+
 /// The [`Gate`] of a [`Door`].
 pub struct Gated<A, W> {
     which: W,
