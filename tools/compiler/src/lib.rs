@@ -18,10 +18,10 @@
 //! ask where `core` is.
 //!
 //! LLVM has switches that no option of rustc turns on. [`SMALLER`] are the ones that make the firmware smaller and nothing
-//! slower. What was tried and is not there, measured in January 2027 with LLVM 23 and the whole firmware:
+//! slower. `-disable-machine-licm` and `-split-spill-mode=size` can: a loop with more to remember than there are registers
+//! reads it from the stack again and again. So whoever changes how we draw looks at the times of `scripts/pictures-test`.
+//! What was tried and is not there, measured in January 2027 with LLVM 23 and the whole firmware:
 //!
-//! - `-disable-machine-licm`, 8 KB, and `-split-spill-mode=size`, 4 KB: each makes the longest text beside a drawing 10 %
-//!   slower, because its loop has more to remember than there are registers. What is loaded runs with both.
 //! - `-machine-outliner-reruns=1`, 2 KB: **it makes wrong code.** LLVM moves what several functions have in common to one of
 //!   its own, and with this it does so again with those. One that ends by going on to another function still needs the
 //!   address in LR, LLVM does not know that, and puts a call in the middle of it. So it never comes back to who called it.
@@ -49,7 +49,7 @@ use std::process::Command;
 pub const TARGET: &str = "thumbv7em-none-eabihf";
 
 /// What LLVM does besides.
-const SMALLER: [&str; 1] = ["-apply-ext-tsp-for-size"];
+const SMALLER: [&str; 3] = ["-apply-ext-tsp-for-size", "-disable-machine-licm", "-split-spill-mode=size"];
 
 /// Has this cargo do a `command` that compiles, such as `build`, for the chip. `root` is where our repository is.
 pub fn for_chip(cargo: &mut Command, root: &Path, command: &str) {
