@@ -29,7 +29,7 @@ use crate::{
     people::World,
     ports::{
         battery, beacons::OfGuest, clock::Ticking, codes::Codes, person::Person, pins::Kept, serial_ear,
-        wires as chips_of, wires::TwoWires,
+        wires::TwoWires,
     },
     slips::Work,
     stand::Stack,
@@ -98,9 +98,7 @@ pub async fn work(
     let kept = Kept::new("Script", None);
     let mut pins = &kept;
     let mut serial = serial_ear::Ear::default();
-    let chips = chips_of::Desk::new();
-    let work_of_chips = core::pin::pin!(None);
-    let mut wires = TwoWires::new(&chips, work_of_chips, chips_of::work);
+    let mut wires = TwoWires::default();
     let mut keyboard = world.keyboard;
     let beacons = OfGuest::new(roles);
     let mut disk = world.lender.borrow_mut();

@@ -17,7 +17,7 @@ use oxiflipper_kit::{
 
 use super::*;
 use crate::header::{
-    serial::{self, Came, Closed, Which, Whole, Wiring},
+    serial::{self, Came, Closed, Port, Which, Wiring},
     spy::Spies,
     wires::{Chip, Chips, Format, NoBus},
 };
@@ -47,7 +47,7 @@ pub struct OnSpi {
 }
 
 pub struct Serial {
-    pub port: Whole,
+    pub port: Port<'static>,
     pub parts: Parts,
     pub talks: bool,
     pub loan: Loan,
@@ -56,8 +56,6 @@ pub struct Serial {
 const NEEDS_KEY: Refusal = Refusal::NotAllowed(Ban::Key);
 /// How long a chip on I2C may hold the clock in one go, on top of what the bytes take.
 const HOLDS: Duration = Duration::from_millis(100);
-/// The longest that the bus itself waits, which is more than all of it with the slowest clock.
-const LONGEST: Duration = Duration::from_secs(3);
 /// How often [`Spies`] may hear more.
 const SPIES: Duration = Duration::from_millis(10);
 
@@ -118,7 +116,7 @@ impl OnSpi {
 impl State {
     pub(super) fn open_i2c(&mut self, hertz: u32) -> Result<(), Refusal> {
         let loan = self.lent.take().ok_or(OTHER)?;
-        let chips = Chips::new(&loan, hertz, LONGEST).map_err(|why| match why {
+        let chips = Chips::new(&loan, hertz).map_err(|why| match why {
             NoBus::Refused(why) => refused(why),
             NoBus::Low(_) => Refusal::Damaged,
         })?;
@@ -284,12 +282,12 @@ impl AppWires {
             },
         };
         let header = self.header(state, &loan, parts)?;
-        let whole = Whole::new(&header, which, line, wiring).map_err(|why| match why {
+        let open = Port::new(&header, which, line, wiring).map_err(|why| match why {
             Closed::Refused(why) => refused(why),
             Closed::Unfit(_) => Refusal::NotPossible,
             Closed::NoRoom => Refusal::Missing(Missing::Memory),
         })?;
-        state.serial[port as usize] = Some(Serial { port: whole, parts, talks: ways != Ways::Hears, loan });
+        state.serial[port as usize] = Some(Serial { port: open, parts, talks: ways != Ways::Hears, loan });
         Ok(())
     }
 }
@@ -339,13 +337,12 @@ impl Serial {
     }
 
     pub fn hear(&mut self, context: &mut Context<'_>, room: &mut Room, channel: u8) -> Option<Fresh> {
-        let hears = self.port.hears()?;
         loop {
-            if hears.poll_ready(context).is_pending() {
+            if self.port.poll_ready(context).is_pending() {
                 return None;
             }
             let mut bytes = [0; 512];
-            let Some(came) = hears.look(&mut bytes) else { continue };
+            let Some(came) = self.port.look(&mut bytes) else { continue };
             return Some(Fresh::Small(match came {
                 Came::Bytes(count) => {
                     *room = Room::Bytes(bytes);
