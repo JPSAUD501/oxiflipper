@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::mem;
-
-use oxiflipper_bluetooth::Address;
+use oxiflipper_bluetooth::{Address, Profile};
 use oxiflipper_design::Text;
 use oxiflipper_hid::{BluetoothIdentity, Buttons, Keyboard, Lamps, Mouse, Name, Report, Slots, UsbIdentity};
 use oxiflipper_ports::{
@@ -10,23 +8,32 @@ use oxiflipper_ports::{
     computer::{Asker, Down, Identity, LEAVES_AFTER, LETS_GO_AFTER, Link, Role, State, Way},
 };
 
-use crate::{Owner, Standing, Ways, What};
+use crate::{Owner, Standing, Ways};
 
-/// How long a script's keyboard stays after it, in milliseconds. See [`rest`](oxiflipper_ports::Keyboard::rest).
-const SCRIPT_LEAVES_AFTER: u64 = 1000;
 /// How long until a remote without a computer looks for another way, in milliseconds. Nobody says when there is one.
 const LOOKS_AGAIN: u64 = 500;
+/// How long the keyboard of a script stays after it, in milliseconds. See [`rest`](oxiflipper_ports::Keyboard::rest).
+const SCRIPT_LEAVES_AFTER: u32 = 1000;
+/// When what rests lets go of what is down, and when it leaves, for each [`Owner`].
+const RESTS: [[u32; 2]; 2] = [[0, SCRIPT_LEAVES_AFTER], [LETS_GO_AFTER, LEAVES_AFTER]];
 
 /// Who wants the keyboard, what it is, and what goes out. Nothing here waits, and all times are in milliseconds.
 pub(crate) struct Desk {
     address: Address,
     name: Name<19>,
     badusb: UsbIdentity,
-    script: Option<Script>,
-    remote: Option<Remote>,
+    /// One for each [`Owner`].
+    guests: [Option<Guest>; 2],
+    /// What each of them asked for last.
+    script: Me,
+    remote: Role,
+    /// Who the computer sees on the cable since it was taken last.
+    identity: UsbIdentity,
     /// For whom which way is taken.
-    on: Option<(Owner, What)>,
-    /// Another number with each change of that.
+    on: Option<(Owner, Way)>,
+    /// What is on is not what its guest wants to be.
+    is_another: bool,
+    /// Another number with each change of what is on.
     turn: u32,
     standing: Standing,
     is_resting: bool,
@@ -56,23 +63,15 @@ enum Sleep {
     HasToWake,
 }
 
-struct Script {
-    me: Me,
-    what: What,
+/// Somebody who wants the keyboard.
+#[derive(Clone, Copy)]
+struct Guest {
+    /// Also from somebody else. A remote only tries that once, when the person opens it.
     takes_over: bool,
-    /// Since when nobody types.
+    /// Since when nobody uses it.
     rested: Option<u64>,
-    /// Another took its way. It does not get it back by itself.
+    /// Another took the way of this script. It does not get it back by itself.
     is_lost: bool,
-}
-
-struct Remote {
-    role: Role,
-    cable: What,
-    bluetooth: What,
-    /// The person opened it, and it did not try yet.
-    takes_over: bool,
-    rested: Option<u64>,
 }
 
 /// The one report that is on its way to the wire. It is there until the wire took it, or until another computer came.
@@ -87,10 +86,13 @@ impl Desk {
         Self {
             address,
             name,
-            badusb: UsbIdentity::default(),
-            script: None,
-            remote: None,
+            badusb: UsbIdentity::COMMON,
+            guests: [None; 2],
+            script: Me::Cable(UsbIdentity::COMMON),
+            remote: Role { way: None, name: Name::EMPTY, identity: Identity::Common },
+            identity: UsbIdentity::COMMON,
             on: None,
+            is_another: false,
             turn: 0,
             standing: Standing::Waits,
             is_resting: false,
@@ -115,18 +117,18 @@ impl Desk {
         self.badusb = identity;
     }
 
-    pub fn begin(&mut self, ways: &mut impl Ways, me: &Me, takes_over: bool, now: u64) -> Result<(), NotReady> {
+    pub fn begin(&mut self, ways: &mut dyn Ways, me: &Me, takes_over: bool, now: u64) -> Result<(), NotReady> {
         self.settle(ways, now);
-        let has_remote = self.owner() == Some(Owner::Remote) && self.remote.as_ref().is_some_and(Remote::is_used);
-        if has_remote && !takes_over {
+        if self.owner() == Some(Owner::Remote) && self.is_used(Owner::Remote) && !takes_over {
             return Err(NotReady::InUse(Text::of(Owner::Remote.name())));
         }
         (self.is_asked, self.is_loss_unheard) = (false, false);
-        match &mut self.script {
-            Some(script) if script.me == *me && !script.is_lost => script.rested = None,
-            _ => {
-                let what = self.script_is(me);
-                self.script = Some(Script { me: *me, what, takes_over, rested: None, is_lost: false });
+        match &mut self.guests[Owner::Script as usize] {
+            Some(script) if !script.is_lost && self.script == *me => script.rested = None,
+            script => {
+                *script = Some(Guest { takes_over, rested: None, is_lost: false });
+                self.script = *me;
+                self.is_another |= self.owner() == Some(Owner::Script);
             }
         }
         let Some(refusal) = self.choose(ways, now) else { return Ok(()) };
@@ -136,92 +138,91 @@ impl Desk {
         Err(refusal)
     }
 
-    pub fn rest_script(&mut self, ways: &mut impl Ways, now: u64) {
-        self.is_asked = false;
-        if let Some(script) = &mut self.script {
-            script.rested = Some(now);
-        }
+    pub fn join(&mut self, ways: &mut dyn Ways, role: &Role, by: Asker, now: u64) {
         self.settle(ways, now);
-    }
-
-    pub fn join(&mut self, ways: &mut impl Ways, role: &Role, by: Asker, now: u64) {
-        self.settle(ways, now);
-        let is_same = |remote: &Remote| {
-            let way = role.way.or(remote.role.way);
-            Role { way, ..*role } == remote.role
-        };
-        match &mut self.remote {
-            Some(remote) if is_same(remote) => remote.rested = None,
-            _ => {
-                let cable = match role.identity {
-                    Identity::Common => UsbIdentity::default(),
-                    Identity::BadUsb => self.badusb,
+        let way = role.way.or(self.remote.way);
+        match &mut self.guests[Owner::Remote as usize] {
+            Some(remote) if self.remote == (Role { way, ..*role }) => remote.rested = None,
+            remote => {
+                *remote = Some(Guest { takes_over: false, rested: None, is_lost: false });
+                let has_another_name = self.remote.name != role.name;
+                self.remote = *role;
+                self.is_another |= match self.on {
+                    Some((Owner::Remote, Way::Cable)) => self.identity != self.identity_of_remote(),
+                    Some((Owner::Remote, Way::Bluetooth)) => has_another_name,
+                    _ => false,
                 };
-                let bluetooth = BluetoothIdentity::of_remote(self.address, self.name.as_str(), role.name).profile();
-                self.remote = Some(Remote {
-                    role: *role,
-                    cable: What::Cable(cable),
-                    bluetooth: What::Bluetooth(bluetooth),
-                    takes_over: false,
-                    rested: None,
-                });
             }
         }
-        let has_way = self.owner() == Some(Owner::Remote) && self.wish(ways) == self.on;
-        if let Some(remote) = self.remote.as_mut().filter(|_| !has_way) {
+        let has_way = self.owner() == Some(Owner::Remote) && self.wish(ways) == self.on && !self.is_another;
+        if let Some(remote) = self.guests[Owner::Remote as usize].as_mut().filter(|_| !has_way) {
             remote.takes_over = by == Asker::Person;
             self.looks_again_at = now;
         }
         self.settle(ways, now);
     }
 
-    pub fn rest_remote(&mut self, ways: &mut impl Ways, now: u64) {
-        if let Some(remote) = &mut self.remote {
-            remote.rested = Some(now);
+    const fn identity_of_remote(&self) -> UsbIdentity {
+        match self.remote.identity {
+            Identity::Common => UsbIdentity::COMMON,
+            Identity::BadUsb => self.badusb,
+        }
+    }
+
+    pub fn rest(&mut self, ways: &mut dyn Ways, owner: Owner, now: u64) {
+        if owner == Owner::Script {
+            self.is_asked = false;
+        }
+        if let Some(guest) = &mut self.guests[owner as usize] {
+            guest.rested = Some(now);
         }
         self.settle(ways, now);
     }
 
     /// Does what is due. Says whether anything is different after it.
-    pub fn settle(&mut self, ways: &mut impl Ways, now: u64) -> bool {
-        let look = |desk: &Self| {
-            let (script, remote) = (desk.script.is_some(), desk.remote.is_some());
-            (desk.turn, desk.standing, desk.is_resting, desk.lets_go, script, remote)
-        };
-        let before = look(self);
-        self.script.take_if(|script| script.leaves_at().is_some_and(|at| now >= at));
-        self.remote.take_if(|remote| remote.leaves_at().is_some_and(|at| now >= at));
+    pub fn settle(&mut self, ways: &mut dyn Ways, now: u64) -> bool {
+        let before = self.looks();
+        for owner in Owner::ALL {
+            if self.rests_until(owner, 1).is_some_and(|at| now >= at) {
+                self.guests[owner as usize] = None;
+            }
+        }
         if self.lets_go_at().is_some_and(|at| now >= at) {
             self.lets_go = self.next_up().is_some();
         }
         self.look_after(ways, now);
         self.choose(ways, now);
-        look(self) != before
+        self.looks() != before
+    }
+
+    fn looks(&self) -> (u32, Standing, [bool; 4]) {
+        let [script, remote] = self.guests.each_ref().map(Option::is_some);
+        (self.turn, self.standing, [self.is_resting, self.lets_go, script, remote])
     }
 
     /// When to settle again although nobody asks for it.
     pub fn deadline(&self, now: u64) -> Option<u64> {
-        let script = self.script.as_ref().and_then(Script::leaves_at);
-        let remote = self.remote.as_ref().and_then(Remote::leaves_at);
         let ups = self.lets_go_at().filter(|_| !self.lets_go && self.next_up().is_some());
-        let look = self.remote.as_ref().filter(|remote| remote.is_used()).and_then(|remote| match &self.on {
+        let look = match self.on {
+            _ if !self.is_used(Owner::Remote) => None,
             None => Some(self.looks_again_at),
-            Some((Owner::Remote, What::Bluetooth(_))) if remote.role.way.is_none() && self.here.is_none() => {
+            Some((Owner::Remote, Way::Bluetooth)) if self.remote.way.is_none() && self.here.is_none() => {
                 Some(now + LOOKS_AGAIN)
             }
             Some(_) => None,
-        });
+        };
+        let [script, remote] = Owner::ALL.map(|owner| self.rests_until(owner, 1));
         [script, remote, ups, look].into_iter().flatten().min()
     }
 
-    fn look_after(&mut self, ways: &mut impl Ways, now: u64) {
+    fn look_after(&mut self, ways: &mut dyn Ways, now: u64) {
         let Some(owner) = self.owner() else { return };
         self.standing = ways.standing();
         if self.standing != Standing::Lost {
             return;
         }
         if owner == Owner::Script
-            && let Some(script) = &mut self.script
+            && let Some(script) = &mut self.guests[owner as usize]
         {
             script.is_lost = true;
         }
@@ -230,24 +231,22 @@ impl Desk {
     }
 
     /// Takes the way of whoever comes first. Says why a script did not get it, and forgets that script.
-    fn choose(&mut self, ways: &mut impl Ways, now: u64) -> Option<NotReady> {
+    fn choose(&mut self, ways: &mut dyn Ways, now: u64) -> Option<NotReady> {
         let mut refusal = None;
         let wish = self.wish(ways);
         let is_early = self.on.is_none() && matches!(wish, Some((Owner::Remote, _))) && now < self.looks_again_at;
-        if wish != self.on && !is_early {
+        if (wish != self.on || self.is_another) && !is_early {
             refusal = self.turn_to(wish, ways);
             self.looks_again_at = now + LOOKS_AGAIN;
         }
         // What only rests goes when it has nothing to stay on.
-        let owner = self.owner();
-        self.script.take_if(|script| !script.is_used() && owner != Some(Owner::Script));
-        self.remote.take_if(|remote| !remote.is_used() && owner != Some(Owner::Remote));
-
-        let is_resting = match owner {
-            None => false,
-            Some(Owner::Script) => self.script.as_ref().is_some_and(|script| !script.is_used()),
-            Some(Owner::Remote) => self.remote.as_ref().is_some_and(|remote| !remote.is_used()),
-        };
+        let on = self.owner();
+        for owner in Owner::ALL {
+            if on != Some(owner) && !self.is_used(owner) {
+                self.guests[owner as usize] = None;
+            }
+        }
+        let is_resting = on.is_some_and(|owner| self.guest(owner).is_some() && !self.is_used(owner));
         if is_resting != self.is_resting {
             self.is_resting = is_resting;
             ways.rests(is_resting);
@@ -255,19 +254,29 @@ impl Desk {
         refusal
     }
 
-    fn turn_to(&mut self, wish: Option<(Owner, What)>, ways: &mut impl Ways) -> Option<NotReady> {
+    fn turn_to(&mut self, wish: Option<(Owner, Way)>, ways: &mut dyn Ways) -> Option<NotReady> {
         if self.on.take().is_some() {
             ways.give_back();
         }
         self.turn = self.turn.wrapping_add(1);
         self.forget_the_computer();
-        (self.standing, self.is_resting) = (Standing::Waits, false);
-        let (owner, what) = wish?;
-        let takes_over = match owner {
-            Owner::Script => self.script.as_ref().is_some_and(|script| script.takes_over),
-            Owner::Remote => self.remote.as_mut().is_some_and(|remote| mem::take(&mut remote.takes_over)),
-        };
-        let mut taken = ways.take(owner, &what, takes_over);
+        (self.standing, self.is_resting, self.is_another) = (Standing::Waits, false, false);
+        let (owner, way) = wish?;
+        let guest = self.guests[owner as usize].as_mut()?;
+        let takes_over = guest.takes_over;
+        guest.takes_over &= owner == Owner::Script;
+        let (flipper, name) = (self.address, self.name.as_str());
+        let mut profile = BluetoothIdentity::of_remote(flipper, name, self.remote.name).profile();
+        match self.script {
+            _ if owner == Owner::Remote => self.identity = self.identity_of_remote(),
+            Me::Cable(identity) => self.identity = identity,
+            Me::Bluetooth { address, name: chosen, pairing, remembers } => {
+                let BluetoothIdentity { address, name } = BluetoothIdentity::of(flipper, name, address, chosen);
+                profile = Profile { address, name, pairing, keeps_devices: remembers, ..profile };
+            }
+        }
+        let profile = (way == Way::Bluetooth).then_some(&profile);
+        let mut taken = ways.take(owner, profile, takes_over);
         if taken.is_ok() {
             self.standing = ways.standing();
             if owner == Owner::Script && self.standing == Standing::Broken {
@@ -276,70 +285,59 @@ impl Desk {
                 taken = Err(NotReady::Failed);
             }
         }
-        match (taken, owner) {
-            (Ok(()), _) => {
+        match taken {
+            Ok(()) => {
                 self.on = wish;
                 None
             }
-            (Err(_), Owner::Remote) => None,
-            (Err(why), Owner::Script) => {
-                self.script = None;
+            Err(_) if owner == Owner::Remote => None,
+            Err(why) => {
+                self.guests[owner as usize] = None;
                 Some(why)
             }
         }
     }
 
-    fn wish(&self, ways: &impl Ways) -> Option<(Owner, What)> {
-        if let Some(script) = self.script.as_ref().filter(|script| script.is_used() && !script.is_lost) {
-            return Some((Owner::Script, script.what));
+    fn wish(&self, ways: &dyn Ways) -> Option<(Owner, Way)> {
+        if let Some(Guest { rested: None, is_lost: false, .. }) = self.guest(Owner::Script) {
+            let way = if let Me::Cable(_) = self.script { Way::Cable } else { Way::Bluetooth };
+            return Some((Owner::Script, way));
         }
-        if let Some(remote) = self.remote.as_ref().filter(|remote| remote.is_used()) {
-            let what = match self.way_of(remote, ways) {
-                Way::Cable => remote.cable,
-                Way::Bluetooth => remote.bluetooth,
-            };
-            return Some((Owner::Remote, what));
+        if self.is_used(Owner::Remote) {
+            return Some((Owner::Remote, self.remote.way.unwrap_or_else(|| self.open_way(ways))));
         }
-        self.on.filter(|(owner, _)| match owner {
-            Owner::Script => self.script.is_some(),
-            Owner::Remote => self.remote.is_some(),
-        })
+        self.on.filter(|(owner, _)| self.guest(*owner).is_some())
     }
 
     /// An open way does not become another one while there is somebody on it.
-    fn way_of(&self, remote: &Remote, ways: &impl Ways) -> Way {
-        let has = match self.on {
-            Some((Owner::Remote, what)) => Some(what.way()),
-            _ => None,
-        };
-        remote.role.way.unwrap_or(match has {
-            Some(Way::Bluetooth) if self.here.is_some() => Way::Bluetooth,
-            Some(Way::Cable) if self.standing != Standing::NoCable => Way::Cable,
+    fn open_way(&self, ways: &dyn Ways) -> Way {
+        match self.on {
+            Some((Owner::Remote, Way::Bluetooth)) if self.here.is_some() => Way::Bluetooth,
+            Some((Owner::Remote, Way::Cable)) if self.standing != Standing::NoCable => Way::Cable,
             _ if ways.has_free_computer() => Way::Cable,
             _ => Way::Bluetooth,
-        })
+        }
     }
 
-    fn script_is(&self, me: &Me) -> What {
-        match *me {
-            Me::Cable(identity) => What::Cable(identity),
-            Me::Bluetooth { address, name, pairing, remembers } => {
-                let mut profile = BluetoothIdentity::of(self.address, self.name.as_str(), address, name).profile();
-                (profile.pairing, profile.keeps_devices) = (pairing, remembers);
-                What::Bluetooth(profile)
-            }
-        }
+    fn guest(&self, owner: Owner) -> Option<&Guest> {
+        self.guests[owner as usize].as_ref()
+    }
+
+    /// Somebody is there, and does not rest.
+    fn is_used(&self, owner: Owner) -> bool {
+        self.guest(owner).is_some_and(|guest| guest.rested.is_none())
     }
 
     fn owner(&self) -> Option<Owner> {
-        self.on.as_ref().map(|(owner, _)| *owner)
+        self.on.map(|(owner, _)| owner)
+    }
+
+    fn rests_until(&self, owner: Owner, which: usize) -> Option<u64> {
+        Some(self.guest(owner)?.rested? + u64::from(RESTS[owner as usize][which]))
     }
 
     fn lets_go_at(&self) -> Option<u64> {
-        match self.owner()? {
-            Owner::Script => self.script.as_ref()?.rested,
-            Owner::Remote => Some(self.remote.as_ref()?.rested? + u64::from(LETS_GO_AFTER)),
-        }
+        self.rests_until(self.owner()?, 0)
     }
 
     pub const fn turn(&self) -> u32 {
@@ -350,31 +348,37 @@ impl Desk {
         self.standing
     }
 
-    pub fn what(&self) -> Option<What> {
-        self.on.as_ref().map(|(_, what)| *what)
+    pub fn way(&self) -> Option<Way> {
+        self.on.map(|(_, way)| way)
+    }
+
+    /// Who the computer sees on the cable, while the keyboard is there.
+    pub fn identity(&self) -> Option<&UsbIdentity> {
+        (self.way() == Some(Way::Cable)).then_some(&self.identity)
     }
 
     pub fn script_is_called(&self) -> Name<19> {
-        match self.script {
-            Some(Script { what: What::Bluetooth(profile), .. }) => profile.name,
-            _ => BluetoothIdentity::of(self.address, self.name.as_str(), None, Name::EMPTY).name,
-        }
+        let name = match self.script {
+            Me::Bluetooth { name, .. } if self.guest(Owner::Script).is_some() => name,
+            _ => Name::EMPTY,
+        };
+        BluetoothIdentity::of(self.address, self.name.as_str(), None, name).name
     }
 
     pub fn remote_is_called(&self, name: &str) -> Name<19> {
         BluetoothIdentity::of_remote(self.address, self.name.as_str(), Name::new(name)).name
     }
 
-    pub fn state(&self, ways: &impl Ways) -> Option<State> {
-        let link = match &self.on {
+    pub fn state(&self, ways: &dyn Ways) -> Option<State> {
+        let link = match self.on {
             Some((Owner::Script, _)) => Link::InUse,
             Some((Owner::Remote, _)) if self.standing == Standing::Broken => Link::NoRadio,
-            Some((Owner::Remote, what)) if self.here.is_some() => Link::Here(what.way()),
+            Some((Owner::Remote, way)) if self.here.is_some() => Link::Here(way),
             Some((Owner::Remote, _)) if self.sleep != Sleep::Awake && self.standing != Standing::NoCable => {
                 Link::Asleep
             }
-            Some((Owner::Remote, what)) => Link::Waits(what.way()),
-            None if self.remote.is_some() => Link::InUse,
+            Some((Owner::Remote, way)) => Link::Waits(way),
+            None if self.guest(Owner::Remote).is_some() => Link::InUse,
             // Whoever joined now with an open way would hear the same.
             None if !ways.has_free_computer() && ways.is_radio_taken() => Link::InUse,
             None => return None,
@@ -521,25 +525,5 @@ impl Desk {
         self.is_loss_unheard |= self.here.take().is_some();
         (self.lamps, self.down, self.lets_go) = (None, Down::default(), false);
         self.sleep = Sleep::Awake;
-    }
-}
-
-impl Script {
-    const fn is_used(&self) -> bool {
-        self.rested.is_none()
-    }
-
-    fn leaves_at(&self) -> Option<u64> {
-        Some(self.rested? + SCRIPT_LEAVES_AFTER)
-    }
-}
-
-impl Remote {
-    const fn is_used(&self) -> bool {
-        self.rested.is_none()
-    }
-
-    fn leaves_at(&self) -> Option<u64> {
-        Some(self.rested? + u64::from(LEAVES_AFTER))
     }
 }

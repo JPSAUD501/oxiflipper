@@ -23,11 +23,11 @@ from hashlib import sha256
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "emulator"))
+import store
 from trial import NoEmulator, Trial, follow, tell
 
-NAME, SECRET = b"app-secret", 32
-"""As in firmware/src/ports/store/table.rs. The value comes right after its name."""
-STORE = slice(0xD1000, 0xD7000)
+SECRET = 13
+"""The number of its value, as in firmware/src/ports/store/table.rs."""
 HEAD, HASHED = 68, 36
 """Of a package, and how much of its head its hash is of, as in crates/sandbox/src/package.rs."""
 OLD_KEY = bytes([12, *range(1, 32)])
@@ -60,12 +60,8 @@ def tool(*call: object) -> None:
 
 def secrets(flash: bytes) -> set[bytes]:
     """Each one that is anywhere in the store, also those that do not count anymore."""
-    store = flash[STORE]
-    found, at = set(), store.find(NAME)
-    while at >= 0:
-        found.add(store[at + len(NAME) :][:SECRET])
-        at = store.find(NAME, at + 1)
-    return found
+    pages = range(store.STORE.start, store.STORE.stop, store.PAGE)
+    return {part.bytes[1:] for part in store.parts(flash, pages) if part.number == SECRET}
 
 
 def run(given: argparse.Namespace, folder: Path) -> bool:

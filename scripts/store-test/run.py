@@ -9,7 +9,7 @@ kept is there at the next start.
 EMULATOR is a folder where scripts/emulator/setup.sh built one. First the program tries what others rely on. Then it changes
 one value after the other, each with its number, and the power goes at any moment, N times (12). The emulator has every
 write whole or not at all, so torn pieces are put there afterwards: where a cut would leave them, in a value that was whole,
-in the number of a half, and all over a page. The program must start, find every other value, and go on.
+in the number of a page, and all over one. The program must start, find every other value, and go on.
 
 It ends with 0 when all is right, 1 when something is not, and 4 when the emulator did not run.
 """
@@ -23,19 +23,14 @@ from pathlib import Path
 from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "emulator"))
+import store
 from trial import PATIENCE, NoEmulator, Trial
 
 MARK = b"oxi store test 1"
-NAMES = (
-    *(b"settings", b"lock", b"programs"),
-    *(b"bluetooth." + name for name in (b"phones", b"remote", b"scripts", b"known", b"card", b"apps", b"beacon")),
-    *(b"bluetooth.beacon.keys", b"logins", b"app-secret", b"mods"),
-)
-"""As in firmware/src/ports/store/table.rs, in its order."""
-PAGE, HALF, STORE = 4096, 3 * 4096, 0xD1000
-"""Where the store is in the flash. It has two halves of three pages."""
+NUMBERS = range(1, 15)
+LOCK, PROGRAMS, PHONES = 2, 3, 4
+"""As in firmware/src/ports/store/table.rs."""
 BROKEN = 0xFFFF_FFFF
-BLANK = b"\xff" * 8
 
 
 class Wrong(Exception):
@@ -58,8 +53,9 @@ def read(trial: Trial) -> Report | None:
     memory = trial.after(MARK)
     if memory is None:
         return None
-    numbers = struct.unpack_from(f"<{len(NAMES) + 6}I", memory)
-    report = Report(numbers[: len(NAMES)], *numbers[len(NAMES) :])
+    count = len(NUMBERS)
+    numbers = struct.unpack_from(f"<{count + 6}I", memory)
+    report = Report(numbers[:count], *numbers[count:])
     if report.wrong:
         raise Wrong(f"line {report.wrong} of the program does not hold")
     return report
@@ -67,9 +63,9 @@ def read(trial: Trial) -> Report | None:
 
 def after(last: int) -> tuple[int, ...]:
     """The change that each value is from when this one was the last."""
-    changes = [0] * len(NAMES)
-    for change in range(max(1, last - len(NAMES) + 1), last + 1):
-        changes[change % len(NAMES)] = change
+    changes = [0] * len(NUMBERS)
+    for change in range(max(1, last - len(NUMBERS) + 1), last + 1):
+        changes[change % len(NUMBERS)] = change
     return tuple(changes)
 
 
@@ -90,53 +86,33 @@ def run(given: argparse.Namespace, flash: bytes | None, torn: tuple[int, int] | 
         return last, trial.off()
 
 
-def last_half(flash: bytes) -> int:
-    """Where the half starts that counts: the one with the larger number."""
-    halves = [STORE, STORE + HALF]
-    numbers = [struct.unpack_from("<I", flash, half)[0] if flash[half : half + 8] != BLANK else 0 for half in halves]
-    return halves[numbers[1] > numbers[0]]
-
-
-def newest(flash: bytes, name: bytes) -> int:
-    """Where the last change of this value starts, in the half that counts."""
-    start = last_half(flash)
-    at = flash.rfind(name, start, start + HALF)
-    while at >= 0 and (at % 8 or flash[at - 1] != len(name)):
-        at = flash.rfind(name, start, at)
-    if at < 0:
-        raise Wrong(f"{name.decode()} is not in the half that counts")
-    return at - 8
-
-
-def end_of(flash: bytes) -> int:
-    """The first piece behind all that was written."""
-    start = last_half(flash)
-    pieces = range(start, start + HALF, 8)
-    return next((at + 8 for at in reversed(pieces) if flash[at : at + 8] != BLANK), start)
+def newest(flash: bytes, number: int) -> store.Part:
+    """Where the last change of this value ends."""
+    return [part for part in store.parts(flash) if part.number == number][-1]
 
 
 def is_begun(flash: bytes, change: int) -> bool:
-    """Whether a part of the value of this change is there."""
-    name = NAMES[change % len(NAMES)]
-    return name + struct.pack("<I", change) in flash[STORE : STORE + 2 * HALF]
+    """Whether a part of the value of this change is there, which has it right behind its version."""
+    pieces = range(store.STORE.start, store.STORE.stop, 8)
+    return any(flash[at + 1 : at + 5] == struct.pack("<I", change) and flash[at] in (1, 2) for at in pieces)
 
 
 def cuts(given: argparse.Namespace) -> bytes:
     """The power goes at any moment, and the next start finds what was said to be kept."""
     before, flash = run(given, None, None, 1)
-    halves = 0
+    begun = 0
     print(f"ok  what others rely on, and {before.written} changes")
     for cut in range(given.cuts):
         left = flash
         report, flash = run(given, flash, None, random.uniform(0, 1.5))
         last = max(report.found)
-        halves += is_begun(left, last + 1)
+        begun += is_begun(left, last + 1)
         if not before.written <= last or report.found != after(last) or report.torn:
             raise Wrong(f"cut {cut}: it found {report.found} after {before}")
         before = report
         print(f"ok  cut {cut + 1}: change {last} was the last one, now {report.written}, read in {report.reading_us} us")
-    print(f"    {halves} of them in the middle of a value")
-    if given.cuts > 10 and not halves:
+    print(f"    {begun} of them in the middle of a value")
+    if given.cuts > 10 and not begun:
         raise Wrong("it was never cut in the middle of a value, so this says nothing")
     return flash
 
@@ -144,24 +120,24 @@ def cuts(given: argparse.Namespace) -> bytes:
 def torn(given: argparse.Namespace, flash: bytes) -> None:
     """What the emulator cannot leave by itself. The flash is the one of the last cut."""
     whole, flash = run(given, flash, None, 0.3)
-    start = last_half(flash)
-    other = STORE + HALF if start == STORE else STORE
-    end = min(end_of(flash), start + HALF - 8)
+    start = store.counting(flash)[-1]
+    free = store.STORE.start + (start - store.STORE.start + store.PAGE) % (store.COUNT * store.PAGE)
+    end = min(store.end_of(flash), start + store.PAGE - 8)
     for what, place, loses in [
         ("behind the last change", (end, 8), None),
-        ("the first piece of a value", (newest(flash, b"programs"), 8), b"programs"),
-        ("the first piece of one that is there twice", (newest(flash, b"lock"), 8), None),
-        ("the middle of a value", (newest(flash, b"bluetooth.phones") + 32, 8), b"bluetooth.phones"),
-        ("one of the two numbers of the half", (start, 8), None),
-        ("a page of the other half", (other, PAGE), None),
+        ("the first piece of a value", (newest(flash, PROGRAMS).at, 8), PROGRAMS),
+        ("the first piece of one that is there twice", (newest(flash, LOCK).at, 8), None),
+        ("the end of a value", (newest(flash, PHONES).end - 8, 8), PHONES),
+        ("one of the two numbers of the page", (start, 8), None),
+        ("the page that is free", (free, store.PAGE), None),
     ]:
         found, _ = run(given, flash, None, 0)
         report, _ = run(given, flash, place, 1)
         if report.torn != place[1] // 8:
             raise Wrong(f"{what}: {report.torn} pieces cannot be read")
-        for name, was, is_now in zip(NAMES, found.found, report.found):
-            if is_now != was and (name != loses or is_now == BROKEN or is_now >= was):
-                raise Wrong(f"{what}: {name.decode()} is of change {is_now}, and was of {was}")
+        for number, was, is_now in zip(NUMBERS, found.found, report.found):
+            if is_now != was and (number != loses or is_now == BROKEN or is_now >= was):
+                raise Wrong(f"{what}: value {number} is of change {is_now}, and was of {was}")
         if loses and report.found == found.found:
             raise Wrong(f"{what}: it was lost and found")
         print(f"ok  torn: {what}, and it goes on to change {report.written}")

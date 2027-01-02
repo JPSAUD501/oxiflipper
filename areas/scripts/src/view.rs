@@ -200,7 +200,7 @@ impl View {
             }
             (what @ (Screen::Drawing | Screen::Panel), _) => {
                 view.content = Content::Drawing(&draw);
-                let is_panel = *what == Screen::Panel;
+                let is_panel = matches!(what, Screen::Panel);
                 view.action = is_panel.then(|| Action::at_once(sight.say(CHOOSE)));
                 if is_panel { "view.panel" } else { "view.drawing" }
             }
@@ -229,7 +229,7 @@ impl View {
     /// The dots of a drawing or a panel. They lie as the script made them, however the device is held.
     fn draw(&self, canvas: &mut Canvas<'_>, choose: &str) {
         let Body::Dots(dots) = &self.body else { return };
-        if self.shows.what == Screen::Panel {
+        if matches!(self.shows.what, Screen::Panel) {
             let Some(picture) = Drawing::of(64, 128, dots) else { return };
             let fixtures = &[Fixture::Picture { x: 0, y: 0, picture: &picture }];
             let action = Action::at_once(choose);

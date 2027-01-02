@@ -4,7 +4,7 @@
 //! each one come, and does what was answered.
 
 use oxiflipper_design::{Act, Drawing, Icon, Line, Picture, Signal, drawing};
-use oxiflipper_ui::{Arrival, Guest, Language, Now, Rank, Shown, Sign, Spot};
+use oxiflipper_ui::{Arrival, Guest, Language, Now, Posed, Rank, Shown, Sign, Spot};
 
 use crate::{gifts::First, mine::RECORD_PAGE, notes::Note, words::*};
 
@@ -211,7 +211,9 @@ impl Guest for Notice {
     fn more(&self, arrival: &Arrival) -> Option<Spot> {
         (self.kind == Kind::Crash && !arrival.number.is_multiple_of(2)).then(|| Spot::new(RECORD_PAGE))
     }
+}
 
+impl Posed for Notice {
     fn scene(&'static self) -> Arrival {
         match self.kind {
             Kind::Crash => crash(Crash::Broke, true),

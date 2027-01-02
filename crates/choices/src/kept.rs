@@ -16,16 +16,19 @@ pub const NAME: &str = CHOSEN;
 
 /// What the store gets after the person took all settings back. Otherwise the old ones of a card would come again.
 pub const AFTER_RESET: &[u8] = &{
-    let [a, b, c] = Number::of(OLD).bytes();
+    let [a, b, c] = NUMBERS[OLD].bytes();
     // The number 0.
     [form::FORM, a, b, c, 0xa1, 0]
 };
 
 /// A sum has as many bytes as the longest number.
 const SUM: usize = 4;
-const OLD: &str = "old_settings";
-const ASKS: &str = "asks";
-const OWN: [&str; 4] = [OLD, ASKS, Which::ALL[0].key(), Which::ALL[1].key()];
+/// The names of what is of our own, each of which has a number. Those of the files of both firmwares come last.
+const OWN: [&str; 4] = ["old_settings", "asks", Which::ALL[0].key(), Which::ALL[1].key()];
+const OLD: usize = 0;
+const ASKS: usize = 1;
+const SHARED: usize = 2;
+const NUMBERS: [Number; OWN.len()] = [Number::of(OWN[0]), Number::of(OWN[1]), Number::of(OWN[2]), Number::of(OWN[3])];
 
 /// The most bytes that all of it can have, on a device with these areas.
 pub const fn longest<O: Listed>() -> usize {
@@ -91,59 +94,45 @@ impl Asks {
 
 const _: () = assert!(form::MOST <= Asks::ANSWERED as usize);
 
-/// What is of our own.
-pub struct Kept {
-    /// The files of old settings that were taken over, in short.
-    pub old: Option<u32>,
-    /// What each file of both firmwares was when both sides were the same, in short.
-    shared: [Option<u32>; Which::ALL.len()],
-    /// Until all was answered that those files ask.
-    pub asks: Option<Asks>,
-}
+/// What is of our own, by its place in [`OWN`].
+pub struct Kept([Option<i32>; OWN.len()]);
 
 impl Kept {
-    const fn new() -> Self {
-        Self { old: None, shared: [None; Which::ALL.len()], asks: None }
+    /// The files of old settings that were taken over, in short.
+    pub fn old(&self) -> Option<u32> {
+        self.0[OLD].map(i32::cast_unsigned)
     }
 
+    pub fn set_old(&mut self, old: Option<u32>) {
+        self.0[OLD] = old.map(u32::cast_signed);
+    }
+
+    /// Until all was answered that the files of a card ask.
+    pub fn asks(&self) -> Option<Asks> {
+        self.0[ASKS].map(Asks::of)
+    }
+
+    pub fn set_asks(&mut self, asks: Option<Asks>) {
+        self.0[ASKS] = asks.map(Asks::number);
+    }
+
+    /// What this file was when both sides were the same, in short.
     pub fn shared(&self, which: Which) -> Option<u32> {
-        self.shared[which as usize]
+        self.0[SHARED + which as usize].map(i32::cast_unsigned)
     }
 
     pub const fn set_shared(&mut self, which: Which, both: u32) {
-        self.shared[which as usize] = Some(both);
-    }
-
-    /// Takes what is of our own, and leaves the settings.
-    fn take(&mut self, record: Record<'_>) {
-        let Record(number, value) = record;
-        match value {
-            Value::Number(asks) if number == Number::of(ASKS) => self.asks = Some(Asks::of(asks)),
-            Value::Number(sum) if number == Number::of(OLD) => self.old = Some(sum.cast_unsigned()),
-            Value::Number(sum) => {
-                if let Some(which) = Which::ALL.into_iter().find(|which| number == Number::of(which.key())) {
-                    self.shared[which as usize] = Some(sum.cast_unsigned());
-                }
-            }
-            _ => {}
-        }
-    }
-
-    fn write(&self, to: &mut Part<'_>) {
-        let old = self.old.map(|old| (OLD, old));
-        let shared = Which::ALL.into_iter().filter_map(|which| Some((which.key(), self.shared(which)?)));
-        for (name, sum) in old.into_iter().chain(shared) {
-            Value::Number(sum.cast_signed()).write(Number::of(name), to);
-        }
-        if let Some(asks) = self.asks {
-            Value::Number(asks.number()).write(Number::of(ASKS), to);
-        }
+        self.0[SHARED + which as usize] = Some(both.cast_signed());
     }
 }
 
 pub fn read(store: &dyn Store) -> Kept {
-    let mut kept = Kept::new();
-    form::each(store, NAME, &mut |record| kept.take(record));
+    let mut kept = Kept([None; OWN.len()]);
+    form::each(store, NAME, &mut |Record(name, value)| {
+        if let Some(at) = NUMBERS.iter().position(|own| *own == name) {
+            kept.0[at] = value.as_number().or(kept.0[at]);
+        }
+    });
     kept
 }
 
@@ -157,7 +146,11 @@ pub fn keep<A: App>(store: &dyn Store, kept: &Kept, shell: &Shell<A>) -> Result<
     store.keep(NAME, &mut |room| {
         let mut part = Part::new(room, given);
         part.put(&[form::FORM]);
-        kept.write(&mut part);
+        for (name, number) in NUMBERS.into_iter().zip(kept.0) {
+            if let Some(number) = number {
+                Value::number(number, &mut form::Room::default()).write(name, &mut part);
+            }
+        }
         form::write(shell, &mut part);
         given += part.length;
         part.length

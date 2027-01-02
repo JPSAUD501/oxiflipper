@@ -142,10 +142,10 @@ pub(crate) const fn days_in(year: u16, month: u8) -> u8 {
 /// From 0 for Monday to 6 for Sunday.
 pub(crate) fn weekday(on: Stamp) -> usize {
     // How far the first day of each month is from the one of January, for a year that begins in March.
-    const MONTH: [usize; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
+    const MONTH: [u8; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
     let year = usize::from(on.year) - usize::from(on.month < 3);
-    let from_sunday =
-        year + year / 4 - year / 100 + year / 400 + MONTH[usize::from(on.month.clamp(1, 12) - 1)] + usize::from(on.day);
+    let month = MONTH[usize::from(on.month.clamp(1, 12) - 1)];
+    let from_sunday = year + year / 4 - year / 100 + year / 400 + usize::from(month) + usize::from(on.day);
     (from_sunday + 6) % 7
 }
 

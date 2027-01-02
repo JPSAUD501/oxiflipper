@@ -62,6 +62,8 @@ mod clock;
 mod crash;
 #[path = "../src/display.rs"]
 mod display;
+#[path = "../src/errand.rs"]
+mod errand;
 #[path = "../src/feedback.rs"]
 mod feedback;
 #[path = "../src/flash.rs"]

@@ -27,7 +27,10 @@ mod read;
 mod wardrobe;
 mod worn;
 
+use core::fmt;
+
 use oxiflipper_design::Text;
+use oxiflipper_kept::{NotWritten, Pages, Piece};
 use oxiflipper_packs::LONGEST_PACK_NAME;
 use oxiflipper_ports::{Files, Folder};
 use oxiflipper_stays::Stays;
@@ -47,6 +50,20 @@ pub const THEMES: Folder = Folder::new("asset_packs");
 
 /// Where they were in the first versions of Momentum.
 const OLD_THEMES: Folder = Folder::new("dolphin_custom");
+
+/// The right to write the pages of the theme. An error is for what the chip did not do.
+#[allow(async_fn_in_trait, reason = "the device has one core and one executor, so no future is ever sent")]
+pub trait Writer {
+    type Pages: Pages;
+
+    fn pages(&self) -> &Self::Pages;
+
+    /// Counted from the first page.
+    async fn erase(&mut self, page: usize) -> Result<(), NotWritten>;
+
+    /// Counted in pieces from the start of the first page. Each is written only once after its page was erased.
+    async fn write(&mut self, piece: usize, bytes: &Piece) -> Result<(), NotWritten>;
+}
 
 /// Whether there is anything to [`move_old`], which most cards have nothing of.
 pub async fn has_old(files: &mut Files<'_>) -> bool {
@@ -75,6 +92,20 @@ pub enum NoCode {
     Missing,
 }
 
+/// For the log.
+impl fmt::Display for Unused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::NotPrepared => "it is not prepared there",
+            Self::Damaged => "its prepared file makes no sense",
+            Self::Card(why) => return fmt::Debug::fmt(why, f),
+            Self::NotWritten => "the flash did not take it",
+            Self::NoCode(NoCode::NoRoom) => "there is no room for its code",
+            Self::NoCode(NoCode::Missing) => "its code is not on the card",
+        })
+    }
+}
+
 impl From<Error> for Unused {
     fn from(error: Error) -> Self {
         match error {
@@ -84,8 +115,8 @@ impl From<Error> for Unused {
     }
 }
 
-impl From<oxiflipper_kept::NotWritten> for Unused {
-    fn from(_: oxiflipper_kept::NotWritten) -> Self {
+impl From<NotWritten> for Unused {
+    fn from(_: NotWritten) -> Self {
         Self::NotWritten
     }
 }

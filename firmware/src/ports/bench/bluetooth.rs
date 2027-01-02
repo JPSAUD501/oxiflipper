@@ -5,10 +5,11 @@
 use core::{
     cell::Cell,
     convert::Infallible,
+    mem,
     task::{Context, Poll},
 };
 
-use embassy_futures::select::{Either, Either4, select, select4};
+use embassy_futures::select::{Either, select};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
 use oxiflipper_bluetooth::Power;
 use oxiflipper_ports::{
@@ -90,23 +91,32 @@ impl Radio {
             }
         };
         let work = async {
-            bluetooth.count.reset();
-            bluetooth.test_refused.reset();
+            {
+                let mut said = bluetooth.news();
+                (said.count, said.is_test_refused) = (None, false);
+            }
             loop {
-                let (count, strength) = (bluetooth.count.wait(), bluetooth.strength.wait());
-                match select4(self.wanted.wait(), count, strength, bluetooth.test_refused.wait()).await {
-                    Either4::First(test) => {
+                let heard = bluetooth.hear(|said| {
+                    let heard = (said.count.take(), said.strength.take(), mem::take(&mut said.is_test_refused));
+                    Some(heard).filter(|heard| *heard != (None, None, false))
+                });
+                match select(self.wanted.wait(), heard).await {
+                    Either::First(test) => {
                         self.count.set(None);
                         bluetooth.order(Order::Test(test));
                     }
-                    Either4::Second(count) => {
-                        self.count.set(Some(count));
-                        self.waker.wake();
+                    Either::Second((count, strength, is_refused)) => {
+                        if count.is_some() {
+                            self.count.set(count);
+                            self.waker.wake();
+                        }
+                        if let Some(dbm) = strength {
+                            self.dbm.set(dbm.clamp(i8::MIN.into(), i8::MAX.into()) as i8);
+                        }
+                        if is_refused {
+                            self.lose(Refused::Failed);
+                        }
                     }
-                    Either4::Third(dbm) => {
-                        self.dbm.set(dbm.clamp(i8::MIN.into(), i8::MAX.into()) as i8);
-                    }
-                    Either4::Fourth(()) => self.lose(Refused::Failed),
                 }
             }
         };

@@ -5,6 +5,8 @@ use crate::{End, Kind, Wires};
 const INTERFACE: u8 = 4;
 const ENDPOINT: u8 = 5;
 const GROUP: u8 = 11;
+/// The longest text that its length, which is one byte, can say.
+const LONGEST_TEXT: usize = 126;
 
 /// What the device tells the computer about itself, for as much of it as there is room. It is written from the start each
 /// time and only the part that is wanted stays, so nobody keeps the whole.
@@ -60,9 +62,10 @@ impl<'p> Page<'p> {
         self.put(&number.to_le_bytes());
     }
 
-    /// In the letters of USB, of which each has two bytes.
+    /// In the letters of USB, of which each has two bytes, and no more of them than the length of a text can say.
+    #[inline(never)]
     pub fn put_text(&mut self, text: &str) {
-        for letter in text.encode_utf16() {
+        for letter in text.encode_utf16().take(LONGEST_TEXT) {
             self.put_pair(letter);
         }
     }

@@ -163,7 +163,7 @@ use platform::{
 use ports::store::{Store, table::SETTINGS};
 use shared::Shared;
 
-const MOST: usize = SETTINGS.key.limit();
+const MOST: usize = SETTINGS.key.limit as usize;
 
 mod areas {
     pub type App = super::Areas;

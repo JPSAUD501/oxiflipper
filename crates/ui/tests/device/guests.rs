@@ -77,7 +77,7 @@ fn what_matters_most_comes_first() {
     let first = device.come(&PAIRING);
     let second = device.come(&FORMAT);
     let alarm = device.come(&ALARM);
-    assert!(device.shell.come(oxiflipper_ui::Guest::scene(&NEWS)).is_err(), "there are four");
+    assert!(device.shell.come(oxiflipper_ui::Posed::scene(&NEWS)).is_err(), "there are four");
     for (screen, number) in
         [("script.alarm", alarm), ("script.pairing", first), ("script.format", second), ("script.news", news)]
     {

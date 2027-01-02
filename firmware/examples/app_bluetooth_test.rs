@@ -30,9 +30,11 @@ use defmt_rtt as _;
 use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_futures::select::{Either, select};
 use embassy_stm32::{
+    Peri,
     gpio::{Input, Pull},
     interrupt,
     interrupt::{InterruptExt, Priority},
+    peripherals::IPCC,
 };
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex as Raw};
 use embassy_time::{Duration, Ticker};
@@ -50,15 +52,21 @@ use oxiflipper_second_core::{About, AppFolder, Me, Shelf};
 use oxiflipper_storage::Stamp;
 use panic_probe as _;
 
+#[path = "../src/arena.rs"]
+mod arena;
 #[expect(dead_code, reason = "it does not try all that there is")]
 #[path = "../src/bluetooth.rs"]
 mod bluetooth;
 #[path = "../src/clock.rs"]
 #[expect(dead_code, reason = "it has no date to put back")]
 mod clock;
+#[path = "../src/errand.rs"]
+mod errand;
 #[path = "../src/held.rs"]
 #[expect(dead_code, reason = "nobody asks who holds it here")]
 mod held;
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/ports/app_bluetooth.rs"]
 mod port;
 #[path = "../src/random.rs"]
@@ -82,6 +90,9 @@ mod sleep {
         AWAKE.hold()
     }
 }
+#[path = "../src/stand.rs"]
+#[expect(dead_code, reason = "only errands stand here")]
+mod stand;
 #[path = "../src/time.rs"]
 mod time;
 #[expect(dead_code, reason = "only one part rests here")]
@@ -91,6 +102,7 @@ mod platform {
     pub(crate) use crate::roles;
 }
 
+use arena::Arena;
 use bluetooth::{Bluetooth, Order, State};
 use port::RadioOfApp;
 use random::Random;
@@ -227,7 +239,6 @@ type App = AppBluetooth<'static, RadioOfApp<'static>>;
 struct Parts {
     second_core: SecondCore,
     random: Random,
-    bluetooth: Bluetooth,
 }
 
 struct Keys {
@@ -259,7 +270,6 @@ fn main() -> ! {
     let parts: &Parts = defmt::unwrap!(cortex_m::singleton!(: Parts = Parts {
         second_core: SecondCore::new(),
         random: Random::new(p.RNG),
-        bluetooth: Bluetooth::new(),
     }));
     let keys = Keys {
         up: Input::new(p.PB10, Pull::Up),
@@ -272,8 +282,7 @@ fn main() -> ! {
 
     interrupt::LCD.set_priority(Priority::P15);
     let spawner = EXECUTOR.start(interrupt::LCD);
-    spawner.spawn(defmt::unwrap!(bluetooth::run(p.IPCC, &parts.second_core, &parts.random, &parts.bluetooth)));
-    spawner.spawn(defmt::unwrap!(begin(keys, parts)));
+    spawner.spawn(defmt::unwrap!(begin(keys, p.IPCC, parts)));
     loop {
         asm::wfi();
     }
@@ -281,12 +290,15 @@ fn main() -> ! {
 
 /// What only one executor can have.
 #[embassy_executor::task]
-async fn begin(keys: Keys, parts: &'static Parts) {
+async fn begin(keys: Keys, mailbox: Peri<'static, IPCC>, parts: &'static Parts) {
     // SAFETY: this is a task of that executor, and all of them are there until the power goes.
     let spawner = unsafe { Spawner::for_current_executor().await };
+    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    arena.share();
+    let bluetooth: &Bluetooth = defmt::unwrap!(cortex_m::singleton!(: Bluetooth = Bluetooth::new()));
+    spawner.spawn(defmt::unwrap!(bluetooth::run(mailbox, &parts.second_core, &parts.random, bluetooth)));
     let roles: &Roles =
-        defmt::unwrap!(cortex_m::singleton!(: Roles = Roles::new(&parts.bluetooth, &parts.random, about(), me())));
-    let bluetooth = &parts.bluetooth;
+        defmt::unwrap!(cortex_m::singleton!(: Roles = Roles::new(bluetooth, &parts.random, about(), me())));
     spawner.spawn(defmt::unwrap!(own(bluetooth, roles)));
     spawner.spawn(defmt::unwrap!(watch(bluetooth)));
     spawner.spawn(defmt::unwrap!(person(keys, bluetooth, roles)));
@@ -484,9 +496,9 @@ fn beacon() -> Option<Beacon> {
 /// Shows what the person would see.
 #[embassy_executor::task]
 async fn watch(bluetooth: &'static Bluetooth) {
-    let mut looker = defmt::unwrap!(bluetooth.state());
+    let mut seen = 0;
     loop {
-        let state = match looker.changed().await {
+        let state = match poll_fn(|cx| bluetooth.poll_state(cx, &mut seen)).await {
             State::Starting => state::STARTING,
             State::Resting => state::RESTING,
             State::Alone(_) => state::ALONE,

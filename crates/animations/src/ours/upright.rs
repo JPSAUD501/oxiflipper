@@ -15,7 +15,7 @@ use oxiflipper_design::{
 use oxiflipper_packs::Tail;
 
 use super::{
-    Bubble, FLIES, FLOATS_BENT, FLOATS_NOD, FLOATS_UP, Hour, Layout, Says, Score, Wonder, World, calf,
+    Bubble, FLIES, FLOATS_BENT, FLOATS_NOD, FLOATS_UP, Hour, Says, Score, Wonder, World, calf,
     moves::{DIVES, quick, soft},
     things,
 };
@@ -35,7 +35,7 @@ const GROUND: i32 = 9;
 const COMES_BACK: f32 = 1_300.0;
 
 /// All that there is on the whole canvas. Gives the row of the water and how the dolphin is, for the next picture.
-pub fn draw(canvas: &mut Canvas<'_>, score: &mut Score, world: World, says: Option<Says<'_>>) -> (f32, Dolphin) {
+pub fn draw(canvas: &mut Canvas<'_>, score: &mut Score<'_>, world: World, says: Option<Says<'_>>) -> (f32, Dolphin) {
     let is_still = canvas.moment().motion == Motion::Less;
     for splash in &mut score.splashes[1..] {
         splash.x = match (splash.over, score.leap) {
@@ -66,9 +66,7 @@ pub fn draw(canvas: &mut Canvas<'_>, score: &mut Score, world: World, says: Opti
         things::steam(canvas, SURFACE, &[6, 40, 58], clock);
     }
     match score.wonder {
-        Some((Wonder::Calf, part)) => {
-            calf(canvas, &Layout { x: 32.0, row: SURFACE as f32, reach: 0.0, warm: [0; 3] }, part);
-        }
+        Some((Wonder::Calf, part)) => calf(canvas, (32.0, SURFACE as f32), part),
         Some((Wonder::Star, part)) => things::star(canvas, sky, part),
         None => {}
     }
@@ -87,7 +85,7 @@ pub fn draw(canvas: &mut Canvas<'_>, score: &mut Score, world: World, says: Opti
     sea.draw_drops(canvas);
     let surface = (SURFACE + 1) as f32 + sea.sinks(dolphin.at.0);
     Sea { wading: &[dolphin.wades(surface)], ..sea }.draw_cut(canvas);
-    if score.is_asleep {
+    if score.life.is_asleep {
         things::snores(canvas, (46, nearest(dolphin.at.1) - 22), clock);
     }
     if let Some(says) = says.filter(|_| score.said >= 1.0) {
@@ -100,11 +98,11 @@ pub fn draw(canvas: &mut Canvas<'_>, score: &mut Score, world: World, says: Opti
 }
 
 /// Where it is and how, with what the water does to it.
-fn place(score: &Score, sea: &Sea<'_>, ground: i32, is_still: bool) -> Dolphin {
+fn place(score: &Score<'_>, sea: &Sea<'_>, ground: i32, is_still: bool) -> Dolphin {
     let floats = score.dolphin(is_still);
     let (_, up) = floats.at;
     let mut dolphin = stands(floats);
-    if !is_still && !score.is_asleep {
+    if !is_still && !score.life.is_asleep {
         // It keeps its place with the tail.
         dolphin.tail += 7.0 * sine(turns(score.clock, 1_900));
     }
@@ -181,10 +179,15 @@ fn sway(at: i32) -> i32 {
 fn deep(canvas: &mut Canvas<'_>, clock: u32, has_body: bool) {
     let drift = (clock / 480) as i32;
     for (under, most, apart) in [(5, 5, 14), (9, 3, 22), (17, 4, 37), (28, 2, 29), (41, 3, 53)] {
-        for x in (0..canvas.width()).filter(|x| (x + drift + 3 * under).rem_euclid(apart) < most) {
-            if !(has_body && BODY.contains(&x)) {
-                canvas.dot(x, SURFACE + under, Ink::Dark);
+        // The first one began before the left edge, or at it.
+        let mut from = -((drift + 3 * under) % apart);
+        while from < canvas.width() {
+            for x in from..from + most {
+                if !(has_body && BODY.contains(&x)) {
+                    canvas.dot(x, SURFACE + under, Ink::Dark);
+                }
             }
+            from += apart;
         }
     }
 }

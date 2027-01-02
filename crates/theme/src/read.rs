@@ -6,13 +6,13 @@ use oxiflipper_design::{
     Icon, Text,
     theme::{Alphabet, Face, Theme},
 };
-use oxiflipper_kept::{PAGE, Pages, Writer};
+use oxiflipper_kept::{PAGE, Pages};
 use oxiflipper_packs::{FontStart, Glyph, Letters, icon_names};
 use oxiflipper_ports::{Files, Path};
 use oxiflipper_storage::File;
 
 use crate::{
-    Block, Header, Kind, PREPARED, THEMES, ThemeName, Unused, Worn,
+    Block, Header, Kind, PREPARED, THEMES, ThemeName, Unused, Worn, Writer,
     letters::{self, Fit, LONGEST, Search},
     worn::{self, HEAD, Part, Pour},
 };

@@ -13,7 +13,8 @@
 use oxiflipper_design::{Icon, Key, Line, Text, Touch};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 use oxiflipper_ui::{
-    Area, Around, At, Card, Change, Entry, Nature, NoOptions, Returned, Shown, Sight, Spot, Stays, Step, To, Told,
+    Area, Around, At, Card, Change, Entry, Nature, NoOptions, Posed, Returned, Shown, Sight, Spot, Stays, Step, To,
+    Told,
 };
 
 mod always;
@@ -114,8 +115,9 @@ impl Area for Connection {
         entries: &[Entry { name: "record", words: words::HISTORY.both() }],
         files: &[],
         operations: &[Operation::ConnectionForget],
-        guests: guests::VISITS,
+        guests: &[&guests::FORGETS],
     };
+    const GUESTS: &'static [&'static dyn Posed] = guests::VISITS;
     type Options = NoOptions;
     type Work = Work;
     type Found = Found;

@@ -4,8 +4,8 @@
 
 use oxiflipper_bluetooth::{Address, AddressKind, Beacon, Pace, Power, RootKeys};
 use oxiflipper_second_core::{
-    Channel, Code, Found, Host, Kind, Layout, LocalVersion, News, Pattern, Role, Speed, Stack, Test, Unfit,
-    Unsupported, Version, Why,
+    Channel, Code, Found, Host, Kind, LocalVersion, News, Pattern, Role, Speed, Stack, Test, Unfit, Unsupported,
+    Version, Why,
 };
 
 use crate::{
@@ -201,7 +201,7 @@ fn a_test_of_the_radio_leaves_the_power_as_it_was() {
     assert_eq!(host(Role::Alone).test(Some(carrier)), Err(Unsupported), "the light stack has none");
 
     let keys = RootKeys { encryption: [0; 16], identity: [0; 16] };
-    let (mut radio, mut host) = (Radio::default(), Host::new(Role::Alone, &Layout::EMPTY, keys, 0, Kind::Full));
+    let (mut radio, mut host) = (Radio::default(), Host::new(Role::Alone, None, keys, 0, Kind::Full));
     radio.talk(&mut host, 0);
     radio.asked.clear();
     assert_eq!(host.test(Some(carrier)), Ok(()));
@@ -272,8 +272,7 @@ fn a_beacon_that_the_second_core_refuses_is_told_and_not_asked_for_again() {
     radio.refuses.insert(0xFCB0, vec![UNKNOWN_COMMAND]);
     host.beacon(beacon);
     assert_eq!(radio.talk(&mut host, 0), ["BeaconRefused"]);
-    assert!(host.beacon_on().is_none() && next(&mut host, 0).is_none());
+    assert_eq!(next(&mut host, 0), None);
     host.beacon(beacon);
     assert!(radio.talk(&mut host, 0).is_empty());
-    assert_eq!(host.beacon_on(), beacon.as_ref());
 }

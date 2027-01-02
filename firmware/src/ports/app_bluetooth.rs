@@ -5,7 +5,7 @@
 use core::task::{Context, Poll};
 
 use oxiflipper_app_bluetooth::{AppBluetooth, Link, PIECE, Radio, Who};
-use oxiflipper_bluetooth::{Beacon, Characteristic};
+use oxiflipper_bluetooth::{Beacon, Size};
 use oxiflipper_hid::{Lamps, Report};
 use oxiflipper_kit::{By, Refusal};
 use oxiflipper_ports::Silent;
@@ -39,7 +39,8 @@ impl Radio for RadioOfApp<'_> {
         if matches!(self.bluetooth().now(), State::Broken(_)) {
             return Err(Refusal::NotPossible);
         }
-        let hold = self.roles.take_for_app(self.name, app, layout);
+        self.end();
+        let hold = self.roles.take_for_app(self.name, app, layout).ok_or(Refusal::NotPossible)?;
         self.hold = Some(hold.map_err(|_| Refusal::InUse(By::Other))?);
         Ok(())
     }
@@ -96,8 +97,8 @@ impl Radio for RadioOfApp<'_> {
         self.bluetooth().try_write(bytes)
     }
 
-    fn part(&self, channel: u8) -> Option<Characteristic> {
-        self.bluetooth().part(channel)
+    fn size(&self, channel: u8) -> Option<Size> {
+        self.bluetooth().size(channel)
     }
 
     fn set(&mut self, channel: u8, value: &[u8]) -> bool {
@@ -117,6 +118,6 @@ impl Radio for RadioOfApp<'_> {
     }
 
     fn poll_lamps(&mut self, cx: &mut Context<'_>) -> Poll<Lamps> {
-        self.bluetooth().lamps.poll_wait(cx)
+        self.bluetooth().poll_news(cx, |said| said.lamps.take())
     }
 }

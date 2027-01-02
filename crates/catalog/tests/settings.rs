@@ -25,7 +25,7 @@ use oxiflipper_protocol::{
 };
 use oxiflipper_storage::{Stamp, Storage};
 use oxiflipper_ui::{
-    Code, Ending, Guest as _, Language, Order, Reply as Said, Settings, Ticket, Told, Yes,
+    Code, Ending, Language, Order, Posed as _, Reply as Said, Settings, Ticket, Told, Yes,
     options::Kind,
     settings::{Alarm, Alarms, DateOrder, Days, Hours, LockAfter, OwnName},
 };

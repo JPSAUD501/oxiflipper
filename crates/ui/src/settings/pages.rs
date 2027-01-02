@@ -9,7 +9,7 @@ use oxiflipper_stays::Stays;
 use super::same;
 use crate::{
     choice, options,
-    options::{Kind, Number, Plain, Value},
+    options::{Kind, Number, Value},
     words::{self, Both, common},
 };
 
@@ -182,12 +182,11 @@ impl OwnName {
 impl Value for OwnName {
     const KIND: Kind = Kind::Text { least: 0, most: 8 };
 
-    fn plain(&self) -> Plain<'_> {
-        Plain::Text(self.0.as_str())
+    fn text(&self) -> &str {
+        self.0.as_str()
     }
 
-    fn from_plain(value: Plain<'_>) -> Option<Self> {
-        let Plain::Text(text) = value else { return None };
+    fn from_text(text: &str) -> Option<Self> {
         Self::new(text)
     }
 }

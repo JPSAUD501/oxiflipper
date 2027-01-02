@@ -369,7 +369,9 @@ fn the_store(shared: &'static Shared, arena: &'static Arena) -> &'static Store {
 
 #[inline(never)]
 fn the_arena() -> &'static Arena {
-    defmt::unwrap!(singleton!(: Arena = defmt::unwrap!(Arena::take())))
+    let arena: &Arena = defmt::unwrap!(singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    arena.share();
+    arena
 }
 
 #[inline(never)]

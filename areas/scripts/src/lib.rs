@@ -576,7 +576,7 @@ impl Scripts {
 
     fn touch_running(&mut self, touch: Touch, is_ok: bool, around: &Around<'_, '_, Options>) -> Change {
         let Body::View(view) = &mut self.body else { return Change::Stay };
-        if is_ok && view.shows.what == work::Screen::Printed {
+        if is_ok && matches!(view.shows.what, work::Screen::Printed) {
             self.screen = Screen::Paused { selected: 0, is_ending: true };
             return Change::Moved;
         }

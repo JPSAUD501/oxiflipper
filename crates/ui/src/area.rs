@@ -22,7 +22,7 @@ use crate::{
     dolphin::Deed,
     door::{Door, Whole},
     favorites::{Favorites, Target},
-    guests::{Arrival, Guest},
+    guests::{Arrival, Guest, Posed},
     leads::Lead,
     options::{NoOptions, Options},
     sdcard::{CardTrouble, SdCard},
@@ -48,7 +48,7 @@ pub struct Card {
     pub files: &'static [&'static str],
     /// What a program can ask of it by name. Two areas may have the same one, each for its own files.
     pub operations: &'static [Operation],
-    /// Its screens that come by themselves.
+    /// Those of [`Area::GUESTS`] that ask for an [operation](Guest::operation).
     pub guests: &'static [&'static dyn Guest],
 }
 
@@ -608,6 +608,10 @@ pub enum Returned<'a> {
 /// Its [`Default`] is what it is before anything opened in it: whatever it shows then is never seen.
 pub trait Area: Default + Stays + Sized {
     const CARD: Card;
+
+    /// Its screens that come by themselves.
+    const GUESTS: &'static [&'static dyn Posed] = &[];
+
     /// How many parts its code is in: see [`Area::code`].
     const PARTS: u8 = 1;
     /// The part that stays in the program where the others come from the card. It is for the screens that are on while what

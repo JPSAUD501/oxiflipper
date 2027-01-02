@@ -149,10 +149,6 @@ impl Guest for Comes {
         let question = Question { icon: Icon::Warning, thing, words: "", by: "", answers, selected };
         to.view("comes", &View::new(thing, Content::Question(question)));
     }
-
-    fn scene(&'static self) -> Arrival {
-        Arrival::new(self)
-    }
 }
 
 static NOTICE: Comes = Comes(Rank::Notice);

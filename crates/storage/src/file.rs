@@ -54,6 +54,8 @@ enum Way<'a> {
     /// Where nothing is yet. What is after them in their last block is lost.
     New(&'a [u8]),
     Zeros(u64),
+    /// Over what is there already too.
+    Clear(u64),
 }
 
 /// The smaller of a length in memory and one on the card.
@@ -104,6 +106,14 @@ impl<B: Blocks> Volume<B> {
                 self.put_back(file, done.is_some());
                 *count = done?;
                 Some(())
+            }
+            Act::Clear(file, at, count) => {
+                self.refresh(file, true)?;
+                // What was never written reads as zeros already.
+                let count = count.min(self.s.n[FILE].valid.saturating_sub(at));
+                let done = self.transfer(Way::Clear(count), FILE, at);
+                self.put_back(file, done.is_some());
+                done
             }
             Act::Lengthen(file, size) => {
                 self.refresh(file, true)?;
@@ -187,7 +197,7 @@ impl<B: Blocks> Volume<B> {
         let length = match &way {
             Way::Read(into) => into.len() as u64,
             Way::Over(bytes) | Way::New(bytes) => bytes.len() as u64,
-            Way::Zeros(count) => *count,
+            Way::Zeros(count) | Way::Clear(count) => *count,
         };
         let grows = matches!(way, Way::New(_) | Way::Zeros(_));
         let mut done = 0;
@@ -211,7 +221,7 @@ impl<B: Blocks> Volume<B> {
                 let result = match &mut way {
                     Way::Read(into) => self.card.read(block, into[start..][..count].as_chunks_mut().0),
                     Way::Over(bytes) | Way::New(bytes) => self.card.write(block, bytes[start..][..count].as_chunks().0),
-                    Way::Zeros(_) => self.card.zero(block, blocks),
+                    Way::Zeros(_) | Way::Clear(_) => self.card.zero(block, blocks),
                 };
                 self.did(result)?;
             } else {
@@ -227,7 +237,7 @@ impl<B: Blocks> Volume<B> {
                 match &mut way {
                     Way::Read(into) => into[start..][..count].copy_from_slice(here),
                     Way::Over(bytes) | Way::New(bytes) => here.copy_from_slice(&bytes[start..][..count]),
-                    Way::Zeros(_) => here.fill(0),
+                    Way::Zeros(_) | Way::Clear(_) => here.fill(0),
                 }
             }
             done += count as u64;

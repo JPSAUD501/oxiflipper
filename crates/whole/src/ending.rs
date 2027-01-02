@@ -18,7 +18,8 @@ const LISTENERS: usize = 8;
 /// What the device does after its end.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Next {
-    Off,
+    /// From 1 on, so that an end that nobody asked for is all zeros, which takes no flash.
+    Off = 1,
     Again,
     /// ST's bootloader, for a computer.
     Bootloader,
@@ -101,6 +102,19 @@ pub enum Step {
 }
 
 impl Step {
+    /// For the log.
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Work(Kind::Job) => "a job",
+            Self::Work(Kind::Guest) => "an app or a script",
+            Self::Work(Kind::Critical) => "work that cannot stop",
+            Self::Settings => "writing the settings",
+            Self::Card => "the card",
+            Self::Radios => "a radio",
+            Self::Lights => "a light",
+        }
+    }
+
     /// In this order. The settings come after the work, because a job may keep something as it ends, and one that erases asks
     /// for it before it ends.
     const ALL: [Self; 7] = [

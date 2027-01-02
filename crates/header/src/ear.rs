@@ -53,7 +53,7 @@ impl<const SIZE: usize> Ear<SIZE> {
 
     pub const fn new() -> Self {
         let () = Self::CHECK;
-        Self { rounds: 0, read: 0, marks: [(0, Wrong::Missed); MARKS], marked: 0, quiet: None }
+        Self { rounds: 0, read: 0, marks: [(0, Wrong::Parity); MARKS], marked: 0, quiet: None }
     }
 
     /// The DMA started over.

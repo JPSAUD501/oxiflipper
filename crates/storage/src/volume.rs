@@ -317,6 +317,8 @@ pub enum Act<'a> {
     /// As [`Act::Write`], for the image of a disk: whole blocks over what the file has already go to the card together, as
     /// many as lie in a row. That is a lot faster, and the power can cut it between two of them, as on any disk.
     WriteOver(&'a mut File, u64, &'a [u8], &'a mut usize),
+    /// Makes zeros of so many bytes from a place on, for the image of a disk as [`Act::WriteOver`]. The file gets no longer.
+    Clear(&'a mut File, u64, u64),
     /// Makes a file longer, up to a size. It does a part, so it is asked until that is the size. What the file gets reads as
     /// zeros.
     ///

@@ -223,10 +223,6 @@ impl Guest for Guide {
     fn opens(&self, arrival: &Arrival) -> Option<Spot> {
         Some(Spot::new(arrival.thing.as_str()))
     }
-
-    fn scene(&'static self) -> Arrival {
-        Arrival::new(self)
-    }
 }
 
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();

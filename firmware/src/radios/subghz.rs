@@ -139,5 +139,9 @@ pub fn tell(place: &str, changes: impl Iterator<Item = (u8, u8)>, power: &[u8; 8
     if !line.as_str().is_empty() {
         log::say!(Weight::Debug, "subghz", "{place}:{line}");
     }
-    log::say!(Weight::Debug, "subghz", "{place}: power {power:02X?}");
+    line = Text::EMPTY;
+    for level in power {
+        _ = write!(line, " {level:02X}");
+    }
+    log::say!(Weight::Debug, "subghz", "{place}: power{line}");
 }

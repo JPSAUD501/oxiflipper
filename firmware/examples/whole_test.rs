@@ -280,6 +280,7 @@ async fn begin(parts: Parts) {
     let tasks = unsafe { Spawner::for_current_executor() }.await;
     let Parts { shared, card, identity, mailbox } = parts;
     let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    arena.share();
     let keeper = card_keeper(card, shared, arena);
     let store = store(shared, arena);
     let machine: &Machine = defmt::unwrap!(

@@ -10,7 +10,7 @@ use core::{
     future::poll_fn,
     mem::{MaybeUninit, offset_of},
     ptr,
-    sync::atomic::{Ordering, fence},
+    sync::atomic::{AtomicBool, Ordering, fence},
     task::{Context, Poll},
 };
 
@@ -326,6 +326,8 @@ impl Queue {
 /// For whatever is not Bluetooth itself: the flash and the keys need the second core too.
 pub struct SecondCore {
     line: Mutex<CriticalSectionRawMutex, Line>,
+    /// Bluetooth does not answer. Whoever gets the line next hears of that.
+    is_lost: AtomicBool,
 }
 
 /// The channel for ST's commands that are not Bluetooth. While somebody has it, the second core does not start over.
@@ -351,12 +353,15 @@ pub struct Erasing<'l>(&'l mut Line);
 
 impl SecondCore {
     pub const fn new() -> Self {
-        Self { line: Mutex::new(Line { runs: Runs::Nothing, is_erasing: false }) }
+        Self { line: Mutex::new(Line { runs: Runs::Nothing, is_erasing: false }), is_lost: AtomicBool::new(false) }
     }
 
     /// Once whoever has it is done.
     pub async fn line(&self) -> MutexGuard<'_, CriticalSectionRawMutex, Line> {
         let mut line = self.line.lock().await;
+        if self.is_lost.load(Ordering::Relaxed) {
+            line.runs = Runs::Silent;
+        }
         if line.is_erasing {
             // Whoever wanted to erase was dropped before the second core had answered.
             _ = line.ask(System::Erasing(false)).await;
@@ -477,20 +482,14 @@ pub struct Mailbox {
     read: Option<&'static Queue>,
 }
 
-/// What runs on the second core after it started.
-pub struct Started {
-    pub found: Found,
-    /// ST's installer runs, and not the Bluetooth that may be there too.
-    pub is_the_installer: bool,
-}
-
 impl Mailbox {
     pub const fn new(mailbox: Peri<'static, IPCC>, core: &'static SecondCore) -> Self {
         Self { mailbox, core, is_on: false, read: None }
     }
 
-    /// Starts the second core, for the first time or after [`Mailbox::stop`].
-    pub async fn start(&mut self) -> Result<Started, Fault> {
+    /// Starts the second core, for the first time or after [`Mailbox::stop`]. It says whether ST's installer runs, and not
+    /// the Bluetooth that may be there too.
+    pub async fn start(&mut self) -> Result<bool, Fault> {
         let mut line = self.core.line().await;
         if line.runs == Runs::Silent {
             return Err(Fault::Silent);
@@ -516,7 +515,7 @@ impl Mailbox {
         }
         line.runs = if is_the_installer { Runs::TheInstaller } else { Runs::Bluetooth };
         line.is_erasing = false;
-        Ok(Started { found: Found::read(&shared().about.get()), is_the_installer })
+        Ok(is_the_installer)
     }
 
     /// Whether it is ST's installer that came up. None when nothing did.
@@ -530,22 +529,33 @@ impl Mailbox {
         if Instant::now() < until { Poll::Pending } else { Poll::Ready(None) }
     }
 
+    /// What is there, after it started.
+    pub fn found() -> Found {
+        Found::read(&shared().about.get())
+    }
+
     /// Ends all that the second core does, whatever it is. It forgets everything but the pairings.
-    pub async fn stop(&mut self) -> Result<(), Fault> {
-        let mut line = self.core.line().await;
-        line.ask(System::Restart).await?;
-        line.runs = Runs::Nothing;
-        self.is_on = false;
-        // Nobody else gets the line meanwhile.
-        Timer::after(LEAVE_IT_ALONE).await;
-        Ok(())
+    pub fn stop(&mut self) -> impl Future<Output = Result<(), Fault>> {
+        self.tell([System::Restart; 3])
     }
 
     /// Starts Bluetooth, with the pairings that somebody left in [`Known::sheet`].
-    pub async fn start_bluetooth(&mut self) -> Result<(), Fault> {
+    pub fn start_bluetooth(&mut self) -> impl Future<Output = Result<(), Fault>> {
+        self.tell([System::Pairings { address: devices_address() }, System::Start, System::AskForTheFlash])
+    }
+
+    /// One after another, up to the one after which it is off.
+    async fn tell(&mut self, commands: [System; 3]) -> Result<(), Fault> {
         let mut line = self.core.line().await;
-        for command in [System::Pairings { address: devices_address() }, System::Start, System::AskForTheFlash] {
+        for command in commands {
             line.ask(command).await?;
+            if let System::Restart = command {
+                line.runs = Runs::Nothing;
+                self.is_on = false;
+                // Nobody else gets the line meanwhile.
+                Timer::after(LEAVE_IT_ALONE).await;
+                break;
+            }
         }
         Ok(())
     }
@@ -599,8 +609,9 @@ impl Mailbox {
     }
 
     /// It owes an answer for too long, or it has crashed.
-    pub async fn lose(&mut self) {
-        self.core.line().await.lose();
+    pub fn lose(&mut self) {
+        defmt::error!("the second core does not answer");
+        self.core.is_lost.store(true, Ordering::Relaxed);
         self.is_on = false;
     }
 }
@@ -654,11 +665,15 @@ pub struct Known(#[expect(dead_code, reason = "it is given back when this is dro
 impl Known {
     pub async fn take() -> Self {
         loop {
-            if let Some(held) = Semaphore::BluetoothStorage.try_take() {
-                return Self(held);
+            match Self::try_take() {
+                Some(known) => return known,
+                None => Timer::after_ticks(1).await,
             }
-            Timer::after_ticks(1).await;
         }
+    }
+
+    pub fn try_take() -> Option<Self> {
+        Semaphore::BluetoothStorage.try_take().map(Self)
     }
 
     /// The open book. The second core reads it when Bluetooth starts, and only then. None when what is installed leaves us

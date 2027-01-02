@@ -110,7 +110,7 @@ impl Tools {
                     continue;
                 }
                 Err(refusal) => {
-                    log::say!(Level::Warning, "settings", "the settings of this card stay there: {refusal:?}");
+                    log::say!(Level::Warning, "settings", "the settings of this card stay there: {refusal}");
                 }
                 Ok(code) => {
                     let Self { choices, country, desk, .. } = self;
@@ -139,7 +139,7 @@ fn say(said: Said<'_>, country: &Country) {
             log::say!(Level::Warning, "settings", "{path}: {name} cannot be used: {fault:?}");
         }
         Said::Unusable { path, why: Some(why), aside: None } => {
-            log::say!(Level::Warning, "settings", "{path} is left as it is: {why:?}");
+            log::say!(Level::Warning, "settings", "{path} is left as it is: {why}");
         }
         Said::Unusable { path, aside, .. } => {
             log::say!(Level::Error, "settings", "{path} is no such file, and now {}", aside.unwrap_or_default());

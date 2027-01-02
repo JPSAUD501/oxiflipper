@@ -220,10 +220,6 @@ impl Guest for Made {
         let content = Message { picture: Picture::Icon(Icon::Warning), heading: self.0, body: "", progress: None };
         to.view(self.0, &View { action: Some(Action::press("Yes")), ..View::new("Test", Content::Message(content)) });
     }
-
-    fn scene(&'static self) -> Arrival {
-        Arrival::new(self)
-    }
 }
 
 const GATE: &str = "/ext/subghz/Gate.sub";

@@ -385,7 +385,7 @@ impl Record {
 
     /// Whether it is a [silent hang](Self::write_silent_hang), where no number means anything.
     pub fn is_silent(&self) -> bool {
-        self.cause() == Cause::Hang && self.registers() == [0; 17]
+        self.cause() == Cause::Hang && self.registers().iter().all(|register| *register == 0)
     }
 
     /// The version and the build, for whoever looks for what was on the device.

@@ -140,8 +140,12 @@ pub trait Guest: Sync {
     fn operation(&self) -> Option<Operation> {
         None
     }
+}
 
-    /// One with made-up things in it, for the pictures of the documentation and the checks that go over all of them.
+/// A [`Guest`] as the pictures of the documentation and the checks that go over all of them see it. It is apart, so that
+/// nothing of it is in a device.
+pub trait Posed: Guest {
+    /// It comes, with made-up things in it.
     fn scene(&'static self) -> Arrival;
 }
 

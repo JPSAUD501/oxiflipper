@@ -204,7 +204,7 @@ impl Radio {
     }
 
     /// Lets the host say all that it has to say. The news that it makes of the answers come back.
-    pub fn talk(&mut self, host: &mut Host, now: u64) -> Vec<String> {
+    pub fn talk(&mut self, host: &mut Host, now: u32) -> Vec<String> {
         let mut news = Vec::new();
         let mut packet = Packet::EMPTY;
         while host.next(now, &mut packet) {
@@ -215,7 +215,7 @@ impl Radio {
     }
 
     /// Something happens, and the host says what it has to say about it.
-    pub fn tell<'e>(&mut self, host: &mut Host, event: &'e [u8], now: u64) -> Option<News<'e>> {
+    pub fn tell<'e>(&mut self, host: &mut Host, event: &'e [u8], now: u32) -> Option<News<'e>> {
         let news = host.heard(event, now);
         self.talk(host, now);
         news
@@ -223,7 +223,7 @@ impl Radio {
 }
 
 /// The number of the next command, for who answers it by hand.
-pub fn next(host: &mut Host, now: u64) -> Option<u16> {
+pub fn next(host: &mut Host, now: u32) -> Option<u16> {
     let mut packet = Packet::EMPTY;
     host.next(now, &mut packet).then(|| packet.number())
 }

@@ -12,9 +12,9 @@ use embassy_futures::{
     select::{Either, select},
     yield_now,
 };
-use oxiflipper_kept::{NotWritten, PAGE, Pages, Piece, Torn, Writer};
+use oxiflipper_kept::{NotWritten, PAGE, Pages, Piece, Torn};
 use oxiflipper_ports::{Desk, Files};
-use oxiflipper_theme::{Shelf, Unused, Wanted, Wardrobe, Workshop};
+use oxiflipper_theme::{Shelf, Unused, Wanted, Wardrobe, Workshop, Writer};
 
 const PIECES: usize = PAGE / size_of::<Piece>();
 
