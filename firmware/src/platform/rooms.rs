@@ -8,7 +8,7 @@ use core::future::poll_fn;
 use embassy_futures::select::{Either, select};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use oxiflipper_card::{Listener, Seen, Step};
-use oxiflipper_modules::{Beside, FOLDER, Files, Listed, Source};
+use oxiflipper_modules::{Beside, END, FOLDER, Files, Source};
 use oxiflipper_storage::{Error, File};
 use oxiflipper_ui::{BadCard, SdCard};
 
@@ -57,8 +57,8 @@ fn empty(card: &mut OfCard, name: &str) -> Result<File, Error> {
 impl Files for OnCard<'_> {
     type Error = Error;
 
-    fn part(&mut self, part: &'static Listed) -> Result<impl Source<Error = Error>, Error> {
-        self.open(FOLDER, part.name)
+    fn part(&mut self, name: &str) -> Result<impl Source<Error = Error>, Error> {
+        self.open(FOLDER, format_args!("{name}{END}"))
     }
 
     fn area(&mut self, area: usize) -> Result<impl Source<Error = Error>, Error> {

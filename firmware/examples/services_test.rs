@@ -261,11 +261,11 @@ fn main() -> ! {
 #[embassy_executor::task]
 async fn ask_too_much_of_a_part() {
     let arena: &'static Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
-    let part = defmt::unwrap!(made::MANIFEST.find("badusb.mod"), "`cargo modules` did not build this");
+    let part = defmt::unwrap!(made::MANIFEST.find("badusb"), "`cargo modules` did not build this");
     let mut block = defmt::unwrap!(arena.block_for(part));
     let (bytes, base) = <&Arena as Ground>::bytes(&mut block);
     defmt::unwrap!(read(&made::MANIFEST, part, &mut InFlash(BADUSB), bytes, base).ok());
-    let code: Loaded = arena.begin(part, block);
+    let code: Loaded = arena.begin(part, "badusb", block);
 
     let jobs = Runner::<_, Found, 1>::new();
     let work = Work::Shuffle;
@@ -289,7 +289,7 @@ const BADUSB: &[u8] = {
         if at == made::FILES.len() {
             break &[];
         }
-        if let b"badusb.mod" = made::FILES[at].0.as_bytes() {
+        if let b"badusb" = made::FILES[at].0.as_bytes() {
             break made::FILES[at].1;
         }
         at += 1;

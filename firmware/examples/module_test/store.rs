@@ -5,7 +5,7 @@
 
 use core::{cell::Cell, convert::Infallible, future::poll_fn, ops::Deref};
 
-use oxiflipper_firmware_modules::{self as parts, Listed, Marked};
+use oxiflipper_firmware_modules::{self as parts, Marked};
 use oxiflipper_modules::{self as modules, Beside, Files, Source};
 use oxiflipper_storage::Error;
 use oxiflipper_ui::{BothBlocks, Front, Gate, Library, Memory, NotHere, PartId, Registry, Shape, Stays, Wanted};
@@ -42,12 +42,12 @@ impl Store {
 
     /// A part that is there, for a work that it does.
     pub fn code(&self, area: &str, number: u8) -> Option<Loaded> {
-        let file = Listed::file_of(area, number).filter(|_| self.is_on_card.get())?;
-        self.shelves.0.code_here(self.shelves.0.find(file)?)
+        let part = self.shelves.0.find(area, number).filter(|_| self.is_on_card.get())?;
+        self.shelves.0.code_here(part)
     }
 
-    pub fn is_here(&self, file: &str) -> bool {
-        self.shelves.0.find(file).and_then(|part| self.shelves.0.code_here(part)).is_some()
+    pub fn is_here(&self, name: &str) -> bool {
+        made::MANIFEST.find(name).and_then(|part| self.shelves.0.code_here(part)).is_some()
     }
 }
 
@@ -56,9 +56,9 @@ struct InFlash<'s>(&'s Cell<u32>);
 impl Files for InFlash<'_> {
     type Error = Error;
 
-    fn part(&mut self, part: &'static modules::Listed) -> Result<impl Source<Error = Error>, Error> {
+    fn part(&mut self, name: &str) -> Result<impl Source<Error = Error>, Error> {
         self.0.set(self.0.get() + 1);
-        Ok(Stored::new(part.name))
+        Ok(Stored::new(name))
     }
 
     fn area(&mut self, _: usize) -> Result<impl Source<Error = Error>, Error> {

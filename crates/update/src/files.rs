@@ -285,8 +285,8 @@ fn is_part(name: &str) -> bool {
 #[inline(never)]
 fn missing_parts(files: &mut dyn Files, needed: Needed, room: &mut [u8]) -> Result<u32, Reason> {
     let mut missing = 0;
-    for (_, part) in needed.files() {
-        let path = Path::of(&[PARTS, "/", part.name]).ok_or(Reason::CardWrite)?;
+    for ([name, end], part) in needed.files() {
+        let path = Path::of(&[PARTS, "/", name, end]).ok_or(Reason::CardWrite)?;
         let mut sum = Sha256::new();
         let is_there = read_all(files, &path, room, &mut |bytes| sum.update(bytes))?.is_some();
         if is_there && part.is(&sum.finish()) {

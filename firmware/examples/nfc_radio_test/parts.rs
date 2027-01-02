@@ -15,7 +15,7 @@ use embassy_futures::{join::join, select::select};
 use embassy_time::Timer;
 use oxiflipper_app::{Job as AppJob, Needs, News, Runner, Why};
 use oxiflipper_area_nfc::{As, Copied, Found, Held, InHand, Nfc, Source, Uid, Where, Work};
-use oxiflipper_firmware_modules::{Errand, Listed, Marked, NfcPorts};
+use oxiflipper_firmware_modules::{Errand, Marked, NfcPorts};
 use oxiflipper_modules::{self as modules, Beside, Ground, read};
 use oxiflipper_ports::{Ask, Card, Files, Pool};
 use oxiflipper_storage::{Error, File};
@@ -44,7 +44,7 @@ const ACTS: u8 = 25;
 const COPIES: u8 = 28;
 
 /// The flash has no room for all that there are.
-static FILES: [(&str, &[u8]); 3] = [file("nfc.mod"), file("nfc-act.mod"), file("nfc-copy.mod")];
+static FILES: [(&str, &[u8]); 3] = [file("nfc"), file("nfc-act"), file("nfc-copy")];
 
 /// It is empty when `cargo modules` did not build this.
 const fn file(name: &'static str) -> (&'static str, &'static [u8]) {
@@ -139,14 +139,14 @@ struct Desk<'a> {
 
 impl Desk<'_> {
     async fn bring(&self, part: u8) -> Loaded {
-        let what = defmt::unwrap!(Listed::file_of("nfc", part));
+        let part = defmt::unwrap!(made::MANIFEST.in_group("nfc", part));
+        let what = made::MANIFEST.name(part);
         let file = FILES.iter().find(|(name, _)| *name == what).map_or(&[][..], |(_, file)| file);
-        let part = defmt::unwrap!(made::MANIFEST.find(what));
         let mut block = defmt::unwrap!(self.arena.block_for(part));
         let (bytes, base) = <&Arena as Ground>::bytes(&mut block);
         let read = read(&made::MANIFEST, part, &mut Stored(file), bytes, base);
         defmt::assert!(read.is_ok(), "{} is refused", what);
-        self.arena.begin(part, block)
+        self.arena.begin(part, what, block)
     }
 
     /// Does this until it ends or somebody stops it, which is the same to a part, and gives how it ended.

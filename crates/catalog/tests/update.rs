@@ -18,7 +18,7 @@ use oxiflipper_bundle::Parts;
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_hash::sha256;
-use oxiflipper_modules::{Build, Lengths, Listed, Manifest, Needed, Record};
+use oxiflipper_modules::{Lengths, Listed, Manifest, Needed, Record, packed::names};
 use oxiflipper_packages::{Asker, Own, Ports};
 use oxiflipper_ports::{self as ports, CHOSEN, Charge, Desk, Files, Slot, Stand, machine::Deed, serve};
 use oxiflipper_pretend::{Device as Pretend, Tasks, standing};
@@ -358,11 +358,11 @@ fn the_parts_and_pieces_of_the_firmware_are_put_back_without_a_question() {
     pretend.card.put("apps/snake.txt", b"a snake");
     pretend.card.put("oxiflipper/parts/nfc.mod", b"half of a part");
     let none = Lengths::new(0, 0, 0, 0).expect("it is short");
-    let listed = |name| Listed::new(name, &sha256(&[good.as_bytes()]), none);
-    let modules = |modules: Vec<Listed>| Manifest { build: Build([1; 16]), lent: &[], modules: modules.leak() };
-    let pieces = vec![Record { listed: listed("theme.piece"), work: 0 }].leak();
+    let listed = Listed::new(&sha256(&[good.as_bytes()]), none);
+    let pieces = vec![Record { name: "theme.piece", listed, work: 0 }].leak();
     let room = Room::new(&pretend);
-    let needed = Needed { modules: modules(vec![listed("nfc.mod")]), build: Build([2; 16]), pieces };
+    let modules = |modules, names| &*Box::leak(Box::new(Manifest { modules, names, ..Manifest::NONE }));
+    let needed = Needed { modules: modules(vec![listed].leak(), names!["nfc"]), pieces };
     room.needed.set(needed);
 
     let mut stage = Stage::new(room);
@@ -376,7 +376,7 @@ fn the_parts_and_pieces_of_the_firmware_are_put_back_without_a_question() {
     drop(stage);
 
     // The package is of this version, and was not made with this firmware.
-    room.needed.set(Needed { modules: modules(vec![listed("nfc.mod"), listed("rfid.mod")]), ..needed });
+    room.needed.set(Needed { modules: modules(vec![listed; 2].leak(), names!["nfc", "rfid"]), ..needed });
     let mut stage = Stage::new(room);
     assert_eq!(stage.open("update.repair"), "update.repair");
     stage.press(&[Key::Ok]);

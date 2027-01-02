@@ -18,7 +18,7 @@ use embassy_futures::yield_now;
 use oxiflipper_hash::sha256;
 use oxiflipper_modules::{
     Away, Beside, Both, Build, Files, Ground, Lack, Lengths, Listed, Manifest, Refusal, Shelf, Source, Store, Trouble,
-    header,
+    header, packed::names,
 };
 use oxiflipper_ports::{Here, Stand, Stop};
 use oxiflipper_pretend::standing;
@@ -62,7 +62,7 @@ impl Ground for Memory {
         (&mut block.bytes, 0)
     }
 
-    fn begin(&self, _: &'static Listed, block: Block) -> Rc<Block> {
+    fn begin(&self, _: &'static Listed, _: &'static str, block: Block) -> Rc<Block> {
         Rc::new(block)
     }
 
@@ -118,10 +118,10 @@ impl Source for File<'_, '_> {
 impl Files for OnCard<'_> {
     type Error = Gone;
 
-    fn part(&mut self, part: &'static Listed) -> Result<impl Source<Error = Gone>, Gone> {
+    fn part(&mut self, name: &str) -> Result<impl Source<Error = Gone>, Gone> {
         self.takes_long(&mut || false)?;
         self.card.reads.set(self.card.reads.get() + 1);
-        Ok(File(self, file(part.name), 0))
+        Ok(File(self, file(name), 0))
     }
 
     fn area(&mut self, area: usize) -> Result<impl Source<Error = Gone>, Gone> {
@@ -151,12 +151,13 @@ fn file(name: &str) -> Vec<u8> {
 
 /// The parts "a", "b" and "c".
 fn manifest() -> &'static Manifest {
-    let listed = |name| Listed::new(name, &sha256(&[&file(name)]), Lengths::new(PART, 0, 0, 0).expect("it is short"));
+    let listed = |name| Listed::new(&sha256(&[&file(name)]), Lengths::new(PART, 0, 0, 0).expect("it is short"));
     let modules = Box::leak(Box::new(["a", "b", "c"].map(listed)));
-    Box::leak(Box::new(Manifest { build: BUILD, lent: &[], modules }))
+    Box::leak(Box::new(Manifest { build: BUILD, modules, names: names!["a", "b", "c"], ..Manifest::NONE }))
 }
 
 struct Device {
+    manifest: &'static Manifest,
     store: Rc<Store<Memory, Gone>>,
     card: Card,
 }
@@ -164,7 +165,8 @@ struct Device {
 impl Device {
     fn new() -> Self {
         let memory = Memory(Rc::new(RefCell::new(Shelf::new(0..ALL))));
-        Self { store: Rc::new(Store::new(memory, manifest())), card: Card::default() }
+        let manifest = manifest();
+        Self { manifest, store: Rc::new(Store::new(memory, manifest)), card: Card::default() }
     }
 
     /// Does what `person` does, with the card at work beside it.
@@ -192,7 +194,7 @@ impl Device {
     }
 
     fn part(&self, name: &str) -> &'static Listed {
-        self.store.find(name).unwrap()
+        self.manifest.find(name).unwrap()
     }
 
     /// Asks until it is there, as the shell does.

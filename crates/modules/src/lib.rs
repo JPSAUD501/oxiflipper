@@ -22,9 +22,12 @@ mod store;
 
 pub use bytes::{Bytes, Unfilled, fill};
 pub use callers::callers;
-pub use file::{ALIGN, Build, FOLDER, HEADER, Lengths, Listed, Manifest, Needed, Record, Version, header, origin};
+pub use file::{
+    ALIGN, Build, END, FOLDER, Group, HEADER, Lengths, Listed, Manifest, Needed, Record, Version, header, origin,
+};
 pub use guard::{GUARD, guard};
 pub use load::{Beside, Refusal, Source, read};
 pub use moves::{Mover, Moves, NotAMove};
+pub use oxiflipper_packed as packed;
 pub use shelf::Shelf;
 pub use store::{Away, Both, Files, Ground, Lack, Store, Task, Trouble};

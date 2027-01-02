@@ -268,7 +268,7 @@ fn find(cause: Cause, registers: &Registers, trail: &mut [u32; DEPTH]) -> Text<4
     let in_part = |at| code_with(at).filter(|code| part.is_some_and(|part| part.start == code.start));
     let told = |at| in_part(at).map_or(at, |code| at - code.start);
     trail.iter_mut().for_each(|caller| *caller = told(*caller));
-    let name = part.map_or("", |code| code.part.name.trim_end_matches(".mod"));
+    let name = part.map_or("", |code| code.name);
     let space = if name.is_empty() { "" } else { " " };
     Text::from_format(format_args!("{:08x}{space}{name}", told(at)))
 }

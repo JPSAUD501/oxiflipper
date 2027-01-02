@@ -30,7 +30,7 @@ Their one list is `parts!` in [`firmware/modules`](../../firmware/modules/src/li
 }
 ```
 
-A new area also has a file in `ports`, a line in the `Cargo.toml` beside the list, and a package in [`firmware/parts`](../../firmware/parts) with the same name: that is one `Cargo.toml`, which names what the file in `ports` uses. What is forgotten there does not compile, or `cargo modules` says which part nobody makes. Nothing else has to know. The lines are checked against `Area::PARTS`. The tool, the budget and the update find the parts by themselves, and the firmware asks with `Listed::file_of`, which has nothing for an area whose code is in flash.
+A new area also has a file in `ports`, a line in the `Cargo.toml` beside the list, and a package in [`firmware/parts`](../../firmware/parts) with the same name: that is one `Cargo.toml`, which names what the file in `ports` uses. What is forgotten there does not compile, or `cargo modules` says which part nobody makes. Nothing else has to know. The lines are checked against `Area::PARTS`. The tool, the budget and the update find the parts by themselves, and the firmware asks with `Manifest::in_group`, which has nothing for an area whose code is in flash.
 
 - **What the works are done with is behind `dyn`.** A part that is generic over a driver has that driver in it.
 - **Each part names a function of its own,** which knows only the works of its own scenes. One function for all of them brings the code of all of them into each part, and the cut saved nothing.

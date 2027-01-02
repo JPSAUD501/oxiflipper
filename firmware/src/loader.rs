@@ -17,7 +17,7 @@ use core::{
 
 use cortex_m::asm;
 use oxiflipper_firmware_modules::{
-    Begun, Errand, Head, Listed as Areas, Marked, Works,
+    Begun, Errand, Head, Marked, Works,
     commands::{Kit, Visit},
 };
 use oxiflipper_modules::{ALIGN, Ground, Listed, Manifest, Refusal, Source, read};
@@ -57,7 +57,6 @@ struct Kept {
     // It goes before the memory does.
     _noted: Noted,
     block: Block<'static>,
-    part: &'static Listed,
     /// How many have it.
     count: Cell<usize>,
 }
@@ -107,17 +106,17 @@ impl Ground for &'static Arena {
         (block.bytes(), base)
     }
 
-    fn begin(&self, part: &'static Listed, block: Block<'static>) -> Loaded {
+    fn begin(&self, part: &'static Listed, name: &'static str, block: Block<'static>) -> Loaded {
         // What was just written has to be there before the core fetches it as code.
         asm::dsb();
         asm::isb();
         let (whole, behind) = defmt::unwrap!(layout(part));
         defmt::assert!(block.fits(whole));
-        let noted = Noted::new(part, block.start().addr().get() as u32);
+        let noted = Noted::new(part, name, block.start().addr().get() as u32);
         // SAFETY: the layout has room for it there, and it owns the block from now on.
         let kept = unsafe {
             let kept = block.start().add(behind).cast();
-            kept.write(Kept { _noted: noted, block, part, count: Cell::new(1) });
+            kept.write(Kept { _noted: noted, block, count: Cell::new(1) });
             kept
         };
         let loaded = Loaded { kept, _kept: PhantomData };
@@ -170,11 +169,9 @@ impl Loaded {
         errand: Errand<'j>,
         ports: NonNull<()>,
     ) -> Option<Doing<'j>> {
-        Areas::files_of(area).iter().find(|file| **file == self.kept().part.name)?;
         defmt::assert!(self.room().is_some_and(|room| place.fits(room)));
-        // SAFETY: it is a part of this area. Both the code and the place stay for as long as the work, and the place is as
-        // large as the head says.
-        let begun = unsafe { self.head().begin(place.start(), errand, ports) }?;
+        // SAFETY: both the code and the place stay for as long as the work, and the place is as large as the head says.
+        let begun = unsafe { self.head().begin(area, place.start(), errand, ports) }?;
         Some(Doing { begun, _place: place, _code: Some(self) })
     }
 
@@ -185,11 +182,9 @@ impl Loaded {
 
     /// Begins commands in a block of [`Loaded::room_to_visit`]. The code stays for as long as they are there.
     pub fn visit<'v, K: Kit>(self, place: Block<'static>, visit: Visit<'v, K>) -> Doing<'v> {
-        defmt::assert!(K::FILES.contains(&self.kept().part.name));
         defmt::assert!(self.room_to_visit().is_some_and(|room| place.fits(room)));
-        // SAFETY: the name of the file says that it is a part of this kit. Both the code and the place stay for as long as
-        // the commands do, and the place is as large as the head says.
-        let begun = unsafe { self.head().visit(place.start(), visit) };
+        // SAFETY: both the code and the place stay for as long as the commands do, and the place is as large as the head says.
+        let begun = defmt::unwrap!(unsafe { self.head().visit(place.start(), visit) });
         Doing { begun, _place: place, _code: Some(self) }
     }
 }

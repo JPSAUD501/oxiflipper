@@ -3378,6 +3378,7 @@ dependencies = [
  "oxiflipper-area-update",
  "oxiflipper-badusb",
  "oxiflipper-device",
+ "oxiflipper-modules",
  "oxiflipper-nfc",
  "oxiflipper-operations",
  "oxiflipper-packages",
@@ -4081,6 +4082,7 @@ version = "0.1.0"
 dependencies = [
  "embassy-futures",
  "oxiflipper-hash",
+ "oxiflipper-packed",
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "proptest",

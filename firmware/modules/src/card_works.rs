@@ -5,7 +5,10 @@
 use oxiflipper_area_nfc::{self as nfc, parts::typed::Typed};
 use oxiflipper_operations::CardWork;
 
-use crate::{antenna::LentAntenna, commands};
+use crate::{
+    antenna::LentAntenna,
+    commands::{self, File},
+};
 
 /// What a part with the code of a work for the commands with a card and its file gets.
 pub struct CardJob<'d> {
@@ -14,7 +17,7 @@ pub struct CardJob<'d> {
 }
 
 /// The part with the code of these.
-pub const fn file_of(typed: Typed) -> &'static str {
+pub const fn file_of(typed: Typed) -> File {
     use commands::Serves;
     match typed {
         Typed::Scans => commands::CardScans::FILE,

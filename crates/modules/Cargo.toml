@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 embassy-futures.workspace = true
 oxiflipper-hash.workspace = true
+oxiflipper-packed.workspace = true
 
 [dev-dependencies]
 oxiflipper-ports.workspace = true

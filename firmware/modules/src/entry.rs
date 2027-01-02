@@ -119,8 +119,7 @@ type Begin = unsafe fn(NonNull<u8>, Errand<'static>, NonNull<()>) -> Option<NonN
 #[cfg(any(not(feature = "code"), feature = "commands"))]
 type BeginVisit<V> = unsafe fn(NonNull<u8>, V) -> NonNull<Doing>;
 
-/// The start of a part, which is the start of its image too. It does not say of which area it is: the firmware knows that
-/// from the name of the file.
+/// The start of a part, which is the start of its image too.
 #[repr(C)]
 pub struct Head {
     /// How many bytes a work takes while it goes on, and what its place has to be a multiple of. `cargo modules` reads
@@ -129,8 +128,19 @@ pub struct Head {
     align: usize,
     known: &'static Known,
     gate: &'static dyn Gate<Marked>,
+    of: Of,
     /// It is a `Begin`, or a `BeginVisit` for a part with commands.
     begin: *const (),
+}
+
+/// Whose ports or drivers a part wants.
+#[derive(PartialEq, Eq)]
+enum Of {
+    /// The area with this name.
+    Area(&'static str),
+    /// The [`Kit`](crate::commands::Kit) with this number.
+    #[cfg(any(not(feature = "code"), feature = "commands"))]
+    Kit(u8),
 }
 
 // SAFETY: it does not change, and what it leads to is code.
@@ -144,6 +154,7 @@ impl Head {
             align: room.align(),
             known: &KNOWN,
             gate: Gated::<A, oxiflipper_ui::Part<NUMBER>>::PART,
+            of: Of::Area(A::CARD.name),
             begin: begin::<A, NUMBER> as Begin as *const (),
         }
     }
@@ -157,6 +168,7 @@ impl Head {
             align: room.align(),
             known: &KNOWN,
             gate: &oxiflipper_ui::NoScreens,
+            of: Of::Kit(F::Kit::NUMBER),
             begin: visit::<F> as BeginVisit<Visit<'static, F::Kit>> as *const (),
         }
     }
@@ -176,34 +188,46 @@ impl Head {
         self.gate
     }
 
-    /// Puts a work where it can go on. Nothing of it is done until somebody asks for it. There is none when the work is of
-    /// another area.
+    /// Puts a work where it can go on. Nothing of it is done until somebody asks for it. There is none when the part or the
+    /// work is of another area.
     ///
     /// # Safety
-    /// This is the head of a part of an area, and that stays for as long as what this gives. [`room`](Self::room) gave the
-    /// size of the place, which stays as long too and is nobody else's. The ports are [those](Works::Ports) of that area,
-    /// and they are the part's from here on.
-    pub unsafe fn begin<'j>(&self, place: NonNull<u8>, errand: Errand<'j>, ports: NonNull<()>) -> Option<Begun<'j>> {
+    /// The part stays for as long as what this gives. [`room`](Self::room) gave the size of the place, which stays as long
+    /// too and is nobody else's. The ports are [those](Works::Ports) of the area with this name, and they are the part's from
+    /// here on.
+    pub unsafe fn begin<'j>(
+        &self,
+        area: &str,
+        place: NonNull<u8>,
+        errand: Errand<'j>,
+        ports: NonNull<()>,
+    ) -> Option<Begun<'j>> {
+        if !matches!(self.of, Of::Area(name) if name == area) {
+            return None;
+        }
         // SAFETY: only the lifetime is another one, and `Begun` has the right one again.
         let errand = unsafe { mem::transmute::<Errand<'j>, Errand<'static>>(errand) };
-        // SAFETY: `new` made it from this type, as the caller promises.
+        // SAFETY: `new` made it from this type, as it is of an area.
         let begin = unsafe { mem::transmute::<*const (), Begin>(self.begin) };
         // SAFETY: as the caller promises, and nobody else gets it.
         unsafe { begin(place, errand, ports).map(|doing| Begun::new(doing)) }
     }
 
-    /// The same for commands.
+    /// The same for commands. There is nothing when they are of another kit.
     ///
     /// # Safety
-    /// As for [`begin`](Self::begin), and this is the head of a part of `K`.
+    /// As for [`begin`](Self::begin).
     #[cfg(any(not(feature = "code"), feature = "commands"))]
-    pub unsafe fn visit<'v, K: Kit>(&self, place: NonNull<u8>, visit: Visit<'v, K>) -> Begun<'v> {
+    pub unsafe fn visit<'v, K: Kit>(&self, place: NonNull<u8>, visit: Visit<'v, K>) -> Option<Begun<'v>> {
+        if self.of != Of::Kit(K::NUMBER) {
+            return None;
+        }
         // SAFETY: only the lifetime is another one, and `Begun` has the right one again.
         let visit = unsafe { mem::transmute::<Visit<'v, K>, Visit<'static, K>>(visit) };
-        // SAFETY: `commands` made it from this type, as the caller promises.
+        // SAFETY: `commands` made it from this type, as it is of this kit.
         let begin = unsafe { mem::transmute::<*const (), BeginVisit<Visit<'static, K>>>(self.begin) };
         // SAFETY: as the caller promises, and nobody else gets it.
-        unsafe { Begun::new(begin(place, visit)) }
+        unsafe { Some(Begun::new(begin(place, visit))) }
     }
 }
 

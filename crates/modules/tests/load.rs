@@ -10,7 +10,7 @@ use oxiflipper_modules::{Beside, Build, HEADER, Lengths, Listed, Manifest, Moves
 const BASE: u32 = 0x2001_E008;
 const BUILD: Build = Build([7; 16]);
 /// It lends two functions. The tests bring the module.
-const FIRMWARE: Manifest = Manifest { build: BUILD, lent: &[0x0800_1235, 0x0800_4321], modules: &[] };
+const FIRMWARE: Manifest = Manifest { build: BUILD, lent: &[0x0800_1235, 0x0800_4321], ..Manifest::NONE };
 
 /// A card that gives up to `most` bytes at a time, and is pulled out at `gone`.
 struct Card<'a> {
@@ -52,7 +52,7 @@ fn module() -> (Listed, Vec<u8>) {
     let file = [&header(BUILD, [1, 2, 3])[..], &image, &moves].concat();
     let hash = sha256(&[&file]);
     let lengths = Lengths::new(image.len(), 0, 24, moves.len()).expect("it is short");
-    (Listed::new("test", &hash, lengths), file)
+    (Listed::new(&hash, lengths), file)
 }
 
 fn load(listed: &Listed, card: Card<'_>) -> Result<Vec<u8>, Refusal<Gone>> {

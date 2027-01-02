@@ -129,7 +129,7 @@ impl World {
         let machine = lasting!(Machine, Machine::new(*identity, store, keeper, shared.bluetooth, arena, shared));
         let chosens = Chosens { store, chosen: handed() };
         let updates =
-            lasting!(Updates, Updates::new(machine, chosens, arena, crate::piece::needed(crate::made::MANIFEST)));
+            lasting!(Updates, Updates::new(machine, chosens, arena, crate::piece::needed(&crate::made::MANIFEST)));
         let (calls, offer) = (lasting!(Calls, Calls::new()), lasting!(Offer, Offer::new()));
         let unpacking = lasting!(Unpacking, Unpacking::new());
 

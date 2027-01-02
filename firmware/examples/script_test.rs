@@ -33,7 +33,7 @@ use oxiflipper_area_scripts::{
     engine::{Console, Drivers, Engine, PATHS, Ports, Standing},
 };
 use oxiflipper_design::{Line, Signal};
-use oxiflipper_modules::{Beside, Listed, Source};
+use oxiflipper_modules::{Beside, Source};
 use oxiflipper_ports::{
     Battery, Charge, Clock, Desk, Drives, Files, Folder, Holder, ImageSlot, NoneLeft, Permit, Person, Pin, PinSet,
     Pins, Pull, Random, Sheet, Sign, Stand, Stop, Taken, Use, serve,
@@ -425,11 +425,11 @@ impl Shelf for InFlash {
     fn open<T>(
         &self,
         _: Stand<'_>,
-        listed: &'static Listed,
+        name: &str,
         reads: impl FnOnce(&mut dyn Source<Error = Infallible>) -> T,
     ) -> Result<T, ProblemCode> {
         OPENED.lock(|opened| opened.set(opened.get() + 1));
-        let file = ENGINE.iter().find(|(name, _)| *name == listed.name).ok_or(ProblemCode::NotFound)?.1;
+        let file = ENGINE.iter().find(|(one, _)| *one == name).ok_or(ProblemCode::NotFound)?.1;
         Ok(reads(&mut Stored { file, at: 0 }))
     }
 }

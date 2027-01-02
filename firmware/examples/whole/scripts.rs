@@ -10,7 +10,7 @@ use oxiflipper_area_scripts::{
     engine::{Console, Drivers, Engine, PATHS, Ports, Standing},
 };
 use oxiflipper_firmware_modules::ScriptsPorts;
-use oxiflipper_modules::{FOLDER, Listed, Source};
+use oxiflipper_modules::{END, FOLDER, Source};
 use oxiflipper_ports::{Card, Files, ImageSlot, Permit as Allows, Sheet, Stand};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_script::Device;
@@ -52,11 +52,11 @@ impl Shelf for Parts {
     fn open<T>(
         &self,
         here: Stand<'_>,
-        listed: &'static Listed,
+        name: &str,
         reads: impl FnOnce(&mut dyn Source<Error = Error>) -> T,
     ) -> Result<T, ProblemCode> {
         let mut card = OnCard::take(self.0, here).map_err(|_| ProblemCode::Busy)?;
-        let mut file = card.open(FOLDER, listed.name).map_err(|_| ProblemCode::NotFound)?;
+        let mut file = card.open(FOLDER, format_args!("{name}{END}")).map_err(|_| ProblemCode::NotFound)?;
         Ok(reads(&mut file))
     }
 }

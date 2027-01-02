@@ -8,6 +8,7 @@
 use core::future::Future;
 
 use oxiflipper_area_nfc::parts::typed;
+use oxiflipper_modules::Group;
 use oxiflipper_operations::{
     BuzzerDrivers, Calls, ContactsDrivers, InfraredDrivers, NfcDrivers, NfcFileDrivers, PinsDrivers, RfidDrivers,
     SubGhzDrivers, UnpackDrivers, UpdateDrivers, serve_bluetooth, serve_buzzer, serve_contacts, serve_copies,
@@ -30,15 +31,28 @@ pub use crate::{
 /// What the parts of a few families are done with. They are as good as one for whoever brings them: only the file is
 /// another one.
 pub trait Kit: 'static {
-    /// The files of these parts.
-    const FILES: &'static [&'static str];
+    /// No other has it.
+    const NUMBER: u8;
     /// All of it behind a `dyn`. Most of them are there without any too, only to read a line.
     type Drivers<'d>;
 }
 
+/// One of the files of these parts, of whichever kit.
+#[derive(Clone, Copy)]
+pub struct File(u8);
+
+impl File {
+    /// The name of the [`Group`] that all of them are. No area is called so.
+    pub const GROUP: &'static str = "commands";
+
+    pub const fn number(self) -> u8 {
+        self.0
+    }
+}
+
 /// The code of a family. The list of them writes it.
 pub trait Serves: 'static {
-    const FILE: &'static str;
+    const FILE: File;
     type Kit: Kit;
     /// It goes on until it is dropped, unless the kit says more.
     fn serve(visit: Visit<'_, Self::Kit>) -> impl Future<Output = Ending>;
@@ -56,12 +70,25 @@ pub struct Visit<'v, K: Kit> {
 macro_rules! kits {
     ($($(#[$of:meta])* $Kit:ident, for<$d:lifetime> $drivers:ty {
         $($(#[$about:meta])* $name:ident, $file:literal, $serve:expr;)+
-    })+) => {$(
+    })+) => {
+        impl File {
+            pub(crate) const LIST: Group = Group { name: Self::GROUP, files: &[$($($file),+),+] };
+        }
+
+        /// The kits in the order of their numbers.
+        #[allow(clippy::enum_variant_names, reason = "they are the names of the types")]
+        enum Kits { $($Kit),+ }
+
+        /// The parts in the order of their files.
+        #[allow(clippy::enum_variant_names, reason = "as above")]
+        enum Files { $($($name),+),+ }
+
+        $(
         $(#[$of])*
         pub struct $Kit;
 
         impl Kit for $Kit {
-            const FILES: &'static [&'static str] = &[$($file),+];
+            const NUMBER: u8 = Kits::$Kit as u8;
             type Drivers<$d> = $drivers;
         }
 
@@ -70,7 +97,7 @@ macro_rules! kits {
             pub struct $name;
 
             impl Serves for $name {
-                const FILE: &'static str = $file;
+                const FILE: File = File(Files::$name as u8);
                 type Kit = $Kit;
 
                 async fn serve(Visit { calls, drivers }: Visit<'_, $Kit>) -> Ending {
@@ -86,7 +113,8 @@ macro_rules! kits {
                 static HEAD: Head = Head::commands::<$name>();
             };
         )+
-    )+};
+        )+
+    };
 }
 
 /// A work of the area of NFC, without its screens.

@@ -121,7 +121,7 @@ async fn does<'j, A: Part<0> + Part<1>>(
     let (place, ports) = (block(head.room()), ManuallyDrop::new(ports));
     // SAFETY: both are heads of this area, in the flash, and the block is as large as this one says. The ports are of that
     // area, and nobody has them after this.
-    let begun = unsafe { head.begin(place.start(), errand, NonNull::from(&ports).cast()) };
+    let begun = unsafe { head.begin(A::CARD.name, place.start(), errand, NonNull::from(&ports).cast()) };
     defmt::unwrap!(begun, "it is the code of another area").await
 }
 

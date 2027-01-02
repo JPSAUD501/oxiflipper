@@ -50,7 +50,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let modules = match env::var("OXIFLIPPER_MODULES") {
         Ok(folder) => modules(Path::new(&folder))?,
         // One that `cargo modules` did not build knows no module, so it refuses all of them.
-        Err(_) => describe(&[0; 16], &[], "", ""),
+        Err(_) => describe(&[0; 16], &[], &[], "", ""),
     };
     fs::write(Path::new(&folder).join("modules.rs"), modules)?;
 
@@ -196,20 +196,23 @@ fn oversized(memory: &str) -> Result<String, Box<dyn Error>> {
 fn modules(folder: &Path) -> Result<String, Box<dyn Error>> {
     let manifest = folder.join("manifest");
     println!("cargo::rerun-if-changed={}", manifest.display());
-    let (mut build, mut lent, mut listed, mut files) = (Vec::new(), Vec::new(), String::new(), String::new());
+    let (mut build, mut lent, mut names) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut listed, mut files) = (String::new(), String::new());
     for line in fs::read_to_string(&manifest)?.lines() {
         match line.split(' ').collect::<Vec<_>>()[..] {
             ["build", id] => build = bytes(id)?,
             ["lent", name] => lent.push(name.to_owned()),
             ["module", name, hash, image, cold, zeros, moves, _] => {
-                let hash = bytes(hash)?;
-                write!(listed, "listed({name:?}, &{hash:?}, Lengths::new({image}, {cold}, {zeros}, {moves})),")?;
-                write!(files, "({name:?}, include_bytes!({:?})),", folder.join(name))?;
+                let (hash, path) = (bytes(hash)?, folder.join(name));
+                let name = name.strip_suffix(".mod").ok_or("a part has another name than all others")?;
+                write!(listed, "listed(&{hash:?}, Lengths::new({image}, {cold}, {zeros}, {moves})),")?;
+                write!(files, "({name:?}, include_bytes!({path:?})),")?;
+                names.push(name.to_owned());
             }
             _ => return Err(format!("{} has a line that is not known: {line}", manifest.display()).into()),
         }
     }
-    Ok(describe(&build, &lent, &listed, &files))
+    Ok(describe(&build, &lent, &names, &listed, &files))
 }
 
 /// Of each app, for a test that has no card.
@@ -227,7 +230,7 @@ fn packages(folder: &Path) -> Result<String, Box<dyn Error>> {
     Ok(files)
 }
 
-fn describe(build: &[u8], lent: &[String], listed: &str, files: &str) -> String {
+fn describe(build: &[u8], lent: &[String], names: &[String], listed: &str, files: &str) -> String {
     // The compiler knows what these functions take, and there is no type for all of them. So only the linker sees them.
     let (table, lent) = if lent.is_empty() {
         (String::new(), "&[]")
@@ -241,14 +244,27 @@ fn describe(build: &[u8], lent: &[String], listed: &str, files: &str) -> String 
         (table, "// SAFETY: it is right above, and nobody writes there.\nunsafe { &_lent }")
     };
     format!(
-        "use oxiflipper_modules::{{Build, Lengths, Listed, Manifest}};
+        "use oxiflipper_modules::{{Build, Group, Lengths, Listed, Manifest, packed::{{Names, Pack, packed}}}};
          {table}
          #[allow(dead_code, reason = \"there are no parts before `cargo modules`\")]
-         const fn listed(name: &'static str, hash: &[u8; 32], lengths: Option<Lengths>) -> Listed {{
+         const fn listed(hash: &[u8; 32], lengths: Option<Lengths>) -> Listed {{
              let Some(lengths) = lengths else {{ panic!(\"`cargo modules` made a part that is too long\") }};
-             Listed::new(name, hash, lengths)
+             Listed::new(hash, lengths)
          }}
-         pub static MANIFEST: Manifest = Manifest {{ build: Build({build:?}), lent: {lent}, modules: &[{listed}] }};
+         pub static MANIFEST: Manifest = {{
+             const LIST: &[&str] = &{names:?};
+             const NAMES: Names = Names::of(packed!(Names::write, LIST));
+             const fn write<const ROOM: usize>(group: &Group, to: &mut Pack<ROOM>) {{
+                 group.write(NAMES, to);
+             }}
+             Manifest {{
+                 build: Build({build:?}),
+                 lent: {lent},
+                 modules: &[{listed}],
+                 names: NAMES,
+                 groups: packed!(write, oxiflipper_firmware_modules::LIST),
+             }}
+         }};
          /// The files themselves, for a test that has no card. Only those that it names go into its flash.
          pub const FILES: &[(&str, &[u8])] = &[{files}];"
     )

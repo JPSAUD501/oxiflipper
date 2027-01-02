@@ -47,11 +47,11 @@ const CHORE: usize = 2 * 1024;
 pub trait Shelf {
     type Error;
 
-    /// Opens one, and lends it to whoever reads it.
+    /// Opens the one with this name, and lends it to whoever reads it.
     fn open<T>(
         &self,
         here: Stand<'_>,
-        listed: &'static Listed,
+        name: &str,
         reads: impl FnOnce(&mut dyn Source<Error = Self::Error>) -> T,
     ) -> Result<T, ProblemCode>;
 }
@@ -107,25 +107,26 @@ const fn stopped(_: Stopped) -> ProblemCode {
 
 impl<F: Shelf> Files<F> {
     fn find(&self, name: &str) -> Result<&'static Listed, ProblemCode> {
-        let mut all = self.manifest.modules.iter();
-        all.find(|module| module.name.strip_suffix(".mod") == Some(name)).ok_or(ProblemCode::NotFound)
+        self.manifest.find(name).ok_or(ProblemCode::NotFound)
     }
 
     /// Reads a file of this build into the first of these bytes, as if they began at this address.
     #[inline(never)]
-    fn read(&self, here: Stand<'_>, listed: &'static Listed, into: &mut [u8], base: u32) -> Result<(), ProblemCode> {
+    fn read(&self, here: Stand<'_>, name: &str, into: &mut [u8], base: u32) -> Result<&'static Listed, ProblemCode> {
+        let listed = self.find(name)?;
         let into = into.get_mut(..listed.room()).ok_or(ProblemCode::Full)?;
-        self.shelf.open(here, listed, |file| read_code(self.manifest, listed, file, into, base))?.map_err(problem)
+        self.shelf.open(here, name, |file| read_code(self.manifest, listed, file, into, base))?.map_err(problem)?;
+        Ok(listed)
     }
 
     /// The same for code, which runs there. What was there before is gone, also when the file is refused. It gives what
     /// says in a crash that the code is there.
-    fn load(&self, here: Stand<'_>, listed: &'static Listed, place: &mut [u8]) -> Result<Noted, ProblemCode> {
+    fn load(&self, here: Stand<'_>, name: &'static str, place: &mut [u8]) -> Result<Noted, ProblemCode> {
         let base = place.as_ptr().addr() as u32;
-        self.read(here, listed, place, base)?;
+        let listed = self.read(here, name, place, base)?;
         // SAFETY: the code is there now.
         unsafe { head(place) }.tell_panics_to(panicked);
-        Ok(Noted::new(listed, base))
+        Ok(Noted::new(listed, name, base))
     }
 }
 
@@ -186,7 +187,7 @@ impl Memory {
         let listed = files.find(name)?;
         if self.half.as_ref().is_none_or(|half| half.0 != name) {
             self.half = None;
-            self.half = Some((name, files.load(here, listed, self.parts().1)?));
+            self.half = Some((name, files.load(here, name, self.parts().1)?));
         }
         let (script, place) = self.parts();
         let (half, rest) = place.split_at_mut(listed.room());
@@ -202,7 +203,7 @@ impl<F: Shelf> Library for &Files<F> {
 
     fn read(&mut self, here: Stand<'_>, part: Part, into: &mut [u8]) -> Result<(), ProblemCode> {
         // It has no address in it, so it is all the same where it is.
-        Files::read(self, here, self.find(part.file())?, into, 0)
+        Files::read(self, here, part.file(), into, 0).map(drop)
     }
 }
 
@@ -278,15 +279,14 @@ impl<F: Shelf> Machine for InArena<F> {
 
     fn bring(&mut self, here: Stand<'_>, extra: Extra, can_go: CanGo<'_>) -> Result<(), ProblemCode> {
         let Self { files, memory: Some(memory), kit, .. } = self else { return Err(ProblemCode::Failed) };
-        let listed = files.find(extra.module())?;
-        let size = listed.room().next_multiple_of(ALIGN);
+        let size = files.find(extra.module())?.room().next_multiple_of(ALIGN);
         let held = held(memory.parts().0);
         let noted = &mut memory.noted;
         let place = memory.room.find(size, held, can_go, &mut |gone| forgets(kit, noted, gone));
         memory.give(memory.room.script().min(place.unwrap_or(memory.place)));
         let at = place.filter(|at| memory.script <= *at).ok_or(ProblemCode::Full)?;
         let bytes = memory.block.bytes().get_mut(at..at + size).ok_or(ProblemCode::Full)?;
-        let code = files.load(here, listed, bytes)?;
+        let code = files.load(here, extra.module(), bytes)?;
         // SAFETY: it was just put there.
         match (extra, unsafe { head(bytes) }.brings) {
             (Extra::Code(Code::Expressions), Brings::Natives(brought)) => kit.loaded.expressions = Some(brought),

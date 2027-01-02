@@ -32,10 +32,12 @@ pub fn free_at_last() -> Option<u32> {
     Some(FREE.load(Ordering::Relaxed)).filter(|free| *free != u32::MAX)
 }
 
-/// A part whose code is in memory, and where it starts.
+/// A part whose code is in memory, what it is called, and where it starts.
 #[derive(Clone, Copy)]
 pub struct Code {
     pub part: &'static Listed,
+    #[allow(dead_code, reason = "not every program keeps a crash")]
+    pub name: &'static str,
     pub start: u32,
 }
 
@@ -55,8 +57,8 @@ pub struct Noted(u32);
 
 impl Noted {
     #[allow(dead_code, reason = "not every program loads parts")]
-    pub fn new(part: &'static Listed, start: u32) -> Self {
-        change_codes(|code| code.is_none(), Some(Code { part, start }));
+    pub fn new(part: &'static Listed, name: &'static str, start: u32) -> Self {
+        change_codes(|code| code.is_none(), Some(Code { part, name, start }));
         Self(start)
     }
 }
