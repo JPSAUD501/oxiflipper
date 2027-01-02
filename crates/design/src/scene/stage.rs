@@ -214,11 +214,13 @@ impl<'a> Stage<'a> {
                 if far < from || far > to || (far - shift).rem_euclid(apart) >= thick {
                     continue;
                 }
-                for (side, none) in [(aside, Sides::Left), (-aside, Sides::Right)] {
-                    if sides != none {
-                        self.dot(x + side, y + up);
-                        self.dot(x + side, y - up);
-                    }
+                if sides != Sides::Left {
+                    self.dot(x + aside, y + up);
+                    self.dot(x + aside, y - up);
+                }
+                if sides != Sides::Right {
+                    self.dot(x - aside, y + up);
+                    self.dot(x - aside, y - up);
                 }
             }
         }
