@@ -16,7 +16,7 @@ use oxiflipper_card::Files as OnCard;
 use oxiflipper_design::Text;
 use oxiflipper_firmware_modules::ScriptsPorts;
 use oxiflipper_modules::{Bytes, FOLDER, Listed};
-use oxiflipper_ports::{Card, Files, ImageSlot, Permit as Allows, Sheet, Stand, Stop};
+use oxiflipper_ports::{Card, Files, ImageSlot, Permit as Allows, Sheet, Stand};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_script::Device;
 use oxiflipper_storage::{Error, File};

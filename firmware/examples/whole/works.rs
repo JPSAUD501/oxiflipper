@@ -127,7 +127,7 @@ impl<'o> Doing<'o> {
         world.shelves.begin::<A>(part, errand, ports)
     }
 
-    fn go<'j, A: Works>(self, ports: A::Ports<'j>) -> Going<'j>
+    pub fn go<'j, A: Works>(self, ports: A::Ports<'j>) -> Going<'j>
     where
         'o: 'j,
     {

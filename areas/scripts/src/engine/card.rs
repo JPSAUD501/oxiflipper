@@ -2,6 +2,8 @@
 
 //! What works with the card have in common: where a path leads, why one ends before its time, and how it tells what it found.
 
+use core::future::poll_fn;
+
 use oxiflipper_app::Tell;
 use oxiflipper_ports::{Folder, Missed, Path, Stand, Stopped};
 use oxiflipper_protocol::oxi::ProblemCode;
@@ -79,37 +81,42 @@ pub struct Says<'s> {
 }
 
 impl Says<'_> {
-    #[inline(never)]
-    pub fn fact(self, found: Found) -> Result<(), Stopped> {
-        self.here.end(self.tell.fact(found))
+    /// Tells this, where it is: a fact is large, and is not copied for that. Nothing is left of it there.
+    pub fn told(self, found: &mut Option<Found>) -> Result<(), Stopped> {
+        self.here.wait(poll_fn(|cx| self.tell.poll_fact(cx, found)))
     }
 
-    // A fact is large, and these are told by functions that much else is done from: it is not on the stack of those then.
+    #[inline(never)]
+    pub fn fact(self, found: Found) -> Result<(), Stopped> {
+        self.told(&mut Some(found))
+    }
+
+    // These are told by functions that much else is done from: the fact is not on the stack of those then.
 
     /// This script is paused, so nothing else can be done.
     #[inline(never)]
     pub fn is_paused(self, Paused { path, hears_back }: Paused) -> Result<(), Stopped> {
-        self.fact(Found::Paused { path, hears_back })
+        self.told(&mut Some(Found::Paused { path, hears_back }))
     }
 
     #[inline(never)]
     pub fn ends(self, line: u32, has_printed: bool) -> Result<(), Stopped> {
-        self.fact(Found::Ended { line, has_printed })
+        self.told(&mut Some(Found::Ended { line, has_printed }))
     }
 
     #[inline(never)]
     pub fn hears_back(self) -> Result<(), Stopped> {
-        self.fact(Found::HearsBack)
+        self.told(&mut Some(Found::HearsBack))
     }
 
     #[inline(never)]
     pub fn text(self, text: &str) -> Result<(), Stopped> {
-        self.fact(Found::Text(crate::work::Piece::of(text)))
+        self.told(&mut Some(Found::Text(crate::work::Piece::of(text))))
     }
 
     #[inline(never)]
     pub fn text_ends(self, from: u32, whole: u32) -> Result<(), Stopped> {
-        self.fact(Found::TextEnds { from, whole })
+        self.told(&mut Some(Found::TextEnds { from, whole }))
     }
 }
 

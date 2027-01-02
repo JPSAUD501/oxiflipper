@@ -489,6 +489,7 @@ impl Life {
         self.acts.push(act);
     }
 
+    #[inline(never)]
     pub fn step(&mut self, script: &mut dyn ScriptDoor, reach: &mut Reach<'_, '_, '_>) -> Step {
         let due = self.devices.passes(self.now.time, reach.kit, reach.ports);
         let step = if self.now.is_done { Step::Over(None) } else { self.moves(script, reach) };

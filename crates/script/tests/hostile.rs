@@ -317,7 +317,7 @@ fn a_loop_without_an_end_can_be_left_at_any_time() {
         "let p = print.apply; let a = [p]; a.push(a); p.apply(p, a);",
     ] {
         let mut memory = vec![0; 2048];
-        let classes = Classes::new(shell::CLASSES);
+        let classes = Classes::new(&[shell::CLASSES]);
         let (mut script, _) = started(&mut memory, &classes, source);
         for _ in 0..10_000 {
             let event = script.run(10);
@@ -331,7 +331,7 @@ fn a_loop_without_an_end_can_be_left_at_any_time() {
 #[test]
 fn a_script_that_failed_stays_that_way() {
     let mut memory = vec![0; 2048];
-    let classes = Classes::new(shell::CLASSES);
+    let classes = Classes::new(&[shell::CLASSES]);
     let (mut script, _) = started(&mut memory, &classes, "let a = 1;\nzork;\nprint(a);");
     assert_eq!(script.run(100), Event::Failed(Fault::NotDefined));
     assert_eq!(script.run(100), Event::Idle);
@@ -381,7 +381,7 @@ fn what_the_host_makes_lives_until_the_script_runs() {
     let mut calls = 0;
     for size in (1000..3400).step_by(28) {
         let mut memory = vec![0; size];
-        let classes = Classes::new(shell::CLASSES);
+        let classes = Classes::new(&[shell::CLASSES]);
         let (mut script, _) = started(&mut memory, &classes, text);
         for _ in 0..100 {
             let event = until_it_stops(&mut script, 61);
@@ -434,7 +434,7 @@ fn what_the_host_makes_lives_until_the_script_runs() {
 #[test]
 fn a_call_waits_until_no_code_runs() {
     let mut memory = vec![0; 4096];
-    let classes = Classes::new(shell::CLASSES);
+    let classes = Classes::new(&[shell::CLASSES]);
     let text = "let seen = 0; let tick = function(by) { seen = seen * 10 + by; return seen; };
         delay(1); let before = seen; for (let i = 0; i < 500; i++) { [i]; } delay(2); before;";
     let (mut script, file) = started(&mut memory, &classes, text);
@@ -596,7 +596,7 @@ fn a_script_goes_on_in_less_memory() {
     const SIZE: usize = 4096;
     let text = "let kept = [1.5, {name: 'x'}]; let sum = function(n) { if (n) return n + sum(n - 1); print(); return 0; };
         let first = sum(9); let more = []; for (let i = 0; i < 40; i++) more.push({i: i}); kept[1].name + first.toString() + more.length.toString()";
-    let classes = Classes::new(shell::CLASSES);
+    let classes = Classes::new(&[shell::CLASSES]);
     let mut ends = [0; 3];
     for size in (0..SIZE).step_by(8) {
         let mut memory = vec![0; SIZE];

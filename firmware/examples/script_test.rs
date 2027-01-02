@@ -78,9 +78,6 @@ mod made {
 const PRINTED: usize = 4 * 1024;
 const STACK: usize = 6 * 1024 / 4;
 
-/// Who has what in the arena.
-type Shelves = oxiflipper_modules::Shelf<{ arena::MOST }>;
-
 /// What else is in the arena: the rooms of Home and of the area, and the session of a program that is connected.
 const HOME: usize = 5_148;
 const AREA: usize = size_of::<Scripts>();
@@ -100,7 +97,7 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("pins.js", include_str!("script_test/pins.js")),
     ("typed.ts", include_str!("script_test/typed.ts")),
     ("endless.js", "while (true) {}"),
-    ("Dice.js", include_str!("../../assets/card/apps/Scripts/Examples/Dice.js")),
+    ("bill.js", include_str!("../../assets/card/apps/Scripts/Examples/Split the bill.js")),
     ("display.js", "require(\"gui\"); delay(60000);"),
     ("radio.js", "require(\"subghz\"); delay(60000);"),
     ("serial.js", "require(\"serial\"); delay(60000);"),
@@ -123,7 +120,10 @@ const LARGE: &[(&str, &str)] =
     &[("codes.js", "12 <Garage>; <Gate> 3"), ("curves.js", "0.49999999999999994 1.4142135623730951")];
 
 /// Each of these waits, with the module that it asked for.
-const WAITS: &[&str] = &["display.js", "held.js", "serial.js", "radio.js", "storage.js", "gui.js"];
+const WAITS: &[&str] = &["display.js", "held.js", "serial.js", "radio.js"];
+
+/// These do too, but only while no program is connected.
+const WAITS_ALONE: &[&str] = &["storage.js", "gui.js"];
 
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 
@@ -211,11 +211,12 @@ async fn all(arena: &'static Arena, desk: &'static Desk) {
     found.is("at once", start.elapsed().as_millis() < 350);
     trial.ends().await;
 
-    waits(&mut trial, arena, &mut found).await;
+    waits(&mut trial, WAITS, &mut found).await;
+    waits(&mut trial, WAITS_ALONE, &mut found).await;
     let session = arena.block(layout(SESSION));
     found.is("there is room for a program", session.is_some());
-    waits(&mut trial, arena, &mut found).await;
-    let came = trial.runs("Dice.js", 1_000).await;
+    waits(&mut trial, WAITS, &mut found).await;
+    let came = trial.runs("bill.js", 1_000).await;
     found.is("a script with a screen runs beside it", came.ending == Ending::Stopped && !came.wrong);
     trial.ends().await;
     drop(session);
@@ -231,15 +232,10 @@ async fn all(arena: &'static Arena, desk: &'static Desk) {
     found.end();
 }
 
-/// Says how much memory each script has, beside all that it asked for.
-async fn waits(trial: &mut Trial, arena: &'static Arena, found: &mut Findings) {
-    for name in WAITS {
-        let before = arena.look(|shelf: &Shelves| shelf.taken().len());
+async fn waits(trial: &mut Trial, names: &[&str], found: &mut Findings) {
+    for name in names {
         let came = trial.runs(name, 500).await;
-        // What is taken first is the block of the script.
-        let block = arena.look(|shelf: &Shelves| shelf.taken().get(before).map_or(0, ExactSizeIterator::len));
-        let is_there = came.ending == Ending::Stopped && !came.wrong;
-        found.note(name, if is_there { block as u32 } else { 0 });
+        found.is(name, came.ending == Ending::Stopped && !came.wrong);
         trial.ends().await;
     }
 }
@@ -363,11 +359,12 @@ struct Told {
 
 impl Hears<Found> for Told {
     fn poll_fact(&self, _: &mut Context<'_>, fact: &mut Option<Found>) -> Poll<()> {
-        match fact.take() {
-            Some(Found::Wrong(wrong)) => _ = self.wrong.replace(Some(wrong)),
+        match fact {
+            Some(Found::Wrong(wrong)) => self.wrong.borrow_mut().clone_from(&Some(wrong.clone())),
             Some(Found::Text(piece)) => _ = core::fmt::Write::write_str(&mut *self.text.borrow_mut(), piece.as_str()),
             _ => {}
         }
+        *fact = None;
         Poll::Ready(())
     }
 

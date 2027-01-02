@@ -29,8 +29,8 @@ pub struct Room {
 }
 
 impl Room {
-    /// The most pieces at a time. A script that asks for all that there is has fewer.
-    pub const MOST: usize = 16;
+    /// The most pieces at a time. Not even the smallest ones would all fit then.
+    pub const MOST: usize = 10;
 
     pub const fn new(size: usize) -> Self {
         Self { size, pieces: [None; Self::MOST] }

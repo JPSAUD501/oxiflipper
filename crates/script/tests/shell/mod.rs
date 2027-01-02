@@ -14,7 +14,7 @@ pub mod world;
 use std::fmt::{self, Write};
 
 use oxiflipper_script::{
-    CallId, Class, ClassId, Classes, Event, Fault, Loaded, Member, Object, PAGE, Part, Script, Text, Value,
+    CallId, Class, ClassId, Classes, Event, Fault, Loaded, Object, PAGE, Part, Script, Text, Value,
 };
 use show::{MOST_TEXT, arguments, show};
 use turns::{Names, Source, Steps};

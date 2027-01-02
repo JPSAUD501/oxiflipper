@@ -37,11 +37,8 @@ pub struct Traits {
     pub things: Option<&'static Things>,
 }
 
-/// Names with a space between them, and what each has to be.
-pub struct Names {
-    text: &'static str,
-    are: &'static [Is],
-}
+/// Names with a space between them, each with the [mark](Is::marked) of what it has to be behind a colon: `text:t x:n`.
+pub struct Names(&'static str);
 
 /// The things on a screen. Without a name a thing is only a text.
 pub struct Things {
@@ -82,6 +79,25 @@ pub enum Is {
 }
 
 impl Is {
+    /// What the letter behind a name says.
+    const fn marked(mark: u8) -> Option<Self> {
+        Some(match mark {
+            b't' => Self::Text,
+            b'n' => Self::Number,
+            b'f' => Self::Flag,
+            b'c' => Self::Length,
+            b'd' => Self::Data,
+            b'l' => Self::List,
+            b'p' => Self::Picture,
+            b'o' => Self::Font,
+            b's' => Self::Focus,
+            b'e' => Self::Letters,
+            b'a' => Self::Align,
+            b'k' => Self::Key,
+            _ => return None,
+        })
+    }
+
     pub const fn kind(self) -> Kind {
         match self {
             Self::Number | Self::Length => Kind::Number,
@@ -112,34 +128,38 @@ pub fn has_word(words: &str, word: &[u8]) -> bool {
 }
 
 impl Names {
-    const NONE: Self = Self::new("", &[]);
+    const NONE: Self = Self("");
 
-    /// As many names as there are kinds.
-    const fn new(text: &'static str, are: &'static [Is]) -> Self {
-        let (bytes, mut count, mut at) = (text.as_bytes(), !text.is_empty() as usize, 0);
-        while at < bytes.len() {
-            count += (bytes[at] == b' ') as usize;
+    /// Each of them has a mark.
+    const fn new(text: &'static str) -> Self {
+        let (bytes, mut at) = (text.as_bytes(), 1);
+        while at <= bytes.len() {
+            if at == bytes.len() || bytes[at] == b' ' {
+                assert!(bytes[at - 2] == b':' && Is::marked(bytes[at - 1]).is_some());
+            }
             at += 1;
         }
-        assert!(count == are.len());
-        Self { text, are }
+        Self(text)
     }
 
     /// All of them, in the order of their places.
     pub fn all(&self) -> impl Iterator<Item = (&'static str, Is)> {
-        parts(self.text, b' ').zip(self.are.iter().copied())
+        parts(self.0, b' ').filter_map(|one| {
+            let is = Is::marked(*one.as_bytes().last()?)?;
+            Some((one.get(..one.len() - 2)?, is))
+        })
     }
 
     /// The place of a name that is there.
     const fn place(&self, name: &str) -> usize {
-        let (all, name, mut place, mut at) = (self.text.as_bytes(), name.as_bytes(), 0, 0);
+        let (all, name, mut place, mut at) = (self.0.as_bytes(), name.as_bytes(), 0, 0);
         while at < all.len() {
             let mut same = 0;
             while same < name.len() && at + same < all.len() && all[at + same] == name[same] {
                 same += 1;
             }
             at += same;
-            if same == name.len() && (at == all.len() || all[at] == b' ') {
+            if same == name.len() && at < all.len() && all[at] == b':' {
                 return place;
             }
             while at < all.len() && all[at] != b' ' {
@@ -186,40 +206,18 @@ impl Element {
     }
 }
 
-const LIST: Names = Names::new("icon label", &[Is::Picture, Is::Text]);
-const BUTTONS: Names = Names::new("type label", &[Is::Text, Is::Text]);
-const VALUES: Names = Names::new("label variants defaultSelected", &[Is::Text, Is::List, Is::Number]);
+const LIST: Names = Names::new("icon:p label:t");
+const BUTTONS: Names = Names::new("type:t label:t");
+const VALUES: Names = Names::new("label:t variants:l defaultSelected:n");
 const WIDGET: Names = Names::new(
-    "element x y w h x1 y1 x2 y2 align font text button iconData radius fill stripToDots",
-    &[
-        Is::Text,
-        Is::Number,
-        Is::Number,
-        Is::Number,
-        Is::Number,
-        Is::Number,
-        Is::Number,
-        Is::Number,
-        Is::Number,
-        Is::Align,
-        Is::Letters,
-        Is::Text,
-        Is::Key,
-        Is::Picture,
-        Is::Number,
-        Is::Flag,
-        Is::Flag,
-    ],
+    "element:t x:n y:n w:n h:n x1:n y1:n x2:n y2:n align:a font:e text:t button:k iconData:p radius:n fill:f stripToDots:f",
 );
-const PANEL: Names = Names::new(
-    "type x y matrixX matrixY icon iconSelected font text",
-    &[Is::Text, Is::Number, Is::Number, Is::Number, Is::Number, Is::Picture, Is::Picture, Is::Letters, Is::Text],
-);
+const PANEL: Names = Names::new("type:t x:n y:n matrixX:n matrixY:n icon:p iconSelected:p font:e text:t");
 
 const TRAITS: &[Traits; 14] = &[
     Traits { names: "loading", properties: Names::NONE, things: None },
     Traits { names: "empty_screen", properties: Names::NONE, things: None },
-    Traits { names: "submenu chosen", properties: Names::new("header", &[Is::Text]), things: Some(Things::TEXTS) },
+    Traits { names: "submenu chosen", properties: Names::new("header:t"), things: Some(Things::TEXTS) },
     Traits {
         names: "menu chosen",
         properties: Names::NONE,
@@ -227,7 +225,7 @@ const TRAITS: &[Traits; 14] = &[
     },
     Traits {
         names: "button_menu input",
-        properties: Names::new("header", &[Is::Text]),
+        properties: Names::new("header:t"),
         things: Some(&Things {
             names: BUTTONS,
             elements: &[Element::new(&BUTTONS, "common", "label"), Element::new(&BUTTONS, "control", "label")],
@@ -240,40 +238,18 @@ const TRAITS: &[Traits; 14] = &[
     },
     Traits {
         names: "text_input input",
-        properties: Names::new(
-            "header minLength maxLength defaultText defaultTextClear illegalSymbols",
-            &[Is::Text, Is::Number, Is::Number, Is::Text, Is::Flag, Is::Flag],
-        ),
+        properties: Names::new("header:t minLength:n maxLength:n defaultText:t defaultTextClear:f illegalSymbols:f"),
         things: None,
     },
-    Traits {
-        names: "byte_input input",
-        properties: Names::new("header length defaultData", &[Is::Text, Is::Length, Is::Data]),
-        things: None,
-    },
+    Traits { names: "byte_input input", properties: Names::new("header:t length:c defaultData:d"), things: None },
     Traits {
         names: "number_input input",
-        properties: Names::new(
-            "header minValue maxValue defaultValue",
-            &[Is::Text, Is::Number, Is::Number, Is::Number],
-        ),
+        properties: Names::new("header:t minValue:n maxValue:n defaultValue:n"),
         things: None,
     },
-    Traits {
-        names: "text_box",
-        properties: Names::new("text font focus", &[Is::Text, Is::Font, Is::Focus]),
-        things: None,
-    },
-    Traits {
-        names: "dialog input",
-        properties: Names::new("header text left center right", &[Is::Text; 5]),
-        things: None,
-    },
-    Traits {
-        names: "popup timeout",
-        properties: Names::new("header text timeout", &[Is::Text, Is::Text, Is::Number]),
-        things: None,
-    },
+    Traits { names: "text_box", properties: Names::new("text:t font:o focus:s"), things: None },
+    Traits { names: "dialog input", properties: Names::new("header:t text:t left:t center:t right:t"), things: None },
+    Traits { names: "popup timeout", properties: Names::new("header:t text:t timeout:n"), things: None },
     Traits {
         names: "widget button",
         properties: Names::NONE,
@@ -293,7 +269,7 @@ const TRAITS: &[Traits; 14] = &[
     },
     Traits {
         names: "button_panel input",
-        properties: Names::new("matrixSizeX matrixSizeY", &[Is::Number, Is::Number]),
+        properties: Names::new("matrixSizeX:n matrixSizeY:n"),
         things: Some(&Things {
             names: PANEL,
             elements: &[

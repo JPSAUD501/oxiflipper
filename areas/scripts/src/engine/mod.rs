@@ -300,6 +300,12 @@ impl<'p, M: Machine> Engine<'p, M> {
         self.is_paused().then(|| Paused { path: path.clone(), hears_back: devices.hears_back() })
     }
 
+    /// Nothing else can be done as long as one is paused.
+    #[inline(never)]
+    fn tells_paused(&self, says: Says<'_>) -> Result<(), Halt> {
+        Ok(self.paused().map_or(Ok(()), |paused| says.is_paused(paused))?)
+    }
+
     /// What has the engine, and is not over.
     fn there(&self) -> Option<&Life> {
         Some(&self.life).filter(|life| self.has_life && life.now.has_failed.is_none())
@@ -394,8 +400,8 @@ impl<'p, M: Machine> Engine<'p, M> {
     fn run(&mut self, run: &Run, ports: &mut Ports<'_>, changes: Changes<'_>, says: Says<'_>) -> Result<(), Halt> {
         // The same turn again is the same run, which something came in between of.
         let is_another = run.is_new && run.turn != self.turn;
-        if let Some(paused) = self.paused().filter(|paused| is_another || paused.path != run.path) {
-            return Ok(says.is_paused(paused)?);
+        if self.is_paused() && (is_another || self.life.path != run.path) {
+            return self.tells_paused(says);
         }
         if !self.is_paused() {
             if !run.is_new {
@@ -411,8 +417,8 @@ impl<'p, M: Machine> Engine<'p, M> {
 
     #[inline(never)]
     fn try_line(&mut self, line: &Line, uses: Uses, ports: &mut Ports<'_>, says: Says<'_>) -> Result<(), Halt> {
-        if let Some(paused) = self.paused() {
-            return Ok(says.is_paused(paused)?);
+        if self.is_paused() {
+            return self.tells_paused(says);
         }
         // One that was stopped while it was busy does not hear of another line.
         if self.there().is_none_or(|life| life.wait().is_none() && life.now.wants.is_none()) {
@@ -479,10 +485,7 @@ impl<'p, M: Machine> Engine<'p, M> {
             return Ok(tell_part(says, turn.printed, part(turn.printed, END), turn.printed.count())?);
         };
         let has_printed = turn.printed.count() > 0;
-        // Its page says more of this script the next time.
-        if let Some(one) = life.now.unsaid {
-            ports.standing.learned = Some((life.path.clone(), life.now.said.with(one)));
-        }
+        life.teaches(ports.standing);
         self.end(is_wrong, ports);
         if !is_wrong {
             ports.console.is_done();
@@ -507,7 +510,7 @@ impl Seen {
             let is_at_end = matches!(shows.what, Screen::Printed | Screen::Page { at_end: true, .. });
             self.look = if is_at_end { END } else { 0 };
         }
-        says.fact(Found::Shows(shows))
+        says.told(&mut Some(Found::Shows(shows)))
     }
 }
 
@@ -695,21 +698,23 @@ impl Turn<'_, '_, '_> {
         }
         self.waits_for_reader();
         let Some(why) = why else { return Ok(()) };
-        let wrong = self.life.wrong(script, why, self.printed.count() > 0);
-        self.ports.console.is_wrong(&wrong);
-        self.says.fact(Found::Wrong(wrong))
+        let found = &mut Some(Found::Wrong(self.life.wrong(script, why, self.printed.count() > 0)));
+        if let Some(Found::Wrong(wrong)) = found {
+            self.ports.console.is_wrong(wrong);
+        }
+        self.says.told(found)
     }
 
     /// Tells what the script asks the person, if it is not asked already.
     #[inline(never)]
     fn tells_question(&mut self) -> Result<(), Stopped> {
         let life = &self.life;
-        let asks = match &life.fits {
+        let mut asks = match &life.fits {
             Some(fits) if life.wait() == Some(Wait::Fits) => Some(Found::DoesNotFit(fits.clone())),
             _ => life.devices.asks(),
         };
         let was_waiting = core::mem::replace(&mut self.seen.is_waiting, asks.is_some());
-        asks.filter(|_| !was_waiting).map_or(Ok(()), |asks| self.says.fact(asks))
+        if asks.is_none() || was_waiting { Ok(()) } else { self.says.told(&mut asks) }
     }
 
     /// Tells what the area does not have yet, and gives the time from which on there is more.
@@ -774,6 +779,14 @@ impl Turn<'_, '_, '_> {
 }
 
 impl Life {
+    /// Its page says more of this script the next time, if it wanted more than that had said.
+    #[inline(never)]
+    fn teaches(&self, standing: &mut Standing) {
+        if let Some(one) = self.now.unsaid {
+            standing.learned = Some((self.path.clone(), self.now.said.with(one)));
+        }
+    }
+
     /// What its first file is written in, which says how large a reader it needs.
     fn language(&self) -> Language {
         // Who types a line can write the types of a value beside it.

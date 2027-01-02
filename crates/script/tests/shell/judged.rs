@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use oxiflipper_golden::{Golden, unquote};
 use oxiflipper_script::{
-    CallId, Class, Event, Fault, Function, Kept, Loaded, Member, Object, PAGE, Part, Script, Value, Values,
+    CallId, Class, Event, Fault, Function, Kept, Loaded, Object, PAGE, Part, Script, Value, Values,
 };
 
 use super::cases::{self, Case};

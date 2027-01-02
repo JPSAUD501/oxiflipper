@@ -172,23 +172,6 @@ impl Screens {
         Ok(())
     }
 
-    /// Puts the next of these on a screen. Says whether there was one: a script can give more than there is time for in one
-    /// go.
-    fn adds_next(
-        &mut self,
-        values: &mut dyn Values,
-        at: u8,
-        children: Option<List>,
-        done: usize,
-    ) -> Result<Reply, Fault> {
-        let Some(children) = children.filter(|children| done < values.length(*children)) else {
-            return Ok(Value::UNDEFINED.into());
-        };
-        let child = values.element(children, done);
-        self.add(values, at, child)?;
-        Ok(Reply::More)
-    }
-
     /// Puts one more thing on a screen.
     fn add(&mut self, values: &mut dyn Values, at: u8, child: Value) -> Result<(), Fault> {
         let things = self.view(at)?.sort.traits().things.ok_or(Refusal::NoRows.fault())?;
@@ -234,49 +217,56 @@ impl Device for Filled {
         _: &mut Ports<'_>,
     ) -> Result<Reply, Fault> {
         let (call, screens): (_, &mut Screens) = (called.does(find)?, self);
-        if matches!(call, Call::Make | Call::MakeWith) {
-            let made = match screens.made_last.filter(|_| called.done > 0) {
-                Some(made) => made,
-                None => screens.make(values)?,
-            };
-            screens.made_last = Some(made);
-            if matches!(call, Call::MakeWith) {
+        let is_first = called.done == 0;
+        let (at, result) = match call {
+            Call::Make | Call::MakeWith => {
+                let made = match screens.made_last.filter(|_| !is_first) {
+                    Some(made) => made,
+                    None => screens.make(values)?,
+                };
+                screens.made_last = Some(made);
+                (made.0, made.1.into())
+            }
+            _ => (values.this(VIEW)? as u8, Value::UNDEFINED),
+        };
+        let mut children: Option<List> = None;
+        match call {
+            Call::Make => {}
+            Call::MakeWith => {
                 let given: Option<Object> = values.argument(0)?;
-                if let Some(given) = given.filter(|_| called.done == 0) {
+                if let Some(given) = given.filter(|_| is_first) {
                     let mut fields = values.fields(given);
                     while let Some((name, value)) = values.next_field(&mut fields)? {
-                        screens.set(values, made.0, name, value)?;
+                        screens.set(values, at, name, value)?;
                     }
-                    screens.has_room(values, made.0)?;
+                    screens.has_room(values, at)?;
                 }
-                let children = values.argument(1)?;
-                if matches!(screens.adds_next(values, made.0, children, called.done)?, Reply::More) {
-                    return Ok(Reply::More);
-                }
+                children = values.argument(1)?;
             }
-            screens.made_last = None;
-            return Ok(made.1.into());
-        }
-        let view = values.this(VIEW)? as u8;
-        match call {
             Call::Set => {
                 let (name, value) = (values.argument(0)?, values.argument(1)?);
-                screens.set(values, view, name, value)?;
-                screens.has_room(values, view)?;
+                screens.set(values, at, name, value)?;
+                screens.has_room(values, at)?;
             }
             Call::AddChild => {
                 let child = values.argument(0)?;
-                screens.add(values, view, child)?;
+                screens.add(values, at, child)?;
             }
+            Call::ResetChildren => screens.empty(values, at)?,
             Call::SetChildren => {
-                let children = values.argument(0)?;
-                if called.done == 0 {
-                    screens.empty(values, view)?;
+                children = Some(values.argument(0)?);
+                if is_first {
+                    screens.empty(values, at)?;
                 }
-                return screens.adds_next(values, view, Some(children), called.done);
             }
-            _ => screens.empty(values, view)?,
         }
-        Ok(Value::UNDEFINED.into())
+        // One at a time: a script can give more than there is time for in one go.
+        if let Some(children) = children.filter(|children| called.done < values.length(*children)) {
+            let child = values.element(children, called.done);
+            screens.add(values, at, child)?;
+            return Ok(Reply::More);
+        }
+        screens.made_last = None;
+        Ok(Reply::Value(result))
     }
 }

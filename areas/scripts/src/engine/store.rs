@@ -227,6 +227,21 @@ pub fn number(place: &Where) -> u64 {
 const FOLDER: Info =
     Info { is_folder: true, is_read_only: false, is_hidden: false, size: 0, modified: Stamp::EARLIEST };
 
+impl Open {
+    /// Opens what the card does not know any more, if it is still what the script left.
+    #[inline(never)]
+    fn opens(&mut self, at: u8, files: PlainFiles<'_>) -> Result<File, Why> {
+        let place = if self.is_beside { beside(at) } else { self.place.clone() };
+        let file = files.open(place.path()?)?;
+        let is_it = if self.access.writes { file.size() >= self.at } else { file.size() == self.size };
+        if !is_it {
+            return Err(Error::Changed.into());
+        }
+        self.size = file.size();
+        Ok(file)
+    }
+}
+
 impl Store {
     /// Another script has it.
     pub fn begin(&mut self) {
@@ -419,16 +434,7 @@ impl Store {
             // It comes back when the card did what it was asked, and what was stopped halfway is opened again.
             let mut file = match one.file.take() {
                 Some(file) => file,
-                None => {
-                    let place = if one.is_beside { beside(at) } else { one.place.clone() };
-                    let file = files.open(place.path()?)?;
-                    let is_it = if one.access.writes { file.size() >= one.at } else { file.size() == one.size };
-                    if !is_it {
-                        return Err(Error::Changed.into());
-                    }
-                    one.size = file.size();
-                    file
-                }
+                None => one.opens(at, files)?,
             };
             let done = match &mut act {
                 Act::Read(from, into) => files.read(&mut file, *from, into),
@@ -447,6 +453,7 @@ impl Store {
     }
 
     /// Opens a file and gives its place. `is_tried` says that this was begun before.
+    #[inline(never)]
     pub fn open(
         &mut self,
         place: &Where,
