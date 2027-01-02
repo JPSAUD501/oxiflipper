@@ -143,7 +143,7 @@ fn icons() -> Frame {
     let mut frame = Frame::new();
     let mut canvas = Canvas::new(&mut frame, Turn::Landscape, Moment::default());
     for (icon, at) in Icon::ALL.iter().zip(0..) {
-        canvas.draw(icon.drawing(), 1 + at % 12 * 10, 1 + at / 12 * 11);
+        canvas.draw(&icon.drawing(), 1 + at % 12 * 10, 1 + at / 12 * 11);
     }
     frame
 }
@@ -155,7 +155,7 @@ fn large_icons() -> Frame {
     let some = [Icon::Gate, Icon::Badge, Icon::Card, Icon::Remote, Icon::Warning, Icon::Usb];
     let some = some.into_iter().chain([Icon::Devices, Icon::Program, Icon::File, Icon::Mod]);
     for (icon, at) in some.zip(0..) {
-        canvas.draw_large(icon.drawing(), 2 + at % 5 * 26, 8 + at / 5 * 28);
+        canvas.draw_large(&icon.drawing(), 2 + at % 5 * 26, 8 + at / 5 * 28);
     }
     frame
 }

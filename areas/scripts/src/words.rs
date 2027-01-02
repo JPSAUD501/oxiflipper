@@ -42,7 +42,6 @@ pub const IT_ENDS_FIRST: Both = Both("It has to end first", "Ele precisa termina
 pub const END_IT: Both = Both("End it", "Encerrar");
 pub const ENDING: Both = Both("Ending it", "Encerrando");
 
-
 pub const RUNNING: Both = Both("Running", "Rodando");
 pub const END: Both = Both("End", "Encerrar");
 pub const FINISHED: Both = Both("Finished", "Terminou");

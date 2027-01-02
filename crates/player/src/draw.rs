@@ -43,7 +43,7 @@ pub fn level(canvas: &mut Canvas<'_>, area: Area, now: u8, most: u8) {
 /// What it is doing now, 9 dots wide and tall.
 pub fn mark(canvas: &mut Canvas<'_>, x: i32, y: i32, mark: Mark) {
     match mark {
-        Mark::Playing => canvas.draw(Icon::Play.drawing(), x, y),
+        Mark::Playing => canvas.draw(&Icon::Play.drawing(), x, y),
         Mark::Paused => {
             canvas.fill(Area::new(x + 1, y + 1, 2, 7), Ink::Dark);
             canvas.fill(Area::new(x + 5, y + 1, 2, 7), Ink::Dark);

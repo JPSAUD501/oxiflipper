@@ -428,7 +428,7 @@ mod tests {
         |canvas, [a, b, c, d]| canvas.round_frame(Area::new(a, b, c, d), d, Ink::Flip),
         |canvas, [a, b, c, d]| canvas.round_box(Area::new(a, b, c, d), a, Ink::Flip),
         |canvas, [a, b, c, d]| Toward::ALL.into_iter().for_each(|side| canvas.bubble(Area::new(a, b, c, d), side, d)),
-        |canvas, [a, b, ..]| canvas.draw_turned(Icon::Gate.drawing(), a, b, Toward::Left),
+        |canvas, [a, b, ..]| canvas.draw_turned(&Icon::Gate.drawing(), a, b, Toward::Left),
     ];
 
     /// What is in sight of a shape is the same as with more room around it, whatever its numbers are.
@@ -452,7 +452,7 @@ mod tests {
         let place = Area::new(0, 0, 40, 25);
         let picture = |canvas: &mut Canvas<'_>| {
             canvas.write("Ação g", 1, 2, Align::Left, Weight::Bold);
-            canvas.draw(Icon::Gate.drawing(), 30, 1);
+            canvas.draw(&Icon::Gate.drawing(), 30, 1);
             canvas.line((0, 24), (35, 12), Ink::Dark);
             canvas.filled_triangle([(3, 13), (3, 18), (9, 14)], Ink::Dark);
             let font = Font::new(const { &[('+', drawing!(".#." "###" ".#."))] });

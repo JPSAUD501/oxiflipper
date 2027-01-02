@@ -525,7 +525,7 @@ impl About<'_> {
     }
 
     fn draw_icon(&self, canvas: &mut Canvas<'_>, scale: Scale, place: Area, top: i32, middle: i32) {
-        scale.draw(canvas, self.icon.drawing(), place.x + (place.width - scale.icon()) / 2, top);
+        scale.draw(canvas, &self.icon.drawing(), place.x + (place.width - scale.icon()) / 2, top);
         if self.is_found {
             // It touches neither the words nor the edge of the display.
             scene::shine(canvas, scale, place.inset(3, 0), middle);
@@ -603,7 +603,7 @@ impl About<'_> {
             let place = area.take_top(by * LINE);
             let wide = asker.width(Weight::Regular).min(place.width - BESIDE);
             let x = if portrait { place.x + (place.width - BESIDE - wide) / 2 } else { place.x };
-            canvas.draw(Icon::Program.drawing(), x, place.y);
+            canvas.draw(&Icon::Program.drawing(), x, place.y);
             let name = Area { x: x + BESIDE, y: place.y + 1, width: wide, height: by * LINE };
             canvas.write_target(asker, name, Align::Left, Weight::Regular);
         }

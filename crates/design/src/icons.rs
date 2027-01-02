@@ -2,7 +2,10 @@
 
 //! The interface's icons, 9 by 9 dots. Each stands for one thing, on every screen and in every mod.
 
-use crate::{Drawing, drawing};
+use crate::{Drawing, drawing, drawing::pack};
+
+/// What one of them takes.
+const BYTES: usize = Icon::SIZE as usize * (Icon::SIZE as usize).div_ceil(8);
 
 macro_rules! icons {
     ($($(#[$note:meta])* $name:ident [$($row:literal)+])+) => {
@@ -13,10 +16,10 @@ macro_rules! icons {
 
         impl Icon {
             pub const ALL: &[Self] = &[$(Self::$name),+];
-
-            pub const fn drawing(self) -> &'static Drawing<'static> {
+            /// Apart for each, so that an app has only those that it draws.
+            const fn dots(self) -> &'static [u8; BYTES] {
                 match self {
-                    $(Self::$name => const { &drawing!($($row)+) },)+
+                    $(Self::$name => const { &pack(&[$($row),+]) },)+
                 }
             }
         }
@@ -24,6 +27,15 @@ macro_rules! icons {
 }
 
 impl Icon {
+    /// The one with this number, which is `icon as u32`.
+    pub const fn at(number: u32) -> Self {
+        if (number as usize) < Self::ALL.len() { Self::ALL[number as usize] } else { Self::Warning }
+    }
+
+    pub const fn drawing(self) -> Drawing<'static> {
+        Drawing::of(Self::SIZE as usize, Self::SIZE as usize, self.dots()).expect("as many bits as dots")
+    }
+
     pub const SIZE: i32 = 9;
     /// The mark of OK, for what a press of it does.
     pub const PRESS: Drawing<'static> = crate::action::PRESS;

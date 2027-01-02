@@ -129,7 +129,7 @@ impl Arrows<'_> {
         let middle = area.width / 2;
         let in_row = if portrait { 8 } else { 16 };
         let top = if portrait { 26 } else { 3 };
-        canvas.draw(Icon::Lock.drawing(), middle - Icon::SIZE / 2, top);
+        canvas.draw(&Icon::Lock.drawing(), middle - Icon::SIZE / 2, top);
         canvas.write(self.heading, middle, top + 13, Align::Center, Weight::Bold);
         let given = self.given as i32;
         for at in 0..given {

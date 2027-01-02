@@ -12,7 +12,8 @@ use oxiflipper_ui::{MenuFacts, Shown, Sight, Stays, settings::Menu};
 
 use crate::Options;
 use crate::always::{
-    CHOOSE, CHOOSE_ALL, END, ERASE, FROM, IT_WORKS, NEW_BELOW, NO_CHOICES, NONE_HERE, OPEN, PAUSE, RUNNING, SAVE, SAYS_NOTHING, SPACE, UP_TO,
+    CHOOSE, CHOOSE_ALL, END, ERASE, FROM, IT_WORKS, NEW_BELOW, NO_CHOICES, NONE_HERE, OPEN, PAUSE, RUNNING, SAVE,
+    SAYS_NOTHING, SPACE, UP_TO,
 };
 use crate::bodies::{Rows, Window};
 use crate::work::{Act, BYTES, DOTS, Found, ListOf, ListRow, Press, ROWS, Screen, Shows, Side};
