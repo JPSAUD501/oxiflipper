@@ -11,10 +11,12 @@
 #![forbid(unsafe_code)]
 
 mod dots;
+mod sheet;
 mod text;
 
-pub use dots::{Accent, Along, Ink, Strips, Strokes, fill, put_on, stroke};
+pub use dots::{Along, Ink, Strips, Strokes, fill, stroke};
 pub use text::{
-    Break, Cut, Exact, Joins, Look, PART, SIGNS, Sums, Widths, boxes_and_digits, column_after, cut_even, cut_exactly,
-    cut_words, digest, end_within, goes_on, letter, line_end, look, past_spaces, splits, sums, width,
+    Break, Cut, Drawn, EVEN, Exact, Hand, JOINED, PART, Sums, at_least_one, boxes_and_digits, code, column_after,
+    cut_even, cut_exactly, cut_words, digest, digit, draw, end_within, first_behind, goes_on, is_break, is_space,
+    joins, kind, line_end, look, part, past_spaces, run, splits, start_within, sums, wide, width,
 };

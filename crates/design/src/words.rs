@@ -7,8 +7,9 @@ use crate::{
     Drawing,
     canvas::{Area, Canvas},
     frame::{Fit, Ink},
-    letters::{self, Align, JOINED, LINE, Name, Weight, is_between},
+    letters::{Align, LINE, Name, Weight},
 };
+use oxiflipper_quick::{self as quick, JOINED};
 
 /// Some words of a text that are written alike. The next ones go on right after them, so a space between two words is in
 /// one of the two. A "\n" ends the line.
@@ -48,104 +49,104 @@ struct Row {
     is_split: bool,
 }
 
-/// The letters of all the spans from a place on, each with its own.
-struct Letters<'a> {
-    spans: &'a [Span<'a>],
-    at: usize,
-    rest: letters::Letters<'a>,
-}
-
-fn letters<'a>(spans: &'a [Span<'a>], (at, start): Place) -> Letters<'a> {
-    Letters { spans, at, rest: letters::letters_from(spans.get(at).map_or("", |span| span.text), start) }
-}
-
-impl Iterator for Letters<'_> {
-    type Item = (Place, char);
-
-    #[inline]
-    fn next(&mut self) -> Option<Self::Item> {
-        loop {
-            if let Some((byte, letter)) = self.rest.next() {
-                return Some(((self.at, byte), letter));
-            }
-            let span = self.spans.get(self.at + 1)?;
-            (self.at, self.rest) = (self.at + 1, letters::letters(span.text));
-        }
-    }
-}
-
 /// The lines of a text no wider than this. A line ends where that of our words does.
 fn rows<'a>(spans: &'a [Span<'a>], room: i32) -> impl Iterator<Item = Row> {
-    let mut next = Some((0, 0));
+    let mut next = (0, 0);
     core::iter::from_fn(move || {
-        let row = row(spans, next?, room)?;
-        next = Some(row.next);
+        let row = row(spans, next, room)?;
+        next = row.next;
         Some(row)
     })
 }
 
-/// Whether the letter before `after` joins what is around it: see [`is_between`].
-fn is_joined(spans: &[Span<'_>], before: char, letter: char, after: Place) -> bool {
-    is_between(before, letter, || letters(spans, after).map(|(_, letter)| letter))
+/// Whether the sign at this place, after this byte, joins what is around it: see [`quick::joins`]. That may be in other spans.
+#[inline(always)]
+fn is_joined(spans: &[Span<'_>], last: u8, place @ (at, byte): Place) -> bool {
+    // Only a digit before it can join anything, or the 2 of a year after it, so most of them are known at once.
+    let may_join = last.is_ascii_digit() || spans[at].text.as_bytes().get(byte + 1).is_none_or(|next| *next == b'2');
+    may_join && joins(spans, last, place)
 }
 
+#[inline(never)]
+fn joins(spans: &[Span<'_>], last: u8, (at, byte): Place) -> bool {
+    /// More than the longest word that counts.
+    const NEAR: usize = 16;
+    let (_, here) = spans[at].text.as_bytes().split_at(byte);
+    let all = here.iter().chain(spans[at + 1..].iter().flat_map(|span| span.text.as_bytes()));
+    let mut near = [last; NEAR];
+    let count = near[1..].iter_mut().zip(all).map(|(to, byte)| *to = *byte).count();
+    quick::joins(&near[..=count], 1)
+}
+
+/// What comes at this place or in the spans after it.
+fn first_byte(spans: &[Span<'_>], (at, byte): Place) -> Option<u8> {
+    let here = spans[at].text.as_bytes().get(byte);
+    here.or_else(|| spans[at + 1..].iter().find_map(|span| span.text.as_bytes().first())).copied()
+}
+
+#[inline(never)]
 fn row(spans: &[Span<'_>], start: Place, room: i32) -> Option<Row> {
     // Where it starts once it has a letter, and where the last one ends, with how wide it is there.
     let (mut from, mut end, mut wide) = (None, start, 0);
     // Where it can end before it is full, after a word or else within one.
-    let (mut after_word, mut within_word) = (None, None);
-    let (mut last, mut before_dot) = (' ', None);
-    let (mut width, mut box_of) = (-1, None);
-    // The spans one by one, because what each of them has is the same for all of its letters.
-    for (at, span) in spans.iter().enumerate().skip(start.0) {
-        for (byte, letter) in letters::letters_from(span.text, if at == start.0 { start.1 } else { 0 }) {
-            let (place, after) = ((at, byte), (at, byte + letter.len_utf8()));
-            let (own, may_end) = span.weight.width_in_word(letter);
-            // Nearly all letters are inside of a word, and say nothing of where a line ends.
-            let is_inside = !may_end && last != '.';
-            if letter == '\n' {
-                let (from, end) = from.map_or((place, place), |from| (from, end));
-                return Some(Row { from, end, width: wide, next: after, is_split: false });
-            }
-            if letter == ' ' && from.is_none() {
+    let (mut cut, mut is_after_word) = (None, false);
+    let (mut width, mut boxed) = (-1, None);
+    // The byte before this letter.
+    let mut before = b' ';
+    let mut place = start;
+    while let Some(span) = spans.get(place.0) {
+        // It can have a box, and then there is less of it in one step.
+        let (text, left) = (span.text.as_bytes(), room - width - 3);
+        let Some((code, next, wider)) = quick::run(text, place.1, left, span.weight.hand()) else {
+            place = (place.0 + 1, 0);
+            continue;
+        };
+        let (here, after, byte) = (place, (place.0, next), code.min(0xff) as u8);
+        place = after;
+        let last = core::mem::replace(&mut before, text[next - 1]);
+        if byte == b'\n' {
+            let (from, end) = from.map_or((here, here), |from| (from, end));
+            return Some(Row { from, end, width: wide, next: after, is_split: false });
+        }
+        if byte == b' ' && from.is_none() {
+            continue;
+        }
+        // The box has a dot of air on each side of its words.
+        let air = if span.is_inverted && boxed.replace(here.0) != Some(here.0) { 2 } else { 0 };
+        width += wider + 1 + air;
+        match byte {
+            b' ' if !is_joined(spans, last, here) => {
+                (cut, is_after_word) = (Some((end, wide, after)), true);
                 continue;
             }
-            // The box has a dot of air on each side of its words.
-            let air = if span.is_inverted && box_of.replace(at) != Some(at) { 2 } else { 0 };
-            width += own + 1 + air;
-            let before = core::mem::replace(&mut last, letter);
-            match letter {
-                _ if is_inside => {}
-                ' ' | JOINED if letter == ' ' || from.is_some() => {
-                    let word = if letter == JOINED || is_joined(spans, before, letter, after) {
-                        &mut within_word
-                    } else {
-                        &mut after_word
-                    };
-                    *word = Some((end, wide, after));
-                    continue;
+            b' ' | JOINED if from.is_some() => {
+                if !is_after_word {
+                    cut = Some((end, wide, after));
                 }
-                '.' => before_dot = from.map(|_| (end, wide, place)),
-                _ if before == '.' && letter.is_ascii_alphabetic() => within_word = before_dot.or(within_word),
-                _ => {}
+                continue;
             }
-            if width > room
-                && let Some(from) = from
-            {
-                let word = after_word.or(within_word);
-                let (end, width, next) = word.unwrap_or((end, wide, place));
-                return Some(Row { from, end, width, next, is_split: word.is_none() });
-            }
-            // A sign alone on a line would belong to nothing.
-            let can_end = may_end
-                && from.is_some()
-                && (letter == '_' || matches!(letter, '-' | '/') && !is_joined(spans, before, letter, after));
-            from.get_or_insert(place);
-            (end, wide) = (after, width);
-            if can_end {
-                within_word = Some((after, width, after));
-            }
+            _ => {}
         }
+        if let Some(from) = from
+            && width > room
+        {
+            let (end, width, next) = cut.unwrap_or((end, wide, here));
+            return Some(Row { from, end, width, next, is_split: cut.is_none() });
+        }
+        let sign = match byte {
+            // One alone on a line would belong to nothing.
+            _ if from.is_none() || is_after_word => None,
+            b'-' | b'/' if is_joined(spans, last, here) => None,
+            b'-' | b'/' | b'_' => Some((after, width, after)),
+            // An address or a file also breaks before a dot, and a number does not.
+            b'.' if first_byte(spans, after).is_some_and(|next| next.is_ascii_alphabetic()) => Some((end, wide, here)),
+            _ => None,
+        };
+        if sign.is_some() {
+            cut = sign;
+        }
+        from.get_or_insert(here);
+        (end, wide) = (after, width);
     }
     from.map(|from| Row { from, end, width: wide, next: end, is_split: false })
 }
@@ -190,7 +191,7 @@ impl<'a> Font<'a> {
 
     /// How wide the text is, without the gap after its last letter.
     pub fn width(&self, text: &str) -> i32 {
-        letters::only_letters(text).map(|letter| self.width_of(letter) + self.gap).sum::<i32>()
+        text.chars().map(|letter| self.width_of(letter) + self.gap).sum::<i32>()
             - if text.is_empty() { 0 } else { self.gap }
     }
 }
@@ -251,7 +252,7 @@ impl Canvas<'_> {
     pub fn write_with(&mut self, font: &Font<'_>, text: &str, x: i32, y: i32, align: Align) {
         let mut left = align.left(x, font.width(text));
         let sight = self.columns_in_sight();
-        for letter in letters::only_letters(text) {
+        for letter in text.chars() {
             let width = font.width_of(letter);
             let is_seen = left < sight.end && left.saturating_add(width) > sight.start;
             match font.find(letter) {
@@ -285,8 +286,12 @@ mod tests {
         for (room, cut) in (6..120).flat_map(|room| text.char_indices().map(move |(cut, _)| (room, cut))) {
             let spans = [&text[..cut], "", &text[cut..]].map(Span::new);
             let lines = rows(&spans, room).map(|row| {
-                let letters = letters(&spans, row.from).take_while(|(place, _)| *place < row.end);
-                letters.map(|(_, letter)| letter).collect::<String>()
+                let part = |(at, span): (usize, &Span<'_>)| {
+                    let from = if at == row.from.0 { row.from.1 } else { 0 };
+                    let end = if at == row.end.0 { row.end.1 } else { span.text.len() };
+                    String::from(&span.text[from..end])
+                };
+                spans.iter().enumerate().take(row.end.0 + 1).skip(row.from.0).map(part).collect::<String>()
             });
             let whole = wrap(text, room, Weight::Regular).collect::<Vec<_>>();
             assert_eq!(lines.collect::<Vec<_>>(), whole, "{room} {cut}");

@@ -6,13 +6,17 @@
 use crate::{
     action::{Action, ROW, draw_wait},
     canvas::{Area, Canvas},
-    feel::{self, Feel},
+    feel,
     frame::Ink,
     glide::{LANDS, Part as Moves},
     keys::{Key, Touch, Turn},
-    letters::{ABOVE, Align, LINE, MORE, Name, Weight, more, number_of, started},
-    line::{LONGEST, Line, Number, Text, count_letters, cut},
+    letters::{ABOVE, Align, LINE, MORE, Name, Weight, id_of, more, number_of, started},
+    line::{LONGEST, Line, Number, count_letters},
     theme::{Face, Room},
+};
+use oxiflipper_quick::{
+    code, look,
+    look::{ENDS, OURS, UNKNOWN},
 };
 use oxiflipper_stays::Stays;
 
@@ -108,7 +112,7 @@ pub struct Keyboard {
     text: Line,
     longest: usize,
     /// How many letters it may have, a bit for each number of them. None is set when every number will do.
-    lengths: u128,
+    lengths: [u32; 4],
     /// It can be saved from so many letters on.
     least: u16,
     /// Where the next letter goes, counted in letters.
@@ -128,23 +132,16 @@ pub struct Keyboard {
     is_suggested: bool,
 }
 
-/// What a held OK gives.
-enum Held<'a> {
-    Letters(Text<32>),
-    Clear(Action<'a>),
-    /// These words are in its place.
-    Nothing(&'a str),
-}
-
-impl Held<'_> {
-    /// In the field, in landscape.
-    fn width(&self) -> i32 {
-        match self {
-            Held::Letters(_) => 20,
-            Held::Clear(all) => all.width() + 4,
-            Held::Nothing(words) => Weight::Regular.width(words) + 4,
-        }
-    }
+/// What is beside what was typed, or under it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Hint {
+    Nothing,
+    /// What a held OK makes of this letter.
+    Letter(char),
+    /// That it takes all of it away.
+    Clear,
+    /// Why there is another name.
+    Taken,
 }
 
 impl Alphabet {
@@ -179,7 +176,7 @@ impl Keyboard {
         Self {
             text: Line::default(),
             longest: longest.min(MOST),
-            lengths: 0,
+            lengths: [0; 4],
             least: 1,
             cursor: 0,
             alphabet,
@@ -197,7 +194,13 @@ impl Keyboard {
     /// how many the next one has.
     pub fn with_lengths(self, lengths: &[usize]) -> Self {
         let longest = lengths.last().map_or(self.longest, |last| (*last).min(MOST));
-        let lengths = lengths.iter().filter(|length| **length < 128).fold(0, |all, length| all | 1 << length);
+        let mut bits = [0; 4];
+        for length in lengths {
+            if let Some(bits) = bits.get_mut(length / 32) {
+                *bits |= 1 << (length % 32);
+            }
+        }
+        let lengths = bits;
         Self { lengths, longest, ..self }
     }
 
@@ -223,13 +226,16 @@ impl Keyboard {
     /// none for one with a letter that its alphabet does not take: nothing is ever lost in silence, or saved as what it
     /// is not.
     pub fn with_text(self, text: &str) -> Option<Self> {
-        let mut line = Line::default();
-        let mut takes = |letter: char| {
-            let letter = if self.alphabet == Alphabet::Hex { letter.to_ascii_uppercase() } else { letter };
-            self.alphabet.takes(letter) && line.push(letter)
-        };
-        if count_letters(text) > self.longest.max(LONGEST) || !text.chars().all(&mut takes) {
+        let (mut line, mut at) = (Line::default(), 0);
+        if count_letters(text) > self.longest.max(LONGEST) {
             return None;
+        }
+        while let Some((letter, next)) = letter_from(text, at) {
+            let letter = self.in_alphabet(letter);
+            if !self.alphabet.takes(letter) || !line.push(letter) {
+                return None;
+            }
+            at = next;
         }
         let page = if text.is_empty() { self.page } else { Page::Lower };
         let cursor = line.count();
@@ -242,7 +248,7 @@ impl Keyboard {
     pub fn with_suggestion(self, name: &str) -> Self {
         let Some(typed) = self.clone().with_text(name).filter(Self::can_save) else { return self };
         let page = if typed.alphabet.is_of_names() { Page::Capital } else { typed.page };
-        let place = Place::Command(typed.commands().len() - 1);
+        let place = typed.last_command();
         Self { page, place, is_suggested: true, ..typed }
     }
 
@@ -287,70 +293,79 @@ impl Keyboard {
         self.text.count() >= self.longest || self.text.room() == 0
     }
 
-    fn may_have(&self, letters: usize) -> bool {
-        self.lengths == 0 || (letters < 128 && self.lengths >> letters & 1 == 1)
+    /// Every number of letters will do.
+    fn has_any_length(&self) -> bool {
+        self.lengths == [0; 4]
     }
 
-    /// How many letters there are when it is saved.
-    fn count_saved(&self) -> usize {
-        if !self.alphabet.is_tidied() {
-            return self.text.count();
-        }
-        let words = self.text().split_whitespace();
-        words.map(|word| count_letters(word) + 1).sum::<usize>().saturating_sub(1)
+    fn may_have(&self, letters: usize) -> bool {
+        self.has_any_length() || self.lengths.get(letters / 32).is_some_and(|bits| bits >> (letters % 32) & 1 == 1)
+    }
+
+    fn in_alphabet(&self, letter: char) -> char {
+        if self.alphabet == Alphabet::Hex { letter.to_ascii_uppercase() } else { letter }
     }
 
     /// Whether there is a text that may be kept.
     pub fn can_save(&self) -> bool {
-        self.count_saved() >= usize::from(self.least) && self.may_have(self.text.count())
+        self.saved().count() >= usize::from(self.least) && self.may_have(self.text.count())
     }
 
     /// As it is saved: see [`Alphabet::is_tidied`].
-    fn tidied(&self) -> Self {
-        let mut text = Line::default();
-        for (word, at) in self.text().split_whitespace().zip(0..) {
-            if at > 0 {
-                text.push(' ');
-            }
-            word.chars().for_each(|letter| _ = text.push(letter));
+    #[inline(never)]
+    fn saved(&self) -> Line {
+        if !self.alphabet.is_tidied() {
+            return self.text.clone();
         }
-        Self { cursor: text.count(), text, ..self.clone() }
+        let (mut line, mut at, mut is_apart) = (Line::default(), 0, false);
+        while let Some((letter, next)) = letter_from(self.text(), at) {
+            if letter.is_whitespace() {
+                is_apart = line.count() > 0;
+            } else {
+                // It had room with more of them.
+                let _ = (!is_apart || line.push(' ')) && line.push(letter);
+                is_apart = false;
+            }
+            at = next;
+        }
+        line
     }
 
-    /// What tells a name with letters that are not here from another one.
-    fn number(&self) -> Option<Number> {
-        let is_known = |letter| letter == ' ' || Weight::Regular.has_in_names(letter);
-        let is_told = matches!(self.alphabet, Alphabet::Name | Alphabet::Exact | Alphabet::File)
-            && !self.text().chars().all(is_known);
-        is_told.then(|| Number::from_format(format_args!("#{:04X}", number_of(self.text()))))
+    /// Whether it may have letters that are not here, and look like another name.
+    fn has_number(&self) -> bool {
+        let is_told = matches!(self.alphabet, Alphabet::Name | Alphabet::Exact | Alphabet::File);
+        is_told && look(self.text().as_bytes()) & (UNKNOWN | OURS | ENDS) != 0
+    }
+
+    /// What tells it from that one.
+    fn number(&self) -> Number {
+        let mut number = Number::of("#");
+        number.put_hex(number_of(id_of(self.text())).into(), 4);
+        number
     }
 
     /// What tells it from another name on Save, or how many letters there are, when that cannot be seen or the end is
-    /// near. In the field, where the cursor is.
-    fn count(&self) -> Option<Number> {
-        if self.place == Place::Field && !self.text().is_empty() {
-            return Some(Number::from_format(format_args!("{}/{}", self.cursor, self.text.count())));
-        }
-        let count = self.text.count();
-        let is_name = self.alphabet.is_of_names();
-        // A name from elsewhere may have letters that are not here, and look like another one.
-        if let Some(number) = self.number().filter(|_| self.is_on(Command::Save)) {
-            return Some(number);
-        }
-        // What is missing until it can be saved. An empty field has the name in this place.
-        if (1..self.least.into()).contains(&count) {
-            return Some(Number::from_format(format_args!("{count}/{}", self.least)));
-        }
-        let next =
-            (count..self.longest).find(|length| self.lengths != 0 && self.may_have(*length)).unwrap_or(self.longest);
-        let shows = if is_name { count + 5 >= self.longest } else { count > 0 };
-        shows.then(|| Number::from_format(format_args!("{count}/{next}")))
-    }
-
-    /// Beside the words that say why the name is another one, only what tells it apart has a place. In portrait that is
-    /// in the field.
-    fn count_beside(&self, portrait: bool) -> Option<Number> {
-        if self.is_offered { self.number().filter(|_| !portrait) } else { self.count() }
+    /// near. In the field, where the cursor is. Empty when there is nothing to say.
+    fn count(&self, portrait: bool) -> Number {
+        let (count, least) = (self.text.count(), self.least.into());
+        let (at, all) = if self.is_offered {
+            // Beside the words that say why the name is another one, only what tells it apart has a place. In portrait that
+            // is in the field.
+            return if self.has_number() && !portrait { self.number() } else { Number::EMPTY };
+        } else if self.place == Place::Field && count > 0 {
+            (self.cursor, count)
+        } else if self.is_on(Command::Save) && self.has_number() {
+            return self.number();
+        } else if count > 0 && count < least {
+            // What is missing until it can be saved. An empty field has the name in this place.
+            (count, least)
+        } else if if self.alphabet.is_of_names() { count + 5 >= self.longest } else { count > 0 } {
+            let next = (count..self.longest).find(|length| !self.has_any_length() && self.may_have(*length));
+            (count, next.unwrap_or(self.longest))
+        } else {
+            return Number::EMPTY;
+        };
+        Number::of_all(at, all)
     }
 
     fn columns(&self) -> usize {
@@ -374,11 +389,12 @@ impl Keyboard {
         }
     }
 
+    fn last_command(&self) -> Place {
+        Place::Command(self.commands().len() - 1)
+    }
+
     fn with_case(&self, letter: char) -> char {
-        match self.page {
-            Page::Capital | Page::Upper => capital(letter),
-            _ => letter,
-        }
+        if matches!(self.page, Page::Capital | Page::Upper) { capital(letter) } else { letter }
     }
 
     fn selected(&self) -> Option<char> {
@@ -389,17 +405,13 @@ impl Keyboard {
     /// There is nothing in the place of a letter that this text cannot have. All of the others keep theirs, so there is
     /// one place to learn for each, whatever is typed.
     fn letter_at(&self, row: usize, column: usize) -> Option<char> {
-        let letter = self.letters().chars().nth(row * self.columns() + column)?;
+        let letter = char::from(*self.letters().as_bytes().get(row * self.columns() + column)?);
         self.alphabet.takes(letter).then_some(letter)
     }
 
-    fn has_letters(&self, row: usize) -> bool {
-        (0..self.columns()).any(|column| self.letter_at(row, column).is_some())
-    }
-
     /// A number has none, whatever its digits look like.
-    fn accents_of(&self, letter: char) -> Option<&'static str> {
-        accents_of(letter).filter(|_| !matches!(self.alphabet, Alphabet::Hex | Alphabet::Plain))
+    fn accents_of(&self, letter: char) -> &'static [u8] {
+        if matches!(self.alphabet, Alphabet::Hex | Alphabet::Plain) { b"" } else { accents_of(letter) }
     }
 
     /// Types a letter that came some other way than by a key: from a computer, or from a program that acts for the
@@ -407,8 +419,7 @@ impl Keyboard {
     /// after that, where there is something to save, because nobody goes there with the arrows for a text that is whole.
     /// Says whether it did: not when the text is full, or cannot have it.
     pub fn type_letter(&mut self, letter: char, now: u32) -> bool {
-        let letter = if self.alphabet == Alphabet::Hex { letter.to_ascii_uppercase() } else { letter };
-        let count = self.text.count();
+        let (letter, count) = (self.in_alphabet(letter), self.text.count());
         if Touch::Letter(letter) == Touch::ERASE {
             self.erase();
         } else if self.alphabet.takes(letter) && !letter.is_control() {
@@ -418,11 +429,7 @@ impl Keyboard {
             return false;
         }
         (self.accents, self.is_offered, self.is_refused) = (None, false, false);
-        self.place = if self.can_save() {
-            Place::Command(self.commands().len() - 1)
-        } else {
-            Place::Letter { row: 0, column: 0 }
-        };
+        self.place = if self.can_save() { self.last_command() } else { Place::Letter { row: 0, column: 0 } };
         true
     }
 
@@ -431,10 +438,7 @@ impl Keyboard {
         if self.is_on(Command::Save) {
             return Some(Action::press(words.save).commits());
         }
-        match self.held(words.all) {
-            Some(Held::Clear(all)) => Some(all),
-            _ => None,
-        }
+        (self.hint() == Hint::Clear).then(|| Action::hold(words.all))
     }
 
     fn clear(&mut self) {
@@ -470,47 +474,49 @@ impl Keyboard {
             Touch::Edit(edit) => return self.edit(edit),
             _ => {}
         }
-        if let Some((letter, selected)) = self.accents {
-            self.choose_accent(letter, selected, touch, now);
+        let (key, is_press, is_hold) = match touch {
+            Touch::Press(key) => (key, true, false),
+            Touch::Repeat(key) => (key, false, false),
+            Touch::Hold(key) => (key, false, true),
+            _ => return Typing::Going,
+        };
+        if let Some((of, selected)) = self.accents {
+            self.choose_accent(of, selected, key, is_press, is_hold, now);
             return Typing::Going;
         }
-        match (touch, self.place) {
-            (Touch::Press(Key::Back), _) => return Typing::Left,
-            (Touch::Hold(Key::Ok), _) if is_ok && self.is_on(Command::Erase) => self.clear(),
-            (Touch::Press(Key::Ok) | Touch::Hold(Key::Ok), Place::Command(at))
-                if is_ok || !self.is_on(Command::Save) =>
-            {
-                return self.run(at, now);
-            }
-            (Touch::Press(Key::Ok) | Touch::Hold(Key::Ok), Place::Field) => {
-                self.place = Place::Letter { row: 0, column: 0 }
-            }
-            (Touch::Press(Key::Ok), Place::Letter { .. }) => {
-                if let Some(letter) = self.selected() {
-                    self.put(letter, now);
-                }
-            }
-            (Touch::Hold(Key::Ok), Place::Letter { .. }) => {
-                let Some(letter) = self.selected() else { return Typing::Going };
-                match self.accents_of(letter) {
-                    Some(_) => self.accents = Some((letter, 0)),
+        match key {
+            Key::Back if is_press => return Typing::Left,
+            Key::Ok if is_press || is_hold => match self.place {
+                Place::Command(_) if is_hold && is_ok && self.is_on(Command::Erase) => self.clear(),
+                Place::Command(at) if is_ok || !self.is_on(Command::Save) => return self.run(at, now),
+                Place::Command(_) => {}
+                Place::Field => self.place = Place::Letter { row: 0, column: 0 },
+                Place::Letter { .. } => match self.selected() {
+                    Some(letter) if is_press => self.put(letter, now),
                     // One without accents gives its capital, so a slow press is never lost.
-                    None => self.put(capital(letter), now),
-                }
-            }
-            (Touch::Press(key) | Touch::Repeat(key), _) => self.go(key, turn == Turn::Portrait),
-            _ => {}
+                    Some(letter) if self.accents_of(letter).is_empty() => self.put(capital(letter), now),
+                    Some(letter) => self.accents = Some((letter, 0)),
+                    None => {}
+                },
+            },
+            Key::Back | Key::Ok => {}
+            _ if is_hold => {}
+            _ => self.go(key, turn == Turn::Portrait),
         }
         Typing::Going
+    }
+
+    fn move_cursor(&mut self, by: isize) {
+        self.cursor = self.cursor.saturating_add_signed(by).min(self.text.count());
     }
 
     fn edit(&mut self, edit: Edit) -> Typing {
         self.accents = None;
         match edit {
-            Edit::Left => self.cursor = self.cursor.saturating_sub(1),
-            Edit::Right => self.cursor = (self.cursor + 1).min(self.text.count()),
+            Edit::Left => self.move_cursor(-1),
+            Edit::Right => self.move_cursor(1),
             Edit::Start => self.cursor = 0,
-            Edit::End => self.cursor = self.text.count(),
+            Edit::End => self.move_cursor(isize::MAX),
             Edit::Clear => self.clear(),
             Edit::Save if self.can_save() => return self.save(),
             Edit::Save => {}
@@ -520,28 +526,26 @@ impl Keyboard {
 
     fn save(&mut self) -> Typing {
         if self.alphabet.is_tidied() {
-            *self = self.tidied();
+            self.text = self.saved();
+            self.cursor = self.text.count();
         }
         Typing::Saved
     }
 
-    fn choose_accent(&mut self, of: char, selected: usize, touch: Touch, now: u32) {
-        let accents = accents_of(of).unwrap_or_default();
-        let count = count_letters(accents).max(1);
-        match touch {
-            Touch::Press(Key::Left) | Touch::Repeat(Key::Left) => {
-                self.accents = Some((of, (selected + count - 1) % count));
+    fn choose_accent(&mut self, of: char, selected: usize, key: Key, is_press: bool, is_hold: bool, now: u32) {
+        let accents = accents_of(of);
+        match key {
+            Key::Left | Key::Right if !is_hold => {
+                let step = if key == Key::Right { 1 } else { accents.len() - 1 };
+                self.accents = Some((of, (selected + step) % accents.len().max(1)));
             }
-            Touch::Press(Key::Right) | Touch::Repeat(Key::Right) => {
-                self.accents = Some((of, (selected + 1) % count));
-            }
-            Touch::Press(Key::Ok) | Touch::Hold(Key::Ok) => {
+            Key::Ok if is_press || is_hold => {
                 self.accents = None;
-                if let Some(letter) = accents.chars().nth(selected) {
-                    self.put(self.with_case(letter), now);
+                if let Some(letter) = accents.get(selected) {
+                    self.put(self.with_case(char::from(*letter)), now);
                 }
             }
-            Touch::Press(Key::Back) => self.accents = None,
+            Key::Back if is_press => self.accents = None,
             _ => {}
         }
     }
@@ -567,7 +571,6 @@ impl Keyboard {
         match self.commands().get(at) {
             Some(Command::Save) => return self.save(),
             Some(Command::Space) => self.put(' ', now),
-            Some(Command::Erase) if self.is_suggested => self.clear(),
             Some(Command::Erase) => self.erase(),
             Some(Command::Case) => {
                 self.page = match self.page {
@@ -606,118 +609,118 @@ impl Keyboard {
     }
 
     fn step(&mut self, key: Key, portrait: bool) {
-        if self.place == Place::Field {
-            match key {
-                Key::Left => self.cursor = self.cursor.saturating_sub(1),
-                Key::Right => self.cursor = (self.cursor + 1).min(self.text.count()),
-                _ => {}
-            }
-        }
+        let letter = |row, column| Place::Letter { row, column };
+        let end = self.columns() - 1;
         // Some pages have fewer rows with letters in them than others.
-        let last_column = self.columns() - 1;
-        let last_row = (0..ROWS).rev().find(|row| self.has_letters(*row)).unwrap_or(0);
+        let has_letters = |row: &usize| (0..=end).any(|column| self.letter_at(*row, column).is_some());
+        let low = (0..ROWS).rev().find(has_letters).unwrap_or(0);
         // Save is the last one, and is only there when there is something to save.
         let last = self.commands().len() - 1 - usize::from(!self.can_save());
-        let side = |column: usize| usize::from(column > last_column / 2);
-        let beside = |row: usize| Place::Command(row * last / last_row);
-        let letter = |row, column| Place::Letter { row, column };
-        self.place = match (self.place, key) {
-            (Place::Letter { row: 0, .. }, Key::Up) => Place::Field,
-            (Place::Field, Key::Down) => letter(0, 0),
-            (Place::Field, Key::Up) if portrait => Place::Command(last),
-            (Place::Field, Key::Up) => letter(last_row, 0),
-            (Place::Letter { row, column }, Key::Down) if portrait && row == last_row => {
-                Place::Command(side(column).min(last))
-            }
-            (Place::Letter { row, column }, Key::Up) => letter(row - 1, column),
-            (Place::Letter { row, column }, Key::Down) => letter((row + 1) % (last_row + 1), column),
-            (Place::Letter { row, column: 0 }, Key::Left) if !portrait => beside(row),
-            (Place::Letter { row, column }, Key::Left) => letter(row, column.checked_sub(1).unwrap_or(last_column)),
-            (Place::Letter { row, column }, Key::Right) if !portrait && column == last_column => beside(row),
-            (Place::Letter { row, column }, Key::Right) => {
-                letter(row, if column == last_column { 0 } else { column + 1 })
-            }
-
-            (Place::Command(at), Key::Up) if portrait => match at.checked_sub(2) {
-                Some(above) => Place::Command(above),
-                None => letter(last_row, at * last_column),
+        let is_forward = matches!(key, Key::Right | Key::Down);
+        self.place = match self.place {
+            Place::Field => match key {
+                Key::Left | Key::Right => return self.move_cursor(if is_forward { 1 } else { -1 }),
+                Key::Down => letter(0, 0),
+                _ if portrait => Place::Command(last),
+                _ => letter(low, 0),
             },
-            (Place::Command(at), Key::Down) if portrait => {
-                if at / 2 == last / 2 {
-                    letter(0, at % 2 * last_column)
-                } else {
-                    Place::Command((at + 2).min(last))
+            Place::Letter { row, column } => match key {
+                Key::Up if row == 0 => Place::Field,
+                Key::Up => letter(row - 1, column),
+                Key::Down if row < low => letter(row + 1, column),
+                Key::Down if portrait => Place::Command(usize::from(column > end / 2).min(last)),
+                Key::Down => letter(0, column),
+                _ if column != if is_forward { end } else { 0 } => {
+                    letter(row, if is_forward { column + 1 } else { column - 1 })
                 }
-            }
-            (Place::Command(at), Key::Left | Key::Right) if portrait => Place::Command((at ^ 1).min(last)),
-            (Place::Command(at), Key::Up) => at.checked_sub(1).map_or(Place::Field, Place::Command),
-            (Place::Command(at), Key::Down) => Place::Command(if at == last { 0 } else { at + 1 }),
-            (Place::Command(at), Key::Left) => letter(at * last_row / last.max(1), last_column),
-            (Place::Command(at), Key::Right) => letter(at * last_row / last.max(1), 0),
-            (place, _) => place,
+                _ if portrait => letter(row, end - column),
+                _ => Place::Command(row * last / low.max(1)),
+            },
+            Place::Command(at) if portrait => match key {
+                Key::Up if at < 2 => letter(low, at * end),
+                Key::Up => Place::Command(at - 2),
+                Key::Down if at / 2 == last / 2 => letter(0, at % 2 * end),
+                Key::Down => Place::Command((at + 2).min(last)),
+                _ => Place::Command((at ^ 1).min(last)),
+            },
+            Place::Command(at) => match key {
+                Key::Up if at == 0 => Place::Field,
+                Key::Up => Place::Command(at - 1),
+                Key::Down => Place::Command(if at == last { 0 } else { at + 1 }),
+                _ => letter(at * low / last.max(1), if is_forward { 0 } else { end }),
+            },
         };
     }
 
-    /// `name` is what the text is for. In portrait it is in the title.
-    pub(crate) fn draw(&self, canvas: &mut Canvas<'_>, name: &str, words: &Commands<'_>) {
-        // On Save the person sees what is saved.
-        if self.is_on(Command::Save) && self.alphabet.is_tidied() {
-            return self.draw_tidied(canvas, name, words);
-        }
-        self.draw_as_typed(canvas, name, words);
+    fn is_on(&self, command: Command) -> bool {
+        matches!(self.place, Place::Command(at) if self.commands().get(at) == Some(&command))
     }
 
-    /// Apart, because a second text is only on the stack while this one is drawn.
+    /// What OK gives when it is held on what is selected.
+    fn hint(&self) -> Hint {
+        if self.is_on(Command::Erase) && !self.text().is_empty() {
+            return Hint::Clear;
+        }
+        match self.selected().filter(|_| self.accents.is_none()) {
+            Some(letter) if letter.is_ascii_lowercase() || !self.accents_of(letter).is_empty() => Hint::Letter(letter),
+            _ => Hint::Nothing,
+        }
+    }
+
+    /// `name` is what the text is for. In portrait it is in the title.
     #[inline(never)]
-    fn draw_tidied(&self, canvas: &mut Canvas<'_>, name: &str, words: &Commands<'_>) {
-        let tidied = self.tidied();
-        let shown = if tidied.text() == self.text() { self } else { &tidied };
-        shown.draw_as_typed(canvas, name, words);
+    pub(crate) fn draw(&self, canvas: &mut Canvas<'_>, name: &str, words: &Commands<'_>) {
+        // On Save the person sees what is saved.
+        let text = if self.is_on(Command::Save) { self.saved() } else { self.text.clone() };
+        let cursor = if text == self.text { self.cursor } else { text.count() };
+        Self { text, cursor, ..*self }.draw_as_typed(canvas, name, words);
     }
 
     #[inline(never)]
     fn draw_as_typed(&self, canvas: &mut Canvas<'_>, name: &str, words: &Commands<'_>) {
-        let mut area = canvas.area();
+        let (mut area, portrait) = (canvas.area(), canvas.is_portrait());
         let field = area.take_top(12).inset(1, 0);
-        canvas.answer();
         let at = match self.place {
             Place::Letter { row, column } => 1 + row * 16 + column,
             Place::Command(at) => 256 + at,
             Place::Field => 512 + self.cursor,
         };
-        *canvas.feels() =
-            Feel { at: Some(feel::Place { at, of: 0 }), typed: Some(self.text.count()), ..Feel::default() };
-        let mut hint = self.held(words.all);
-        if let Some(Held::Clear(all)) = &hint {
-            canvas.aim(self.text());
-            if !canvas.offer(all) {
-                hint = None;
+        canvas.frame.said.is_answered = true;
+        let feel = &mut canvas.frame.said.feel;
+        (feel.at, feel.typed) = (Some(feel::Place { at, of: 0 }), Some(self.text.count()));
+        let mut hint = self.hint();
+        if hint == Hint::Clear {
+            canvas.frame.said.aim(self.text());
+            if !canvas.offer(&Action::hold(words.all), false) {
+                hint = Hint::Nothing;
             }
         }
-        let hint = if self.is_offered { Some(Held::Nothing(words.taken)) } else { hint };
+        if self.is_offered {
+            hint = Hint::Taken;
+        }
         // What is typed, what is saved and what is erased are read in our letters. A theme has the keys.
-        let is_whole = self.field(&mut canvas.part(field).in_theme(None), name, hint.as_ref());
-
-        let commands = if canvas.is_portrait() {
+        let is_whole = self.field(&mut canvas.part(field).in_theme(None), name, hint, words);
+        let commands = if portrait {
             let commands = area.take_bottom((self.commands().len() as i32 + 1) / 2 * ROW);
             // As wide as the field over it.
             let place = area.take_top(12).inset(1, 0);
-            self.hint(&mut canvas.part(place).in_theme(None), hint.as_ref());
-            let grid = area.take_top(((area.height - 1) / ROWS as i32).min(13) * ROWS as i32);
-            self.middle(&mut canvas.part(grid), is_whole, words.taken);
-            canvas.rule(commands.y - 1);
+            self.draw_hint(&mut canvas.part(place).in_theme(None), hint, words);
+            area.height = ((area.height - 1) / ROWS as i32).min(13) * ROWS as i32;
             commands
         } else {
-            let commands = area.take_right(38);
-            self.middle(&mut canvas.part(area), is_whole, words.taken);
+            area.take_right(38)
+        };
+        self.middle(&mut canvas.part(area), is_whole, words.taken);
+        if portrait {
+            canvas.rule(commands.y - 1);
+        } else {
             for y in (area.y + 2..area.bottom()).step_by(2) {
                 canvas.dot(commands.x, y, Ink::Dark);
             }
-            commands
-        };
+        }
         if self.is_on(Command::Save) {
-            canvas.aim(self.text());
-            self.action(words).iter().for_each(|save| _ = canvas.offer(save));
+            canvas.frame.said.aim(self.text());
+            canvas.offer(&Action::press(words.save).commits(), false);
         }
         self.command_keys(&mut canvas.part(commands), words);
         // Between two letters, or from them to a word beside them.
@@ -727,97 +730,103 @@ impl Keyboard {
     /// The letters and, on Save, all of a text that the field has no room for: nobody keeps what they could not read. A
     /// password is never there. Why it is refused comes before all of that.
     fn middle(&self, canvas: &mut Canvas<'_>, is_whole: bool, refusal: &str) {
-        if self.is_refused {
-            canvas.write_lines(refusal, canvas.area().inset(2, 1), Align::Left, Weight::Regular);
-            return;
-        }
-        if is_whole || !self.is_on(Command::Save) || self.alphabet == Alphabet::Password {
-            return self.grid(canvas);
-        }
         let room = canvas.area().inset(2, 1);
-        canvas.plain().write_target(Name(self.text()).into(), room, Align::Left, Weight::Regular);
+        if self.is_refused {
+            canvas.write_lines(refusal, room, Align::Left, Weight::Regular);
+        } else if is_whole || !self.is_on(Command::Save) || self.is_secret() {
+            self.grid(canvas);
+        } else {
+            canvas.plain().write_target(Name(self.text()).into(), room, Align::Left, Weight::Regular);
+        }
     }
 
     /// Whether there was room for all of the text.
-    fn field(&self, canvas: &mut Canvas<'_>, name: &str, hint: Option<&Held<'_>>) -> bool {
+    #[inline(never)]
+    fn field(&self, canvas: &mut Canvas<'_>, name: &str, hint: Hint, words: &Commands<'_>) -> bool {
         canvas.outline(canvas.area());
-        let mut room = canvas.area().inset(3, 1);
-        if let Some(number) = self.number().filter(|_| self.is_offered && canvas.is_portrait()) {
+        let (mut room, portrait) = (canvas.area().inset(3, 1), canvas.is_portrait());
+        if portrait && self.is_offered && self.has_number() {
+            let number = self.number();
             let place = room.take_right(Weight::Regular.width(number.as_str()) + 3);
             canvas.write(number.as_str(), place.right(), place.y + 1, Align::Right, Weight::Regular);
+        } else if !portrait {
+            let count = Weight::Regular.width(self.count(false).as_str());
+            let taken = if count > 0 { count + 4 } else { 0 };
+            let hinted = match hint {
+                Hint::Nothing => 0,
+                Hint::Letter(_) => 20,
+                Hint::Clear => Action::hold(words.all).width() + 4,
+                Hint::Taken => Weight::Regular.width(words.taken) + 4,
+            };
+            let place = room.take_right(taken + hinted);
+            self.draw_hint(&mut canvas.part(place), hint, words);
         }
-        if !canvas.is_portrait() {
-            let count = self.count_beside(false).map_or(0, |count| Weight::Regular.width(count.as_str()) + 4);
-            let place = room.take_right(count + hint.map_or(0, Held::width));
-            self.hint(&mut canvas.part(place), hint);
-        }
-        let mut line = canvas.part(room);
-        if self.text().is_empty() && !line.is_portrait() {
-            let place = Area::new(3, 0, room.width - 4, LINE);
-            line.write_lines(name, place, Align::Left, Weight::Bold);
+        let line = &mut canvas.part(room);
+        let text = self.text.as_bytes();
+        if text.is_empty() && !portrait {
+            line.write_lines(name, Area::new(3, 0, room.width - 4, LINE), Align::Left, Weight::Bold);
         }
 
         /// How long the letter of a password that was just written is seen, in milliseconds.
         const SEEN: u32 = 1000;
-        let now = line.moment().now;
-        let left = self.new_letter.and_then(|then| SEEN.checked_sub(now.wrapping_sub(then))).filter(|left| *left > 0);
-        if let Some(left) = left.filter(|_| self.alphabet == Alphabet::Password) {
+        let now = line.frame.moment.now;
+        let left = self.new_letter.map_or(0, |then| SEEN.saturating_sub(now.wrapping_sub(then)));
+        if left > 0 && self.is_secret() {
             line.moves(left);
         }
-        let shown = |at: usize, letter: char| {
-            let is_new = at + 1 == self.cursor && left.is_some();
-            match self.alphabet {
-                Alphabet::Password if !is_new => '•',
-                Alphabet::Exact if letter == ' ' && self.is_unseen(at) => '␣',
+        // The letter at this place as it is seen, how wide it is with its gap, and where the next one begins.
+        let see = |at: usize, from: usize| {
+            let (letter, next) = code(text, from)?;
+            let is_space = |byte: Option<&u8>| byte.is_none_or(|byte| *byte == b' ');
+            let is_unseen = || is_space(from.checked_sub(1).and_then(|at| text.get(at))) || is_space(text.get(next));
+            let shown = match self.alphabet {
+                Alphabet::Password if at + 1 != self.cursor || left == 0 => '•'.into(),
+                Alphabet::Exact if letter == ' '.into() && is_unseen() => '␣'.into(),
                 _ => letter,
-            }
+            };
+            Some((shown, Weight::Regular.width_of(shown) + 1, next))
         };
-        let width_of = |(at, letter): (usize, char)| Weight::Regular.width_of(shown(at, letter)) + 1;
-        let letters = || self.text().chars().enumerate();
+        let (mut before, mut after, mut at, mut from) = (0, 0, 0, 0);
+        while let Some((_, wide, next)) = see(at, from) {
+            *(if at < self.cursor { &mut before } else { &mut after }) += wide;
+            (at, from) = (at + 1, next);
+        }
         // The person is typing at the cursor, so it is the beginning that goes out of sight first. Dots are where there
         // is more, and never over the cursor.
-        let mut before = letters().take(self.cursor).map(width_of).sum::<i32>();
-        let after = letters().skip(self.cursor).map(width_of).sum::<i32>();
         let (most, dot) = (room.width - 2, more(Weight::Regular));
         let limit = if after > 0 { most - dot } else { most };
         let dots = if before + after > most && before > limit { dot } else { 0 };
         if dots > 0 {
             line.write(MORE, 0, 1, Align::Left, Weight::Regular);
         }
-        let first = letters()
-            .take_while(|letter| {
-                let is_out = dots > 0 && before > limit - dots;
-                if is_out {
-                    before -= width_of(*letter);
-                }
-                is_out
-            })
-            .count();
+        (at, from) = (0, 0);
+        while dots > 0
+            && before > limit - dots
+            && let Some((_, wide, next)) = see(at, from)
+        {
+            (at, from, before) = (at + 1, next, before - wide);
+        }
         let is_cut = dots + before + after > most;
-        let end = if is_cut { room.width + 1 - dot } else { room.width + 1 };
+        let is_whole = at == 0 && !is_cut;
+        let end = room.width + 1 - if is_cut { dot } else { 0 };
         let mut x = dots;
-        for (at, letter) in letters().skip(first) {
-            if at == self.cursor {
-                x += 2;
-            }
-            let width = width_of((at, letter));
-            if x + width > end {
+        while let Some((letter, wide, next)) = see(at, from) {
+            x += if at == self.cursor { 2 } else { 0 };
+            if x + wide > end {
                 break;
             }
-            line.write(shown(at, letter).encode_utf8(&mut [0; 4]), x, 1, Align::Left, Weight::Regular);
-            if at + 1 == self.cursor
-                && let Some(then) = self.new_letter
-            {
+            line.letter(letter, x, 1, Weight::Regular);
+            (at, from) = (at + 1, next);
+            if let Some(then) = self.new_letter.filter(|_| at == self.cursor) {
                 // It comes up from the keys.
                 let under = line.lands(now.wrapping_sub(then)) * LINE / 256;
                 if under > 0 {
-                    line.again(Area::new(x, 0, width, LINE), |line| {
-                        let letter = shown(at, letter);
-                        line.write(letter.encode_utf8(&mut [0; 4]), x, 1 + under, Align::Left, Weight::Regular);
+                    line.again(Area::new(x, 0, wide, LINE), |line| {
+                        line.letter(letter, x, 1 + under, Weight::Regular);
                     });
                 }
             }
-            x += width;
+            x += wide;
         }
         if is_cut {
             line.write(MORE, x, 1, Align::Left, Weight::Regular);
@@ -832,154 +841,123 @@ impl Keyboard {
             // Arrows on both sides of the cursor would cover the letters, so the whole field is selected.
             canvas.select_cursor(canvas.area().inset(1, 1));
         }
-        first == 0 && !is_cut
-    }
-
-    /// Whether nobody sees the space at this place: it is at an end of the text, or beside another one.
-    fn is_unseen(&self, at: usize) -> bool {
-        let is_space = |at: usize| self.text().chars().nth(at).is_none_or(|letter| letter == ' ');
-        at == 0 || is_space(at - 1) || is_space(at + 1)
-    }
-
-    fn is_on(&self, command: Command) -> bool {
-        matches!(self.place, Place::Command(at) if self.commands().get(at) == Some(&command))
-    }
-
-    /// What OK gives when it is held on what is selected.
-    fn held<'a>(&self, all: &'a str) -> Option<Held<'a>> {
-        if let Place::Command(_) = self.place {
-            let clears = self.is_on(Command::Erase) && !self.text().is_empty();
-            return clears.then_some(Held::Clear(Action::hold(all)));
-        }
-        let letter = self.selected().filter(|_| self.accents.is_none())?;
-        let mut held = Text::default();
-        match self.accents_of(letter) {
-            Some(accents) => _ = accents.chars().all(|accent| held.push(self.with_case(accent))),
-            None if letter.is_ascii_lowercase() => _ = held.push(capital(letter)),
-            None => return None,
-        }
-        Some(Held::Letters(held))
+        is_whole
     }
 
     /// What a held OK gives and, at the right, how many letters there are.
-    fn hint(&self, canvas: &mut Canvas<'_>, hint: Option<&Held<'_>>) {
+    #[inline(never)]
+    fn draw_hint(&self, canvas: &mut Canvas<'_>, hint: Hint, words: &Commands<'_>) {
         // In landscape it is in the field, which has no row to spare.
-        let y = if canvas.is_portrait() { 2 } else { 1 };
-        let mut room = canvas.area();
-        if let Some(count) = self.count_beside(canvas.is_portrait()) {
-            let width = Weight::Regular.width(count.as_str());
-            canvas.write(count.as_str(), room.right() - 1, y, Align::Right, Weight::Regular);
+        let (mut width, portrait) = (canvas.width(), canvas.is_portrait());
+        let y = if portrait { 2 } else { 1 };
+        let count = self.count(portrait);
+        let wide = Weight::Regular.width(count.as_str());
+        if wide > 0 {
+            canvas.write(count.as_str(), width - 1, y, Align::Right, Weight::Regular);
             if self.is_full() && self.place != Place::Field {
-                canvas.select(Area::new(room.right() - width - 2, y - 1, width + 2, LINE));
+                canvas.select(Area::new(width - wide - 2, y - 1, wide + 2, LINE));
             }
-            room.take_right(width + 5);
+            width -= wide + 5;
         }
-        let Some(held) = hint else { return };
-        match held {
-            Held::Nothing(words) => {
-                let place = Area { x: 1, y: y - 1, width: room.width - 1, height: LINE };
-                canvas.write_lines(*words, place, Align::Left, Weight::Regular);
+        match hint {
+            Hint::Nothing => {}
+            Hint::Taken => {
+                canvas.write_lines(words.taken, Area::new(1, y - 1, width - 1, LINE), Align::Left, Weight::Regular);
             }
-            Held::Clear(all) => {
+            Hint::Clear => {
+                let all = Action::hold(words.all);
                 all.draw(canvas, 1, y - 2, true);
                 all.fill(canvas, 1, y - 2, true);
             }
-            Held::Letters(letters) => {
+            Hint::Letter(letter) => {
                 Action::hold("").harmless().draw(canvas, 1, y - 2, false);
-                let letters = letters.as_str();
-                let place = room.right() - 14;
-                if !canvas.is_portrait() {
-                    let first = letters.chars().next().map_or(0, char::len_utf8);
-                    canvas.write(cut(letters, ..first), 14, y, Align::Left, Weight::Regular);
-                } else if Weight::Regular.width(letters) <= place {
-                    canvas.write(letters, 14, y, Align::Left, Weight::Regular);
+                let (accents, mut letters) = (self.accents_of(letter), Number::EMPTY);
+                for accent in accents.get(..if portrait { accents.len() } else { 1 }).unwrap_or_default() {
+                    letters.push(self.with_case(char::from(*accent)));
+                }
+                if accents.is_empty() {
+                    letters.push(capital(letter));
+                }
+                let (text, room) = (letters.as_str(), width - 14);
+                if portrait && Weight::Regular.width_within(text, room).is_none() {
+                    canvas.write(started(text, room, Weight::Regular).as_str(), 14, y, Align::Left, Weight::Regular);
                 } else {
-                    canvas.write(
-                        started(letters, place, Weight::Regular).as_str(),
-                        14,
-                        y,
-                        Align::Left,
-                        Weight::Regular,
-                    );
+                    canvas.write(text, 14, y, Align::Left, Weight::Regular);
                 }
             }
         }
     }
 
     /// The letters or, while OK was held on one, only its accents.
+    #[inline(never)]
     fn grid(&self, canvas: &mut Canvas<'_>) {
         if let Some((letter, selected)) = self.accents {
-            let accents = accents_of(letter).unwrap_or_default();
-            let panel = canvas.area().center(count_letters(accents) as i32 * 11 + 6, ROW + 6);
+            let accents = accents_of(letter);
+            let panel = canvas.area().center(accents.len() as i32 * 11 + 6, ROW + 6);
             canvas.outline(panel);
-            for (letter, at) in accents.chars().zip(0..) {
-                let key = Area::new(panel.x + 3 + at * 11, panel.y + 3, 11, ROW);
-                key_cap(canvas, key, self.with_case(letter), at as usize == selected);
+            for (at, letter) in accents.iter().enumerate() {
+                let key = Area::new(panel.x + 3 + at as i32 * 11, panel.y + 3, 11, ROW);
+                key_cap(canvas, key, self.with_case(char::from(*letter)), at == selected);
             }
             return;
         }
         let columns = self.columns();
         let (width, height) = (canvas.width() / columns as i32, canvas.height() / ROWS as i32);
         let left = (canvas.width() - width * columns as i32) / 2;
-        for (at, letter) in self.letters().chars().enumerate().filter(|(_, letter)| self.alphabet.takes(*letter)) {
+        for at in 0..self.letters().len() {
             let (row, column) = (at / columns, at % columns);
-            let cell = Area::new(left + column as i32 * width, row as i32 * height, width, height);
-            let selected = self.place == Place::Letter { row, column };
-            key_cap(canvas, cell.center(width.min(11), ROW), self.with_case(letter), selected);
+            if let Some(letter) = self.letter_at(row, column) {
+                let cell = Area::new(left + column as i32 * width, row as i32 * height, width, height);
+                let is_selected = self.place == Place::Letter { row, column };
+                key_cap(canvas, cell.center(width.min(11), ROW), self.with_case(letter), is_selected);
+            }
         }
     }
 
+    fn label<'a>(&self, command: Command, words: &Commands<'a>) -> &'a str {
+        let is_plain = self.alphabet == Alphabet::Plain;
+        match (command, self.page) {
+            // Its word comes with the first letter.
+            (Command::Save, _) if !self.can_save() => "",
+            (Command::Save, _) => words.save,
+            (Command::Space, _) => words.space,
+            (Command::Erase, _) => words.erase,
+            (Command::Case, Page::Capital) => "Abc",
+            (Command::Case, Page::Upper | Page::Symbols) => "ABC",
+            (Command::Case, Page::Digits) if is_plain => "ABC",
+            (Command::Page, Page::Digits) if !is_plain => "#$%",
+            (Command::Page, Page::Lower | Page::Capital | Page::Upper) => "123",
+            _ => "abc",
+        }
+    }
+
+    #[inline(never)]
     fn command_keys(&self, canvas: &mut Canvas<'_>, words: &Commands<'_>) {
-        let commands = self.commands();
-        let is_beside = !canvas.is_portrait();
-        let columns = if is_beside { 1 } else { 2 };
-        let height = if is_beside { canvas.height() / commands.len().max(ROWS) as i32 } else { ROW };
-        for (command, at) in commands.iter().zip(0..) {
-            let label = match command {
-                // Its word comes with the first letter.
-                Command::Save => {
-                    if self.can_save() {
-                        words.save
-                    } else {
-                        ""
-                    }
-                }
-                Command::Space => words.space,
-                Command::Erase => words.erase,
-                Command::Case => match self.page {
-                    Page::Capital => "Abc",
-                    Page::Upper | Page::Symbols => "ABC",
-                    Page::Digits if self.alphabet == Alphabet::Plain => "ABC",
-                    _ => "abc",
-                },
-                Command::Page => match self.page {
-                    Page::Digits if self.alphabet == Alphabet::Plain => "abc",
-                    Page::Digits => "#$%",
-                    Page::Symbols => "abc",
-                    _ => "123",
-                },
-            };
+        let (commands, portrait) = (self.commands(), canvas.is_portrait());
+        let columns = if portrait { 2 } else { 1 };
+        let height = if portrait { ROW } else { canvas.height() / commands.len().max(ROWS) as i32 };
+        for (at, command) in commands.iter().enumerate() {
             // Alone in its row, it has all of it.
-            let width = if at % columns == 0 && at as usize + 1 == commands.len() { 1 } else { columns };
-            let width = canvas.width() / width;
-            let key = Area::new(at % columns * width, at / columns * height, width, height);
-            if *command == Command::Save && canvas.name_passed().is_some() {
-                draw_wait(canvas, Area { y: key.y + height / 2 - 3, height: 7, ..key }.inset(4, 0));
+            let is_alone = at % columns == 0 && at + 1 == commands.len();
+            let width = canvas.width() / if is_alone { 1 } else { columns as i32 };
+            let key = Area::new((at % columns) as i32 * width, (at / columns) as i32 * height, width, height);
+            let (is_save, y) = (*command == Command::Save, key.y + height / 2 - 3);
+            if is_save && canvas.frame.said.name_passed.is_some() {
+                draw_wait(canvas, Area::new(key.x + 4, y, width - 8, 7));
             } else {
-                let canvas = &mut canvas.plain_if(matches!(command, Command::Save | Command::Erase));
+                let label = self.label(*command, words);
                 let own = Weight::Regular.width(label);
-                let left = key.x + width / 2 - own / 2;
-                write_key(canvas, label, own, left, key.y + height / 2 - 3, width - 2);
+                let canvas = &mut canvas.plain_if(is_save || *command == Command::Erase);
+                write_key(canvas, label, own, key.x + width / 2 - own / 2, y, width - 2);
             }
-            if self.place == Place::Command(at as usize) {
+            if self.place == Place::Command(at) {
                 // The rows are a dot short in landscape, and the next one starts with a dot of air.
                 let key = Area { height: height.max(ROW), ..key };
+                let moment = &canvas.frame.moment;
                 // There is no room for the mark of OK, so it is the key that is not full yet.
-                if *command == Command::Save
-                    && (canvas.moment().too_early[Key::Ok as usize] || !canvas.can_offer_hold())
-                {
+                if is_save && (moment.too_early[Key::Ok as usize] || !canvas.frame.said.can_offer_hold()) {
                     canvas.outline(key);
-                } else if canvas.moment().armed != Some(Key::Ok) {
+                } else if moment.armed != Some(Key::Ok) {
                     canvas.select_cursor(key);
                 }
             }
@@ -987,16 +965,22 @@ impl Keyboard {
     }
 }
 
+/// The letter that starts at this byte, and where the next one does.
+fn letter_from(text: &str, at: usize) -> Option<(char, usize)> {
+    let (letter, next) = code(text.as_bytes(), at)?;
+    Some((char::from_u32(letter)?, next))
+}
+
 /// What is on a key, with how wide it is in our letters. It is alone in the middle of it, where a theme has this much room.
 fn write_key(canvas: &mut Canvas<'_>, text: &str, own: i32, left: i32, y: i32, most: i32) {
     let room = Room { x: left + own / 2, align: Align::Center, top: y - ABOVE, own, most };
-    if !canvas.write_in_theme(text.chars(), Face::Keys, room) {
+    if !canvas.write_in_theme([text.as_bytes(), b""], Face::Keys, room) {
         canvas.write_ours(text, left, y, Align::Left, Weight::Regular);
     }
 }
 
 fn key_cap(canvas: &mut Canvas<'_>, area: Area, letter: char, selected: bool) {
-    let own = Weight::Regular.width_of(letter);
+    let own = Weight::Regular.width_of(letter.into());
     let left = area.x + (area.width - own) / 2;
     write_key(canvas, letter.encode_utf8(&mut [0; 4]), own, left, area.y + 2, area.width - 2);
     if selected {
@@ -1007,23 +991,23 @@ fn key_cap(canvas: &mut Canvas<'_>, area: Area, letter: char, selected: bool) {
 /// The letters here and their accents all have the capital in the same place, 32 codes before.
 pub(crate) fn capital(letter: char) -> char {
     match letter {
-        'a'..='z' | 'à'..='ü' => char::from_u32(u32::from(letter) - 32).unwrap_or(letter),
+        'a'..='z' | 'à'..='ü' => char::from(letter as u8 - 32),
         _ => letter,
     }
 }
 
-/// The commonest first.
-const fn accents_of(letter: char) -> Option<&'static str> {
-    Some(match letter.to_ascii_lowercase() {
-        'a' => "ãáâàä",
-        'c' => "ç",
-        'e' => "éêèë",
-        'i' => "íîìï",
-        'n' => "ñ",
-        'o' => "õóôòö",
-        'u' => "úüùû",
-        _ => return None,
-    })
+/// The commonest first. Each is one byte, which is also its code.
+const fn accents_of(letter: char) -> &'static [u8] {
+    match letter.to_ascii_lowercase() {
+        'a' => b"\xe3\xe1\xe2\xe0\xe4",
+        'c' => b"\xe7",
+        'e' => b"\xe9\xea\xe8\xeb",
+        'i' => b"\xed\xee\xec\xef",
+        'n' => b"\xf1",
+        'o' => b"\xf5\xf3\xf4\xf2\xf6",
+        'u' => b"\xfa\xfc\xf9\xfb",
+        _ => b"",
+    }
 }
 
 #[cfg(test)]
@@ -1135,8 +1119,12 @@ mod tests {
     #[test]
     fn every_letter_it_offers_can_be_drawn() {
         let letters = [LETTERS, DIGITS, SYMBOLS, HEX].into_iter().flat_map(str::chars);
-        for letter in letters.flat_map(|letter| accents_of(letter).unwrap_or_default().chars().chain([letter])) {
-            assert!(Weight::Regular.has_in_names(letter) && Weight::Regular.has_in_names(capital(letter)), "{letter}");
+        let accents = |letter| accents_of(letter).iter().map(|accent| char::from(*accent));
+        for letter in letters.flat_map(|letter| accents(letter).chain([letter])) {
+            assert!(
+                oxiflipper_quick::kind(letter.into()) == 0 && oxiflipper_quick::kind(capital(letter).into()) == 0,
+                "{letter}"
+            );
         }
     }
 

@@ -4,12 +4,12 @@ use core::fmt;
 
 use crate::{
     Icon,
-    action::{Action, Foot, Needs},
+    action::{Action, Foot},
     canvas::{Area, Canvas},
     frame::{Fit, Ink},
     glide::{Part, SLIDES},
     keyboard::{Commands, Keyboard},
-    letters::{Align, LINE, Label, Rule, Weight, count_lines, fits},
+    letters::{Align, LINE, Label, Weight, count_lines, fits},
     line::Number,
     list::List,
     message::{Found, Journey, Message, Question},
@@ -140,77 +140,73 @@ impl<'a> View<'a> {
             }
             content => content,
         };
-        let canvas = &mut canvas.plain_if(self.is_plain());
+        let is_target = self.is_guarded();
+        // What a person answers, sends or changes here is only told by us, in our letters, with any theme. In a list that is
+        // for each row to say.
+        let canvas = &mut canvas.plain_if(is_target || self.content.is(Kind::PLAIN));
         let portrait = canvas.is_portrait();
-        let [mut area, foot] = self.places(content, canvas);
-        let is_drawn = self.drawn.is_some();
+        let [mut area, foot] = self.places(content, is_target, canvas);
         // Not among the places: an app that draws its own picture would carry it too.
         if !self.pins.is_empty() && (portrait || !matches!(content, Content::Pad(_))) {
             let place = area.take_top(pins::holes_height(area.width));
             pins::draw_holes(&mut canvas.part(place), &|pin| self.pins.contains(&pin));
         }
-        let is_free = is_drawn || matches!(content, Content::Message(_) | Content::Invite(_) | Content::Graph(_));
-        if (self.more.is_some() || self.right.is_some()) && !is_free {
+        let is_message = matches!(content, Content::Message(_));
+        let is_out_of_place = (self.more.is_some() || self.right.is_some())
+            && !(self.drawn.is_some() || content.is(Kind::LEADS_ON))
+            || self.left.is_some() && !is_message
+            || self.held.is_some() && !content.is(Kind::HOLDS)
+            || self.note.is_some() && !content.is(Kind::NOTED);
+        if is_out_of_place {
             canvas.worsen(Fit::Broken);
         }
-        if self.left.is_some() && !matches!(content, Content::Message(_))
-            || self.held.is_some() && !matches!(content, Content::Pad(_) | Content::Value(_))
-        {
-            canvas.worsen(Fit::Broken);
-        }
-
-        if self.note.is_some() && !matches!(content, Content::Found(_) | Content::Graph(_)) {
-            canvas.worsen(Fit::Broken);
-        }
-
         canvas.hold_body(area);
-        if let Some(tabs) = &self.tabs {
-            canvas.hold_tab(tabs.selected, tabs.icons.len());
-        }
-        if matches!(content, Content::Question(_) | Content::Keyboard { .. } | Content::Typewriter(_)) {
-            canvas.be_sheet();
-        }
-        if self.more.is_some() {
-            canvas.have_more();
-        }
-        let part = &mut canvas.part(area);
-        let is_target = self.is_guarded();
-        match content {
-            _ if is_drawn => self.drawn.into_iter().for_each(|draw| draw(part)),
-            Content::List(list) | Content::Menu(list) => apart(|| list.draw(part)),
-            Content::Invite(message) if is_target && !part.can_offer_hold() => {
-                Message { heading: "", body: "", ..*message }.draw(part);
-            }
-            Content::Message(message) | Content::Invite(message) => apart(|| message.draw(part)),
-            Content::Journey(journey) => apart(|| journey.draw(part)),
-            Content::Loading(words) => apart(|| load(part, words)),
-            Content::Question(question) => apart(|| question.draw(part)),
-            Content::Found(found) => apart(|| found.draw(self.note.map(Label::text), part)),
-            Content::Pad(pad) => {
-                apart(|| pad.draw(part, self.now));
-                if let (Some(held), None, false) = (&self.held, self.now, portrait) {
-                    Pad::draw_held(part, held);
-                }
-            }
-            Content::Value(value) => apart(|| value.draw(part, self.held.is_some())),
-            Content::Dial(dialing) => apart(|| dialing.draw(part)),
-            Content::Details(details) => apart(|| details.draw(part, is_target)),
-            Content::Page(page) => apart(|| page.draw(part, is_target)),
-            Content::Graph(graph) => apart(|| graph.draw(self.note, part)),
-            Content::Keyboard { keyboard, words } => {
-                keyboard.draw(part, self.title.text, words);
-            }
-            Content::Typewriter(typing) => typing.draw(part),
-            Content::Drawing(_) => {}
-        }
+        let stage = canvas.stage();
+        stage.tab = self.tabs.as_ref().map(|tabs| (tabs.selected as u8, tabs.icons.len() as u8));
+        stage.is_sheet |= content.is(Kind::SHEET);
+        stage.has_more |= self.more.is_some();
+        self.draw_content(content, is_target, &mut canvas.part(area));
         // After the words, because what they look like decides what OK may do.
         self.foot(content, portrait, &mut |part| part.draw(&mut canvas.part(foot)));
+    }
+
+    /// In a call of its own, so that the stack has no room for it while the rest is drawn.
+    #[inline(never)]
+    fn draw_content(&self, content: &Content<'_>, is_target: bool, canvas: &mut Canvas<'_>) {
+        if let Some(draw) = self.drawn {
+            return draw(canvas);
+        }
+        match content {
+            Content::List(list) | Content::Menu(list) => list.draw(canvas),
+            Content::Invite(message) if is_target && !canvas.frame.said.can_offer_hold() => {
+                Message { heading: "", body: "", ..*message }.draw(canvas);
+            }
+            Content::Message(message) | Content::Invite(message) => message.draw(canvas),
+            Content::Journey(journey) => journey.draw(canvas),
+            Content::Loading(words) => load(canvas, words),
+            Content::Question(question) => question.draw(canvas),
+            Content::Found(found) => found.draw(self.note.map(Label::text), canvas),
+            Content::Pad(pad) => {
+                pad.draw(canvas, self.now);
+                if let (Some(held), None, false) = (&self.held, self.now, canvas.is_portrait()) {
+                    Pad::draw_held(canvas, held);
+                }
+            }
+            Content::Value(value) => value.draw(canvas, self.held.is_some()),
+            Content::Dial(dialing) => dialing.draw(canvas),
+            Content::Details(details) => details.draw(canvas, is_target),
+            Content::Page(page) => page.draw(canvas, is_target),
+            Content::Graph(graph) => graph.draw(self.note, canvas),
+            Content::Keyboard { keyboard, words } => keyboard.draw(canvas, self.title.text, words),
+            Content::Typewriter(typing) => typing.draw(canvas),
+            Content::Drawing(_) => {}
+        }
     }
 
     /// Draws what is around the picture and the words of a message, and gives the place for those. It is for an app that
     /// draws that part itself, and has nothing in it of all the other contents, which an app would have a copy of.
     pub fn draw_around(&self, canvas: &mut Canvas<'_>) -> Area {
-        let [mut area, foot] = self.places(&self.content, canvas);
+        let [mut area, foot] = self.places(&self.content, self.is_guarded(), canvas);
         if let Content::Message(message) = &self.content {
             message.draw_progress(canvas, &mut area);
         }
@@ -219,45 +215,31 @@ impl<'a> View<'a> {
     }
 
     /// Draws what is over the content, and beside it, and gives the place for the content and that for the foot.
-    fn places(&self, content: &Content<'_>, canvas: &mut Canvas<'_>) -> [Area; 2] {
+    fn places(&self, content: &Content<'_>, is_target: bool, canvas: &mut Canvas<'_>) -> [Area; 2] {
         let portrait = canvas.is_portrait();
         let mut area = canvas.area();
         if let (Some(tabs), false) = (&self.tabs, portrait) {
-            let place = area.take_left(15);
-            tabs.draw(&mut canvas.part(place));
+            tabs.draw(&mut canvas.part(area.take_left(15)));
             area.take_left(1);
         }
         let mut foot = Area::new(0, 0, 0, 0);
-        self.foot(content, portrait, &mut |part| foot = area.take_bottom(part.height(canvas)));
+        let keeps_place = portrait && content.list().is_some_and(|list| list.selected().is_some());
+        self.foot(content, portrait, &mut |part| foot = area.take_bottom(part.height(portrait, keeps_place)));
         if portrait {
             if let Some(status) = &self.status {
-                let place = area.take_top(11);
-                status.draw(&mut canvas.part(place));
+                status.draw(&mut canvas.part(area.take_top(11)));
             }
             if let Some(tabs) = &self.tabs {
-                let place = area.take_top(14);
-                tabs.draw(&mut canvas.part(place));
+                tabs.draw(&mut canvas.part(area.take_top(14)));
             }
         }
-        self.title(content, canvas, &mut area);
+        self.title(content, is_target, canvas, &mut area);
         [area, foot]
     }
 
     /// Whether something here acts on the thing in the title.
     fn is_guarded(&self) -> bool {
-        let actions = [self.action, self.left, self.right, self.held];
-        actions.into_iter().flatten().any(|action| action.is_guarded())
-    }
-
-    /// Whether all of it is in our letters, with any theme: what a person answers, sends or changes here is only told by
-    /// us. In a list that is for each row to say.
-    fn is_plain(&self) -> bool {
-        let is_sent = match self.content {
-            Content::Question(_) | Content::Found(_) | Content::Pad(_) | Content::Typewriter(_) => true,
-            Content::Value(value) => value.sends,
-            _ => false,
-        };
-        is_sent || self.is_guarded()
+        [&self.action, &self.left, &self.right, &self.held].into_iter().flatten().any(Action::is_guarded)
     }
 
     /// Gives the foot of this screen to whoever draws it.
@@ -271,109 +253,74 @@ impl<'a> View<'a> {
         };
         let list = content.list();
         let has_rule = portrait || list.is_none();
-        let keeps_place = portrait && list.is_some_and(|list| list.selected().is_some());
         let mut show = |action: Option<Action<'_>>, held: Option<Action<'_>>| {
-            let Self { back, more, left, right, .. } = *self;
-            show(Foot { action, back, more, left, right, held, state, has_rule, keeps_place });
+            let [back, more] = [self.back, self.more].map(|words| words.map(Action::press));
+            show(Foot::new([back, more, self.left, self.right, action, held], state, has_rule));
         };
-        match list {
+        match (list, content) {
             // In landscape the row itself says what OK does with it.
-            Some(_) if !portrait => show(None, None),
-            Some(list) => match list.selected() {
-                Some(selected) => (list.row)(selected, &mut |row| show(row.action, row.held)),
+            (Some(List { row, .. }), _) => match list.and_then(List::selected).filter(|_| portrait) {
+                Some(selected) => row(selected, &mut |row| show(row.action, row.held)),
                 None => show(None, None),
             },
-            None => match content {
-                Content::Pad(pad) if self.now.is_some() => show(Some(pad.center), self.held),
-                // It has it in its corner when the display lies down.
-                Content::Pad(_) => show(self.action, self.held.filter(|_| portrait)),
-                _ => show(self.action, self.held),
-            },
+            (None, Content::Pad(pad)) if self.now.is_some() => show(Some(pad.center), self.held),
+            // It has it in its corner when the display lies down.
+            (None, Content::Pad(_)) => show(self.action, self.held.filter(|_| portrait)),
+            _ => show(self.action, self.held),
         }
     }
 
     /// Writes the title at the top of the area, and leaves the rest of it.
     #[inline(never)]
-    fn title(&self, content: &Content<'_>, canvas: &mut Canvas<'_>, area: &mut Area) {
-        let portrait = canvas.is_portrait();
+    fn title(&self, content: &Content<'_>, is_target: bool, canvas: &mut Canvas<'_>, area: &mut Area) {
+        let (title, text, portrait) = (&self.title, self.title.text, canvas.is_portrait());
         let list = content.list();
         let is_menu = matches!(content, Content::Menu(_));
-        let mut has_own_name = false;
-        if let (Content::List(list), Some(selected)) = (content, list.and_then(List::selected)) {
+        let (mut has_own_name, mut is_nameless) = (false, title.is_name() && text.is_empty());
+        if let Some(list) = list
+            && let Some(selected) = list.selected()
+        {
             (list.row)(selected, &mut |row| {
-                has_own_name = row.name.rule == Rule::Name;
-                // It may be done to the thing in the title, or to one of the others, and nothing says which.
-                if self.title.rule == Rule::Name && !has_own_name && row.is_guarded() {
-                    canvas.worsen(Fit::Broken);
-                }
+                has_own_name = !is_menu && row.name.is_name();
+                is_nameless |= if is_menu {
+                    // The name of a row is only what is done, or what is changed.
+                    !title.is_name() && [&row.action, &row.held].into_iter().flatten().any(|action| action.sends)
+                } else {
+                    // It may be done to the thing in the title, or to one of the others, and nothing says which.
+                    title.is_name() && !has_own_name && row.is_guarded()
+                };
             });
         }
-        // In a menu the name of a row is only what is done, or what is changed.
-        if let (Content::Menu(list), Rule::Ours) = (content, self.title.rule) {
-            list.selected().into_iter().for_each(|selected| {
-                (list.row)(selected, &mut |row| {
-                    let actions = [row.action, row.held];
-                    if actions.into_iter().flatten().any(|action| action.needs() == Needs::Name) {
-                        canvas.worsen(Fit::Broken);
-                    }
-                });
-            });
-        }
-        // What is done to a thing is the same from any list that has it.
-        if !has_own_name {
-            if self.title.rule == Rule::Name {
-                canvas.aim_at_name(self.title.text);
-            } else {
-                // Our own words may tick: "Playing 0:12". What cannot be taken back is still only done under the same
-                // ones.
-                canvas.aim_with_words(self.title.text);
-            }
-        }
-        canvas.name_screen(self.title.text);
-        if self.title.text.is_empty() && self.title.rule == Rule::Name {
+        if is_nameless {
             canvas.worsen(Fit::Broken);
         }
+        // What is done to a thing is the same from any list that has it.
+        if title.is_name() && !has_own_name {
+            canvas.frame.said.aim_at_name(text);
+        } else if !has_own_name {
+            // Our own words may tick: "Playing 0:12". What cannot be taken back is still only done under the same ones.
+            canvas.aim_with_words(text);
+        }
+        canvas.name_screen(text);
         // In landscape the keyboard needs every row, and says what it is for in its field.
-        if self.title.text.is_empty() || (!portrait && matches!(content, Content::Keyboard { .. })) {
+        let is_keyboard = matches!(content, Content::Keyboard { .. });
+        if text.is_empty() || !portrait && is_keyboard {
             return;
         }
-        let count = list.filter(|list| !portrait && self.status.is_none() && list.overflows(area.height - LINE));
-        let count =
-            count.and_then(|list| Some(Number::from_format(format_args!("{}/{}", list.selected()? + 1, list.count))));
-
-        let mut room = Area { height: 0, ..*area }.inset(2, 0);
-        if let (Some(status), false) = (&self.status, portrait) {
-            let title = self.title.width(Weight::Bold);
-            let place = Area { height: LINE, ..room.take_right(status.width(room.width - title)) };
-            status.draw(&mut canvas.part(place));
-        }
-        let is_beside = !portrait && !self.pins.is_empty() && matches!(content, Content::Pad(_));
-        if is_beside && self.title.width(Weight::Bold) + 6 + pins::small_width() <= room.width {
-            let place = Area { height: LINE, ..room.take_right(pins::small_width()) };
-            pins::draw_small(&mut canvas.part(place), self.pins);
-            room.take_right(6);
-        }
-        // The name of what everything here acts on comes before how many there are.
-        let has_room = |count: &Number| {
-            Weight::Bold.width_or_more(self.title.text) + 4 + Weight::Regular.width(count.as_str()) <= room.width
-        };
-        if let Some(count) = count.filter(|count| !is_menu || has_room(count)) {
-            canvas.write(count.as_str(), room.right(), room.y + 1, Align::Right, Weight::Regular);
-            room.take_right(Weight::Regular.width(count.as_str()) + 4);
+        let mut room = Area { height: LINE, ..*area }.inset(2, 0);
+        if !portrait {
+            self.draw_beside_title(content, canvas, &mut room, area.height);
         }
         // In a menu every row is about it.
-        let canvas = &mut canvas.plain_if(is_menu && self.title.rule == Rule::Name);
+        let canvas = &mut canvas.plain_if(is_menu && title.is_name());
         // Where OK acts on the thing in the title, its name has the lines it needs. Any name typed here fits whole.
         // Where it only says what goes on, the rest of the picture matters more.
-        let is_target = self.is_guarded();
-        let is_about_title = is_menu
-            || matches!(content, Content::Message(_) | Content::Invite(_) | Content::Details(_) | Content::Page(_));
-        let most = match (content, portrait) {
-            _ if is_menu => 2 + i32::from(portrait),
-            (_, false) if is_about_title => 2 + i32::from(is_target),
-            (_, true) if is_about_title => 3 + 3 * i32::from(is_target),
-            (_, false) => 1,
-            (_, true) => 2,
+        let is_about_title = content.is(Kind::ABOUT_TITLE);
+        let upright = i32::from(portrait);
+        let most = match (is_menu, is_about_title) {
+            (true, _) => 2 + upright,
+            (_, true) => 2 + upright + i32::from(is_target) * (1 + 2 * upright),
+            _ => 1 + upright,
         };
         // Our words have to be whole, and a long name can go by, so it gets the lines that they leave.
         let least = match content {
@@ -382,30 +329,53 @@ impl<'a> View<'a> {
             _ => 0,
         };
         let most = most.min((area.height - 2 - least) / LINE).max(1);
-        let weight = self.title.weight(room.width, most);
-        room.height = self.title.lines_up_to(most, room.width, weight) * LINE;
+        let weight = title.weight(room.width, most);
+        room.height = title.lines_up_to(most, room.width, weight) * LINE;
         let align = if portrait && self.tabs.is_some() { Align::Center } else { Align::Left };
         // The next screens may have less room for it than the row that opened them. Who read it there does not wait
         // here.
-        let is_remote =
-            matches!(content, Content::Pad(_) | Content::Typewriter(_) | Content::Value(Value { sends: true, .. }));
-        if is_about_title || is_remote || (is_target && list.is_none()) {
-            canvas.write_target(self.title, room, align, weight);
+        if is_about_title || content.is(Kind::REMOTE) || is_target && list.is_none() {
+            canvas.write_target(*title, room, align, weight);
         } else {
-            let shown = canvas.write_lines(self.title, room, align, weight);
+            let shown = canvas.write_label(*title, room, align, weight);
             // In a list it is the row that names what OK acts on.
-            if list.is_none() && !fits(self.title, room.width, shown, weight) {
-                canvas.cut_name();
+            if list.is_none() && !fits(text, room.width, shown, weight) {
+                canvas.frame.said.is_name_cut = true;
             }
         }
         area.take_top(room.height);
         // Rows only fit whole right under the title. When they do not need to, there is a line between them.
-        let is_tight = !portrait && (self.tabs.is_some() || list.is_some_and(|list| list.overflows(area.height - 2)));
-        if !is_tight {
+        if portrait || self.tabs.is_none() && !list.is_some_and(|list| list.overflows(area.height - 2)) {
             let line = area.take_top(2);
             // The field of a keyboard has a line of its own.
-            if self.tabs.is_none() && !matches!(content, Content::Keyboard { .. }) {
+            if self.tabs.is_none() && !is_keyboard {
                 canvas.part(line).rule(1);
+            }
+        }
+    }
+
+    /// What is at the end of the line of the title in landscape, whose place it takes: the clock and the battery, or which row
+    /// of a long list is selected.
+    fn draw_beside_title(&self, content: &Content<'_>, canvas: &mut Canvas<'_>, room: &mut Area, height: i32) {
+        let own = self.title.width(Weight::Bold);
+        if let Some(status) = &self.status {
+            status.draw(&mut canvas.part(room.take_right(status.width(room.width - own))));
+        }
+        if !self.pins.is_empty() && matches!(content, Content::Pad(_)) && own + 6 + pins::small_width() <= room.width {
+            pins::draw_small(&mut canvas.part(room.take_right(pins::small_width())), self.pins);
+            room.take_right(6);
+        }
+        if let Some(list) = content.list().filter(|list| self.status.is_none() && list.overflows(height - LINE))
+            && let Some(selected) = list.selected()
+        {
+            let count = Number::of_all(selected + 1, list.count);
+            let wide = Weight::Regular.width(count.as_str());
+            // The name of what everything here acts on comes before how many there are.
+            if !matches!(content, Content::Menu(_))
+                || Weight::Bold.width_or_more(self.title.text) + 4 + wide <= room.width
+            {
+                canvas.write(count.as_str(), room.right(), room.y + 1, Align::Right, Weight::Regular);
+                room.take_right(wide + 4);
             }
         }
     }
@@ -416,7 +386,7 @@ const PATIENCE: u32 = 4 * STEP;
 
 #[inline(never)]
 fn load(canvas: &mut Canvas<'_>, words: &str) {
-    let age = canvas.moment().age;
+    let age = canvas.frame.moment.age;
     let Some(age) = age.checked_sub(PATIENCE) else { return canvas.moves(PATIENCE - age) };
     let mut area = canvas.area().inset(2, 0);
     let height = count_lines(words, area.width, Weight::Regular) * LINE;
@@ -428,9 +398,46 @@ fn load(canvas: &mut Canvas<'_>, words: &str) {
     canvas.write_lines(words, area, Align::Center, Weight::Regular);
 }
 
+/// What is so for some kinds of content, each in a bit.
+struct Kind;
+
+impl Kind {
+    /// All of it is in our own letters.
+    const PLAIN: u8 = 1;
+    /// Down and Right can lead on from it.
+    const LEADS_ON: u8 = 2;
+    /// Its arrows have something else to do, so a held OK does too.
+    const HOLDS: u8 = 4;
+    /// It has a place for what is only good to know.
+    const NOTED: u8 = 8;
+    /// It asks the person for something.
+    const SHEET: u8 = 16;
+    /// The title is the thing that all of it is about.
+    const ABOUT_TITLE: u8 = 32;
+    /// The title says where the keys go.
+    const REMOTE: u8 = 64;
+}
+
 impl<'a> Content<'a> {
     fn list(&self) -> Option<&List<'a>> {
         if let Self::List(list) | Self::Menu(list) = self { Some(list) } else { None }
+    }
+
+    const fn is(&self, kind: u8) -> bool {
+        let all = match self {
+            Self::Message(_) | Self::Invite(_) => Kind::LEADS_ON | Kind::ABOUT_TITLE,
+            Self::Menu(_) | Self::Details(_) | Self::Page(_) => Kind::ABOUT_TITLE,
+            Self::Question(_) => Kind::PLAIN | Kind::SHEET,
+            Self::Found(_) => Kind::PLAIN | Kind::NOTED,
+            Self::Pad(_) => Kind::PLAIN | Kind::HOLDS | Kind::REMOTE,
+            Self::Value(Value { sends: true, .. }) => Kind::PLAIN | Kind::HOLDS | Kind::REMOTE,
+            Self::Value(_) => Kind::HOLDS,
+            Self::Graph(_) => Kind::LEADS_ON | Kind::NOTED,
+            Self::Keyboard { .. } => Kind::SHEET,
+            Self::Typewriter(_) => Kind::PLAIN | Kind::SHEET | Kind::REMOTE,
+            Self::List(_) | Self::Journey(_) | Self::Loading(_) | Self::Dial(_) | Self::Drawing(_) => 0,
+        };
+        all & kind != 0
     }
 }
 
@@ -469,13 +476,6 @@ impl Tabs<'_> {
         let line = if portrait { Area::new(0, height - 1, width, 1) } else { Area::new(width - 1, 0, 1, height) };
         canvas.fill(line, Ink::Dark);
     }
-}
-
-/// Does this in a call of its own. The stack is small, and the compiler would give one function the room of all kinds of
-/// content at once.
-#[inline(never)]
-fn apart<T>(work: impl FnOnce() -> T) -> T {
-    work()
 }
 
 impl fmt::Debug for View<'_> {
@@ -667,7 +667,7 @@ mod tests {
                 let moment = Moment { age, ..Moment::default() };
                 let list = List { count: 3, selected: 0, row: &row, empty: None };
                 View::new("Tags", Content::List(list)).draw(&mut Canvas::new(&mut frame, turn, moment));
-                let passed = frame.name_passed().unwrap_or(100);
+                let passed = frame.said.name_passed.unwrap_or(100);
                 assert!(passed >= last, "{turn:?}: {name} and {value} after {age} ms");
                 last = passed;
             }

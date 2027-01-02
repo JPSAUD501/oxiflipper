@@ -14,7 +14,7 @@ use crate::{
     frame::Ink,
     glide::{Part, SLIDES},
     keys::{Key, Touch, Turn},
-    letters::{Align, LINE, Label, Name, Rule, Weight, fits, only_letters},
+    letters::{Align, LINE, Label, Name, Rule, Weight, codes, fits},
     line::Text,
     list::{leap, scroll_bar, step, within},
     status::{Battery, Gauge, Status},
@@ -176,7 +176,7 @@ impl Launcher<'_> {
             return;
         }
         let selected = within(self.selected, self.count);
-        canvas.feels().at = Some(Place { at: selected, of: self.count });
+        canvas.frame.said.feel.at = Some(Place { at: selected, of: self.count });
         match self.style {
             Style::List => self.list(canvas, selected, canvas.height() / 3, Weight::Bold),
             Style::Wii => self.tiles(canvas, selected),
@@ -194,9 +194,9 @@ impl Launcher<'_> {
             Style::CoverFlow => self.covers(canvas, selected),
         }
         (self.launch)(selected, &mut |launch| {
-            canvas.aim(launch.name.text);
+            canvas.frame.said.aim(launch.name.text);
             if launch.opens {
-                canvas.offer(&Action::press(self.open));
+                canvas.offer(&Action::press(self.open), false);
             }
         });
     }
@@ -759,8 +759,8 @@ fn first_of(selected: usize, count: usize, shown: i32) -> usize {
 fn is_whole(label: &Label<'_>, room: i32, lines: i32, weight: Weight) -> bool {
     let has_wide_word = || {
         let mut width = -1;
-        only_letters(label.text).any(|letter| {
-            width = if letter == ' ' { -1 } else { width + weight.width_of(letter) + 1 };
+        codes([label.text.as_bytes(), b""]).any(|letter| {
+            width = if letter == ' '.into() { -1 } else { width + weight.width_of(letter) + 1 };
             width > room
         })
     };
@@ -773,7 +773,7 @@ fn fitted<'a>([name, short]: [Label<'a>; 2], room: i32, lines: i32, weight: Weig
     [name, short]
         .into_iter()
         .find(|label| is_whole(label, room, lines, weight))
-        .unwrap_or(Name(if fits(name, room, lines, weight) { name } else { short }.text).into())
+        .unwrap_or(Name(if fits(name.text, room, lines, weight) { name } else { short }.text).into())
 }
 
 /// Where one of the things goes.
@@ -929,7 +929,7 @@ fn in_the_middle(canvas: &mut Canvas<'_>, place: Area, size: i32, drawing: &Draw
     let middle = Area::new(0, 0, size, size).center(times * drawing.width(), times * drawing.height());
     let canvas = &mut canvas.part(place.center(size, size));
     if size == HUGE {
-        canvas.draw_huge(drawing, middle.x, middle.y);
+        canvas.draw_scaled(drawing, middle.x, middle.y, 3);
     } else {
         canvas.draw_large(drawing, middle.x, middle.y);
     }

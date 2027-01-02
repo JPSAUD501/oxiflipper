@@ -270,11 +270,11 @@ impl Battery {
     }
 
     fn number(self) -> Text<8> {
-        match (self.charge, self.gauge) {
-            (None, _) => Text::from_format(format_args!("−?")),
-            (Some(charge), Gauge::Number) => Text::from_format(format_args!("{}%", charge.min(100))),
-            (Some(charge), _) => Text::from_format(format_args!("{}", charge.min(100))),
-        }
+        let Some(charge) = self.charge else { return Text::of("−?") };
+        let mut number = Text::EMPTY;
+        number.put_decimal(charge.min(100).into());
+        number.put(if self.gauge == Gauge::Number { b"%" } else { b"" });
+        number
     }
 
     /// What is written, and how wide that is with its gap. Who does not see a bar for want of an answer reads why.

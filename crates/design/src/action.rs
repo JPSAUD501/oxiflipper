@@ -124,6 +124,18 @@ impl<'a> Aside<'a> {
 }
 
 impl Meaning {
+    /// Of a key that does nothing.
+    pub(crate) const NONE: Self = Self {
+        takes: Takes::Press,
+        sends: false,
+        commits: false,
+        needs: Needs::Nothing,
+        repeats: false,
+        label: 0,
+        target: 0,
+        values: 0,
+    };
+
     /// Whether both do the same to the same thing, whatever else there is to know about it. A list takes a held key for
     /// what the screen of the thing does at once.
     pub fn is_for_the_same(self, other: Self) -> bool {
@@ -186,8 +198,8 @@ impl<'a> Action<'a> {
     }
 
     /// Whether the person has to see all of what it acts on before it is there.
-    pub(crate) fn is_guarded(&self) -> bool {
-        self.needs() != Needs::Nothing
+    pub(crate) const fn is_guarded(&self) -> bool {
+        !matches!(self.needs(), Needs::Nothing)
     }
 
     pub(crate) const fn is_held(&self) -> bool {
@@ -204,7 +216,7 @@ impl<'a> Action<'a> {
 
     /// Whether OK is on its way to it. What is under it is then clear, and it fills with black.
     pub(crate) const fn is_filling(&self, canvas: &Canvas<'_>) -> bool {
-        self.is_held() && canvas.moment().ok_down_for > 0
+        self.is_held() && canvas.frame.moment.ok_down_for > 0
     }
 
     /// Draws it in one row, from this corner. Beside a long name there is only room for the mark.
@@ -214,7 +226,7 @@ impl<'a> Action<'a> {
             true => EARLY_HELD,
             false => EARLY_PRESS,
         };
-        if !(self.is_held() && canvas.moment().hides_hold) {
+        if !(self.is_held() && canvas.frame.moment.hides_hold) {
             canvas.draw(&mark, x, y + 3);
         }
         if has_label {
@@ -225,9 +237,21 @@ impl<'a> Action<'a> {
     /// Fills the place it is drawn in. It is only full when the hold is done. Says whether there is something to see.
     pub(crate) fn fill(&self, canvas: &mut Canvas<'_>, x: i32, y: i32, has_label: bool) -> bool {
         let area = self.area(x, y, has_label);
-        let full = if self.is_held() { canvas.filled(area.width, canvas.moment().ok_down_for) } else { 0 };
+        let full = if self.is_held() { canvas.filled(area.width, canvas.frame.moment.ok_down_for) } else { 0 };
         canvas.fill_to(area, full);
         full > 0 || self.is_filling(canvas)
+    }
+
+    /// Makes OK do it, and draws it here with its word. `is_held` is for what a held OK does beside what a press of it does.
+    fn draw_offered(&self, canvas: &mut Canvas<'_>, x: i32, y: i32, is_held: bool) {
+        if !canvas.offer(self, is_held) {
+            return self.draw_wait(canvas, x, y, true);
+        }
+        self.draw(canvas, x, y, true);
+        self.fill(canvas, x, y, true);
+        if !is_held {
+            canvas.press_in(Key::Ok, self, self.area(x, y, true));
+        }
     }
 
     /// While a long name goes by OK does nothing yet. How much of it did is in the place of the action.
@@ -249,7 +273,7 @@ impl<'a> Action<'a> {
 /// How much of a long name went by, in the place of what waits for all of it: a line over the dots that are still to
 /// come. It does not look like a [`Progress`](crate::Progress), because no work goes on.
 pub(crate) fn draw_wait(canvas: &mut Canvas<'_>, place: Area) {
-    if let Some(percent) = canvas.name_passed() {
+    if let Some(percent) = canvas.frame.said.name_passed {
         let y = place.y + place.height / 2;
         let done = place.width * i32::from(percent.min(100)) / 100;
         canvas.fill(Area::new(place.x, y - 1, done, 3), Ink::Dark);
@@ -257,68 +281,72 @@ pub(crate) fn draw_wait(canvas: &mut Canvas<'_>, place: Area) {
     }
 }
 
+/// What the keys do at the end of a screen, from the top of an upright one down. Only the last two are for OK.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Line {
+    /// What Back does, when it does more than go back.
+    Back,
+    /// What Down opens.
+    More,
+    Left,
+    Right,
+    Ok,
+    /// What a held OK does, beside what a press of it does.
+    Held,
+}
+
 /// The strip at the end of a screen: what OK does and, when it does more than go back, what Back does.
 pub(crate) struct Foot<'a> {
-    pub action: Option<Action<'a>>,
-    pub back: Option<&'a str>,
-    /// What Down opens.
-    pub more: Option<&'a str>,
-    pub left: Option<Action<'a>>,
-    pub right: Option<Action<'a>>,
-    /// What a held OK does, beside what a press of it does.
-    pub held: Option<Action<'a>>,
+    acts: [Option<Action<'a>>; 6],
+    /// Right does what Back does, so one word is enough for both.
+    is_shared: bool,
     /// What became of the last press, or why there is nothing on OK. In portrait the content has room for it.
-    pub state: &'a str,
+    state: &'a str,
     /// A list needs the dot that the line over it takes.
-    pub has_rule: bool,
-    /// Where there is an action on one row and none on another, its place stays, so that the list does not jump.
-    pub keeps_place: bool,
+    has_rule: bool,
 }
 
 /// From the arrow of what Down opens to its word.
 const ARROW: i32 = 8;
-/// The same for Right, whose arrow is not as wide.
+/// The same for Left and Right, whose arrow is not as wide. It is also what the one of Right takes beside the mark of Back.
 const NARROW_ARROW: i32 = 7;
-/// What the arrow of Right takes beside the mark of Back, when both keys do the same.
-const BESIDE: i32 = 7;
 
 impl<'a> Foot<'a> {
-    /// Where the words start upright. Each key has a line of its own there, and all of them are one block in the
-    /// middle: the marks in a column, and the words in the next one.
-    fn words_at(&self, width: i32) -> i32 {
-        let of = |action: Action<'a>| (action.mark_width() + 3, action.label);
-        let beside = |action: Action<'a>| (NARROW_ARROW, action.label);
-        let lines = [
-            self.back.map(|back| (self.back_marks(), back)),
-            self.more.map(|more| (ARROW, more)),
-            self.left.map(beside),
-            self.right.filter(|_| !self.shares_a_word()).map(beside),
-            self.action.map(of),
-            self.held.map(of),
-        ];
-        let marks = lines.iter().flatten().map(|(mark, _)| *mark).max().unwrap_or(0);
-        let words = lines.iter().flatten().map(|(_, words)| Weight::Regular.width(words)).max().unwrap_or(0);
-        ((width - marks - words) / 2).max(0) + marks
+    /// What each key does, in the order of [`Line`].
+    pub fn new(mut acts: [Option<Action<'a>>; 6], state: &'a str, has_rule: bool) -> Self {
+        let (back, right) = (acts[Line::Back as usize], &mut acts[Line::Right as usize]);
+        let is_same =
+            |right: &mut Action<'a>| !right.is_guarded() && back.is_some_and(|back| back.label == right.label);
+        let is_shared = right.take_if(is_same).is_some();
+        Self { acts, is_shared, state, has_rule }
     }
 
-    /// What the mark of Back takes, with that of Right when both do the same.
-    fn back_marks(&self) -> i32 {
-        Icon::BACK.width() + 3 + if self.shares_a_word() { BESIDE } else { 0 }
+    const fn act(&self, line: Line) -> Option<&Action<'a>> {
+        self.acts[line as usize].as_ref()
     }
 
-    /// Whether Right does what Back does, so that one word is enough for both.
-    fn shares_a_word(&self) -> bool {
-        self.right.is_some_and(|right| !right.is_guarded() && self.back == Some(right.label))
+    fn lines(&self) -> impl Iterator<Item = (Line, &Action<'a>)> {
+        use Line::{Back, Held, Left, More, Ok, Right};
+        [Back, More, Left, Right, Ok, Held].iter().filter_map(|line| Some((*line, self.act(*line)?)))
     }
 
-    pub fn height(&self, canvas: &Canvas<'_>) -> i32 {
-        let has_action = self.action.is_some() || self.keeps_place;
-        let has_right = self.right.is_some() && !self.shares_a_word();
-        let words = [self.back.is_some(), self.more.is_some(), self.left.is_some(), has_right];
-        let lines = words.into_iter().chain([has_action, self.held.is_some()]).map(i32::from).sum();
+    /// What is before the word in this line.
+    fn mark_width(&self, line: Line, act: &Action<'_>) -> i32 {
+        match line {
+            Line::Back => Icon::BACK.width() + 3 + if self.is_shared { NARROW_ARROW } else { 0 },
+            Line::More => ARROW,
+            Line::Left | Line::Right => NARROW_ARROW,
+            Line::Ok | Line::Held => act.mark_width() + 3,
+        }
+    }
+
+    /// Where there is an action on one row and none on another, `keeps_place` is for its place to stay, so that the list
+    /// does not jump.
+    pub fn height(&self, portrait: bool, keeps_place: bool) -> i32 {
+        let lines = self.lines().count() as i32 + i32::from(keeps_place && self.act(Line::Ok).is_none());
         match lines {
-            0 if canvas.is_portrait() || self.state.is_empty() => 0,
-            _ if canvas.is_portrait() => 1 + lines * ROW,
+            0 if portrait || self.state.is_empty() => 0,
+            _ if portrait => 1 + lines * ROW,
             _ => i32::from(self.has_rule) + ROW,
         }
     }
@@ -327,64 +355,45 @@ impl<'a> Foot<'a> {
         if canvas.height() == 0 {
             return;
         }
-        let actions = [self.action, self.left, self.right, self.held];
-        let canvas = &mut canvas.plain_if(actions.into_iter().flatten().any(|action| action.is_guarded()));
+        let canvas = &mut canvas.plain_if(self.lines().any(|(_, act)| act.is_guarded()));
         let (portrait, width, bottom) = (canvas.is_portrait(), canvas.width(), canvas.height() - ROW);
         if self.has_rule {
             canvas.rule(0);
         }
-        let words_at = self.words_at(width);
-        let (mut left, mut top) = (2, if portrait { 1 } else { bottom });
-        // Where OK has to end.
-        let mut end = width;
-        if let Some(back) = self.back {
-            let marks = self.back_marks();
-            let total = marks + Weight::Regular.width(back);
-            let x = if portrait { words_at - marks } else { left };
-            canvas.draw(&Icon::BACK, x, top + 2);
-            if self.shares_a_word() {
-                canvas.draw_arrow_as(&GO, Key::Right, x + Icon::BACK.width() + 3, top + 2, None);
-            }
-            canvas.write(back, x + marks, top + 2, Align::Left, Weight::Regular);
-            (left, top) = if portrait { (left, top + ROW) } else { (x + total + 6, top) };
+        // Upright each key has a line of its own, and all of them are one block in the middle: the marks in a column, and
+        // the words in the next one.
+        let (mut marks, mut words) = (0, 0);
+        for (line, act) in self.lines() {
+            marks = marks.max(self.mark_width(line, act));
+            words = words.max(Weight::Regular.width(act.label));
         }
-        if let Some(more) = self.more {
-            let total = ARROW + Weight::Regular.width(more);
-            let x = if portrait { words_at - ARROW } else { left };
-            canvas.draw_arrow(Key::Down, x, top + 4, None);
-            canvas.write(more, x + ARROW, top + 2, Align::Left, Weight::Regular);
-            (left, top) = if portrait { (left, top + ROW) } else { (x + total + 6, top) };
-        }
-        let right = self.right.filter(|_| !self.shares_a_word()).map(|right| (Key::Right, right, &GO, &EARLY_GO));
-        let sides = self.left.map(|left| (Key::Left, left, &GO_LEFT, &EARLY_GO_LEFT)).into_iter().chain(right);
-        for (key, action, arrow, early) in sides {
-            let total = NARROW_ARROW + Weight::Regular.width(action.label);
+        let words_at = ((width - marks - words) / 2).max(0) + marks;
+        // `end` is where OK has to end.
+        let (mut left, mut top, mut end) = (2, if portrait { 1 } else { bottom }, width);
+        for (line, act) in self.lines().take_while(|(line, _)| !matches!(line, Line::Ok | Line::Held)) {
+            let mark = self.mark_width(line, act);
+            let total = mark + Weight::Regular.width(act.label);
             // Three answers are where their keys are: OK is between the two.
-            let is_far = !portrait && self.left.is_some() && key == Key::Right;
+            let is_far = !portrait && line == Line::Right && self.act(Line::Left).is_some();
             let x = match (portrait, is_far) {
-                (true, _) => words_at - NARROW_ARROW,
+                (true, _) => words_at - mark,
                 (_, true) => width - total - 2,
                 (_, false) => left,
             };
-            canvas.need_words(action.label);
-            // Nobody sees that an arrow has to be held.
-            if action.takes != Takes::Press {
-                canvas.worsen(Fit::Broken);
-            }
-            let does = action.is_guarded().then_some(Aside { action, is_for_value: true, repeats: false });
-            let arrow = if canvas.is_too_early(key, &action) { early } else { arrow };
-            canvas.draw_arrow_as(arrow, key, x, top + 2, does);
-            if does.is_none() || canvas.can_offer_hold() {
-                canvas.write(action.label, x + NARROW_ARROW, top + 2, Align::Left, Weight::Regular);
-                canvas.press_in(key, &action, Area::new(x - 2, top, total + 4, ROW));
-            } else if !portrait || self.action.is_none_or(|action| !action.is_guarded()) {
+            if self.draw_key(canvas, line, act, x, top + 2) {
+                canvas.write(act.label, x + mark, top + 2, Align::Left, Weight::Regular);
+                let key = if line == Line::Left { Key::Left } else { Key::Right };
+                canvas.press_in(key, act, Area::new(x - 2, top, total + 4, ROW));
+            } else if !portrait || !self.act(Line::Ok).is_some_and(Action::is_guarded) {
                 // In portrait the line of OK is under it, and both wait for the same name.
                 draw_wait(canvas, Area::new(x, top + 2, total, 7));
             }
             if is_far {
                 end = x - 4;
+            } else if portrait {
+                top += ROW;
             } else {
-                (left, top) = if portrait { (left, top + ROW) } else { (x + total + 6, top) };
+                left = x + total + 6;
             }
         }
         if !portrait && !self.state.is_empty() {
@@ -392,47 +401,61 @@ impl<'a> Foot<'a> {
             left += Weight::Regular.width(self.state) + 4;
         }
         // Side by side in landscape, and one over the other in portrait: the press is always the first.
-        let held = self.held.map_or(0, |held| held.width() + 2);
-        let needed = match (&self.action, portrait) {
-            (Some(action), true) => {
-                let words = [Some(action.label), self.held.map(|held| held.label)].into_iter().flatten();
-                words_at + words.map(|words| Weight::Regular.width(words)).max().unwrap_or(0) + 1
+        let held = self.act(Line::Held).map_or(0, |held| held.width() + 4);
+        if let Some(act) = self.act(Line::Ok) {
+            let is_over = if portrait {
+                let held = self.act(Line::Held).map_or(0, |held| Weight::Regular.width(held.label));
+                words_at + held.max(Weight::Regular.width(act.label)) + 1 > width
+            } else {
+                left + act.width() + 2 + if held > 0 { held + 2 } else { 0 } > end
+            };
+            if is_over {
+                canvas.worsen(Fit::Broken);
             }
-            (Some(action), false) => left + action.width() + 2 + if held > 0 { held + 4 } else { 0 },
-            (None, _) => 0,
+        }
+        if let Some(act) = self.act(Line::Held) {
+            let x = if portrait { words_at - act.mark_width() - 3 } else { width - held + 2 };
+            act.draw_offered(canvas, x, bottom, true);
+        }
+        if let Some(act) = self.act(Line::Ok) {
+            let right = if held > 0 { width - held - 2 } else { end } - act.width() - 2;
+            let x = match (portrait, self.act(Line::Left)) {
+                (true, _) => words_at - act.mark_width() - 3,
+                (_, Some(_)) => ((width - act.width()) / 2).clamp(left, right.max(left)),
+                (_, None) => right,
+            };
+            let y = if portrait && held > 0 { bottom - ROW } else { bottom };
+            canvas.hold_ok(act.area(x, y, true));
+            act.draw_offered(canvas, x, y, false);
+        }
+    }
+
+    /// The mark of a key that is not OK. Says whether its word can come after it.
+    fn draw_key(&self, canvas: &mut Canvas<'_>, line: Line, act: &Action<'_>, x: i32, y: i32) -> bool {
+        let (key, arrow, early) = match line {
+            Line::Back => {
+                canvas.draw(&Icon::BACK, x, y);
+                if self.is_shared {
+                    canvas.draw_arrow_as(&GO, Key::Right, x + Icon::BACK.width() + 3, y, None);
+                }
+                return true;
+            }
+            Line::Left => (Key::Left, &GO_LEFT, &EARLY_GO_LEFT),
+            Line::Right => (Key::Right, &GO, &EARLY_GO),
+            _ => {
+                canvas.draw_arrow(Key::Down, x, y + 2, None);
+                return true;
+            }
         };
-        if needed > if portrait { width } else { end } {
+        canvas.need_words(act.label);
+        // Nobody sees that an arrow has to be held.
+        if act.takes != Takes::Press {
             canvas.worsen(Fit::Broken);
         }
-        if let Some(held) = &self.held {
-            let x = if portrait { words_at - held.mark_width() - 3 } else { width - held.width() - 2 };
-            if canvas.offer_held(held) {
-                held.draw(canvas, x, bottom, true);
-                held.fill(canvas, x, bottom, true);
-            } else {
-                held.draw_wait(canvas, x, bottom, true);
-            }
-        }
-        if let Some(action) = &self.action {
-            let (right, bottom) = match (held, portrait) {
-                (0, false) => (end, bottom),
-                (0, true) => (width, bottom),
-                (_, true) => (width, bottom - ROW),
-                (held, false) => (width - held - 4, bottom),
-            };
-            let x = match (portrait, self.left) {
-                (true, _) => words_at - action.mark_width() - 3,
-                (_, Some(_)) => ((width - action.width()) / 2).clamp(left, (right - action.width() - 2).max(left)),
-                (_, None) => right - action.width() - 2,
-            };
-            canvas.hold_ok(action.area(x, bottom, true));
-            if canvas.offer(action) {
-                action.draw(canvas, x, bottom, true);
-                action.fill(canvas, x, bottom, true);
-                canvas.press_in(Key::Ok, action, action.area(x, bottom, true));
-            } else {
-                action.draw_wait(canvas, x, bottom, true);
-            }
-        }
+        let does = act.is_guarded().then_some(Aside { action: *act, is_for_value: true, repeats: false });
+        let is_clear = does.is_none();
+        let arrow = if canvas.is_too_early(key, act) { early } else { arrow };
+        canvas.draw_arrow_as(arrow, key, x, y, does.as_ref());
+        is_clear || canvas.frame.said.can_offer_hold()
     }
 }

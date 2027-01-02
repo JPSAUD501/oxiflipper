@@ -14,11 +14,12 @@ use crate::{
     curve::{fall, mix, part as part_of, settle},
     frame::Ink,
     keys::{HOLD, Key, Turn},
-    letters::only_letters,
+    line::cut,
     motion::FRAME,
     numerals::{NUMERAL_HEIGHT, Numerals, Size, numerals_width},
     theme::Face,
 };
+use oxiflipper_quick::code;
 
 /// How long each thing is on its way, in milliseconds. All of them are assumed, until somebody sees them on a device.
 /// What a key moves is at rest as soon as a passage would be.
@@ -168,21 +169,28 @@ impl Kept {
     /// Goes by the names, and never guesses: a row that seems to go while another one went would be a lie.
     fn became(&self, new: &Self) -> Became {
         let (longer, shorter) = if self.count > new.count { (self, new) } else { (new, self) };
-        let pair = |at: usize, by: usize| Some((longer.name(at + by)?, shorter.name(at)?));
-        let both = || self.first.min(new.first)..self.first.max(new.first) + KNOWN;
-        let is_same = |mut places: core::ops::Range<usize>, by| {
-            places.all(|at| pair(at, by).is_none_or(|(one, other)| one == other))
+        let (from, end) = (self.first.min(new.first), self.first.max(new.first) + KNOWN);
+        // How many rows from there on have another name, and the first of them, when one list is so much further.
+        let others = |from: usize, by: usize| {
+            let (mut count, mut first) = (0, shorter.count);
+            for at in (from..end).rev() {
+                if let (Some(one), Some(other)) = (longer.name(at + by), shorter.name(at))
+                    && one != other
+                {
+                    (count, first) = (count + 1, at);
+                }
+            }
+            (count, first)
         };
+        let (count, at) = others(from, 0);
         match longer.count - shorter.count {
             // A row may say something else by now, and is still there.
-            0 if both().filter(|at| !is_same(*at..at + 1, 0)).count() <= 1 => Became::Same,
-            1 => {
-                let at = both().find(|at| pair(*at, 0).is_some_and(|(one, other)| one != other));
-                let at = at.unwrap_or(shorter.count);
-                match () {
-                    () if longer.name(at).is_none() || !is_same(at..both().end, 1) => Became::Another,
-                    () if self.count > new.count => Became::Lost(at),
-                    () => Became::Got(at),
+            0 if count <= 1 => Became::Same,
+            1 if longer.name(at).is_some() && others(at, 1).0 == 0 => {
+                if self.count > new.count {
+                    Became::Lost(at)
+                } else {
+                    Became::Got(at)
                 }
             }
             _ => Became::Another,
@@ -245,8 +253,12 @@ impl Trail {
             self.screen = Some((came, turn));
             self.glides = [None; PARTS];
         }
-        for glide in &mut self.glides {
-            *glide = glide.filter(|glide| glide.is_seen).map(|glide| Glide { is_seen: false, ..glide });
+        for place in &mut self.glides {
+            if let Some(glide) = place
+                && !core::mem::replace(&mut glide.is_seen, false)
+            {
+                *place = None;
+            }
         }
         (self.now, self.is_busy, self.cursor, self.row) = (now, false, None, 0);
     }
@@ -276,8 +288,9 @@ impl Trail {
     pub(crate) fn name_screen(&mut self, title: u32) {
         if core::mem::replace(&mut self.title, title) != title {
             for (glide, at) in self.glides.iter_mut().zip(0..) {
-                let is_of_tabs = (Part::TabStart as usize..=Part::Icon as usize).contains(&at);
-                *glide = glide.filter(|_| is_of_tabs);
+                if !(Part::TabStart as usize..=Part::Icon as usize).contains(&at) {
+                    *glide = None;
+                }
             }
         }
     }
@@ -359,7 +372,9 @@ impl Trail {
         let known = self.lists.iter().position(|kept| kept.title == new.title && kept.count > 0);
         let old = known.map(|at| self.lists[at]);
         let last = known.unwrap_or(self.lists.len() - 1);
-        self.lists[..=last].rotate_right(1);
+        for at in (0..last).rev() {
+            self.lists[at + 1] = self.lists[at];
+        }
         self.lists[0] = new;
         // Nobody knows how far down a list begins, because its rows are not alike. What counts is how far it went.
         let here = self.place(Part::Scroll).filter(|glide| glide.of == OF_ROWS).map(|glide| glide.to);
@@ -554,7 +569,7 @@ impl Canvas<'_> {
         let before = before.as_str();
         let (tall, wide) = (size.times() * NUMERAL_HEIGHT, |text: &str| size.times() * numerals_width(text));
         // Digit by digit when each has the place of the one before it, and else all of it about the same middle.
-        let is_ours = !self.fits_in_theme(only_letters(text), Face::Numerals, place.width / size.times());
+        let is_ours = !self.fits_in_theme([text.as_bytes(), b""], Face::Numerals, place.width / size.times());
         let is_alike = is_ours && wide(text) == wide(before) && text.len() == before.len();
         let room = place.width.max(wide(before));
         let window = Area { x: place.x + (place.width - room) / 2, width: room, height: tall, ..place };
@@ -572,10 +587,11 @@ impl Canvas<'_> {
                 return;
             }
             let first = place.x + (place.width - wide(text)) / 2;
-            for (start, letter) in text.char_indices() {
-                let end = start + letter.len_utf8();
-                let (new, old) = (&text[start..end], before.get(start..end).unwrap_or(""));
-                let x = first + wide(&text[..end]) - wide(new);
+            let mut start = 0;
+            while let Some((_, end)) = code(text.as_bytes(), start) {
+                let (new, old) = (cut(text, start..end), cut(before, start..end));
+                let x = first + wide(cut(text, ..end)) - wide(new);
+                start = end;
                 write(new, x, wide(new), if new == old { 0 } else { off });
                 if new != old {
                     write(old, x, wide(new), gone);

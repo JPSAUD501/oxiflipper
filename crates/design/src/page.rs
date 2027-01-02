@@ -11,8 +11,7 @@ use crate::{
     frame::{Fit, Ink},
     letters::{Align, CELL, ExactLine, LINE, Weight, cut_words, exactly},
     line::{Text, cut},
-    list::scroll_bar,
-    value::{Lines, Place, Scroll, Sight},
+    scroll::{Around, BAR, Lines, Place, Scroll, bar},
 };
 
 /// Before a line that goes on from the one over it.
@@ -101,7 +100,7 @@ impl<'a> Page<'a> {
     fn draw_text(&self, canvas: &mut Canvas<'_>, text: &str, is_even: bool, is_exact: bool) {
         if !is_even {
             // OK runs all of it, and not only what is in sight.
-            canvas.aim_with(text);
+            canvas.frame.said.aim_with(text);
         }
         let room = canvas.width() - 8;
         let written = match (is_even, is_exact) {
@@ -114,46 +113,9 @@ impl<'a> Page<'a> {
         };
         let notes = if self.before == 0 { self.notes } else { "" };
         let lines = Read { notes, text, before: self.before, room, written };
-        let height = canvas.height();
-        let Sight { first, from, furthest, count, passes } = self.scroll.sight(&lines, canvas, self.after == 0);
-
-        let (mut y, mut next, mut seen) = (0, from, (usize::MAX, 0));
-        // Where the line is that has the mark, if it is in sight.
-        let mut marked = None;
-        while let Some(at @ (of, start)) = next {
-            let (tall, after) = lines.after(at);
-            if y + tall > height {
-                break;
-            }
-            lines.draw(canvas, at, y + 1);
-            if of == 1 {
-                seen = (seen.0.min(start), start);
-                marked = if self.mark.is_some_and(|mark| start <= mark) { Some(y) } else { marked };
-            }
-            (y, next) = (y + tall, after);
-        }
-        // The last line before the mark has it, unless the mark is under all that is in sight.
-        let is_past = self.mark.zip(next).is_some_and(|(mark, (_, next))| next <= mark);
-        if let Some(y) = marked.filter(|_| !is_past) {
-            canvas.fill(Area::new(0, y, canvas.width() - BAR, LINE), Ink::Flip);
-        }
-        if let Some(passes) = passes {
-            let area = Area { width: canvas.width() - BAR, ..canvas.area() };
-            canvas.again(area, |canvas| {
-                let left = passes.left;
-                passes.lines(&lines, height).for_each(|(at, y)| lines.draw(canvas, at, y + 1));
-                if let Some(y) = marked.filter(|_| !is_past) {
-                    canvas.fill(Area { y: y + left, height: LINE, ..area }, Ink::Flip);
-                }
-            });
-        }
-        if self.before + self.after > 0 {
-            // How many lines there are in the whole is not known, so the bar goes by the bytes.
-            let start = seen.0.min(seen.1);
-            bar(canvas, start, seen.1 - start, self.before + text.len() + self.after);
-        } else if furthest > 0 {
-            bar(canvas, first, count - furthest, count);
-        }
+        let is_part = self.before + self.after > 0;
+        let whole = if is_part { self.before + text.len() + self.after } else { 0 };
+        self.scroll.show(&lines, canvas, &Around { has_end: self.after == 0, mark: self.mark, whole });
     }
 
     fn draw_bytes(&self, canvas: &mut Canvas<'_>, bytes: &Bytes<'_>) {
@@ -173,9 +135,7 @@ impl<'a> Page<'a> {
             }
             canvas.write(name.as_str(), left - air, y, Align::Right, Weight::Regular);
             for at in 0..across.min(bytes.count - from) {
-                let pair = (bytes.byte)(from + at).map_or(Text::<8>::from_format(format_args!("??")), |byte| {
-                    Text::from_format(format_args!("{byte:02X}"))
-                });
+                let pair = (bytes.byte)(from + at).map_or(Text::of("??"), |byte| hex(byte.into(), 2));
                 canvas.write(pair.as_str(), left + place(at), y, Align::Left, Weight::Regular);
             }
             if self.mark.is_some_and(|mark| (from..from + across).contains(&mark)) {
@@ -203,24 +163,19 @@ impl<'a> Page<'a> {
     }
 }
 
-/// What the bar at the right takes.
-const BAR: i32 = 3;
-
 /// Where a byte is, in as many digits as there is room for. In a whole that needs more they are the last ones.
 fn place_of(at: usize, count: usize, across: usize) -> Text<8> {
     match (across, count) {
-        (4, _) => Text::from_format(format_args!("{:03X}", at & 0xfff)),
-        (_, ..=0x1_0000) => Text::from_format(format_args!("{at:04X}")),
-        _ => Text::from_format(format_args!("{:05X}", at & 0xf_ffff)),
+        (4, _) => hex(at, 3),
+        (_, ..=0x1_0000) => hex(at, 4),
+        _ => hex(at, 5),
     }
 }
 
-fn bar(canvas: &mut Canvas<'_>, first: usize, shown: usize, count: usize) {
-    // The bar has fewer dots than that, and a file has more bytes than fit in its sums.
-    let by = (count >> 16).max(1);
-    let [first, shown, count] = [first, shown, count].map(|bytes| (bytes / by) as i32);
-    let place = canvas.area().take_right(BAR);
-    scroll_bar(&mut canvas.part(place), first, shown, count);
+fn hex(number: usize, digits: u8) -> Text<8> {
+    let mut text = Text::EMPTY;
+    text.put_hex(number as u32, digits);
+    text
 }
 
 /// The text of a [`Page`], in lines. Its notes are the first text, with the line under them at their end, and what is read
@@ -246,7 +201,7 @@ impl Lines for Read<'_> {
         if self.notes.is_empty() {
             return self.first_of_text();
         }
-        Some((0, past_spaces(self.notes, 0)))
+        Some((0, past_spaces(self.notes.as_bytes(), 0)))
     }
 
     #[inline]
@@ -260,39 +215,13 @@ impl Lines for Read<'_> {
         }
         (LINE, Some((0, self.cut_note(start).next)))
     }
-}
-
-impl<'a> Read<'a> {
-    fn first_of_text(&self) -> Option<Place> {
-        let first = if let Written::Words = self.written { past_spaces(self.text, 0) } else { 0 };
-        (first < self.text.len()).then_some((1, self.before + first))
-    }
-
-    fn cut_note(&self, start: usize) -> Cut {
-        cut_words(self.notes, start, self.room, Weight::Regular)
-    }
-
-    /// The line that starts at this byte of the text.
-    #[inline]
-    fn cut(&self, start: usize) -> Cut {
-        match &self.written {
-            Written::Words => cut_words(self.text, start, self.room, Weight::Regular),
-            Written::Exactly(exact) => cut_exactly(self.text, start, exact),
-            Written::Evenly { cells } => cut_even(self.text, start, *cells),
-        }
-    }
-
-    /// How many letters further to the right a line begins that goes on from the one over it, so that it looks like none of
-    /// its own.
-    fn indent(&self, start: usize) -> i32 {
-        goes_on(self.text, start).into()
-    }
 
     fn draw(&self, canvas: &mut Canvas<'_>, (of, start): Place, y: i32) {
         if of == 0 && start == self.notes.len() {
-            let area = Area::new(0, y - 1, canvas.width() - BAR - 1, 3);
+            let area = Area::new(0, y, canvas.width() - BAR - 1, 3);
             return canvas.part(area).rule(1);
         }
+        let y = y + 1;
         let (text, start, end) = if of == 0 {
             (self.notes, start, self.cut_note(start))
         } else {
@@ -311,6 +240,33 @@ impl<'a> Read<'a> {
             Written::Evenly { .. } if of > 0 => canvas.write_even(line, 1 + CELL * self.indent(start), y),
             _ => canvas.write(line.trim_ascii_end(), 2, y, Align::Left, Weight::Regular),
         }
+    }
+}
+
+impl<'a> Read<'a> {
+    fn first_of_text(&self) -> Option<Place> {
+        let first = if let Written::Words = self.written { past_spaces(self.text.as_bytes(), 0) } else { 0 };
+        (first < self.text.len()).then_some((1, self.before + first))
+    }
+
+    fn cut_note(&self, start: usize) -> Cut {
+        cut_words(self.notes, start, self.room, Weight::Regular)
+    }
+
+    /// The line that starts at this byte of the text.
+    #[inline]
+    fn cut(&self, start: usize) -> Cut {
+        match &self.written {
+            Written::Words => cut_words(self.text, start, self.room, Weight::Regular),
+            Written::Exactly(exact) => cut_exactly(self.text.as_bytes(), start, exact),
+            Written::Evenly { cells } => cut_even(self.text.as_bytes(), start, *cells),
+        }
+    }
+
+    /// How many letters further to the right a line begins that goes on from the one over it, so that it looks like none of
+    /// its own.
+    fn indent(&self, start: usize) -> i32 {
+        goes_on(self.text.as_bytes(), start).into()
     }
 }
 

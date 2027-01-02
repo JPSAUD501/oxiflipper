@@ -93,7 +93,8 @@ pub(crate) fn draw(canvas: &mut Canvas<'_>, pins: &Pins<'_>) {
     let left = (width - columns * widest - (columns - 1) * apart) / 2;
     for ((pin, word), at) in pins.iter().zip(0..) {
         let (x, y) = (left + at % columns * (widest + apart), top + at / columns * LINE + 1);
-        let number = Text::<8>::from_format(format_args!("{pin}"));
+        let mut number = Text::<8>::EMPTY;
+        number.put_decimal(u32::from(*pin));
         let middle = x + number_width() - 4;
         canvas.write(number.as_str(), middle, y, Align::Right, Weight::Bold);
         canvas.write(word, middle + 4, y, Align::Left, Weight::Regular);

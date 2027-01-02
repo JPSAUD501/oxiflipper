@@ -47,12 +47,20 @@ impl<'a> Drawing<'a> {
     /// The dots of this row from here on, with the first one in the lowest bit: 25 of them at least. The one before the
     /// first is a place too, and it is clear like all that is outside.
     pub(crate) fn part(&self, x: i32, y: i32) -> u32 {
+        if !(0..self.height()).contains(&y) {
+            return 0;
+        }
         let (stride, from) = (self.width.div_ceil(8), (x + 8) as usize);
-        let Some(row) = usize::try_from(y).ok().and_then(|y| self.bits.chunks_exact(stride).nth(y)) else { return 0 };
-        let byte = |at: usize| (from / 8 + at).checked_sub(1).and_then(|at| row.get(at)).copied().unwrap_or(0);
-        let dots = u32::from_le_bytes([0, 1, 2, 3].map(byte)) >> (from % 8);
+        let row = self.bits.get(y as usize * stride..).unwrap_or_default();
+        // Counted from the place before the first one.
+        let (mut dots, first, mut at) = (0, from / 8, stride + 1);
+        at = at.min(first + 4);
+        while at > first {
+            at -= 1;
+            dots = dots << 8 | row.get(at.wrapping_sub(1)).copied().map_or(0, u32::from);
+        }
         // What a file has after the end of a row is no part of it.
-        dots & (1_u32.checked_shl((self.width() - x) as u32).unwrap_or(0).wrapping_sub(1))
+        dots >> (from % 8) & (1_u32.checked_shl((self.width() - x) as u32).unwrap_or(0).wrapping_sub(1))
     }
 }
 

@@ -168,8 +168,8 @@ pub struct Typewriter {
     down: Option<Cap>,
     /// The letters that the layout has beside ours.
     extra: Text<{ 4 * EXTRA }>,
-    /// The signs that it does not have, by their code.
-    missing: u128,
+    /// The signs that it does not have, a bit for each by its code.
+    missing: [u32; 4],
     has_num_lock: bool,
 }
 
@@ -246,11 +246,17 @@ impl Typewriter {
     /// `extra` is the letters that the layout of the computer has beside a to z, such as "ç", and `has` is whether it
     /// has a sign. One that nobody could type is not there.
     pub fn new(extra: &str, has: impl Fn(char) -> bool) -> Self {
-        let missing = [LETTERS, DIGITS, SYMBOLS].into_iter().flat_map(str::chars).filter(|sign| !has(*sign));
-        let missing = missing.fold(0, |all, sign| all | 1 << (sign as u32 % 128));
-        let mut letters = Text::default();
-        extra.chars().take(EXTRA).for_each(|letter| _ = letters.push(letter));
-        let mut typewriter = Self { extra: letters, missing, ..Self::of(Page::Letters, 0) };
+        Self::with_layout(extra, &has)
+    }
+
+    fn with_layout(extra: &str, has: &dyn Fn(char) -> bool) -> Self {
+        let mut typewriter = Self::of(Page::Letters, 0);
+        for signs in [LETTERS, DIGITS, SYMBOLS] {
+            for sign in signs.bytes().filter(|sign| !has(char::from(*sign))) {
+                typewriter.missing[usize::from(sign / 32 % 4)] |= 1 << (sign % 32);
+            }
+        }
+        extra.chars().take(EXTRA).for_each(|letter| _ = typewriter.extra.push(letter));
         // A layout of another alphabet may have none of ours, and then it begins beside them.
         typewriter.at = (0..typewriter.count()).find(|at| typewriter.place_at(*at).is_some()).unwrap_or(0);
         typewriter
@@ -268,7 +274,7 @@ impl Typewriter {
             modifiers: Modifiers::default(),
             down: None,
             extra: Text::default(),
-            missing: 0,
+            missing: [0; 4],
             has_num_lock: false,
         }
     }
@@ -300,16 +306,22 @@ impl Typewriter {
         let extra = self.extra.count();
         // One or two letters more have a place after "z", because "-" and "." are with the digits too. More of them
         // stay together, with the signs.
-        let is_after_z = extra <= 2;
-        let sign = match self.page {
-            Page::Letters if at >= 26 && extra > 0 && is_after_z => self.extra.as_str().chars().nth(at - 26),
-            Page::Letters => LETTERS.chars().nth(at),
-            Page::Digits => DIGITS.chars().nth(at),
-            Page::Symbols => SYMBOLS.chars().chain(self.extra.as_str().chars().filter(|_| !is_after_z)).nth(at),
-            _ => None,
-        }?;
-        let is_there = !sign.is_ascii() || self.missing & 1 << (sign as u32 % 128) == 0;
-        is_there.then(|| if self.modifiers.has(Modifier::Shift) { capital(sign) } else { sign })
+        let (signs, ours) = match self.page {
+            Page::Letters => (LETTERS, if matches!(extra, 1 | 2) { 26 } else { FULL }),
+            Page::Digits => (DIGITS, FULL),
+            Page::Symbols => (SYMBOLS, if extra > 2 { SYMBOLS.len() } else { FULL }),
+            _ => return None,
+        };
+        let sign = if at >= ours {
+            self.extra.letter(at - ours)?
+        } else {
+            let sign = *signs.as_bytes().get(at)?;
+            if self.missing[usize::from(sign / 32 % 4)] >> (sign % 32) & 1 != 0 {
+                return None;
+            }
+            sign.into()
+        };
+        Some(if self.modifiers.has(Modifier::Shift) { capital(sign) } else { sign })
     }
 
     fn place_at(&self, at: usize) -> Option<Place> {
@@ -417,39 +429,44 @@ impl Typewriter {
     /// Gives what OK does.
     fn act(&self, words: &TypewriterWords<'_>, give: Give<'_>) {
         let Some(place) = self.selected() else { return };
-        let told = self.words(place, words);
+        let mut sign = Text::EMPTY;
+        let told = self.words(place, words, &mut sign);
         give(match place {
-            Place::Cap(_) => Action::at_once(told.as_str()).sends(),
-            Place::Modifier(_) => Action::press(told.as_str()).sends(),
-            Place::Next => Action::press(told.as_str()),
+            Place::Cap(_) => Action::at_once(told).sends(),
+            Place::Modifier(_) => Action::press(told).sends(),
+            Place::Next => Action::press(told),
         });
     }
 
-    fn words(&self, place: Place, words: &TypewriterWords<'_>) -> Text<32> {
+    /// What is on a key. `sign` is for the ones that are put together.
+    fn words<'w>(&self, place: Place, words: &TypewriterWords<'w>, sign: &'w mut Text<4>) -> &'w str {
         let cap = match place {
             Place::Cap(cap) => cap,
-            Place::Modifier(modifier) => {
-                return Text::of(match modifier {
-                    Modifier::Shift => "Shift",
-                    Modifier::Control => "Ctrl",
-                    Modifier::Alt => "Alt",
-                    Modifier::Command => words.command,
-                });
-            }
+            Place::Modifier(Modifier::Shift) => return "Shift",
+            Place::Modifier(Modifier::Control) => return "Ctrl",
+            Place::Modifier(Modifier::Alt) => return "Alt",
+            Place::Modifier(Modifier::Command) => return words.command,
             Place::Next => {
-                return Text::of(match self.next_page() {
+                return match self.next_page() {
                     Page::Letters | Page::Pad => "abc",
                     Page::Digits => "123",
                     Page::Symbols => "#$%",
                     Page::Named => "Esc",
                     Page::Functions => "F1",
-                });
+                };
             }
         };
-        Text::of(match cap {
+        match cap {
             Cap::Pad('-') => "−",
-            Cap::Sign(sign) | Cap::Pad(sign) => return Text::of(sign.encode_utf8(&mut [0; 4])),
-            Cap::Function(number) => return Text::from_format(format_args!("F{number}")),
+            Cap::Sign(letter) | Cap::Pad(letter) => {
+                sign.push(letter);
+                sign.as_str()
+            }
+            Cap::Function(number) => {
+                sign.push('F');
+                sign.put_decimal(number.into());
+                sign.as_str()
+            }
             Cap::Space => words.space,
             Cap::Erase => words.erase,
             Cap::Enter | Cap::PadEnter => words.enter,
@@ -465,7 +482,7 @@ impl Typewriter {
             Cap::Down => "Down",
             Cap::Left => "Left",
             Cap::Right => "Right",
-        })
+        }
     }
 
     /// Where a place is drawn.
@@ -503,23 +520,15 @@ impl Typewriter {
     fn draw(&self, canvas: &mut Canvas<'_>, words: &TypewriterWords<'_>) {
         let (room, portrait) = (canvas.area(), canvas.is_portrait());
         let (_, count) = self.columns();
-        canvas.answer();
-        canvas.feels().at = Some(feel::Place { at: self.at, of: 0 });
-        for at in 0..self.count() {
-            if let (Some(place), Some(key)) = (self.place_at(at), self.key(at, room, portrait)) {
-                self.draw_key(canvas, place, key, at == self.at, words);
-            }
-        }
+        canvas.frame.said.is_answered = true;
+        canvas.frame.said.feel.at = Some(feel::Place { at: self.at, of: 0 });
+        self.draw_keys(canvas, room, words);
         // Its ring goes from key to key. Letters under it are still whole when it passes.
         if let Some((rest, now)) = canvas.cursor().filter(|(rest, now)| rest != now) {
             let (x, y) = (rest.x.min(now.x), rest.y.min(now.y));
             let both = Area::new(x, y, rest.right().max(now.right()) - x, rest.bottom().max(now.bottom()) - y);
             canvas.again(both, |canvas| {
-                for at in 0..self.count() {
-                    if let (Some(place), Some(key)) = (self.place_at(at), self.key(at, room, portrait)) {
-                        self.draw_key(canvas, place, key, at == self.at, words);
-                    }
-                }
+                self.draw_keys(canvas, room, words);
                 canvas.outline(now);
             });
         }
@@ -530,7 +539,16 @@ impl Typewriter {
                 (line.y + 1..room.bottom()).step_by(2).for_each(|y| canvas.dot(line.x - 1, y, Ink::Dark));
             }
         }
-        self.act(words, &mut |action| _ = canvas.offer(&action));
+        self.act(words, &mut |action| _ = canvas.offer(&action, false));
+    }
+
+    #[inline(never)]
+    fn draw_keys(&self, canvas: &mut Canvas<'_>, room: Area, words: &TypewriterWords<'_>) {
+        for at in 0..self.count() {
+            if let (Some(place), Some(key)) = (self.place_at(at), self.key(at, room, canvas.is_portrait())) {
+                self.draw_key(canvas, place, key, at == self.at, words);
+            }
+        }
     }
 
     /// A line around it is where OK is. It is black while it is down on the computer, or will be with the next key.
@@ -551,13 +569,14 @@ impl Typewriter {
         };
         // The capitals and what is under them are not in the middle of a line of text.
         let top = key.y + (key.height - 7) / 2;
-        let told = self.words(place, words);
-        let width = arrow.map_or(Weight::Regular.width(told.as_str()), |arrow| arrow.width());
+        let mut sign = Text::EMPTY;
+        let told = self.words(place, words, &mut sign);
+        let width = arrow.map_or(Weight::Regular.width_or_more(told), |arrow| arrow.width());
         let left = key.x + (key.width - width) / 2;
         if let Some(arrow) = arrow {
             canvas.draw(arrow, left, key.y + (key.height - arrow.height()) / 2);
         } else {
-            canvas.write(told.as_str(), left, top, Align::Left, Weight::Regular);
+            canvas.write(told, left, top, Align::Left, Weight::Regular);
         }
         // Not all of the display's width, or two keys beside each other would be one.
         let is_full = key.width < 12 || width + 8 > key.width;

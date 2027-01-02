@@ -32,7 +32,7 @@ impl View<'_> {
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
         if !cfg!(feature = "borrows") {
             self.draw_here(canvas);
-        } else if let Some(lent) = canvas.lent {
+        } else if let Some(lent) = canvas.frame.lent {
             (lent.view)(self, canvas);
         }
     }
@@ -43,7 +43,7 @@ impl Journey<'_> {
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
         if !cfg!(feature = "borrows") {
             self.draw_here(canvas);
-        } else if let Some(lent) = canvas.lent {
+        } else if let Some(lent) = canvas.frame.lent {
             (lent.journey)(self, canvas);
         }
     }
@@ -54,7 +54,7 @@ impl Canvas<'_> {
     pub fn write(&mut self, text: &str, x: i32, y: i32, align: Align, weight: Weight) {
         if !cfg!(feature = "borrows") {
             self.write_here(text, x, y, align, weight);
-        } else if let Some(lent) = self.lent {
+        } else if let Some(lent) = self.frame.lent {
             (lent.write)(self, text, [x, y], align, weight);
         }
     }
@@ -66,14 +66,14 @@ impl Canvas<'_> {
         if !cfg!(feature = "borrows") {
             return self.write_label(label, area, align, weight);
         }
-        self.lent.map_or(0, |lent| (lent.lines)(self, label, area, align, weight))
+        self.frame.lent.map_or(0, |lent| (lent.lines)(self, label, area, align, weight))
     }
 
     /// Writes the digits from this corner. A character with no large form is left out, and breaks the picture.
     pub fn write_numerals(&mut self, text: &str, x: i32, y: i32) {
         if !cfg!(feature = "borrows") {
             self.write_numerals_within(&Numerals::of(text), x, y, 0);
-        } else if let Some(lent) = self.lent {
+        } else if let Some(lent) = self.frame.lent {
             (lent.numerals)(self, text, [x, y]);
         }
     }
