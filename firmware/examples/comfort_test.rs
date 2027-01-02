@@ -184,10 +184,10 @@ async fn says(shared: &Shared, pattern: Pattern, strength: u16) -> bool {
     let [by] = defmt::unwrap!(shared.bus.read(ADDRESS, 0x70).await);
     let mut is_right = [[0x01, mode], [0x70, by]] == [engine::READY, engine::BY_ENGINE];
     for (engine, part) in (0..).zip(mix(pattern.color)) {
-        let program = Program::of(pattern.light, (u16::from(part) * strength / 100) as u8).unwrap_or(Program::DARK);
-        let ([register, commands @ ..], length) = program.bytes(engine);
-        let there: [u8; 32] = defmt::unwrap!(shared.bus.read(ADDRESS, register).await);
-        is_right &= there[..length - 1] == commands[..length - 1];
+        let program = Program::of(engine, pattern.light, (u16::from(part) * strength / 100) as u8);
+        let [register, commands @ ..] = program.as_ref().map(Program::bytes).unwrap_or_default() else { return false };
+        let there: [u8; 32] = defmt::unwrap!(shared.bus.read(ADDRESS, *register).await);
+        is_right &= there[..commands.len()] == *commands;
     }
     is_right
 }

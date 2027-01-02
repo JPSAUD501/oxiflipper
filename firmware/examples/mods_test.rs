@@ -456,10 +456,10 @@ async fn lights(shared: &Shared) -> [u8; 4] {
     if by == engine::BY_ENGINE[1] {
         for (engine, color) in (0..).zip(&mut colors) {
             // The register still says where the light began to go out.
-            let (bytes, length) = Program::fade(*color, light::GOES_OUT).bytes(engine);
-            let [register, commands @ ..] = bytes;
-            let there: [u8; 32] = defmt::unwrap!(shared.bus.read(ADDRESS, register).await);
-            if there[..length - 1] == commands[..length - 1] {
+            let program = Program::fade(engine, *color, light::GOES_OUT);
+            let [register, commands @ ..] = program.bytes() else { continue };
+            let there: [u8; 32] = defmt::unwrap!(shared.bus.read(ADDRESS, *register).await);
+            if there[..commands.len()] == *commands {
                 *color = 0;
             }
         }

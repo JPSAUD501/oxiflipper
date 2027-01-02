@@ -111,7 +111,7 @@ fn change(act: impl FnOnce(&mut State)) {
     STATE.lock(|state| {
         act(state);
         // Now, because it can be gone again before the task looks.
-        look(state, Instant::now());
+        state.look(Instant::now());
     });
     CHANGED.signal(());
 }
@@ -226,123 +226,241 @@ pub fn has_colors() -> bool {
 
 #[embassy_executor::task(name = "light")]
 pub async fn run(bus: &'static Bus, motor: &'static Turns<Motor>) {
-    let mut told = Told::default();
+    let mut lights = Lights::OFF;
     loop {
-        let Err(error) = shine(bus, motor, &mut told).await;
+        let Err(error) = shine(bus, motor, &mut lights).await;
         TROUBLE.lock(|trouble| *trouble = Some(Trouble::NoAnswer));
-        // The device works in the dark too, so it goes on.
+        // The device works in the dark too, so it goes on. The LEDs are not of this part, and keep what they have.
         log::say!(Level::Warning, "light", "it does not answer: {error:?}");
         Timer::after_secs(1).await;
+        lights = Lights { told: lights.told, ..Lights::OFF };
     }
 }
 
-/// When what is said now is over, if it ends by itself. A pattern that is over is forgotten.
-fn end_of_said(now: Instant) -> Option<Instant> {
-    let end = |(pattern, since): &(Pattern, Instant)| {
-        (!pattern.lasts()).then(|| *since + Duration::from_millis(pattern.length().into()))
-    };
-    STATE.lock(|state| {
-        state.said = state.said.filter(|said| end(said).is_none_or(|end| now < end));
-        state.own = state.own.filter(|(_, end)| now < *end);
-        // Only one of them is there.
-        state.own.map(|(_, end)| end).or(state.said.as_ref().and_then(end))
-    })
-}
-
-/// What all of them show, and when to look again for a color that has to stay until then.
-fn look(state: &mut State, now: Instant) -> (Shown, Option<Instant>) {
-    let layers = Layers { is_display_lit: state.display.unwrap_or(state.layers.is_display_lit), ..state.layers };
-    if let Some((color, _)) = state.own.filter(|(_, end)| now < *end) {
-        let guest = Guest { color: Some(color), ..layers.guest };
-        return (Layers { screen: None, guest, ..layers }.shown(), None);
+impl State {
+    /// What all of them show, and when to look again for a color that has to stay until then.
+    fn look(&mut self, now: Instant) -> (Shown, Instant) {
+        let mut layers = self.layers;
+        layers.is_display_lit = self.display.unwrap_or(layers.is_display_lit);
+        let mut stays = Instant::MAX;
+        if let Some((color, _)) = self.own.filter(|(_, end)| now < *end) {
+            (layers.screen, layers.guest.color) = (None, Some(color));
+        } else {
+            let said = self.said.map(|(pattern, since)| Saying::of(&pattern, since.as_millis() as u32));
+            let start = self.start.map(|color| Saying { color, light: Light::Steady, since: 0 });
+            let (screen, again) = self.seen.next(said.or(layers.screen).or(start), now.as_millis());
+            layers.screen = screen;
+            stays = again.map_or(stays, Instant::from_millis);
+        }
+        (layers.shown(), stays)
     }
-    let said = state.said.map(|(pattern, since)| Saying::of(&pattern, since.as_millis() as u32));
-    let start = state.start.map(|color| Saying { color, light: Light::Steady, since: 0 });
-    let (screen, again) = state.seen.next(said.or(layers.screen).or(start), now.as_millis());
-    (Layers { screen, ..layers }.shown(), again.map(Instant::from_millis))
 }
 
-/// The light of three colors, as the part was told to have it.
-struct Lamp {
-    glow: Glow,
-    /// How bright the person wants it, from 0 to 100.
+/// What both lights show and were told.
+struct Lights {
+    shown: Shown,
+    /// How bright the person wants the one of three colors, from 0 to 100.
     strength: u8,
+    /// Since when that one shows it.
     since: Instant,
-    /// What the registers were told: red, green and blue, and which of them an engine has.
-    told: ([u8; 3], u8),
-}
-
-impl Lamp {
-    const OFF: Self = Self { glow: Glow::Dark, strength: 0, since: Instant::MIN, told: ([0; 3], 0) };
-
-    /// How much red, green and blue there is now.
-    fn level(&self, now: Instant) -> [u8; 3] {
-        let part = |part: u8, most: u8| (u16::from(part) * u16::from(most) / u16::from(FULL)) as u8;
-        let strength = (u16::from(self.strength.min(100)) * u16::from(FULL) / 100) as u8;
-        match self.glow {
-            // Between two flashes, where it is for most of the time.
-            Glow::Dark | Glow::Blinks(_) => [0; 3],
-            Glow::Still(color) => <[u8; 3]>::from(color).map(|color| part(color, strength)),
-            Glow::Says(Saying { color, light, .. }) => {
-                let level = light.level(now.saturating_duration_since(self.since).as_millis() as u32);
-                light::mix(color).map(|color| part(part(color, strength), level))
-            }
-        }
-    }
-
-    /// What to tell the part for this, after which it goes on by itself. None is that it does so already.
-    fn show(&mut self, glow: Glow, strength: u8) -> Option<Tells> {
-        if (self.glow, self.strength) == (glow, strength) {
-            return None;
-        }
-        let from = self.level(Instant::now());
-        let peaks = |color: [u8; 3]| color.map(|part| (u16::from(part) * u16::from(strength.min(100)) / 100) as u8);
-        let programs = match glow {
-            Glow::Still(_) => None,
-            Glow::Dark => (from != [0; 3]).then(|| from.map(|level| Program::fade(level, GOES_OUT))),
-            Glow::Blinks(color) => Some(peaks(color.into()).map(Program::blink)),
-            Glow::Says(Saying { color, light, .. }) => {
-                let [red, green, blue] = peaks(light::mix(color)).map(|peak| Program::of(light, peak));
-                red.zip(green).zip(blue).map(|((red, green), blue)| [red, green, blue])
-            }
-        };
-        *self = Self { glow, strength, since: Instant::now(), ..*self };
-        let still = if programs.is_some() { from } else { self.level(Instant::now()) };
-        let [_, map] = if programs.is_some() { engine::BY_ENGINE } else { engine::BY_REGISTER };
-        self.told = (still, map);
-        Some(Tells { still: light::mixed(still, 100), programs })
-    }
+    /// What its registers were told: red, green and blue, and which of them an engine has.
+    registers: ([u8; 3], u8),
+    /// What the part has to hear for it.
+    tells: Tells,
+    /// How bright the display is on its way, and where that ends. From 0 to 255, as the next one.
+    level: u8,
+    end: u8,
+    /// What the part was told about the display, which is dark when other LEDs have its place.
+    white: u8,
+    look: Option<Look>,
+    /// Where a rainbow is in its round, and since when.
+    hue: u8,
+    moved: Instant,
+    told: Told,
+    has_night: bool,
+    goes_out: bool,
+    /// What was last looked at, for who is alone with them.
+    looked: Option<(Shown, u8)>,
+    /// When something is over, or goes on.
+    next: Instant,
 }
 
 /// An engine without a program is dark, so the registers have the light meanwhile.
 struct Tells {
     still: [light::Write; 3],
-    programs: Option<[Program; 3]>,
+    programs: [Program; 3],
+    /// How many of the steps have to be done: none, those of the registers, or all.
+    steps: usize,
 }
 
-/// What the part has, when that is not what it was told.
-async fn differs(bus: &Bus, lamp: &Lamp, white: u8) -> Result<Option<Wrong>, Error> {
-    let mut has = [0; 5];
-    let asks = [Step::Read(light::COLOR, 3), Step::Read(light::DISPLAY, 1), Step::Read(light::MAP, 1)];
-    bus.run(ADDRESS, &asks, &mut has).await?;
-    let ([red, green, blue], wanted) = lamp.told;
-    // By their names in its data sheet.
-    let wanted = [
-        ("LP5562 B_PWM", blue),
-        ("LP5562 G_PWM", green),
-        ("LP5562 R_PWM", red),
-        ("LP5562 W_PWM", white),
-        ("LP5562 LED_MAP", wanted),
-    ];
-    let wrong = wanted.into_iter().zip(has).find(|((_, expected), measured)| measured != expected);
-    Ok(wrong.map(|((what, expected), measured)| Wrong {
-        what: Text::of(what),
-        measured: measured.into(),
-        expected: expected.into(),
-    }))
+/// How much red, green and blue there is in this when it is full.
+fn color_of(glow: Glow) -> [u8; 3] {
+    match glow {
+        Glow::Dark => [0; 3],
+        Glow::Still(color) | Glow::Blinks(color) => color.into(),
+        Glow::Says(Saying { color, .. }) => light::mix(color),
+    }
 }
 
-async fn shine(bus: &Bus, motor: &Turns<Motor>, told: &mut Told) -> Result<Infallible, Error> {
+impl Lights {
+    const OFF: Self = Self {
+        shown: Shown { glow: Glow::Dark, display: 0, way: Way::Quick, is_forced: false },
+        strength: 0,
+        since: Instant::MIN,
+        registers: ([0; 3], 0),
+        tells: Tells { still: [[0; 2]; 3], programs: [Program::NOTHING; 3], steps: 0 },
+        level: 0,
+        end: 0,
+        white: 0,
+        look: None,
+        hue: 0,
+        moved: Instant::MIN,
+        told: Told::NOTHING,
+        has_night: false,
+        goes_out: false,
+        looked: None,
+        next: Instant::MIN,
+    };
+
+    /// What both have to be at this moment. What is over by now is forgotten.
+    fn look(&mut self, now: Instant) {
+        let (shown, comfort) = STATE.lock(|state| {
+            let mut next = Instant::MAX;
+            // Only one of the two is there.
+            if let Some((pattern, since)) = &state.said
+                && !pattern.lasts()
+            {
+                next = *since + Duration::from_millis(pattern.length().into());
+                if next <= now {
+                    (state.said, next) = (None, Instant::MAX);
+                }
+            }
+            if let Some((_, end)) = state.own {
+                next = end;
+                if next <= now {
+                    (state.own, next) = (None, Instant::MAX);
+                }
+            }
+            let (shown, stays) = state.look(now);
+            self.next = next.min(stays);
+            self.look = state.colors.map(|look| state.trial.map_or(look, Look::Still));
+            self.goes_out = state.layers.is_dark;
+            (shown, if shown.is_forced { Comfort::MOST } else { state.comfort })
+        });
+        self.tells.steps = if (self.shown.glow, self.strength) == (shown.glow, comfort.status) {
+            0
+        } else {
+            self.show(shown.glow, comfort.status)
+        };
+        self.shown = shown;
+        self.has_night = comfort.night.is_some() && self.shown.display != 0;
+        let minute = self.has_night.then(calendar::now).map(|now| u16::from(now.hour) * 60 + u16::from(now.minute));
+        self.end = (u16::from(comfort.display(minute)) * u16::from(self.shown.display) / 255) as u8;
+        self.level = self.shown.way.towards(self.level, self.end);
+    }
+
+    /// How much red, green and blue there is now.
+    fn level(&self, now: Instant) -> [u8; 3] {
+        let part = |part: u8, most: u8| (u16::from(part) * u16::from(most) / u16::from(FULL)) as u8;
+        let strength = (u16::from(self.strength.min(100)) * u16::from(FULL) / 100) as u8;
+        let level = match self.shown.glow {
+            // Between two flashes, where it is for most of the time.
+            Glow::Dark | Glow::Blinks(_) => 0,
+            Glow::Still(_) => FULL,
+            Glow::Says(Saying { light, .. }) => {
+                light.level(now.saturating_duration_since(self.since).as_millis() as u32)
+            }
+        };
+        color_of(self.shown.glow).map(|color| part(part(color, strength), level))
+    }
+
+    /// Makes what the part has to hear for this, after which it goes on by itself, and gives how many steps that takes.
+    fn show(&mut self, glow: Glow, strength: u8) -> usize {
+        let now = Instant::now();
+        let from = self.level(now);
+        let color = color_of(glow);
+        let mut is_by_engine = !matches!(glow, Glow::Still(_)) && (glow != Glow::Dark || from != [0; 3]);
+        for (at, program) in self.tells.programs.iter_mut().enumerate() {
+            let peak = (u16::from(color[at]) * u16::from(strength.min(100)) / 100) as u8;
+            let made = match glow {
+                Glow::Says(Saying { light, .. }) => Program::of(at as u8, light, peak),
+                Glow::Blinks(_) => Some(Program::blink(at as u8, peak)),
+                _ => Some(Program::fade(at as u8, from[at], GOES_OUT)),
+            };
+            is_by_engine &= made.is_some();
+            *program = made.unwrap_or(Program::NOTHING);
+        }
+        (self.shown.glow, self.strength, self.since) = (glow, strength, now);
+        let still = if is_by_engine { from } else { self.level(now) };
+        let [_, map] = if is_by_engine { engine::BY_ENGINE } else { engine::BY_REGISTER };
+        self.registers = (still, map);
+        self.tells.still = light::mixed(still, 100);
+        if is_by_engine { STEPS } else { 2 }
+    }
+
+    /// What the other LEDs have to show, when they do not yet.
+    fn colors(&mut self, now: Instant) -> Option<[Rgb; LIGHTS]> {
+        // It stands still in the dark.
+        if let Some(Look::Moves(rainbow)) = self.look
+            && self.level != 0
+        {
+            let stays = Duration::from_millis(rainbow.stays());
+            if now >= self.moved + stays {
+                (self.hue, self.moved) = (rainbow.after(self.hue), now);
+            }
+            self.next = self.next.min(self.moved + stays);
+        }
+        self.lacks()
+    }
+
+    fn lacks(&self) -> Option<[Rgb; LIGHTS]> {
+        self.told.lacks(self.look.map(|look| look.shown(self.hue, self.level)))
+    }
+
+    /// All of it was told. Says whether somebody who is alone with them waits to hear that the part has it.
+    fn is_shown(&mut self, now: Instant) -> bool {
+        const STEP: Duration = Duration::from_millis(Way::STEP);
+        const MINUTE: Duration = Duration::from_secs(60);
+        let (is_told, is_there) = (self.lacks().is_none(), self.level == self.end);
+        let is_alone = STATE.lock(|state| {
+            if is_told && self.look.is_none() {
+                state.has_wire = state.colors.is_some();
+            }
+            state.layers.guest.is_alone
+        });
+        if self.goes_out && self.level == 0 && is_told {
+            WENT_OUT.signal(());
+        }
+        if !is_there || !is_told {
+            self.next = self.next.min(now + STEP);
+        }
+        // The night may begin or end meanwhile.
+        if self.has_night {
+            self.next = self.next.min(now + MINUTE);
+        }
+        let alone = is_alone.then_some((self.shown, self.white));
+        let is_new = is_there && self.looked != alone;
+        if is_new {
+            self.looked = alone;
+        }
+        is_new && is_alone
+    }
+
+    /// What the part has, when that is not what it was told.
+    fn differs(&self, has: [u8; 5]) -> Option<Wrong> {
+        let ([red, green, blue], map) = self.registers;
+        // By their names in its data sheet.
+        const NAMES: [&str; 5] = ["LP5562 B_PWM", "LP5562 G_PWM", "LP5562 R_PWM", "LP5562 W_PWM", "LP5562 LED_MAP"];
+        let all = NAMES.into_iter().zip([blue, green, red, self.white, map]).zip(has);
+        let ((what, expected), measured) = all.into_iter().find(|((_, expected), measured)| measured != expected)?;
+        Some(Wrong { what: Text::of(what), measured: measured.into(), expected: expected.into() })
+    }
+}
+
+/// What it takes to give the three engines something to do.
+const STEPS: usize = 11;
+
+async fn shine(bus: &Bus, motor: &Turns<Motor>, lights: &mut Lights) -> Result<Infallible, Error> {
     const SETTLES: Step<'static> = Step::Wait(engine::SETTLES as u16);
     let mut ended = Ok(());
     // It may not say that it heard the first.
@@ -351,101 +469,47 @@ async fn shine(bus: &Bus, motor: &Turns<Motor>, told: &mut Told) -> Result<Infal
         ended = bus.run(ADDRESS, steps, &mut []).await;
     }
     ended?;
-
-    const STEP: Duration = Duration::from_millis(Way::STEP);
-    const MINUTE: Duration = Duration::from_secs(60);
-    let (mut lamp, mut level, mut white) = (Lamp::OFF, 0, 0);
-    // What was last looked at, for who is alone with them.
-    let mut looked = None;
-    let (mut hue, mut moved) = (0, Instant::now());
+    lights.moved = Instant::now();
     loop {
-        let now = Instant::now();
-        let is_said_until = end_of_said(now);
-        let (shown, stays, comfort, look, goes_out) = STATE.lock(|state| {
-            let (shown, stays) = look(state, now);
-            let look = state.colors.map(|look| state.trial.map_or(look, Look::Still));
-            let comfort = if shown.is_forced { Comfort::MOST } else { state.comfort };
-            (shown, stays, comfort, look, state.layers.is_dark)
-        });
-        let tells = lamp.show(shown.glow, comfort.status);
-        let has_night = comfort.night.is_some() && shown.display != 0;
-        let minute = has_night.then(calendar::now).map(|now| u16::from(now.hour) * 60 + u16::from(now.minute));
-        let end = (u16::from(comfort.display(minute)) * u16::from(shown.display) / 255) as u8;
-        level = shown.way.towards(level, end);
-        let newer = if look.is_some() { 0 } else { level };
+        lights.look(Instant::now());
         {
-            let display = light::display(newer);
-            let programs = tells.as_ref().and_then(|tells| tells.programs.as_ref());
-            let bytes: [_; 3] = core::array::from_fn(|at| {
-                programs.and_then(|programs| programs.get(at)).map_or(([0; _], 0), |program| program.bytes(at as u8))
-            });
-            let [red, green, blue] = bytes.each_ref().map(|(bytes, length)| Step::Write(&bytes[..*length]));
-            let all = tells.as_ref().map(|tells| {
-                [
-                    Step::Set(&tells.still),
-                    Step::Set(&[engine::BY_REGISTER, engine::HOLD, engine::IDLE]),
-                    SETTLES,
-                    Step::Write(&engine::LOAD),
-                    SETTLES,
-                    red,
-                    green,
-                    blue,
-                    Step::Write(&engine::READY),
-                    SETTLES,
-                    Step::Set(&[engine::RUN, engine::BY_ENGINE]),
-                ]
-            });
-            let lamp = all.as_ref().map_or(&[][..], |all| if programs.is_some() { all } else { &all[..2] });
+            let Tells { still, programs: [red, green, blue], steps } = &lights.tells;
+            let color: [_; STEPS] = [
+                Step::Set(still),
+                Step::Set(&[engine::BY_REGISTER, engine::HOLD, engine::IDLE]),
+                SETTLES,
+                Step::Write(&engine::LOAD),
+                SETTLES,
+                Step::Write(red.bytes()),
+                Step::Write(green.bytes()),
+                Step::Write(blue.bytes()),
+                Step::Write(&engine::READY),
+                SETTLES,
+                Step::Set(&[engine::RUN, engine::BY_ENGINE]),
+            ];
+            let white = if lights.look.is_some() { 0 } else { lights.level };
+            let display = light::display(white);
             let display = [Step::Write(&display)];
-            for steps in [lamp, if white == newer { &[] } else { &display }] {
+            for steps in [&color[..*steps], &display[..usize::from(white != lights.white)]] {
                 bus.run(ADDRESS, steps, &mut []).await?;
             }
+            lights.white = white;
         }
-        white = newer;
-        if tells.is_some_and(|tells| tells.programs.is_some()) {
-            lamp.since = Instant::now();
-        }
-
         let now = Instant::now();
-        // It stands still in the dark.
-        let next = match look {
-            Some(Look::Moves(rainbow)) if level != 0 => {
-                let stays = Duration::from_millis(rainbow.stays());
-                if now >= moved + stays {
-                    (hue, moved) = (rainbow.after(hue), now);
-                }
-                Some(moved + stays)
-            }
-            _ => None,
-        };
-        let wanted = look.map(|look| look.shown(hue, level));
-        if let Some(lights) = told.lacks(wanted)
-            && strip::send(motor, lights).await
+        if lights.tells.steps == STEPS {
+            lights.since = now;
+        }
+        if let Some(colors) = lights.colors(now)
+            && strip::send(motor, colors).await
         {
-            told.tell(lights);
+            lights.told.tell(colors);
         }
-        let is_told = told.lacks(wanted).is_none();
-        if is_told && look.is_none() {
-            STATE.lock(|state| state.has_wire = state.colors.is_some());
+        if lights.is_shown(now) {
+            let mut has = [0; 5];
+            let asks = [Step::Read(light::COLOR, 3), Step::Read(light::DISPLAY, 1), Step::Read(light::MAP, 1)];
+            bus.run(ADDRESS, &asks, &mut has).await?;
+            TROUBLE.lock(|trouble| *trouble = lights.differs(has).map(Trouble::Wrong));
         }
-
-        let alone = STATE.lock(|state| state.layers.guest.is_alone).then_some((shown, white));
-        if level == end && looked != alone {
-            looked = alone;
-            if alone.is_some() {
-                let wrong = differs(bus, &lamp, white).await?;
-                TROUBLE.lock(|trouble| *trouble = wrong.map(Trouble::Wrong));
-            }
-        }
-
-        let is_done = level == end && is_told;
-        if goes_out && level == 0 && is_told {
-            WENT_OUT.signal(());
-        }
-        // The night may begin or end meanwhile.
-        let look_again =
-            [(!is_done).then_some(now + STEP), has_night.then_some(now + MINUTE), next, is_said_until, stays];
-        let moment = look_again.into_iter().flatten().min().unwrap_or(Instant::MAX);
-        select(CHANGED.wait(), Timer::at(moment)).await;
+        select(CHANGED.wait(), Timer::at(lights.next)).await;
     }
 }
