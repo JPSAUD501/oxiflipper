@@ -25,6 +25,13 @@ pub trait Here {
     fn ask(&self, stop: &Stop, card: &dyn Card, ask: &mut Ask<'_>, opened: Option<&mut File>) -> Result<(), Missed>;
 }
 
+/// Whoever has one such stack for all that is short. See the firmware's `errand`.
+#[allow(async_fn_in_trait, reason = "the device has one core and one executor, so no future is ever sent")]
+pub trait Errands {
+    /// Runs this there when it is its turn, until it is over or `stop` says so.
+    async fn run<T>(&self, stop: &Stop, work: impl FnOnce(Stand<'_>) -> T) -> T;
+}
+
 /// Where a job stands, and what tells it to stop.
 #[derive(Clone, Copy)]
 pub struct Stand<'s> {
