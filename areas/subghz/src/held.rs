@@ -871,8 +871,8 @@ fn of_code(codes: &dyn Codes, code: &Code) -> (Gist, Option<Name>) {
 
 /// The same of a report. A page has the start of its text in the place of a maker.
 fn of_report(report: &Report) -> (Gist, Option<Name>) {
-    let text = if let Report::Page(page) = report { page.text.as_str().trim_start() } else { "" };
-    let start = text[..text.floor_char_boundary(Name::LONGEST)].trim_end();
+    let text = if let Report::Page(page) = report { page.text.as_str().trim_ascii_start() } else { "" };
+    let start = text[..text.floor_char_boundary(Name::LONGEST)].trim_ascii_end();
     (report.gist(), Name::new(start).filter(|_| !start.is_empty()))
 }
 

@@ -7,6 +7,7 @@ use oxiflipper_design::{Action, Content, Detail, Icon, Key, Line, List, Message,
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Step, words::common};
 
+use crate::pieces::text;
 use crate::{
     For, Of, Options, Problem, Screen, Subghz, Why,
     listen::{long, short},
@@ -83,7 +84,7 @@ impl Subghz {
             Some(_) => Line::of(sight.say(Both("on several", "em várias"))),
             None => {
                 let frequency = short(self.radio.listening.setting.frequency);
-                Line::from_format(format_args!("{} {}", sight.say(Both("on", "em")), frequency.as_str()))
+                text![sight.say(Both("on", "em")), " ", &frequency]
             }
         }
     }
@@ -93,7 +94,7 @@ impl Subghz {
             Screen::Repeater { is_on: true } => self.show_repeating(to, sight),
             Screen::Repeater { .. } => {
                 let place = self.where_it_sends(sight);
-                let body = Line::from_format(format_args!("{} {}", sight.say(BY_ITSELF), place.as_str()));
+                let body: Line = text![sight.say(BY_ITSELF), " ", &place];
                 let message = Message {
                     picture: Picture::Icon(Icon::Turn),
                     heading: sight.say(ALL_IT_HEARS),
@@ -139,8 +140,8 @@ impl Subghz {
         } else {
             (Picture::Receiving(Icon::Turn), IS_ON)
         };
-        let heading = Line::from_format(format_args!("{} {}", sight.say(heading), place.as_str()));
-        let sent = Line::from_format(format_args!("{} {}", self.sent, sight.say(SENT_SO_FAR)));
+        let heading: Line = text![sight.say(heading), " ", &place];
+        let sent: Line = text![self.sent, " ", sight.say(SENT_SO_FAR)];
         let message = Message { picture, heading: heading.as_str(), body: sent.as_str(), progress: None };
         let back = Some(sight.say(common::STOP));
         let view = View::new(Name(sight.say(words::REPEATER)), Content::Message(message));

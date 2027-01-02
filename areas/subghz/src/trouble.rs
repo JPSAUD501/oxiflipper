@@ -7,6 +7,7 @@ use oxiflipper_ports::Barred;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Both, CardTrouble, Change, Shown, Sight, Stays, Step, Title, Words, words::common};
 
+use crate::pieces::text;
 use crate::{
     About, Fault, Lists, Module, Options, Place, Screen, Sheet, Subghz, What, Wrong, listen::short, name::Offered,
     words,
@@ -267,15 +268,15 @@ impl Subghz {
         if let (Screen::Fault, Some(Why::Fault(fault))) = (screen, &self.why) {
             let wrong = sight.say(if fault.wrong == Wrong::Missing { MISSING } else { WRONG });
             let (line, field) = (fault.line, fault.field.as_str());
-            let text = match field {
-                "" => Line::from_format(format_args!("{} {line}: {wrong}", sight.say(LINE))),
-                _ => Line::from_format(format_args!("{} {line}, {field}: {wrong}", sight.say(LINE))),
+            let text: Line = match field {
+                "" => text![sight.say(LINE), " ", line, ": ", wrong],
+                _ => text![sight.say(LINE), " ", line, ", ", field, ": ", wrong],
             };
             let page = Page::new(text.as_str(), &self.scroll);
             return to.view("fault", &View::new(sight.say(IN_THE_FILE), Content::Page(page)));
         }
         let language = sight.language();
-        let (minutes, frequency);
+        let (minutes, frequency): (Line, Line);
         let (name, icon, heading, why, action) = match screen {
             Screen::Refused => {
                 let (heading, why) = match self.why {
@@ -286,12 +287,12 @@ impl Subghz {
                     Some(Why::Barred(Barred::OutOfReach)) => {
                         let ours = self.radio.listening.setting.frequency;
                         let hertz = self.facts().map_or(ours, |opened| opened.frequency);
-                        frequency = Line::from_format(format_args!("{} MHz", short(hertz).as_str()));
+                        frequency = text![&short(hertz), " MHz"];
                         (frequency.as_str(), sight.say(CANNOT_TUNE))
                     }
                     Some(Why::Barred(Barred::TimeUp { minutes: left })) => {
                         let limit = sight.say(Both("Limit of your region: wait", "Limite da região: espere"));
-                        minutes = Line::from_format(format_args!("{limit} {left}\u{a0}min"));
+                        minutes = text![limit, " ", left, "\u{a0}min"];
                         (sight.say(TIME_IS_UP), minutes.as_str())
                     }
                     _ => (sight.say(ONLY_LISTENING), sight.say(NOT_IN_REGION)),

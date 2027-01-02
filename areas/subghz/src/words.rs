@@ -5,11 +5,13 @@
 use oxiflipper_design::Text;
 use oxiflipper_ui::{Both, Language};
 
+use crate::pieces::text;
+
 /// "3 times".
 pub fn times(times: impl Into<u32>, language: Language) -> Text<16> {
     let times = times.into();
     let word = if times == 1 { Both("time", "vez") } else { Both("times", "vezes") };
-    Text::from_format(format_args!("{times} {}", word.of(language)))
+    text![times, " ", word.of(language)]
 }
 
 pub const SIGNALS: Both = Both("Signals", "Sinais");

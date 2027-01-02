@@ -16,6 +16,7 @@ use oxiflipper_ui::{NewNames, Words, first_free, options::Value as _};
 
 use super::air::{HOPS, go_through};
 use super::{Bench, SIGNALS, Trouble, owner, place, read, report, secret, secret_of_new, update};
+use crate::pieces::text;
 use crate::{
     Again, Changes, Chosen, ENDING, Found, Given, Held, Kept, Kind, List, ListEdit, Lists, Meaning, Model, Modulation,
     Numbers, Opened, edit::fits_counter, folder::AUTOSAVE, held::is_same_remote, name::PROPOSED, name_of,
@@ -29,7 +30,7 @@ const FIRST: &str = "Default_frequency";
 
 /// The name of a file, from the one that the person knows.
 pub fn file_of(name: &str) -> Line {
-    Line::from_format(format_args!("{name}{ENDING}"))
+    text![name, ENDING]
 }
 
 async fn is_there(files: &mut Files<'_>, path: Path<'_>) -> Result<bool, Error> {
@@ -383,7 +384,7 @@ pub async fn each_within(
     // None for a path that is too long for a line.
     let within = |path: &Line, name: &str| {
         let slash = if path.as_str().is_empty() { "" } else { "/" };
-        let inside = Line::from_format(format_args!("{}{slash}{name}", path.as_str()));
+        let inside = text![path, slash, name];
         (inside.as_str().len() == path.as_str().len() + slash.len() + name.len()).then_some(inside)
     };
     let mut path = Line::default();

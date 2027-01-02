@@ -2,14 +2,13 @@
 
 //! What a code says about its remote, in words.
 
-use core::fmt::Write as _;
-
 use oxiflipper_design::Text;
 use oxiflipper_ports::codes::{
     Action, Alert, Channel, Code, Device, Event, Fact, Model, PinKey, State, Switch, Switches,
 };
 use oxiflipper_ui::{Both, Language};
 
+use crate::pieces::{Piece, hex, text};
 use crate::words;
 
 pub type Value = Text<48>;
@@ -23,13 +22,12 @@ pub(crate) const fn yes(is_so: bool) -> Both {
 
 /// The name of the row, and what is in it. The code is the one that the fact is about.
 pub fn row(fact: Fact, code: &Code, language: Language) -> (Both, Value) {
-    let hex = |number: u64| Value::from_format(format_args!("{number:X}"));
-    let number = |number: u32| Value::from_format(format_args!("{number}"));
+    let number = |number: u32| text![number];
     let say = |words: Both| Value::of(words.of(language));
     let known = |known: Option<Value>| known.unwrap_or_else(|| say(words::UNKNOWN));
     match fact {
         Fact::Model(model) => (Both("Model", "Modelo"), Value::of(self::model(model))),
-        Fact::Serial(serial) => (Both("Serial", "Série"), hex(serial.get())),
+        Fact::Serial(serial) => (Both("Serial", "Série"), text![hex(serial.get(), 1)]),
         Fact::PrintedSerial(serial) => (Both("Printed", "Impresso"), number(serial)),
         Fact::Button(button, does) => {
             let value = match does {
@@ -37,43 +35,43 @@ pub fn row(fact: Fact, code: &Code, language: Language) -> (Both, Value) {
                     let words = self::action(action);
                     match action {
                         Action::Key(key) => {
-                            Value::from_format(format_args!("{button:X}, {} {key}", words.of(language)))
+                            text![hex(button, 1), ", ", words.of(language), " ", key]
                         }
-                        _ => Value::from_format(format_args!("{button:X}, {}", words.of(language))),
+                        _ => text![hex(button, 1), ", ", words.of(language)],
                     }
                 }
-                None => hex(button.into()),
+                None => text![hex(button, 1)],
             };
             (Both("Button", "Botão"), value)
         }
         Fact::Buttons(buttons) => {
             let mut value = Value::default();
-            for button in (0..8).filter(|button| buttons & 1 << button != 0) {
+            for button in (0..8_u32).filter(|button| buttons & 1 << button != 0) {
                 let comma = if value.as_str().is_empty() { "" } else { ", " };
-                let _ = write!(value, "{comma}{}", button + 1);
+                value = text![&value, comma, button + 1];
             }
             (Both("Buttons", "Botões"), value)
         }
-        Fact::Counter(counter) => (words::COUNTER, Value::from_format(format_args!("{counter:04X}"))),
+        Fact::Counter(counter) => (words::COUNTER, text![hex(counter, 4)]),
         Fact::Held(held) => (Both("Held for", "Segurado"), number(held)),
         Fact::Maker => (Both("Maker", "Fabricante"), known(code.known_maker().map(|name| Value::of(name.as_str())))),
         Fact::Seed(seed) => {
-            let seed = seed.map(|seed| Value::from_format(format_args!("{seed:08X}")));
+            let seed = seed.map(|seed| text![hex(seed, 8)]);
             (Both("Seed", "Semente"), known(seed))
         }
-        Fact::Fixed(part) => (Both("Fixed part", "Parte fixa"), hex(part.into())),
-        Fact::Hopping(part) => (Both("Moving part", "Parte móvel"), hex(part.into())),
+        Fact::Fixed(part) => (Both("Fixed part", "Parte fixa"), text![hex(part, 1)]),
+        Fact::Hopping(part) => (Both("Moving part", "Parte móvel"), text![hex(part, 1)]),
         Fact::Switches(all) => (Both("Switches", "Chaves"), switches(all)),
         Fact::FactorySwitches(all) => (Both("Factory", "De fábrica"), switches(all)),
-        Fact::Pulse(pulse) => (Both("Pulse", "Pulso"), Value::from_format(format_args!("{pulse} µs"))),
+        Fact::Pulse(pulse) => (Both("Pulse", "Pulso"), text![pulse, " µs"]),
         Fact::Guard(guard) => (Both("Pause", "Pausa"), number(guard.into())),
         Fact::Checksum(sum, is_right) => {
             let value = match is_right {
                 Some(is_right) => {
                     let words = if is_right { Both("right", "certa") } else { Both("wrong", "errada") };
-                    Value::from_format(format_args!("{sum:X}, {}", words.of(language)))
+                    text![hex(sum, 1), ", ", words.of(language)]
                 }
-                None => hex(sum.into()),
+                None => text![hex(sum, 1)],
             };
             (Both("Check", "Verificação"), value)
         }
@@ -81,17 +79,17 @@ pub fn row(fact: Fact, code: &Code, language: Language) -> (Both, Value) {
             let value = match channel {
                 Channel::Number(channel) => number(channel.into()),
                 Channel::Letter(letter) => {
-                    Value::from_format(format_args!("{}", char::from(b'A'.saturating_add(letter))))
+                    text![char::from(b'A'.saturating_add(letter))]
                 }
                 Channel::Single => say(Both("Only one", "Só um")),
                 Channel::All => say(Both("All", "Todos")),
             };
             (Both("Channel", "Canal"), value)
         }
-        Fact::Dim(percent) => (Both("Brightness", "Brilho"), Value::from_format(format_args!("{percent}%"))),
+        Fact::Dim(percent) => (Both("Brightness", "Brilho"), text![percent, "%"]),
         Fact::Facility(facility) => (Both("Site", "Local"), number(facility.into())),
-        Fact::Kind(kind) => (Both("Kind", "Classe"), hex(kind.into())),
-        Fact::Command(command) => (Both("Command", "Comando"), hex(command.into())),
+        Fact::Kind(kind) => (Both("Kind", "Classe"), text![hex(kind, 1)]),
+        Fact::Command(command) => (Both("Command", "Comando"), text![hex(command, 1)]),
         Fact::Device(device) => {
             let value = match device {
                 Device::Door => say(Both("Door", "Porta")),
@@ -99,7 +97,7 @@ pub fn row(fact: Fact, code: &Code, language: Language) -> (Both, Value) {
                 Device::Smoke => say(Both("Smoke", "Fumaça")),
                 Device::Doorbell => say(Both("Doorbell", "Campainha")),
                 Device::Remote(remote) => {
-                    Value::from_format(format_args!("{} {remote}", Both("Remote", "Controle").of(language)))
+                    text![Both("Remote", "Controle").of(language), " ", remote]
                 }
             };
             (Both("Device", "Aparelho"), value)
@@ -114,7 +112,7 @@ pub fn row(fact: Fact, code: &Code, language: Language) -> (Both, Value) {
             };
             (Both("Alert", "Alerta"), say(words))
         }
-        Fact::Pin(pin) => (Both("Number", "Senha"), Value::from_format(format_args!("{pin:04}"))),
+        Fact::Pin(pin) => (Both("Number", "Senha"), text![Piece::Decimal(pin.into(), 4)]),
         Fact::PinKey(key) => {
             let key = match key {
                 PinKey::Enter => "Enter",
@@ -123,9 +121,7 @@ pub fn row(fact: Fact, code: &Code, language: Language) -> (Both, Value) {
             };
             (Both("Key", "Tecla"), Value::of(key))
         }
-        Fact::Identity([one, other]) => {
-            (Both("Identity", "Identidade"), Value::from_format(format_args!("{one}, {other}")))
-        }
+        Fact::Identity([one, other]) => (Both("Identity", "Identidade"), text![one, ", ", other]),
         Fact::Programming => (Both("It teaches", "Cadastra"), say(YES)),
     }
 }
@@ -214,7 +210,7 @@ fn event(event: Event, language: Language) -> Value {
         Event::Arm => Both("Arm", "Armar"),
         Event::Off => Both("Off", "Desligado"),
         Event::Button(button) => {
-            return Value::from_format(format_args!("{} {button}", Both("Button", "Botão").of(language)));
+            return text![Both("Button", "Botão").of(language), " ", button];
         }
     };
     Value::of(words.of(language))

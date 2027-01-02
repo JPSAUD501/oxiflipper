@@ -2,12 +2,11 @@
 
 //! What is saved, folder by folder.
 
-use oxiflipper_design::{
-    Action, Content, Detail, Icon, Key, Line, List, Message, Name, Picture, Row, Text, Touch, View,
-};
+use oxiflipper_design::{Action, Content, Detail, Icon, Key, List, Message, Name, Picture, Row, Text, Touch, View};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Both, CardTrouble, Change, Shown, Sight, Step, words::common};
 
+use crate::pieces::text;
 use crate::{
     FOLDER, Folder, Options, Problem, Screen, Sent, Sheet, Subghz, folder::AUTOSAVE, name::icon_of, name_of, words,
 };
@@ -26,13 +25,12 @@ impl Subghz {
         let Some(entry) = folder.get(self.row()) else { return Change::Stay.into() };
         let slash = if self.inside.as_str().is_empty() { "" } else { "/" };
         if entry.is_folder {
-            let inside = Text::from_format(format_args!("{}{slash}{}", self.inside.as_str(), entry.name));
+            let inside = text![&self.inside, slash, entry.name];
             self.inside = inside;
             self.list_again();
             return self.go(Screen::Folder);
         }
-        let path = format_args!("{FOLDER}/{}{slash}{}", self.inside.as_str(), entry.name);
-        self.path = Line::from_format(path);
+        self.path = text![FOLDER, "/", &self.inside, slash, entry.name];
         self.opened_of = None;
         if touch == Touch::Hold(Key::Ok) {
             self.way.top_mut().sent = Sent::Now(oxiflipper_ports::codes::Key::Ok);

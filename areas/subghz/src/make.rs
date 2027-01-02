@@ -10,6 +10,7 @@ use oxiflipper_design::{
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Both, CardTrouble, Change, Choice as _, Shown, Sight, Stays, Step, words::common};
 
+use crate::pieces::{hex, text};
 use crate::{
     About, Brand, ENDING, FOLDER, Model, Numbers, Options, Part, Place, Problem, Screen, Sheet, Subghz, Work,
     lessons::Course, name::Naming, words,
@@ -48,14 +49,14 @@ pub(crate) struct Making {
 /// "CAME Atomo", for what is said beside other things.
 fn short(model: Model) -> Line {
     let (brand, kind) = (model.brand().name(), model.recipe().kind());
-    if kind.is_empty() { Line::of(brand) } else { Line::from_format(format_args!("{brand} {kind}")) }
+    if kind.is_empty() { Line::of(brand) } else { text![brand, " ", kind] }
 }
 
 /// "CAME Atomo 433".
 pub(crate) fn whole(model: Model) -> Line {
     let short = short(model);
     match model.recipe().band() {
-        Some(band) => Line::from_format(format_args!("{} {band}", short.as_str())),
+        Some(band) => text![&short, " ", band],
         None => short,
     }
 }
@@ -65,8 +66,8 @@ fn kind(model: Model) -> Text<24> {
     let recipe = model.recipe();
     match (recipe.kind(), recipe.band()) {
         (kind, None) => Text::of(kind),
-        ("", Some(band)) => Text::from_format(format_args!("{band}")),
-        (kind, Some(band)) => Text::from_format(format_args!("{kind} {band}")),
+        ("", Some(band)) => text![band],
+        (kind, Some(band)) => text![kind, " ", band],
     }
 }
 
@@ -92,7 +93,7 @@ impl Part {
 }
 
 fn digits(number: u64, count: usize) -> Text<16> {
-    Text::from_format(format_args!("{number:0count$X}"))
+    text![hex(number, count)]
 }
 
 impl Subghz {
@@ -288,7 +289,7 @@ impl Subghz {
             None => {}
         }
         let Some((model, _)) = self.making() else { return self.leave() };
-        self.path = Line::from_format(format_args!("{FOLDER}/{}{ENDING}", self.chosen_name()));
+        self.path = text![FOLDER, "/", self.chosen_name(), ENDING];
         self.opened_of = None;
         self.way.pop_to(|screen| screen == Screen::Makers);
         self.way.replace(if model.recipe().is_rolling() { Screen::Made(model) } else { Screen::Gate });
@@ -349,7 +350,7 @@ impl Subghz {
             }
             Screen::TypeNumber(part) => self.show_typing("new.number", part.words(), to, sight),
             Screen::Made(model) => {
-                let thing = Line::from_format(format_args!("{}, {}", self.title().as_str(), short(model).as_str()));
+                let thing: Line = text![&self.title(), ", ", &short(model)];
                 let actions = [TEACH_IT, USE_IT].map(|words| Action::press(sight.say(words)));
                 let (thing, selected) = (Name(thing.as_str()), self.row());
                 let found = Choices { icon: Icon::Gate, thing, actions: &actions, selected };

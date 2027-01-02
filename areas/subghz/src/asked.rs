@@ -21,6 +21,7 @@ use oxiflipper_protocol::oxi::{
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Stays, Step, Wrong, options::Value as _, words::common};
 
+use crate::pieces::text;
 use crate::{
     Brand, Celsius, Changes, Chosen, CounterMoves, ENDING, Given, Hertz, How, Kind, List, ListEdit, Meaning, Model,
     Modulation, Module, Numbers, Of, Opened, Options, Origin, Page, Place, Problem, Radio, Repeats, Report, Reports,
@@ -704,7 +705,7 @@ impl Subghz {
         };
         let name = Name(title.as_str());
         let found = self.finder.finds().next();
-        let found = found.map(|find| Line::from_format(format_args!("{} MHz", long(find.hertz).as_str())));
+        let found = found.map(|find| text![&long(find.hertz), " MHz"]);
         let message = |picture, heading, progress| Content::Message(Message { picture, heading, body: "", progress });
         let content = match self.screen() {
             Screen::Asked(asked) => match asked {

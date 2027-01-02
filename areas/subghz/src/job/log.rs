@@ -7,8 +7,6 @@
 //! there, so a new listening adds to the list and only [`start_over`] ends it. Without a card there is only what is in
 //! memory.
 
-use core::fmt;
-
 use oxiflipper_design::Text;
 use oxiflipper_files::{Data, Line, Writer, parts};
 use oxiflipper_ports::Files;
@@ -16,6 +14,7 @@ use oxiflipper_ports::codes::{BinRaw, Code, Codes, Lines, Name, Radio, Saved, Si
 use oxiflipper_storage::{Error, File, Stamp};
 
 use super::{Bench, Trouble, card, place, read, report};
+use crate::pieces::{sign, text};
 use crate::{Again, DRAFT, Found, HEARD, Held, Kept, Moment, Of, Report, Where, heard::Rows, held::When};
 
 /// The bits of a signal that nobody knows are too long for a slot, and there is never more than one of those.
@@ -106,9 +105,8 @@ async fn slot(files: &mut Files<'_>, file: &mut File, at: u8, into: &mut [u8; SL
 }
 
 /// One of the last lines, with all of its place.
-fn last(line: fmt::Arguments<'_>) -> [u8; LAST] {
+fn last(line: &Text<LAST>) -> [u8; LAST] {
     let mut place = [b'\n'; LAST];
-    let line = Text::<LAST>::from_format(line);
     place.iter_mut().zip(line.as_str().bytes()).for_each(|(place, letter)| *place = letter);
     place
 }
@@ -144,7 +142,12 @@ async fn put(
     let end = match held.strength(at) {
         None => STRENGTH_AT,
         Some(strength) => {
-            text[STRENGTH_AT..NAME_AT].copy_from_slice(&last(format_args!("{STRENGTH}: {}", strength.0)));
+            text[STRENGTH_AT..NAME_AT].copy_from_slice(&last(&text![
+                STRENGTH,
+                ": ",
+                sign(strength.0),
+                strength.0.unsigned_abs()
+            ]));
             if held.is_saved(at) { NAME_AT } else { SLOT }
         }
     };
@@ -191,7 +194,7 @@ pub async fn keep(files: &mut Files<'_>, held: &Held, again: Again, at: u8) -> R
 pub async fn keep_name(files: &mut Files<'_>, held: &Held, at: u8, called: &str) -> Result<(), Trouble> {
     let Some(name) = name(called).filter(|_| has_slot(held, at)) else { return Ok(()) };
     let mut file = files.open(place(HEARD)?).await?;
-    let line = last(format_args!("{SAVED_AS}: {}", name.as_str()));
+    let line = last(&text![SAVED_AS, ": ", name.as_str()]);
     Ok(files.write(&mut file, start(at) + NAME_AT as u64, &line).await?)
 }
 

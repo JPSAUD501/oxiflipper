@@ -79,7 +79,7 @@ impl Page {
                 break;
             }
         }
-        Self { call, text: Line::of(text.as_str().trim_end()), is_damaged: page.damaged() > 0 }
+        Self { call, text: Line::of(text.as_str().trim_ascii_end()), is_damaged: page.damaged() > 0 }
     }
 }
 

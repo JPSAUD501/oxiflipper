@@ -13,6 +13,7 @@ use oxiflipper_storage::Stamp;
 use oxiflipper_transmit::ways_to_count;
 use oxiflipper_ui::{Around, Both, Change, Errand, Kinds, Route, Shown, Sight, Step, Target, Thing, words::common};
 
+use crate::pieces::{hex, text, two};
 use crate::{
     About, Counter, FOLDER, Kind, Opened, Options, Problem, Report, Screen, Sheet, Subghz,
     facts::{self, Value},
@@ -272,7 +273,7 @@ impl Subghz {
                 let (Some(counter), Some(kind)) = (self.counter(), self.kind()) else { return Change::Stay.into() };
                 let lengths = digits(kind);
                 let count = lengths[0];
-                let text = Value::from_format(format_args!("{counter:0count$X}"));
+                let text: Value = text![hex(counter, count)];
                 let keyboard = Keyboard::new(Alphabet::Hex, count).with_lengths(lengths).with_text(text.as_str());
                 self.sheet = keyboard.map_or(Sheet::Nothing, Sheet::Counter);
                 self.go(Screen::TypeCounter)
@@ -355,12 +356,12 @@ impl Subghz {
         };
         match self.screen() {
             Screen::Counter => {
-                let number = Value::from_format(format_args!("{:04X}", self.counter().unwrap_or(0)));
+                let number: Value = text![hex(self.counter().unwrap_or(0), 4)];
                 let mode = self.mode().unwrap_or(0);
                 let ways = self.ways();
                 let moves = match ways.get(mode as usize) {
                     Some(moves) => Value::of(sight.say(moves.name)),
-                    None => Value::from_format(format_args!("{mode}?")),
+                    None => text![mode, "?"],
                 };
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
                     let change = Action::press(sight.say(common::CHANGE));
@@ -465,7 +466,7 @@ impl Subghz {
         const TYPE: Both = Both("Type", "Tipo");
         const BITS: Both = Both("Bits", "Bits");
         const FOLDER_NAME: Both = Both("Folder", "Pasta");
-        let number = |number: u32| Value::from_format(format_args!("{number}"));
+        let number = |number: u32| text![number];
         let tell_frequency = |tell: &mut dyn FnMut(Both, Value)| {
             // The file of a page may leave it out.
             if opened.frequency != 0 {
@@ -477,7 +478,7 @@ impl Subghz {
                 tell(TYPE, Value::of(code.protocol().name()));
                 tell_frequency(tell);
                 let digits = usize::from(code.bits()).div_ceil(4).min(16);
-                tell(Both("Code", "Código"), Value::from_format(format_args!("{:0digits$X}", code.key())));
+                tell(Both("Code", "Código"), text![hex(code.key(), digits)]);
                 let place = |fact: &Fact| match fact {
                     Fact::Button(..) => 0,
                     Fact::Counter(_) => 1,
@@ -498,7 +499,7 @@ impl Subghz {
                 tell(TYPE, Value::of(sight.say(words::UNKNOWN)));
                 tell_frequency(tell);
                 tell(BITS, number(*bits));
-                tell(Both("Pulse", "Pulso"), Value::from_format(format_args!("{pulse} µs")));
+                tell(Both("Pulse", "Pulso"), text![pulse, " µs"]);
             }
             Kind::Recording { milliseconds, pulses } => {
                 tell(TYPE, Value::of(sight.say(words::RECORDING)));
@@ -520,8 +521,8 @@ impl Subghz {
             tell(WHERE, coordinates(place));
         }
         let Stamp { year, month, day, hour, minute, second } = opened.when;
-        let when = format_args!("{year}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02}");
-        tell(Both("Heard", "Ouvido"), Value::from_format(when));
+        let when = text![year, "-", two(month), "-", two(day), " ", two(hour), ":", two(minute), ":", two(second)];
+        tell(Both("Heard", "Ouvido"), when);
         if about == About::Heard {
             let times = self.rows.with(self.heard).map_or(1, |row| row.times);
             tell(Both("Times", "Vezes"), number(times.into()));

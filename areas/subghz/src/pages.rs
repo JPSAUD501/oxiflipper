@@ -13,6 +13,7 @@ use oxiflipper_ports::{Band, Region};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Around, Both, Change, Choice, Shown, Sight, Step, Wish, words::common};
 
+use crate::pieces::{sign, text};
 use crate::{
     For, Gps, Hertz, List, ListEdit, Lists, Module, Options, Problem, Screen, Sheet, Subghz,
     facts::yes,
@@ -161,9 +162,10 @@ fn country(region: &Region) -> Option<Text<4>> {
 fn between(band: &Band, sight: &Sight<'_, Options>) -> (Text<32>, Text<32>) {
     let number = |hertz: u32| Text::<12>::of(long(hertz).as_str().trim_end_matches('0').trim_end_matches('.'));
     let (from, to) = (number(band.from), number(band.to));
-    let name = format_args!("{} {} {}", from.as_str(), sight.say(Both("to", "a")), to.as_str());
-    let most = format_args!("{} dBm, {}%", band.power, band.duty);
-    (Text::from_format(name), Text::from_format(most))
+    (
+        text![&from, " ", sight.say(Both("to", "a")), " ", &to],
+        text![sign(band.power), band.power.unsigned_abs(), " dBm, ", band.duty, "%"],
+    )
 }
 
 impl Subghz {
@@ -646,7 +648,7 @@ impl Subghz {
             let kinds = sight.say(if count == 1 { Both("kind", "tipo") } else { Both("kinds", "tipos") });
             let ignored = match count {
                 0 => Line::of(sight.say(NOTHING_IGNORED)),
-                _ => Line::from_format(format_args!("{count} {kinds}")),
+                _ => text![count, " ", kinds],
             };
             let Some(option) = self.listen_options().nth(at) else { return };
             show(match option {
@@ -779,8 +781,7 @@ impl Subghz {
         };
         let country = country(region).unwrap_or_else(|| Text::of("?"));
         let bands: [_; Region::BANDS] = from_fn(|at| region.bands[at].map(|band| between(&band, sight)));
-        let minutes: [Text<16>; Region::BANDS] =
-            from_fn(|at| Text::from_format(format_args!("{} min", waits.get(at).copied().unwrap_or(0))));
+        let minutes: [Text<16>; Region::BANDS] = from_fn(|at| text![waits.get(at).copied().unwrap_or(0), " min"]);
         let mut facts = [Fact::new("", ""); 2 * Region::BANDS + 1];
         facts[0] = Fact::new(sight.say(COUNTRY), country.as_str());
         let mut count = 1;
@@ -803,7 +804,7 @@ impl Subghz {
             let change = Action::press(sight.say(common::CHANGE));
             let count = match lists.of(if at == 0 { List::Mine } else { List::Hopping }).len() {
                 0 => Text::<16>::of(sight.say(NONE)),
-                count => Text::from_format(format_args!("{count}")),
+                count => text![count],
             };
             let begin = match sight.options.first() {
                 Some(hertz) => long(hertz.get()),
@@ -829,7 +830,7 @@ impl Subghz {
             };
             let Some(hertz) = lists.of(of).nth(at) else { return };
             let times = lists.of(of).filter(|other| *other == hertz).count();
-            let times = Text::<8>::from_format(format_args!("{times}x"));
+            let times: Text<8> = text![times, "x"];
             let name = long(hertz);
             let row = Row::new(name.as_str(), Action::press(sight.say(common::OPEN)));
             show(if times.as_str() == "1x" { row } else { row.detail(Detail::Text(times.as_str().into())) });

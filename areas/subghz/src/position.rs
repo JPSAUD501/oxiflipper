@@ -8,6 +8,7 @@ use oxiflipper_design::{Action, Content, Details, Fact, Icon, Key, Line, Message
 use oxiflipper_gps::{Direction, Time};
 use oxiflipper_ui::{Both, Change, Language, Shown, Sight, Step, words::common};
 
+use crate::pieces::{Piece, text, two};
 use crate::{About, Gps, GpsPins, Options, Screen, Sky, Subghz, Where, facts::Value};
 
 const IT_WAS_AT: Both = Both("It was at", "Foi em");
@@ -47,20 +48,20 @@ const fn direction(direction: Direction) -> Both {
 fn distance(centimeters: u32, language: Language) -> (Text<12>, &'static str) {
     let meters = centimeters / 100;
     if meters < 1_000 {
-        return (Text::from_format(format_args!("{meters}")), Both("meters", "metros").of(language));
+        return (text![meters], Both("meters", "metros").of(language));
     }
     let point = if language == Language::Portuguese { ',' } else { '.' };
-    (Text::from_format(format_args!("{}{point}{}", meters / 1_000, meters % 1_000 / 100)), "km")
+    (text![meters / 1_000, point, meters % 1_000 / 100], "km")
 }
 
 /// "-23.55052, -46.63331", to a meter.
 pub(crate) fn coordinates(place: Where) -> Value {
-    let [latitude, longitude] = [place.latitude, place.longitude].map(|millionths| {
+    let [latitude, longitude]: [Text<16>; 2] = [place.latitude, place.longitude].map(|millionths| {
         let sign = if millionths < 0 { "-" } else { "" };
         let number = millionths.unsigned_abs();
-        Text::<16>::from_format(format_args!("{sign}{}.{:05}", number / 1_000_000, number % 1_000_000 / 10))
+        text![sign, number / 1_000_000, ".", Piece::Decimal(number % 1_000_000 / 10, 5)]
     });
-    Value::from_format(format_args!("{}, {}", latitude.as_str(), longitude.as_str()))
+    text![&latitude, ", ", &longitude]
 }
 
 impl Subghz {
@@ -96,7 +97,7 @@ impl Subghz {
             Some(Sky::Speaks { satellites: None, .. }) => say(Both("Found", "Achou")),
             Some(Sky::Speaks { satellites: Some(count), .. }) => {
                 let satellites = sight.say(Both("satellites", "satélites"));
-                Value::from_format(format_args!("{count} {satellites}"))
+                text![count, " ", satellites]
             }
         })
     }
@@ -127,7 +128,7 @@ impl Subghz {
                 let way = here.way_to(there);
                 let (number, unit) = distance(way.centimeters, sight.language());
                 let toward = way.direction.map_or(FROM_HERE, direction);
-                let heading = Line::from_format(format_args!("{unit} {}", sight.say(toward)));
+                let heading: Line = text![unit, " ", sight.say(toward)];
                 show(Picture::Number(number.as_str()), heading.as_str(), "", None);
             }
             _ if self.radio.gps == Gps::Off => {
@@ -179,10 +180,10 @@ impl Subghz {
         tell(YOU_ARE_AT, self.here().map_or_else(not_known, coordinates));
         if let Some(Sky::Speaks { satellites, time, .. }) = &self.sky {
             if let Some(satellites) = satellites {
-                tell(SATELLITES, Value::from_format(format_args!("{satellites}")));
+                tell(SATELLITES, text![satellites]);
             }
             if let Some(Time { hour, minute, second }) = time {
-                tell(TIME, Value::from_format(format_args!("{hour:02}:{minute:02}:{second:02}")));
+                tell(TIME, text![two(*hour), ":", two(*minute), ":", two(*second)]);
             }
         }
         let shown: [Fact<'_>; 4] = from_fn(|at| Fact::new(all[at].0, all[at].1.as_str()));

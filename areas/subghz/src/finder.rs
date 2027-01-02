@@ -6,6 +6,7 @@ use oxiflipper_design::{Action, Content, Detail, Graph, Icon, Key, Line, List, M
 use oxiflipper_ports::codes::{Settings, Strength};
 use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Stays, Step, words::common};
 
+use crate::pieces::text;
 use crate::{
     For, Hertz, Loud, Options, Screen, Strongest, Subghz,
     listen::long,
@@ -180,14 +181,14 @@ impl Subghz {
             Screen::Others => {
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
                     let Some(find) = self.finder.finds().nth(at) else { return };
-                    let times = Text::<8>::from_format(format_args!("{}x", find.times));
+                    let times: Text<8> = text![find.times, "x"];
                     show(Row::new(long(find.hertz).as_str(), use_it).detail(Detail::Text(times.as_str().into())));
                 };
                 let list = List { count: self.finder_rows(), selected: self.row(), row: &row, empty: None };
                 to.view("analyzer.others", &View::new(sight.say(OTHERS), Content::List(list)));
             }
             _ => {
-                let above = Text::<12>::from_format(format_args!("{} dBm", sight.options.find_above.get()));
+                let above: Text<12> = text!["-", sight.options.find_above.get().unsigned_abs(), " dBm"];
                 let tell_by = sight.say(sight.options.tell_by.words());
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
                     let (name, value) =
@@ -218,7 +219,7 @@ impl Subghz {
         let title = match now {
             None => Line::of(sight.say(PRESS_CLOSE)),
             Some(now) => match near(now.hertz).filter(|_| !is_on) {
-                Some(known) => Line::from_format(format_args!("{} {}", sight.say(NEAR), long(known).as_str())),
+                Some(known) => text![sight.say(NEAR), " ", &long(known)],
                 None => Line::of(sight.say(STRONGEST)),
             },
         };

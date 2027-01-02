@@ -10,6 +10,7 @@ use oxiflipper_ui::{
     settings::{Settings, Units},
 };
 
+use crate::pieces::{hex, text};
 use crate::{Celsius, Gist, Page, Report, facts::Value, words};
 
 pub(crate) const TIRE: Both = Both("Tire", "Pneu");
@@ -33,7 +34,7 @@ pub(crate) const fn function(function: Function) -> &'static str {
 fn tenths(number: i32, language: Language) -> Text<12> {
     let (sign, all) = (if number < 0 { "−" } else { "" }, number.unsigned_abs());
     let point = if language == Language::Portuguese { "," } else { "." };
-    Text::from_format(format_args!("{sign}{}{point}{}", all / 10, all % 10))
+    text![sign, all / 10, point, all % 10]
 }
 
 /// The nearest whole result of a division. A half goes away from zero.
@@ -48,7 +49,7 @@ fn degrees(celsius: Celsius, settings: &Settings) -> Text<16> {
         Units::Metric => (rounded(hundredths, 10), "°C"),
         Units::Imperial => (rounded(hundredths * 9, 50) + 320, "°F"),
     };
-    Text::from_format(format_args!("{} {unit}", tenths(number, settings.language).as_str()))
+    text![&tenths(number, settings.language), " ", unit]
 }
 
 fn pressure(millibars: u16, settings: &Settings) -> Text<16> {
@@ -57,7 +58,7 @@ fn pressure(millibars: u16, settings: &Settings) -> Text<16> {
         Units::Metric => (pressure.bar(), "bar"),
         Units::Imperial => (pressure.psi(), "psi"),
     };
-    Text::from_format(format_args!("{} {unit}", tenths(number as i32, settings.language).as_str()))
+    text![&tenths(number as i32, settings.language), " ", unit]
 }
 
 /// "12.3 km/h, 225°".
@@ -70,8 +71,8 @@ fn wind(wind: Wind, settings: &Settings) -> Value {
     };
     let speed = tenths(number, settings.language);
     match wind.direction {
-        Some(from) => Value::from_format(format_args!("{} {unit}, {}°", speed.as_str(), from / 10)),
-        None => Value::from_format(format_args!("{} {unit}", speed.as_str())),
+        Some(from) => text![&speed, " ", unit, ", ", from / 10, "°"],
+        None => text![&speed, " ", unit],
     }
 }
 
@@ -79,31 +80,31 @@ fn wind(wind: Wind, settings: &Settings) -> Value {
 /// `label` is the maker of a remote, or how the text of a page begins.
 pub(crate) fn gist(gist: &Gist, label: Option<&str>, settings: &Settings) -> Line {
     let language = settings.language;
-    let named = |kind: &str, tail: u16| Line::from_format(format_args!("{kind} {tail:04X}"));
+    let named = |kind: &str, tail: u16| text![kind, " ", hex(tail, 4)];
     match *gist {
         Gist::Remote { protocol, tail } => named(label.unwrap_or(protocol.name()), tail),
         Gist::Unknown { tail } => named(words::UNKNOWN.of(language), tail),
         Gist::Weather { sensor, celsius, humidity } => {
             let mut line = Line::default();
             if let Some(celsius) = celsius {
-                line = Line::from_format(format_args!("{} ", degrees(celsius, settings).as_str()));
+                line = text![&degrees(celsius, settings), " "];
             }
             if let Some(percent) = humidity {
-                line = Line::from_format(format_args!("{}{percent}% ", line.as_str()));
+                line = text![&line, percent, "% "];
             }
-            Line::from_format(format_args!("{}{}", line.as_str(), sensor.name()))
+            text![&line, sensor.name()]
         }
         Gist::Tire { millibars, celsius } => {
             let (pressure, celsius) = (pressure(millibars, settings), degrees(celsius, settings));
             let tire = TIRE.of(language);
-            Line::from_format(format_args!("{} {} {tire}", pressure.as_str(), celsius.as_str()))
+            text![&pressure, " ", &celsius, " ", tire]
         }
         Gist::Page { address } => match label {
             Some(text) => Line::of(text),
             None => {
                 let [low, middle, high] = address;
                 let address = u32::from_le_bytes([low, middle, high, 0]);
-                Line::from_format(format_args!("{} {address}", PAGE.of(language)))
+                text![PAGE.of(language), " ", address]
             }
         },
     }
@@ -121,7 +122,7 @@ pub(crate) fn measured(gist: &Gist, settings: &Settings) -> Option<Measured> {
     let say = |words: Both| words.of(settings.language);
     // The large digits have no other minus.
     let number = |text: &str| match text.strip_prefix('−') {
-        Some(rest) => Text::from_format(format_args!("-{rest}")),
+        Some(rest) => text!["-", rest],
         None => Text::of(text),
     };
     let first = |text: Text<16>| Text::<16>::of(text.as_str().split(' ').next().unwrap_or(""));
@@ -129,9 +130,9 @@ pub(crate) fn measured(gist: &Gist, settings: &Settings) -> Option<Measured> {
         Gist::Weather { sensor, celsius: Some(celsius), humidity } => {
             let degrees = first(degrees(celsius, settings));
             Some(Measured {
-                number: Text::from_format(format_args!("{}°", number(degrees.as_str()).as_str())),
+                number: text![&number(degrees.as_str()), "°"],
                 heading: match humidity {
-                    Some(percent) => Text::from_format(format_args!("{} {percent}%", say(HUMIDITY))),
+                    Some(percent) => text![say(HUMIDITY), " ", percent, "%"],
                     None => Text::of(say(TEMPERATURE)),
                 },
                 body: Text::of(sensor.name()),
@@ -157,7 +158,7 @@ pub(crate) fn each_fact(report: &Report, settings: &Settings, tell: &mut dyn FnM
     const ID: Both = Both("Id", "Id");
     const CHECK: Both = Both("Check", "Verificação");
     let say = |words: Both| Value::of(words.of(settings.language));
-    let number = |number: u32| Value::from_format(format_args!("{number}"));
+    let number = |number: u32| text![number];
     match report {
         Report::Weather(reading) => {
             // It is about all that comes after it.
@@ -168,7 +169,7 @@ pub(crate) fn each_fact(report: &Report, settings: &Settings, tell: &mut dyn FnM
                 tell(TEMPERATURE, Value::of(degrees(Celsius::of(temperature), settings).as_str()));
             }
             if let Some(percent) = reading.humidity {
-                tell(HUMIDITY, Value::from_format(format_args!("{percent}%")));
+                tell(HUMIDITY, text![percent, "%"]);
             }
             if let Some(blows) = reading.wind() {
                 tell(Both("Wind", "Vento"), wind(blows, settings));
@@ -182,13 +183,13 @@ pub(crate) fn each_fact(report: &Report, settings: &Settings, tell: &mut dyn FnM
             if reading.is_pressed == Some(true) {
                 tell(words::BUTTON, say(Both("Pressed", "Apertado")));
             }
-            tell(ID, Value::from_format(format_args!("{:X}", reading.id)));
+            tell(ID, text![hex(reading.id, 1)]);
         }
         Report::Tire(tire) => {
             let millibars = (tire.pressure().pascals() / 100) as u16;
             tell(Both("Pressure", "Pressão"), Value::of(pressure(millibars, settings).as_str()));
             tell(TEMPERATURE, Value::of(degrees(Celsius::of(tire.temperature()), settings).as_str()));
-            tell(ID, Value::from_format(format_args!("{:07X}", tire.id())));
+            tell(ID, text![hex(tire.id(), 7)]);
         }
         Report::Page(Page { call: Call { speed, address, function: kind, is_cut }, is_damaged, .. }) => {
             if *is_cut {
@@ -199,7 +200,7 @@ pub(crate) fn each_fact(report: &Report, settings: &Settings, tell: &mut dyn FnM
             }
             tell(Both("Address", "Endereço"), number(*address));
             tell(Both("Kind", "Classe"), Value::of(function(*kind)));
-            tell(Both("Speed", "Velocidade"), Value::from_format(format_args!("{} bit/s", speed.bits_per_second())));
+            tell(Both("Speed", "Velocidade"), text![speed.bits_per_second(), " bit/s"]);
         }
     }
 }
