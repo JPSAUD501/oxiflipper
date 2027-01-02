@@ -12,7 +12,7 @@ use core::{
 
 use cortex_m::{interrupt::free, peripheral::NVIC};
 use embassy_stm32::{
-    bind_interrupts, dma, exti,
+    bind_interrupts, dma,
     interrupt::{
         Interrupt as Any, InterruptExt, Priority,
         typelevel::{EXTI2, EXTI15_10, Handler, Interrupt, TIM1_CC, TIM1_TRG_COM_TIM17, TIM1_UP_TIM16, TIM2, TSC},
@@ -22,6 +22,7 @@ use embassy_stm32::{
 
 use crate::{
     header::{edges::Told, heard::Look, row::Fills},
+    keys::Pressed,
     turns::close,
 };
 
@@ -44,12 +45,10 @@ bind_interrupts!(pub struct Interrupts {
     EXTI0 => Told;
     EXTI1 => Told;
     EXTI2 => Direct<EXTI2>, Told;
-    EXTI3 => exti::InterruptHandler<peripherals::EXTI3>;
+    EXTI3 => Pressed;
     EXTI4 => Told;
-    EXTI9_5 => exti::InterruptHandler<peripherals::EXTI6>, Told;
-    EXTI15_10 => Direct<EXTI15_10>, Told, exti::InterruptHandler<peripherals::EXTI10>,
-        exti::InterruptHandler<peripherals::EXTI11>, exti::InterruptHandler<peripherals::EXTI12>,
-        exti::InterruptHandler<peripherals::EXTI13>;
+    EXTI9_5 => Pressed, Told;
+    EXTI15_10 => Direct<EXTI15_10>, Told, Pressed;
 });
 
 /// For a radio that has to answer within microseconds, so its code runs right there.

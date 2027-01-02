@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The lines that tell when a pin of the header changes. Six pins have one; the others share theirs with a key.
+//! The lines that tell when a pin changes. Six pins of the header have one; the others share theirs with a key.
 
 use core::{cell::Cell, mem::transmute, ptr::NonNull};
 
@@ -140,7 +140,7 @@ impl<'h> Line<'h> {
             }
             codes.set(all);
         });
-        line.begin();
+        line.open();
         Ok(line)
     }
 
@@ -152,45 +152,46 @@ impl<'h> Line<'h> {
         }
         let line = Self::closed(header, pin, Edges::Both, true)?;
         URGENT.lock(|urgent| urgent.set(Some((line.number, code))));
-        line.begin();
+        line.open();
         Ok(line)
     }
 
     fn closed(header: &Header<'h>, pin: Pin, edges: Edges, is_urgent: bool) -> Result<Self, Refusal> {
         let number = pin.line().ok_or(Refusal::Unable)?;
         let claim = header.claim(Parts::line(number))?;
-        let bit = 1 << number;
         close([number.into()]);
         hurry(vector(number), is_urgent);
-        cortex_m::interrupt::free(|_| {
-            // The keys are in the same registers.
-            let port = place(pin) / 16;
-            pac::SYSCFG.exticr(usize::from(number / 4)).modify(|w| w.set_exti(usize::from(number % 4), port));
-            let set = |lines: pac::common::Reg<Lines, pac::common::RW>, is_on: bool| {
-                lines.modify(|w| w.0 = if is_on { w.0 | bit } else { w.0 & !bit });
-            };
-            set(pac::EXTI.rtsr(0), edges != Edges::Falling);
-            set(pac::EXTI.ftsr(0), edges != Edges::Rising);
-        });
+        listen(place(pin) / 16, number, edges);
         Ok(Self { pin, number, _claim: claim })
-    }
-
-    fn begin(&self) {
-        self.open();
-        // SAFETY: its handlers are bound, and share nothing outside of a critical section.
-        unsafe { vector(self.number).enable() };
     }
 
     /// Lets it tell again, for a line that its code closed because there were too many.
     pub fn open(&self) {
-        open(self.number);
+        open(1 << self.number);
     }
 }
 
-fn open(number: u8) {
+/// What the line with this number tells once it is open: these edges of that pin of this port.
+pub fn listen(port: u8, number: u8, edges: Edges) {
+    let bit = 1 << number;
+    // The keys and the header are in the same registers.
     cortex_m::interrupt::free(|_| {
-        pac::EXTI.pr(0).write_value(Lines(1 << number));
-        pac::EXTI.cpu(0).imr(0).modify(|w| w.0 |= 1 << number);
+        pac::SYSCFG.exticr(usize::from(number / 4)).modify(|w| w.set_exti(usize::from(number % 4), port));
+        let set = |lines: pac::common::Reg<Lines, pac::common::RW>, is_on: bool| {
+            lines.modify(|w| w.0 = if is_on { w.0 | bit } else { w.0 & !bit });
+        };
+        set(pac::EXTI.rtsr(0), edges != Edges::Falling);
+        set(pac::EXTI.ftsr(0), edges != Edges::Rising);
+    });
+    // SAFETY: its handlers are bound in `interrupts.rs`, and share nothing outside of a critical section.
+    unsafe { vector(number).enable() };
+}
+
+/// These lines tell from here on. What came before is forgotten.
+pub fn open(lines: u32) {
+    cortex_m::interrupt::free(|_| {
+        pac::EXTI.pr(0).write_value(Lines(lines));
+        pac::EXTI.cpu(0).imr(0).modify(|w| w.0 |= lines);
     });
 }
 
@@ -199,8 +200,9 @@ const fn vector(number: u8) -> interrupt::Interrupt {
         0 => interrupt::EXTI0,
         1 => interrupt::EXTI1,
         2 => interrupt::EXTI2,
+        3 => interrupt::EXTI3,
         4 => interrupt::EXTI4,
-        7 => interrupt::EXTI9_5,
+        5..=9 => interrupt::EXTI9_5,
         _ => interrupt::EXTI15_10,
     }
 }
