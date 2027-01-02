@@ -404,7 +404,10 @@ impl Workspace {
 
 /// The smaller one of the two ways in which these libraries are written. For SHA-2 the firmware has it too, from
 /// .cargo/config.toml. AES is only small here: an app has to fit, and nothing in one waits for it in the middle of a frame.
-const SMALL: [&str; 3] = ["sha2_backend=\"soft\"", "sha2_backend_soft=\"compact\"", "aes_backend_soft=\"compact\""];
+/// The last one says that numbers are counted in 32 bits, as the chip does. With the unstable part of rustc these libraries
+/// are told that it is an ARMv7, and take it for one that is quick with 64: that makes FlipBIP 41 KB larger.
+const SMALL: [&str; 4] =
+    ["sha2_backend=\"soft\"", "sha2_backend_soft=\"compact\"", "aes_backend_soft=\"compact\"", "cpubits=\"32\""];
 
 pub fn run(command: &mut Command) -> Result<(), Box<dyn Error>> {
     let status = command.status()?;
