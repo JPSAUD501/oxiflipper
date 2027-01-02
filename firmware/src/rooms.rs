@@ -23,13 +23,13 @@ use oxiflipper_ui::{
 use crate::{
     arena::{Arena, Block},
     loader::{Doing, Loaded, why_not},
-    slips::{DiskPath, Found, Slip, Work},
+    slips::{Found, LentDisk, Slip, Work},
 };
 
 pub type Store = modules::Store<&'static Arena, Error>;
 
 /// Whoever has the card runs its [`Store::run`], and whoever has the shell gives it a [`Rooms`] and all of its news.
-pub struct Shelves(pub Store, pub DiskPath);
+pub struct Shelves(pub Store, pub LentDisk);
 
 /// The memory of the shell. A trial with all code in its own flash says that nothing `IS_ON_CARD`.
 pub struct Rooms<const IS_ON_CARD: bool = true>(pub &'static Shelves);
@@ -78,7 +78,7 @@ impl Shelves {
         arena: &'static Arena,
         manifest: &'static Manifest,
     ) -> &'static Self {
-        place.write(Self(Store::new(arena, manifest), DiskPath::new()))
+        place.write(Self(Store::new(arena, manifest), LentDisk::new()))
     }
 
     /// The same for a trial, which has no better place for it.
@@ -342,7 +342,7 @@ impl<const IS_ON_CARD: bool> Memory for Rooms<IS_ON_CARD> {
 
     fn see<R: Registry>(found: &Found) -> oxiflipper_ui::Found<'_, Marked> {
         match found {
-            Found::Lasts(lasted) => oxiflipper_ui::Found::Lasts(lasted),
+            Found::Lasts(lasted) => oxiflipper_ui::Found::Lasts(lasted.with_user(|user| user.read())),
             Found::Of(fact) => oxiflipper_ui::Found::Of(fact.seen()),
         }
     }

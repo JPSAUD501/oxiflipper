@@ -13,7 +13,7 @@ use core::{
 use oxiflipper_app::{Hears, Progress, Tell};
 use oxiflipper_design::Line as Path;
 use oxiflipper_firmware_modules::{Lent, Line, Marked, Seen};
-use oxiflipper_ports::WakerSlot;
+use oxiflipper_ports::{WakerSlot, disk::User};
 use oxiflipper_ui::{Area, Cases as _, Lasted, Lasting, PartId, Shape, sort};
 
 use crate::{
@@ -29,30 +29,40 @@ pub enum Work {
     Of(Slip),
 }
 
-/// The path of the disk that the person lends. One is lent at a time, and its path is here once for all that pass its work
-/// on.
-pub struct DiskPath(RefCell<(u32, Path)>);
+/// The path of the disk that the person lends, and who has the cable meanwhile. One is lent at a time, so both are here
+/// once for all that pass its work on, and what that finds.
+pub struct LentDisk(RefCell<Words>);
+
+struct Words {
+    /// Each path that took the place of another one has the next number.
+    number: u32,
+    path: Path,
+    user: User,
+}
 
 /// That path, for as long as the same disk is lent.
 #[derive(Clone, Copy)]
 pub struct PathOfDisk {
-    at: &'static DiskPath,
-    /// Each path that took the place of another one has the next number.
+    at: &'static LentDisk,
     number: u32,
 }
 
-impl DiskPath {
+/// Whoever had the cable last, by the time that somebody looks.
+#[derive(Clone, Copy)]
+pub struct UserOfCable(&'static LentDisk);
+
+impl LentDisk {
     pub const fn new() -> Self {
-        Self(RefCell::new((0, Path::EMPTY)))
+        Self(RefCell::new(Words { number: 0, path: Path::EMPTY, user: User::EMPTY }))
     }
 
     pub fn keep(&'static self, path: &Path) -> PathOfDisk {
-        let (number, kept) = &mut *self.0.borrow_mut();
-        if kept != path {
-            *number = number.wrapping_add(1);
-            kept.clone_from(path);
+        let words = &mut *self.0.borrow_mut();
+        if words.path != *path {
+            words.number = words.number.wrapping_add(1);
+            words.path.clone_from(path);
         }
-        PathOfDisk { at: self, number: *number }
+        PathOfDisk { at: self, number: words.number }
     }
 }
 
@@ -60,14 +70,35 @@ impl DiskPath {
 impl PathOfDisk {
     /// None when another disk is lent by now.
     pub fn read(self) -> Option<Path> {
-        let (number, path) = &*self.at.0.borrow();
-        (*number == self.number).then(|| path.clone())
+        let words = self.at.0.borrow();
+        (words.number == self.number).then(|| words.path.clone())
     }
+
+    fn keep_user(self, user: &User) -> UserOfCable {
+        self.at.0.borrow_mut().user.clone_from(user);
+        UserOfCable(self.at)
+    }
+}
+
+impl UserOfCable {
+    pub fn read(self) -> User {
+        self.0.0.borrow().user.clone()
+    }
+}
+
+/// What a work that [lasts](Work::Lasts) found. There is a cable in it only for the one that lends a disk.
+fn lasted_of<A: Area>(work: &Lasting<PathOfDisk>, found: &A::Found) -> Option<Found> {
+    Some(Found::Lasts(match (A::lasted_of(found)?, work) {
+        (Lasted::Supply(supply), _) => Lasted::Supply(supply),
+        (Lasted::Disk(state), _) => Lasted::Disk(state),
+        (Lasted::Cable(user), Lasting::Disk { path, .. }) => Lasted::Cable(path.keep_user(&user)),
+        (Lasted::Cable(_), Lasting::FiveVolts | Lasting::Beacon { .. }) => return None,
+    }))
 }
 
 /// What was found.
 pub enum Found {
-    Lasts(Lasted),
+    Lasts(Lasted<UserOfCable>),
     Of(Fact),
 }
 
@@ -246,7 +277,7 @@ impl Work {
     /// that are taken.
     pub fn found<A: Area>(&self, found: A::Found) -> Option<Found> {
         match self {
-            Self::Lasts(_) => A::lasted_of(&found).map(Found::Lasts),
+            Self::Lasts(work) => lasted_of::<A>(work, &found),
             Self::Of(slip) => slip.keep(slip.free()?, Marked::see::<A, sort::Found>(&found)).map(Found::Of),
         }
     }
@@ -264,11 +295,11 @@ impl<A: Area> Hears<A::Found> for Telling<'_, A> {
                 *fact = None;
                 Poll::Ready(())
             }
-            Work::Lasts(_) => {
+            Work::Lasts(work) => {
                 ready!(self.tell.poll_fact(cx, &mut None));
                 // One that says something else of itself says it to nobody.
-                let lasted = fact.take().and_then(|fact| A::lasted_of(&fact));
-                self.tell.poll_fact(cx, &mut lasted.map(Found::Lasts))
+                let mut lasted = fact.take().and_then(|fact| lasted_of::<A>(work, &fact));
+                self.tell.poll_fact(cx, &mut lasted)
             }
         }
     }

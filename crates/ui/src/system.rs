@@ -1499,7 +1499,7 @@ impl<R: Registry, M: Memory> App for System<R, M> {
                     let mut news = None;
                     let mut hear =
                         |found: <M::Cases as Cases>::Lent<'_>| news = hear(Told::Found(M::Cases::peek(&found)));
-                    R::found_of::<M::Cases>(area, lasted.clone(), &mut hear);
+                    R::found_of::<M::Cases>(area, lasted, &mut hear);
                     news
                 }
             },

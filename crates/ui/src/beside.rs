@@ -115,13 +115,24 @@ impl Lasting {
     }
 }
 
-/// What one of them finds out.
+/// What one of them finds out. The name is the largest thing in it, so who passes it on can have `U` in its place.
 #[derive(Clone, PartialEq, Debug, Stays)]
-pub enum Lasted {
+pub enum Lasted<U = User> {
     Supply(Supply),
     Disk(State),
     /// Who has the cable.
-    Cable(User),
+    Cable(U),
+}
+
+impl<U> Lasted<U> {
+    /// The same with this in the place of the name.
+    pub fn with_user<V>(&self, user: impl FnOnce(&U) -> V) -> Lasted<V> {
+        match self {
+            Self::Supply(supply) => Lasted::Supply(*supply),
+            Self::Disk(state) => Lasted::Disk(*state),
+            Self::Cable(of) => Lasted::Cable(user(of)),
+        }
+    }
 }
 
 /// Which of them go on now.

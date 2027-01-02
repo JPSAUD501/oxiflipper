@@ -490,7 +490,7 @@ impl<R: Registry, M: Memory> Seat<R, M> {
         let (area, mut step) = (self.part.area, Change::Stay.into());
         let mut hear = |found: <M::Cases as Cases>::Lent<'_>| step = self.told(whose, Told::Found(found), with);
         match M::see::<R>(&found) {
-            Found::Lasts(lasted) => R::found_of::<M::Cases>(area, lasted.clone(), &mut hear),
+            Found::Lasts(lasted) => R::found_of::<M::Cases>(area, lasted, &mut hear),
             Found::Of(_) => M::open::<R>(found, &mut hear),
         }
         step

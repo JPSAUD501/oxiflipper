@@ -102,7 +102,7 @@ pub enum Wanted<'a, C: Cases> {
 
 /// What there is to see of a find.
 pub enum Found<'a, C: Cases> {
-    Lasts(&'a Lasted),
+    Lasts(Lasted),
     Of(C::Seen<'a>),
 }
 
