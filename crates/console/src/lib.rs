@@ -64,6 +64,7 @@ mod console;
 mod heard;
 mod history;
 mod page;
+mod pairs;
 mod runner;
 mod shell;
 mod table;
@@ -75,6 +76,6 @@ pub use oxiflipper_terminal::Arguments;
 pub use page::Page;
 pub use runner::{Act, Called, Runner, Running};
 pub use shell::{Greeting, Shell, Trust, Work};
-pub use table::{Around, Command, Commands, Either, Ends, Hears, List, Next, Row, Wrong};
 #[doc(hidden)]
-pub use table::{length, written};
+pub use table::written;
+pub use table::{Around, Command, Commands, Either, Ends, Hears, List, Next, Row, Wrong};

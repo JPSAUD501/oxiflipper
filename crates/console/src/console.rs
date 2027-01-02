@@ -5,7 +5,8 @@ use oxiflipper_terminal::{Key, Pressed, trim};
 use crate::{
     history::History,
     page::Page,
-    table::{Command, List},
+    pairs::PAIRS,
+    table::{Command, List, Packed},
 };
 
 /// A line can be this long. A signal is sent with all of its times in one.
@@ -19,6 +20,7 @@ const COLUMNS: usize = 3;
 const COLUMN: usize = 30;
 /// A name of the menu, with its colors and the end of its row.
 const LONGEST_PIECE: usize = COLUMN + 16;
+const _: () = assert!(PAIRS.longest() <= LONGEST_PIECE, "a pair is a piece");
 
 /// A command that is within this is in every inner command line.
 pub(crate) const EVERY: &str = "*";
@@ -33,6 +35,8 @@ const TO_SCREEN_END: &str = "\x1b[0J";
 #[derive(Clone, Copy)]
 pub(crate) enum Piece {
     Text(&'static str),
+    /// A pair at a time.
+    Packed(Packed),
     /// A part of the line, or of the answer that is in its place.
     Line {
         from: usize,
@@ -205,13 +209,17 @@ impl Console {
                 break;
             }
             self.said = 0;
-            if let Piece::Menu { next } = &mut self.pieces[0]
-                && self.menu.is_some_and(|menu| *next + 1 < menu.count)
-            {
-                *next += 1;
-            } else {
-                self.waiting -= 1;
-                self.pieces.copy_within(1..=self.waiting, 0);
+            match self.pieces[0] {
+                Piece::Menu { next } if self.menu.is_some_and(|menu| next + 1 < menu.count) => {
+                    self.pieces[0] = Piece::Menu { next: next + 1 };
+                }
+                Piece::Packed(Packed([_, rest @ ..])) if !rest.is_empty() => {
+                    self.pieces[0] = Piece::Packed(Packed(rest));
+                }
+                _ => {
+                    self.waiting -= 1;
+                    self.pieces.copy_within(1..=self.waiting, 0);
+                }
             }
         }
         filled
@@ -221,6 +229,9 @@ impl Console {
         let mut page = Page::new(scratch);
         match self.pieces[0] {
             Piece::Text(text) => return text.as_bytes(),
+            Piece::Packed(Packed(text)) => {
+                page.packed(Packed(text.get(..1).unwrap_or_default()));
+            }
             Piece::Line { from, to } => return &self.line[from..to],
             Piece::Move { by, way } => {
                 page.text("\x1b[").number(by as u64).raw(&[way]);
@@ -334,7 +345,7 @@ impl Console {
                 page.text("Available commands:\r\n");
             }
             if let Some(command) = command {
-                page.text("\x1b[32m").padded(command.name(), WIDTH).text(RESET).text(command.about()).text("\r\n");
+                page.text("\x1b[32m").padded(command.name(), WIDTH).text(RESET).packed(command.about()).text("\r\n");
             }
             let Some(command) = command else {
                 page.text("`help <command>` says more about one of them");

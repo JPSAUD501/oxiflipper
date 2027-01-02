@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use crate::{pairs::PAIRS, table::Packed};
+
 /// Where a command writes a piece of its answer. What does not fit is lost, so a piece is never larger than
 /// [`crate::LONGEST_LINE`].
 pub struct Page<'a> {
@@ -52,6 +54,12 @@ impl<'a> Page<'a> {
 
     pub fn letter(&mut self, letter: char) -> &mut Self {
         self.text(letter.encode_utf8(&mut [0; 4]))
+    }
+
+    pub(crate) fn packed(&mut self, Packed(text): Packed) -> &mut Self {
+        let length = PAIRS.read(text, self.spare());
+        self.keep(length);
+        self
     }
 
     /// In red, as the shell says that something is wrong.
