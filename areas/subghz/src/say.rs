@@ -10,8 +10,12 @@ use oxiflipper_ui::{
     settings::{Settings, Units},
 };
 
-use crate::pieces::{hex, text};
-use crate::{Celsius, Gist, Page, Report, facts::Value, words};
+use crate::pieces::{hex, pieces, text};
+use crate::{
+    Celsius, Gist, Page, Report,
+    facts::{Tell, Value},
+    words,
+};
 
 pub(crate) const TIRE: Both = Both("Tire", "Pneu");
 pub(crate) const PAGE: Both = Both("Page", "Página");
@@ -154,53 +158,52 @@ pub(crate) fn measured(gist: &Gist, settings: &Settings) -> Option<Measured> {
 }
 
 /// What a report says beside its kind and the text of a page. Nothing is there that the sensor did not say.
-pub(crate) fn each_fact(report: &Report, settings: &Settings, tell: &mut dyn FnMut(Both, Value)) {
+pub(crate) fn each_fact(report: &Report, settings: &Settings, tell: Tell<'_>) {
     const ID: Both = Both("Id", "Id");
     const CHECK: Both = Both("Check", "Verificação");
-    let say = |words: Both| Value::of(words.of(settings.language));
-    let number = |number: u32| text![number];
+    let say = |words: Both| words.of(settings.language);
     match report {
         Report::Weather(reading) => {
             // It is about all that comes after it.
             if reading.checksum() == Some(false) {
-                tell(CHECK, say(Both("wrong", "errada")));
+                tell(&CHECK, pieces![say(Both("wrong", "errada"))]);
             }
             if let Some(temperature) = reading.temperature {
-                tell(TEMPERATURE, Value::of(degrees(Celsius::of(temperature), settings).as_str()));
+                tell(&TEMPERATURE, pieces![&degrees(Celsius::of(temperature), settings)]);
             }
             if let Some(percent) = reading.humidity {
-                tell(HUMIDITY, text![percent, "%"]);
+                tell(&HUMIDITY, pieces![percent, "%"]);
             }
             if let Some(blows) = reading.wind() {
-                tell(Both("Wind", "Vento"), wind(blows, settings));
+                tell(&Both("Wind", "Vento"), pieces![&wind(blows, settings)]);
             }
             if reading.battery == Some(Battery::Low) {
-                tell(Both("Battery", "Bateria"), say(Both("Low", "Fraca")));
+                tell(&Both("Battery", "Bateria"), pieces![say(Both("Low", "Fraca"))]);
             }
             if let Some(channel) = reading.channel {
-                tell(Both("Channel", "Canal"), number(channel.into()));
+                tell(&Both("Channel", "Canal"), pieces![channel]);
             }
             if reading.is_pressed == Some(true) {
-                tell(words::BUTTON, say(Both("Pressed", "Apertado")));
+                tell(&words::BUTTON, pieces![say(Both("Pressed", "Apertado"))]);
             }
-            tell(ID, text![hex(reading.id, 1)]);
+            tell(&ID, pieces![hex(reading.id, 1)]);
         }
         Report::Tire(tire) => {
             let millibars = (tire.pressure().pascals() / 100) as u16;
-            tell(Both("Pressure", "Pressão"), Value::of(pressure(millibars, settings).as_str()));
-            tell(TEMPERATURE, Value::of(degrees(Celsius::of(tire.temperature()), settings).as_str()));
-            tell(ID, text![hex(tire.id(), 7)]);
+            tell(&Both("Pressure", "Pressão"), pieces![&pressure(millibars, settings)]);
+            tell(&TEMPERATURE, pieces![&degrees(Celsius::of(tire.temperature()), settings)]);
+            tell(&ID, pieces![hex(tire.id(), 7)]);
         }
         Report::Page(Page { call: Call { speed, address, function: kind, is_cut }, is_damaged, .. }) => {
             if *is_cut {
-                tell(Both("End", "Fim"), say(Both("missing", "faltando")));
+                tell(&Both("End", "Fim"), pieces![say(Both("missing", "faltando"))]);
             }
             if *is_damaged {
-                tell(CHECK, say(Both("some letters wrong", "letras erradas")));
+                tell(&CHECK, pieces![say(Both("some letters wrong", "letras erradas"))]);
             }
-            tell(Both("Address", "Endereço"), number(*address));
-            tell(Both("Kind", "Classe"), Value::of(function(*kind)));
-            tell(Both("Speed", "Velocidade"), text![speed.bits_per_second(), " bit/s"]);
+            tell(&Both("Address", "Endereço"), pieces![address]);
+            tell(&Both("Kind", "Classe"), pieces![function(*kind)]);
+            tell(&Both("Speed", "Velocidade"), pieces![speed.bits_per_second(), " bit/s"]);
         }
     }
 }

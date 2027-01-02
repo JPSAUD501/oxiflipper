@@ -2,8 +2,6 @@
 
 //! All that is known about a signal, and what can be changed in it. Nothing here goes on the air.
 
-use core::array::from_fn;
-
 use oxiflipper_design::{
     Action, Alphabet, Content, Detail, Details, Fact as Shows, Icon, Keyboard, List, Message, Name, Picture, Row, View,
 };
@@ -13,7 +11,7 @@ use oxiflipper_storage::Stamp;
 use oxiflipper_transmit::ways_to_count;
 use oxiflipper_ui::{Around, Both, Change, Errand, Kinds, Route, Shown, Sight, Step, Target, Thing, words::common};
 
-use crate::pieces::{hex, text, two};
+use crate::pieces::{hex, pieces, text, two};
 use crate::{
     About, Counter, FOLDER, Kind, Opened, Options, Problem, Report, Screen, Sheet, Subghz,
     facts::{self, Value},
@@ -432,15 +430,6 @@ impl Subghz {
         to: &mut Shown<'_>,
         sight: &Sight<'_, Options>,
     ) {
-        let mut all: [(&'static str, Value); 24] = from_fn(|_| ("", Value::default()));
-        let mut count = 0;
-        let mut tell = |words: Both, value: Value| {
-            if let Some(place) = all.get_mut(count) {
-                *place = (sight.say(words), value);
-                count += 1;
-            }
-        };
-        self.each_fact(about, opened, sight, &mut tell);
         // The text of a page is what it is about, and is longer than all the other facts together.
         let text = match &opened.kind {
             Kind::Report(Report::Page(page)) if page.text.as_str().is_empty() => Some(sight.say(say::NO_TEXT)),
@@ -448,37 +437,33 @@ impl Subghz {
             _ => None,
         };
         let text = text.map(|text| Shows::new(sight.say(say::TEXT), text));
-        let first = usize::from(text.is_some());
-        let shown: [Shows<'_>; 25] = from_fn(|at| match text {
-            Some(text) if at == 0 => text,
-            _ => all.get(at - first).map_or(Shows::new("", ""), |(name, value)| Shows::new(name, value.as_str())),
-        });
-        let details = Details { facts: &shown[..first + count], scroll: &self.scroll };
         let action = match self.only_edit(about) {
             Some(Edit::Remove) => Action::press(sight.say(words::REMOVE)).commits(),
             _ if about == About::File => Action::press(sight.say(words::EDIT)),
             _ => Action::press(sight.say(words::MORE)),
         };
-        to.view("details", &View { action: Some(action), ..View::new(name, Content::Details(details)) });
+        facts::show_all(sight.language(), text, &mut |tell| self.each_fact(about, opened, sight, tell), &mut |facts| {
+            let details = Details { facts, scroll: &self.scroll };
+            to.view("details", &View { action: Some(action), ..View::new(name, Content::Details(details)) });
+        });
     }
 
-    fn each_fact(&self, about: About, opened: &Opened, sight: &Sight<'_, Options>, tell: &mut dyn FnMut(Both, Value)) {
+    fn each_fact(&self, about: About, opened: &Opened, sight: &Sight<'_, Options>, tell: facts::Tell<'_>) {
         const TYPE: Both = Both("Type", "Tipo");
         const BITS: Both = Both("Bits", "Bits");
-        const FOLDER_NAME: Both = Both("Folder", "Pasta");
-        let number = |number: u32| text![number];
-        let tell_frequency = |tell: &mut dyn FnMut(Both, Value)| {
-            // The file of a page may leave it out.
-            if opened.frequency != 0 {
-                tell(words::FREQUENCY, Value::of(long(opened.frequency).as_str()));
+        // The file of a page may leave it out.
+        let has_frequency = opened.frequency != 0;
+        let tell_type = |tell: facts::Tell<'_>, name: &str| {
+            tell(&TYPE, pieces![name]);
+            if has_frequency {
+                tell(&words::FREQUENCY, pieces![&long(opened.frequency)]);
             }
         };
         match &opened.kind {
             Kind::Code { code, means, .. } => {
-                tell(TYPE, Value::of(code.protocol().name()));
-                tell_frequency(tell);
+                tell_type(tell, code.protocol().name());
                 let digits = usize::from(code.bits()).div_ceil(4).min(16);
-                tell(Both("Code", "Código"), text![hex(code.key(), digits)]);
+                tell(&Both("Code", "Código"), pieces![hex(code.key(), digits)]);
                 let place = |fact: &Fact| match fact {
                     Fact::Button(..) => 0,
                     Fact::Counter(_) => 1,
@@ -487,55 +472,48 @@ impl Subghz {
                 };
                 for at in 0..=3 {
                     if at == 3 {
-                        tell(BITS, number(code.bits().into()));
+                        tell(&BITS, pieces![code.bits()]);
                     }
-                    means.facts().filter(|fact| place(fact) == at).for_each(|fact| {
-                        let (words, value) = facts::row(fact, code, sight.language());
-                        tell(words, value);
-                    });
+                    let facts = means.facts().filter(|fact| place(fact) == at);
+                    facts.for_each(|fact| facts::each(fact, code, sight.language(), tell));
                 }
             }
             Kind::Bits { bits, pulse } => {
-                tell(TYPE, Value::of(sight.say(words::UNKNOWN)));
-                tell_frequency(tell);
-                tell(BITS, number(*bits));
-                tell(Both("Pulse", "Pulso"), text![pulse, " µs"]);
+                tell_type(tell, sight.say(words::UNKNOWN));
+                tell(&BITS, pieces![bits]);
+                tell(&Both("Pulse", "Pulso"), pieces![pulse, " µs"]);
             }
             Kind::Recording { milliseconds, pulses } => {
-                tell(TYPE, Value::of(sight.say(words::RECORDING)));
-                tell_frequency(tell);
-                let length = seconds(milliseconds / 100, sight.language());
-                tell(Both("Length", "Duração"), Value::of(length.as_str()));
-                tell(Both("Pulses", "Pulsos"), number(*pulses));
+                tell_type(tell, sight.say(words::RECORDING));
+                tell(&Both("Length", "Duração"), pieces![&seconds(milliseconds / 100, sight.language())]);
+                tell(&Both("Pulses", "Pulsos"), pieces![pulses]);
             }
             Kind::Report(report) => {
                 say::each_fact(report, sight.settings, tell);
-                tell(TYPE, Value::of(report.kind()));
-                tell_frequency(tell);
+                tell_type(tell, report.kind());
             }
         }
-        if opened.frequency != 0 {
-            tell(words::MODULATION, Value::of(opened.modulation.map_or("CUSTOM", oxiflipper_ui::Choice::key)));
+        if has_frequency {
+            tell(&words::MODULATION, pieces![opened.modulation.map_or("CUSTOM", oxiflipper_ui::Choice::key)]);
         }
         if let Some(place) = opened.place {
-            tell(WHERE, coordinates(place));
+            tell(&WHERE, pieces![&coordinates(place)]);
         }
         let Stamp { year, month, day, hour, minute, second } = opened.when;
-        let when = text![year, "-", two(month), "-", two(day), " ", two(hour), ":", two(minute), ":", two(second)];
-        tell(Both("Heard", "Ouvido"), when);
+        let when = pieces![year, "-", two(month), "-", two(day), " ", two(hour), ":", two(minute), ":", two(second)];
+        tell(&Both("Heard", "Ouvido"), when);
         if about == About::Heard {
-            let times = self.rows.with(self.heard).map_or(1, |row| row.times);
-            tell(Both("Times", "Vezes"), number(times.into()));
+            tell(&Both("Times", "Vezes"), pieces![self.rows.with(self.heard).map_or(1, |row| row.times)]);
         }
         if about == About::File {
             let folder = self.path.as_str().rsplit_once('/').map_or("", |(folder, _)| folder);
             let folder = folder.strip_prefix(FOLDER).map_or(folder, |inside| inside.trim_start_matches('/'));
             if !folder.is_empty() {
-                tell(FOLDER_NAME, Value::of(folder));
+                tell(&Both("Folder", "Pasta"), pieces![folder]);
             }
         }
         if let Kind::Code { code, .. } = &opened.kind {
-            tell(Both("Can be sent", "Envia"), Value::of(sight.say(facts::yes(code.protocol().can_be_sent()))));
+            tell(&Both("Can be sent", "Envia"), pieces![sight.say(facts::yes(code.protocol().can_be_sent()))]);
         }
     }
 }

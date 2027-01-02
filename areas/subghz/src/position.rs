@@ -2,14 +2,15 @@
 
 //! Where a signal was heard, and how to get there from here.
 
-use core::array::from_fn;
-
-use oxiflipper_design::{Action, Content, Details, Fact, Icon, Key, Line, Message, Name, Picture, Signal, Text, View};
+use oxiflipper_design::{Action, Content, Details, Icon, Key, Line, Message, Name, Picture, Signal, Text, View};
 use oxiflipper_gps::{Direction, Time};
 use oxiflipper_ui::{Both, Change, Language, Shown, Sight, Step, words::common};
 
-use crate::pieces::{Piece, text, two};
-use crate::{About, Gps, GpsPins, Options, Screen, Sky, Subghz, Where, facts::Value};
+use crate::pieces::{Piece, pieces, text, two};
+use crate::{
+    About, Gps, GpsPins, Options, Screen, Sky, Subghz, Where,
+    facts::{Tell, Value, show_all},
+};
 
 const IT_WAS_AT: Both = Both("It was at", "Foi em");
 const YOU_ARE_AT: Both = Both("You are at", "Você está");
@@ -167,27 +168,22 @@ impl Subghz {
     fn show_places(&self, about: About, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let title = self.title_of(about, sight);
         let there = self.facts().and_then(|opened| opened.place);
-        let mut all: [(&'static str, Value); 4] = from_fn(|_| ("", Value::default()));
-        let mut count = 0;
-        let mut tell = |words: Both, value: Value| {
-            if let Some(place) = all.get_mut(count) {
-                *place = (sight.say(words), value);
-                count += 1;
+        let coordinates = |place: Option<Where>| place.map_or_else(|| Value::of(sight.say(NOT_KNOWN)), coordinates);
+        let mut each = |tell: Tell<'_>| {
+            tell(&IT_WAS_AT, pieces![&coordinates(there)]);
+            tell(&YOU_ARE_AT, pieces![&coordinates(self.here())]);
+            if let Some(Sky::Speaks { satellites, time, .. }) = &self.sky {
+                if let Some(satellites) = satellites {
+                    tell(&SATELLITES, pieces![satellites]);
+                }
+                if let Some(Time { hour, minute, second }) = time {
+                    tell(&TIME, pieces![two(*hour), ":", two(*minute), ":", two(*second)]);
+                }
             }
         };
-        let not_known = || Value::of(sight.say(NOT_KNOWN));
-        tell(IT_WAS_AT, there.map_or_else(not_known, coordinates));
-        tell(YOU_ARE_AT, self.here().map_or_else(not_known, coordinates));
-        if let Some(Sky::Speaks { satellites, time, .. }) = &self.sky {
-            if let Some(satellites) = satellites {
-                tell(SATELLITES, text![satellites]);
-            }
-            if let Some(Time { hour, minute, second }) = time {
-                tell(TIME, text![two(*hour), ":", two(*minute), ":", two(*second)]);
-            }
-        }
-        let shown: [Fact<'_>; 4] = from_fn(|at| Fact::new(all[at].0, all[at].1.as_str()));
-        let details = Details { facts: &shown[..count], scroll: &self.scroll };
-        to.view("position.places", &View::new(Name(title.as_str()), Content::Details(details)));
+        show_all(sight.language(), None, &mut each, &mut |facts| {
+            let details = Details { facts, scroll: &self.scroll };
+            to.view("position.places", &View::new(Name(title.as_str()), Content::Details(details)));
+        });
     }
 }

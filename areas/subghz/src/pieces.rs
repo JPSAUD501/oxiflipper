@@ -70,9 +70,14 @@ pub(crate) fn together<const BYTES: usize>(pieces: &[Piece<'_>]) -> Text<BYTES> 
     text
 }
 
+macro_rules! pieces {
+    ($($piece:expr),+ $(,)?) => { &[$($crate::pieces::Piece::from($piece)),+] };
+}
+pub(crate) use pieces;
+
 /// A text of these, one after the other.
 macro_rules! text {
-    ($($piece:expr),+ $(,)?) => { $crate::pieces::together(&[$($crate::pieces::Piece::from($piece)),+]) };
+    ($($piece:expr),+ $(,)?) => { $crate::pieces::together($crate::pieces::pieces![$($piece),+]) };
 }
 pub(crate) use text;
 
