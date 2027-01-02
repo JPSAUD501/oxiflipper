@@ -35,7 +35,6 @@ use oxiflipper_kit::{
     terminal::Key as Pressed,
 };
 use oxiflipper_parts::charger::{self, ADDRESS, STATE};
-use oxiflipper_ports::{Files, Folder, Path};
 use oxiflipper_usb::{CardRooms, Gone, Serial};
 use panic_probe as _;
 
@@ -147,13 +146,10 @@ use ports::{
     card_reader::CardRole,
     clock::Ticking,
     disk::DiskRole,
-    files::OwnDesk,
 };
 use shared::Shared;
 
 const NAME: Option<&str> = Some("usbmom-1");
-const FOLDER: Folder = Folder::new("apps_data/cable_test");
-const SIZE: u64 = 4 << 20;
 const STARTING: &str = "starting";
 
 at_cable! {
@@ -266,14 +262,14 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
-    let desks = platform::card::start(tasks, keeper, &Ticking);
+    platform::card::start(tasks, keeper, &Ticking);
     tasks.spawn(defmt::unwrap!(platform::cable::run(&bench.users, &shared.cable, arena, usual)));
     tasks.spawn(defmt::unwrap!(look_at_the_cable(bench, shared)));
 
     if keeper.files().await.system().is_none() {
         defmt::unwrap!(keeper.format(&mut |_| {}).await.ok());
     }
-    tasks.spawn(defmt::unwrap!(apps(bench, (app, roles), desks.front, arena)));
+    tasks.spawn(defmt::unwrap!(apps(bench, (app, roles), arena)));
 }
 
 #[embassy_executor::task]
@@ -403,16 +399,8 @@ async fn answers(bench: &'static Bench, arena: &Arena) {
 
 /// Each letter is an app that opens, has one role and is over.
 #[embassy_executor::task]
-async fn apps(
-    bench: &'static Bench,
-    at_cable: (&'static AppAtCable<Console>, Roles),
-    mut desk: OwnDesk,
-    arena: &'static Arena,
-) {
+async fn apps(bench: &'static Bench, at_cable: (&'static AppAtCable<Console>, Roles), arena: &'static Arena) {
     let (cable, roles) = at_cable;
-    let name = |name| -> Path<'_> { defmt::unwrap!(FOLDER.path(name).ok()) };
-    let made = Files::new(desk.card()).create_image(name("a.img"), SIZE, 0x1234_5678).await;
-    defmt::info!("the image: {}", defmt::Debug2Format(&made));
     bench.log.borrow_mut().clear();
     loop {
         let wish = bench.wish.wait().await;

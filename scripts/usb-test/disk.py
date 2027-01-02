@@ -227,13 +227,16 @@ STEPS: dict[str, Callable[[Device, Disk], None]] = {
 }
 
 
-def fill(folder: Path, firmware: Path) -> Path:
-    """A card with the code that `cargo firmware` put beside the program."""
+def fill(folder: Path, firmware: Path, more: dict[str, bytes] | None = None) -> Path:
+    """A card with the code that `cargo firmware` put beside the program, and with these files."""
     card, files = folder / "card.img", folder / "files"
     parts = files / "oxiflipper/parts"
     parts.mkdir(parents=True)
     for piece in Path(f"{firmware}.pieces").glob("*.piece"):
         shutil.copy(piece, parts)
+    for name, data in (more or {}).items():
+        (files / name).parent.mkdir(parents=True, exist_ok=True)
+        (files / name).write_bytes(data)
     maker = boot.EMULATOR / "scripts/make_sdcard.py"
     call = [sys.executable, maker, card, "--resources", files, "--size", f"{CARD >> 20}M"]
     subprocess.run(call, check=True, stdout=subprocess.DEVNULL)

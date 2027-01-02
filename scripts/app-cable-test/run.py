@@ -25,6 +25,8 @@ from computer import Computer, Refused  # noqa: E402
 from run import GAP, ask_reader, echo, exchange, last_answer, open_port, wait_until_gone  # noqa: E402
 
 GOODBYE = b"bye"
+DISK_BLOCKS = 4 << 11
+DISK = {"apps_data/cable_test/a.img": bytes(DISK_BLOCKS * 512)}
 A = 4
 
 
@@ -37,6 +39,7 @@ class Flipper(disks.Device):
 
     def app(self, letter: bytes) -> Computer:
         """Opens an app that becomes something, and is the computer that sees it. The command line is told before."""
+        self.wait_until_ready()
         with self.computer() as computer:
             open_port(computer)
             first, second = computer.start_read(2), computer.start_read(2)
@@ -59,7 +62,7 @@ class Flipper(disks.Device):
         return heard
 
     def wait_until_ready(self) -> None:
-        """It makes the image of a disk first, which takes as long as the computer is slow."""
+        """It looks at the card first."""
         end = time.monotonic() + 30
         while self.heard() == "starting":
             assert time.monotonic() < end, "no app can open"
@@ -144,7 +147,7 @@ def card(flipper: Flipper) -> None:
 def disk(flipper: Flipper) -> None:
     with flipper.app(b"d") as computer:
         computer.configure()
-        assert disks.command(computer, b"\x25" + bytes(9), wants=8) == struct.pack(">II", (4 << 11) - 1, 512)
+        assert disks.command(computer, b"\x25" + bytes(9), wants=8) == struct.pack(">II", DISK_BLOCKS - 1, 512)
         data = os.urandom(8 * 512)
         disks.command(computer, disks.move(True, 100, 8), data)
         assert disks.command(computer, disks.move(False, 100, 8), wants=len(data)) == data
@@ -236,7 +239,7 @@ def main() -> int:
     held = True
     for name, step in STEPS.items():
         with tempfile.TemporaryDirectory(prefix="cable-") as scratch:
-            card = disks.fill(Path(scratch), Path(sys.argv[1]))
+            card = disks.fill(Path(scratch), Path(sys.argv[1]), DISK)
             held &= runs(name, step, card)
     return 0 if held else 1
 
