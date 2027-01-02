@@ -7,7 +7,7 @@ use core::{future::poll_fn, mem, task::Poll};
 
 use oxiflipper_files::Fault;
 use oxiflipper_old_settings::{File as OldFile, Reading as OldReading, Unusable};
-use oxiflipper_ports::{Files, Folder, Path};
+use oxiflipper_ports::{Files, Folder};
 use oxiflipper_storage::Error;
 use oxiflipper_update::{OWN, OwnCheck};
 
@@ -97,7 +97,7 @@ impl Choices {
             return Ok(false);
         }
         self.offer(Offer::Begins { asks: rest.unwrap_or(Asks { answered: 0, of }), is_rest: rest.is_some() }).await;
-        let mut file = files.open(on_card(OWN)?).await?;
+        let mut file = files.open(Folder::CARD.path(OWN)?).await?;
         let mut first = [0];
         files.read(&mut file, value.start, &mut first).await?;
         let mut at = value.start + 1;
@@ -188,7 +188,7 @@ impl Choices {
             Some(Some(mut theirs)) => {
                 // Momentum goes back to the usual one when there is no such file, or one of another size.
                 if let Some(layout) = theirs.layout().and_then(|layout| layout.strip_prefix("/ext/"))
-                    && (on_card(layout).is_err() || look(files, layout).await? != There::File(LAYOUT))
+                    && (Folder::CARD.path(layout).is_err() || look(files, layout).await? != There::File(LAYOUT))
                 {
                     theirs.forget_layout();
                 }
@@ -314,7 +314,7 @@ impl Choices {
         for number in 1..=9 {
             let aside = aside(path, number);
             let aside = aside.as_str().trim_start_matches("/ext/");
-            match files.rename(on_card(path)?, on_card(aside)?).await {
+            match files.rename(Folder::CARD.path(path)?, Folder::CARD.path(aside)?).await {
                 Err(Error::Exists) => {}
                 Ok(()) => {
                     says(Said::Unusable { path, why, aside: Some(aside) });
@@ -326,10 +326,6 @@ impl Choices {
         }
         failed(path, Error::Exists, says)
     }
-}
-
-const fn on_card(path: &str) -> Result<Path<'_>, Error> {
-    Folder::CARD.path(path)
 }
 
 /// Whether nothing more can be asked of this card now.
@@ -360,7 +356,7 @@ async fn read(
 }
 
 async fn each_piece(files: &mut Files<'_>, path: &str, give: &mut dyn FnMut(&[u8])) -> Result<bool, Error> {
-    let mut file = match files.open(on_card(path)?).await {
+    let mut file = match files.open(Folder::CARD.path(path)?).await {
         Err(Error::NotFound) => return Ok(false),
         file => file?,
     };
@@ -386,7 +382,7 @@ enum There {
 }
 
 async fn look(files: &mut Files<'_>, path: &str) -> Result<There, Error> {
-    match files.stat(on_card(path)?).await {
+    match files.stat(Folder::CARD.path(path)?).await {
         Ok(info) => Ok(There::File(info.size)),
         Err(Error::NotFound) => Ok(There::Nothing),
         Err(error) if is_of_card(error) => Err(error),
@@ -433,18 +429,18 @@ async fn move_old_names(files: &mut Files<'_>, says: Says<'_>) -> Result<(), Err
             continue;
         }
         if to.starts_with(INT) {
-            match files.make_folder(on_card(INT)?).await {
+            match files.make_folder(Folder::CARD.path(INT)?).await {
                 Ok(()) | Err(Error::Exists) => {}
                 Err(error) => return failed(INT, error, says),
             }
         }
-        match files.rename(on_card(from)?, on_card(to)?).await {
+        match files.rename(Folder::CARD.path(from)?, Folder::CARD.path(to)?).await {
             Ok(()) | Err(Error::Exists) => {}
             Err(error) => failed(from, error, says)?,
         }
     }
     if has_config
-        && let Err(error) = files.delete(on_card(CONFIG)?).await
+        && let Err(error) = files.delete(Folder::CARD.path(CONFIG)?).await
         && is_of_card(error)
     {
         return Err(error);
