@@ -34,7 +34,7 @@ use oxiflipper_ports::{
 };
 use oxiflipper_storage::Error;
 
-pub use counter::{Counter, Counters};
+pub use counter::{Asked, Counter, Counters, Table};
 pub use errand::{Done, Errand, Job};
 pub use make::{Listing, Sorter};
 pub use opening::Opening;
@@ -144,7 +144,8 @@ impl<'a, M: Machine> Keeper<'a, M> {
     /// The end of the mod that it asks for, when nobody heard it yet.
     fn known(&mut self, counter: &Counter) -> Option<Result<Option<Next>, Trouble>> {
         let ended = self.ended.take();
-        let Question { what, wanted } = &*counter.question();
+        let question = counter.question()?;
+        let Question { what, wanted } = &*question;
         match what {
             What::Open if *wanted == self.last => return ended,
             What::Folders | What::List { is_first: true } => self.index.look_again(),
@@ -156,7 +157,7 @@ impl<'a, M: Machine> Keeper<'a, M> {
     /// None is that whoever asked went away before anything came of it.
     async fn answer(&mut self, counter: &'a Counter, waits: &mut Waits<'a>) -> Option<Result<Option<Next>, Trouble>> {
         let never = Stop::new();
-        let (ends, explains) = match counter.question().what {
+        let (ends, explains) = match counter.question()?.what {
             // These are done or not done, so they do not stop in the middle.
             What::Install { .. } | What::Delete(_) => (true, false),
             ref what => (false, matches!(what, What::Explain(_))),
@@ -169,7 +170,7 @@ impl<'a, M: Machine> Keeper<'a, M> {
                 end => return Some(end.map(|_| None)),
             }
             let Some(ready) = &ready else { return Some(Err(Trouble::Failed)) };
-            self.last = counter.question().wanted.clone();
+            self.last = counter.question()?.wanted.clone();
             // It may change what is on the card.
             self.index.look_again();
             let (asks, has_told) = (explains.then_some(counter), Cell::new(false));
@@ -204,7 +205,9 @@ impl<'a, M: Machine> Keeper<'a, M> {
             }
         }
         while !explains && let Some(asker) = self.counters.next() {
-            let is_same = matches!(&*asker.question(), Question { what: What::Open, wanted } if *wanted == self.last);
+            let is_same = asker.question().is_some_and(
+                |question| matches!(&*question, Question { what: What::Open, wanted } if *wanted == self.last),
+            );
             if is_same && waits.counter.is_none() && waits.next.is_none() {
                 waits.counter = Some(asker);
             } else if self.counters.is_front(asker) {

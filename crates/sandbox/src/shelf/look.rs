@@ -27,7 +27,7 @@ impl Errand<'_> {
             Ok(count) => count,
             Err(digest) => return Ok(Done::Unlisted(digest)),
         };
-        let question = self.counter.question();
+        let question = self.counter.question().ok_or(Trouble::Failed)?;
         let ready = match question.what {
             What::Folders => return folders(desk, count),
             What::List { .. } => return list(desk, count),

@@ -51,7 +51,7 @@ pub use passage::{Lent, Passage};
 pub use random::Numbers;
 pub use secrets::{Kept, Secret, Slots, Unmade, Vault, make_secret, own_key};
 pub use serve::{YES_OR_NO, serve};
-pub use shelf::{Counter, Counters, Done, Errand, Job, Keeper, Listing, Machine, Opening, Sorter, Tally};
+pub use shelf::{Asked, Counter, Counters, Done, Errand, Job, Keeper, Listing, Machine, Opening, Sorter, Table, Tally};
 pub use shipped::{List, Listed, Shelf};
 pub use typed::{Stage, TypeDesk, Types};
 pub use visit::Visit;

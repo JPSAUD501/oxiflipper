@@ -195,7 +195,7 @@ pub fn start(
     store: &'static dyn Store,
     secret: [u8; 32],
 ) -> Shelves {
-    let (shelves, counters) = shelves();
+    let (shelves, counters) = shelves(host.arena);
     tasks.spawn(defmt::unwrap!(keep(counters, host, desk, clock, store, secret)));
     shelves
 }

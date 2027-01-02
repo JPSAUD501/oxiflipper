@@ -76,6 +76,7 @@ impl Errand<'_> {
     /// Whoever has the code somewhere else brings that of [`work`](Self::work) for it, and that of [`look`](Self::look) for
     /// all others.
     pub fn is_deed(&self) -> bool {
-        !matches!(self.counter.question().what, What::Folders | What::List { .. } | What::Open | What::Explain(_))
+        let looks = |what: &What| matches!(what, What::Folders | What::List { .. } | What::Open | What::Explain(_));
+        self.counter.question().is_some_and(|question| !looks(&question.what))
     }
 }

@@ -45,7 +45,8 @@ impl Errand<'_> {
     pub fn work(self, here: &dyn Here) -> Result<Done, Trouble> {
         let never = Stop::new();
         let files = PlainFiles::new(self.card, Stand::new(here, &never));
-        let Question { what, wanted: Wanted { key, file } } = &*self.counter.question();
+        let question = self.counter.question().ok_or(Trouble::Failed)?;
+        let Question { what, wanted: Wanted { key, file } } = &*question;
         if matches!(what, What::About) && !file.as_str().is_empty() {
             return self.show(files, file.as_str());
         }

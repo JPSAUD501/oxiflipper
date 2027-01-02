@@ -6,9 +6,12 @@
 mod puppet;
 
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, Ref, RefCell, RefMut},
+    future::Future,
     ops::{ControlFlow, DerefMut},
+    pin::pin,
     rc::Rc,
+    task::{Context, Poll, Waker},
 };
 
 use oxiflipper_calls::{Did, Event, Families, LONGEST_CARD, Reader, Request, VERSION, Writer, read_reply};
@@ -23,8 +26,8 @@ use oxiflipper_ports::{
 };
 use oxiflipper_pretend::{Device, Served, Tasks, run as wait, standing};
 use oxiflipper_sandbox::{
-    Bell, Counters, Done, Door, Guest, Head, Job, Keeper, List, Listed, Machine, Opening, Sizes, Sorter, Tally, Visit,
-    run,
+    Asked, Bell, Counters, Done, Door, Guest, Head, Job, Keeper, List, Listed, Machine, Opening, Sizes, Sorter, Table,
+    Tally, Visit, run,
 };
 use oxiflipper_storage::{Stamp, Storage};
 use puppet::{Does, Memory, Mute, Outside, Puppet, answers};
@@ -105,6 +108,42 @@ impl Door for Fake<'_, '_> {
         let visit = self.visit.borrow().clone();
         visit.map(|visit| act(&visit))
     }
+}
+
+#[derive(Default)]
+struct OnTable(RefCell<Option<Box<Asked>>>);
+
+impl Table for OnTable {
+    fn lay(&self) -> Option<RefMut<'_, Asked>> {
+        *self.0.borrow_mut() = Some(Box::new(Asked::empty()));
+        RefMut::filter_map(self.0.borrow_mut(), |asked| asked.as_deref_mut()).ok()
+    }
+    fn asked(&self) -> Option<Ref<'_, Asked>> {
+        Ref::filter_map(self.0.borrow(), |asked| asked.as_deref()).ok()
+    }
+    fn clear(&self) {
+        self.0.take();
+    }
+}
+
+struct Full;
+
+impl Table for Full {
+    fn lay(&self) -> Option<RefMut<'_, Asked>> {
+        None
+    }
+    fn asked(&self) -> Option<Ref<'_, Asked>> {
+        None
+    }
+    fn clear(&self) {}
+}
+
+#[test]
+fn whoever_asks_hears_that_there_is_no_memory_for_it() {
+    let counters = Counters::new(&Full, &Full);
+    let mut mods = Mods::new(&counters.asked);
+    let folders = pin!(mods.folders(&mut |_| {})).poll(&mut Context::from_waker(Waker::noop()));
+    assert_eq!(folders, Poll::Ready(Err(Trouble::NoRoom)));
 }
 
 struct Room(Box<Sorter>);
@@ -311,7 +350,11 @@ fn with_card(fill: impl FnOnce(&Device), test: impl for<'a> FnOnce(&mut Rig<'a>,
     let desks = lasting([Desk::new(), Desk::new()]);
     let (desk, person) = (&desks[0], &desks[1]);
     let storage = lasting(RefCell::new(Storage::new(device.card.clone())));
-    let (counters, shell, memory) = (lasting(Counters::new()), lasting(Bell::new()), lasting(Memory::default()));
+    let (counters, shell, memory) = (
+        lasting(Counters::new(lasting(OnTable::default()), lasting(OnTable::default()))),
+        lasting(Bell::new()),
+        lasting(Memory::default()),
+    );
     let (visit, log, first) = (lasting(RefCell::new(None)), lasting(RefCell::default()), lasting(Cell::default()));
     let end = lasting(Cell::new(None));
     let served = lasting(Served::new(async move {

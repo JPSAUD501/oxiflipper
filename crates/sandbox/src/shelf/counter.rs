@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use core::{
-    cell::{Ref, RefCell},
+    cell::{Cell, Ref, RefCell, RefMut},
     future::poll_fn,
     mem::replace,
     ops::ControlFlow,
@@ -20,13 +20,30 @@ use super::record::Record;
 /// Where one asker puts a question and gets what comes of it, a thing at a time. The one who answers is a task of its own,
 /// so nothing of the asker crosses but this.
 pub struct Counter {
-    /// It is there from when it is asked until [`finish`](Self::finish), and nobody writes there meanwhile.
-    question: RefCell<Question>,
-    inner: RefCell<Inner>,
+    place: &'static dyn Table,
+    state: Cell<State>,
+    /// For a list: how many were among those that are wanted, and whether the asker has enough of them.
+    count: Cell<u16>,
+    has_enough: Cell<bool>,
     /// The asker went away, and the keeper does not know it yet.
     gone: Stop,
     asker: WakerSlot,
     keeper: WakerSlot,
+}
+
+/// The memory for what is [`Asked`]. It is more than a kilobyte, so it is there for as long as somebody asks.
+pub trait Table {
+    /// Gives a new one, which is [`Asked::empty`]. None is that there is no memory for it.
+    fn lay(&self) -> Option<RefMut<'_, Asked>>;
+    fn asked(&self) -> Option<Ref<'_, Asked>>;
+    fn clear(&self);
+}
+
+/// A question, and what is there of its answer.
+pub struct Asked {
+    /// Nobody writes there from when it is asked until [`finish`](Counter::finish).
+    question: Question,
+    inner: RefCell<Inner>,
 }
 
 /// Where the mods are asked for.
@@ -38,14 +55,10 @@ pub struct Counters {
 }
 
 struct Inner {
-    state: State,
     item: Option<Item>,
     reply: Option<Reply>,
     /// What is known of the answer until it is [done](State::Done).
     answer: Answer,
-    /// For a list: how many were among those that are wanted, and whether the asker has enough of them.
-    count: u16,
-    has_enough: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -142,23 +155,12 @@ impl Question {
     }
 }
 
-impl Inner {
-    fn take(&mut self, ask: &mut Ask<'_>, item: Item) -> Reply {
-        match (ask, item) {
-            (Ask::Folders(each), Item::Folder(folder)) => each(folder.as_str()),
-            (Ask::List { of, from, .. }, Item::Row(record)) if is_among(of, &record) => {
-                self.count = self.count.saturating_add(1);
-                return if self.count > *from && !self.has_enough { Reply::Wants } else { Reply::Goes };
-            }
-            (Ask::List { each, .. }, Item::Listed(listed)) => self.has_enough = each(listed) == ControlFlow::Break(()),
-            (Ask::About { show, .. }, Item::About(about)) => show(about),
-            (Ask::Explain { tell, .. }, Item::Fact { name, value }) => tell(Fact::new(name.as_str(), value.as_str())),
-            (Ask::Install { progress, .. } | Ask::Delete { progress, .. }, Item::Progress(done, total)) => {
-                progress(done, total);
-            }
-            _ => {}
+impl Asked {
+    pub const fn empty() -> Self {
+        Self {
+            question: Question { what: What::Folders, wanted: Wanted::NOTHING },
+            inner: RefCell::new(Inner { item: None, reply: None, answer: Answer::Done }),
         }
-        Reply::Goes
     }
 }
 
@@ -181,22 +183,48 @@ fn has_word(text: &str, word: &str) -> bool {
     text.char_indices().map(|(at, _)| at).chain([text.len()]).any(|at| small(text, at))
 }
 
-impl Default for Counter {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl Counter {
-    pub const fn new() -> Self {
-        let (item, reply, answer) = (None, None, Answer::Done);
+    pub const fn new(place: &'static dyn Table) -> Self {
         Self {
-            question: RefCell::new(Question { what: What::Folders, wanted: Wanted::NOTHING }),
-            inner: RefCell::new(Inner { state: State::Free, item, reply, answer, count: 0, has_enough: false }),
+            place,
+            state: Cell::new(State::Free),
+            count: Cell::new(0),
+            has_enough: Cell::new(false),
             gone: Stop::new(),
             asker: WakerSlot::new(),
             keeper: WakerSlot::new(),
         }
+    }
+
+    /// It is there while somebody asks.
+    fn change<T>(&self, change: impl FnOnce(&mut Inner) -> T) -> Option<T> {
+        self.place.asked().map(|asked| change(&mut asked.inner.borrow_mut()))
+    }
+
+    fn is_free(&self) {
+        self.place.clear();
+        self.state.set(State::Free);
+    }
+
+    fn take(&self, ask: &mut Ask<'_>, item: Item) -> Reply {
+        match (ask, item) {
+            (Ask::Folders(each), Item::Folder(folder)) => each(folder.as_str()),
+            (Ask::List { of, from, .. }, Item::Row(record)) if is_among(of, &record) => {
+                let count = self.count.get().saturating_add(1);
+                self.count.set(count);
+                return if count > *from && !self.has_enough.get() { Reply::Wants } else { Reply::Goes };
+            }
+            (Ask::List { each, .. }, Item::Listed(listed)) => {
+                self.has_enough.set(each(listed) == ControlFlow::Break(()));
+            }
+            (Ask::About { show, .. }, Item::About(about)) => show(about),
+            (Ask::Explain { tell, .. }, Item::Fact { name, value }) => tell(Fact::new(name.as_str(), value.as_str())),
+            (Ask::Install { progress, .. } | Ask::Delete { progress, .. }, Item::Progress(done, total)) => {
+                progress(done, total);
+            }
+            _ => {}
+        }
+        Reply::Goes
     }
 
     /// Gives something to the asker, and waits until it has it. One who went away has it at once.
@@ -204,7 +232,7 @@ impl Counter {
         self.show(item);
         poll_fn(|cx| {
             self.keeper.register(cx.waker());
-            let reply = self.inner.borrow_mut().reply.take();
+            let reply = self.change(|inner| inner.reply.take()).flatten();
             match reply.or(self.gone.is_stopped().then_some(Reply::Goes)) {
                 Some(reply) => Poll::Ready(reply),
                 None => Poll::Pending,
@@ -215,19 +243,23 @@ impl Counter {
 
     /// The same without waiting. One that the asker did not look at yet is not worth anything any more.
     pub(super) fn show(&self, item: Item) {
-        self.inner.borrow_mut().item = Some(item);
+        self.change(|inner| inner.item = Some(item));
         self.asker.wake();
     }
 
     /// What the answer is when it went well. It is not there yet.
     pub(super) fn tell(&self, answer: Answer) {
-        self.inner.borrow_mut().answer = answer;
+        self.change(|inner| inner.answer = answer);
     }
 
     pub(super) fn finish(&self, end: Result<(), Trouble>) {
         let has_gone = self.gone.is_stopped();
         self.gone.again();
-        self.inner.borrow_mut().state = if has_gone { State::Free } else { State::Done(end) };
+        if has_gone {
+            self.is_free()
+        } else {
+            self.state.set(State::Done(end))
+        }
         self.asker.wake();
     }
 
@@ -237,60 +269,60 @@ impl Counter {
     }
 
     /// Only for whoever answers it, until [`finish`](Self::finish).
-    pub(super) fn question(&self) -> Ref<'_, Question> {
-        self.question.borrow()
+    pub(super) fn question(&self) -> Option<Ref<'_, Question>> {
+        self.place.asked().map(|asked| Ref::map(asked, |asked| &asked.question))
     }
 }
 
 impl Shelf for Counter {
     fn poll_ask(&self, cx: &mut Context<'_>, ask: &mut Ask<'_>) -> Poll<Result<Answer, Trouble>> {
         self.asker.register(cx.waker());
-        let inner = &mut *self.inner.borrow_mut();
-        if inner.state == State::Free {
-            if self.question.borrow_mut().put(ask).is_none() {
-                return Poll::Ready(Err(Trouble::NotFound));
+        if self.state.get() == State::Free {
+            let is_put = match self.place.lay() {
+                Some(mut asked) => asked.question.put(ask).ok_or(Trouble::NotFound),
+                // What is open has the memory, and whoever asks hears that it has to close first.
+                None => Err(Trouble::NoRoom),
+            };
+            if let Err(trouble) = is_put {
+                self.is_free();
+                return Poll::Ready(Err(trouble));
             }
-            (inner.state, inner.item, inner.reply, inner.answer) = (State::Asked, None, None, Answer::Done);
-            (inner.count, inner.has_enough) = (0, false);
+            self.count.set(0);
+            self.has_enough.set(false);
+            self.state.set(State::Asked);
             self.keeper.wake();
         }
         // What is there is still of the one who went away.
         if self.gone.is_stopped() {
             return Poll::Pending;
         }
-        if let Some(item) = inner.item.take() {
-            inner.reply = Some(inner.take(ask, item));
+        if let Some(item) = self.change(|inner| inner.item.take()).flatten() {
+            let reply = self.take(ask, item);
+            self.change(|inner| inner.reply = Some(reply));
             self.keeper.wake();
         }
-        let State::Done(end) = inner.state else { return Poll::Pending };
-        inner.state = State::Free;
-        let answer = if let Ask::List { .. } = ask {
-            Answer::Count(inner.count)
-        } else {
-            replace(&mut inner.answer, Answer::Done)
+        let State::Done(end) = self.state.get() else { return Poll::Pending };
+        let answer = match ask {
+            Ask::List { .. } => Answer::Count(self.count.get()),
+            _ => self.change(|inner| replace(&mut inner.answer, Answer::Done)).unwrap_or(Answer::Done),
         };
+        self.is_free();
         Poll::Ready(end.map(|()| answer))
     }
 
     fn give_up(&self) {
-        let mut inner = self.inner.borrow_mut();
-        match inner.state {
+        match self.state.get() {
             State::Served => self.gone.stop(),
-            _ => inner.state = State::Free,
+            _ => self.is_free(),
         }
         self.keeper.wake();
     }
 }
 
-impl Default for Counters {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl Counters {
-    pub const fn new() -> Self {
-        Self { front: Counter::new(), asked: Counter::new() }
+    /// One for each of them, in this order.
+    pub const fn new(front: &'static dyn Table, asked: &'static dyn Table) -> Self {
+        Self { front: Counter::new(front), asked: Counter::new(asked) }
     }
 
     fn all(&self) -> [&Counter; 2] {
@@ -302,7 +334,7 @@ impl Counters {
         poll_fn(|cx| {
             let is_asked = self.all().into_iter().any(|counter| {
                 counter.keeper.register(cx.waker());
-                counter.inner.borrow().state == State::Asked
+                counter.state.get() == State::Asked
             });
             if is_asked { Poll::Ready(()) } else { Poll::Pending }
         })
@@ -319,10 +351,9 @@ impl Counters {
     /// Where the next question was asked, which is served from now on.
     pub(super) fn next(&self) -> Option<&Counter> {
         self.all().into_iter().find(|counter| {
-            let state = &mut counter.inner.borrow_mut().state;
-            let is_asked = *state == State::Asked;
+            let is_asked = counter.state.get() == State::Asked;
             if is_asked {
-                *state = State::Served;
+                counter.state.set(State::Served);
             }
             is_asked
         })
