@@ -49,10 +49,10 @@ impl Head {
         (self.0 >> TURN & 7) as u8
     }
 
-    /// It is the part that ends at this byte of the value that has this last one.
-    pub fn is_of(self, last: Self, end: usize) -> bool {
-        let is_right = if end == last.end() { self == last } else { !self.is_last() && self.count() > 0 };
-        is_right && (self.number(), self.turn(), self.end()) == (last.number(), last.turn(), end)
+    /// It is the part of the same value that ends where this one begins.
+    pub fn is_before(self, next: Self) -> bool {
+        let is_one = !self.is_last() && self.count() > 0;
+        is_one && (self.number(), self.turn(), self.end()) == (next.number(), next.turn(), next.from())
     }
 
     /// It is a whole value of this number, in one part.
@@ -88,7 +88,7 @@ pub const fn size(count: usize) -> usize {
 }
 
 /// One that is there.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct Part {
     pub head: Head,
     /// Where its first piece is, counted from the start of the first page.

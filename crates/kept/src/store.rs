@@ -54,13 +54,13 @@ pub struct First<'a> {
 /// A value as it is there. A change can move it, so it does not outlive one.
 #[derive(Clone, Copy)]
 pub struct Value {
-    last: Head,
+    last: Part,
     pub version: u8,
 }
 
 impl Value {
     pub const fn length(self) -> usize {
-        self.last.end() - 1
+        self.last.head.end() - 1
     }
 }
 
@@ -127,7 +127,7 @@ impl Store {
     /// Looks at what is there, and finds none when nothing was ever kept here, also when the power went as a store began.
     /// What another firmware left in the pages is no store either, and is only taken for room.
     pub fn open<P: Pages>(pages: &P) -> Option<Self> {
-        let (mut newest, mut without_number) = ((0, 0), None);
+        let mut newest = (0, 0);
         for at in 0..P::COUNT {
             for place in [at * PAGE, at * PAGE + PIECE] {
                 let Some(there) = piece(pages, place) else { continue };
@@ -137,15 +137,15 @@ impl Store {
                     newest = newest.max((page, back));
                 }
             }
-            // Both its numbers were damaged since. A page that was cut before it counted has nothing yet in the second place.
-            let one = Self { page: (P::COUNT + at) as u32, back: 0, end: PAGE, doubt: None };
-            if piece(pages, at * PAGE + PIECE) != Some(BLANK)
-                && one.next(pages, &mut one.first()).is_some_and(|part| part.is_whole)
-            {
-                without_number = without_number.or(Some((one.page, 0)));
-            }
         }
-        let (page, back) = Some(newest).filter(|(page, _)| *page > 0).or(without_number)?;
+        // Both its numbers were damaged since. A page that was cut before it counted has nothing yet in the second place.
+        let without_number = || {
+            let all = (0..P::COUNT).filter(|at| piece(pages, at * PAGE + PIECE) != Some(BLANK));
+            let mut all = all.map(|at| Self { page: (P::COUNT + at) as u32, back: 0, end: PAGE, doubt: None });
+            let one = all.find(|one| one.next(pages, &mut one.first()).is_some_and(|part| part.is_whole))?;
+            Some((one.page, 0))
+        };
+        let (page, back) = Some(newest).filter(|(page, _)| *page > 0).or_else(without_number)?;
         let (from, mut store) = (start::<P>(page), Self { page, back, end: PAGE, doubt: None });
         // What was cut is there too, and nothing can be written over it. A value can end in pieces that are as after an erase.
         let used = |at: &usize| piece(pages, from + at) != Some(BLANK);
@@ -238,27 +238,24 @@ impl Store {
 
     /// The part of this value that has this byte. It goes back from the end of the value, because a part can be there once more
     /// in two, and the second of these comes last: as long as that is not there, the whole one counts.
-    fn part(&self, pages: &impl Pages, last: Head, byte: usize) -> Option<Part> {
-        let mut end = last.end();
-        loop {
+    fn part(&self, pages: &impl Pages, last: Part, byte: usize) -> Option<Part> {
+        let mut part = last;
+        while part.head.from() > byte {
             let (mut found, mut place) = (None, self.first());
-            while let Some(part) = self.next(pages, &mut place) {
-                if part.is_whole && part.head.is_of(last, end) {
-                    found = Some(part);
+            while let Some(one) = self.next(pages, &mut place) {
+                if one.is_whole && one.head.is_before(part.head) {
+                    found = Some(one);
                 }
             }
-            let part = found?;
-            if part.head.from() <= byte {
-                return Some(part);
-            }
-            end = part.head.from();
+            part = found?;
         }
+        Some(part)
     }
 
     /// Gives all bytes of a value, and says whether they could be read.
-    fn each(&self, pages: &impl Pages, last: Head, take: &mut dyn FnMut(&[u8])) -> bool {
+    fn each(&self, pages: &impl Pages, last: Part, take: &mut dyn FnMut(&[u8])) -> bool {
         let (mut from, mut bytes) = (0, [0; 64]);
-        while from < last.end() {
+        while from < last.head.end() {
             let Some(part) = self.part(pages, last, from) else { return false };
             while from < part.head.end() {
                 let bytes = &mut bytes[..(part.head.end() - from).min(64)];
@@ -273,7 +270,7 @@ impl Store {
     }
 
     pub fn find(&self, pages: &impl Pages, number: u8) -> Option<Value> {
-        let last = self.ending(pages, number).map(|last| last.head).filter(|last| last.end() > 0)?;
+        let last = self.ending(pages, number).filter(|last| last.head.end() > 0)?;
         let mut version = [0];
         self.part(pages, last, 0)?.read_at(pages, 0, &mut version).then_some(Value { last, version: version[0] })
     }
@@ -303,9 +300,9 @@ impl Store {
         while let Some(part) = self.next(pages, &mut place) {
             if part.head.is_all_of(key.number) && part.head.end() <= key.longest() {
                 let first = piece(pages, part.at);
-                // Nothing is lost when the one right before it is the same.
+                // Nothing is lost when the one before it is the same, and whole.
                 is_damaged = !part.is_whole && first != last;
-                last = first;
+                last = if part.is_whole { first } else { last };
             }
         }
         is_damaged
@@ -317,9 +314,9 @@ impl Store {
         if length > key.longest() {
             return Err(Unkept::TooLong);
         }
-        let last = self.ending(pages.pages(), key.number).map_or(Head::default(), |last| last.head);
+        let last = self.ending(pages.pages(), key.number).unwrap_or_default();
         let (mut from, mut differs) = (0, false);
-        let is_same = last.end() == length
+        let is_same = last.head.end() == length
             && self.each(pages.pages(), last, &mut |bytes| {
                 let mut new = [0; 64];
                 let new = &mut new[..bytes.len()];
@@ -327,9 +324,9 @@ impl Store {
                 from += bytes.len();
             })
             && !differs;
-        let (there, turn) = if is_same { (self.copies(pages.pages(), last), 0) } else { (0, 1) };
+        let (there, turn) = if is_same { (self.copies(pages.pages(), last.head), 0) } else { (0, 1) };
         for _ in there..key.copies() {
-            self.change(pages, Head::new(key.number, last.turn() + turn, length), source)?;
+            self.change(pages, Head::new(key.number, last.head.turn() + turn, length), source)?;
         }
         Ok(())
     }
@@ -499,7 +496,7 @@ impl Store {
     /// Whether it is a part of the value that ends there.
     fn counts(&self, pages: &impl Pages, part: Part, end: usize) -> bool {
         let Some(last) = ending(pages, end) else { return false };
-        self.part(pages, last.head, part.head.from()).is_some_and(|there| there.at == part.at)
+        self.part(pages, last, part.head.from()).is_some_and(|there| there.at == part.at)
     }
 }
 

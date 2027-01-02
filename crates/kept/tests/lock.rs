@@ -13,6 +13,9 @@ use flash::{Cut, Flash, PIECES, keep, value};
 /// As many pages as the device has.
 type Chip = Flash<5>;
 
+/// What a part with the record takes: its first piece, and then the version and the record.
+const LOCK_PIECES: usize = 1 + (1 + LockRecord::SIZE).div_ceil(8);
+
 fn lock() -> Key {
     Key::new(2, 32).expect("a key").twice()
 }
@@ -190,7 +193,7 @@ fn a_store_that_is_damaged_never_opens_a_locked_device() {
     for (at, deed) in deeds().into_iter().enumerate() {
         deed.run(&mut flash);
         let there = start(&mut flash);
-        let (Deed::Lock(_), Ok(Record(LockRecord { code: Some(code), .. }))) = (deed, there.lock) else { continue };
+        let (Deed::Lock(_), Ok(Record(LockRecord { code: Some(_), .. }))) = (deed, there.lock) else { continue };
         let is_written = |piece: &usize| flash.bytes[piece * 8..piece * 8 + 8] != [0xff; 8];
         let written = (0..PIECES * Chip::COUNT).filter(is_written);
         // Behind the long ones it is the same, a thousand times.
@@ -201,7 +204,10 @@ fn a_store_that_is_damaged_never_opens_a_locked_device() {
         let has = |page: &usize| flash.bytes[page * PAGE..(page + 1) * PAGE].iter().any(|byte| *byte != 0xff);
         let pages: Vec<_> = (0..Chip::COUNT).filter(has).collect();
         let both = pages.iter().filter(|_| pages.len() == 1).map(|page| vec![page * PIECES, page * PIECES + 1]);
-        for places in written.map(|piece| vec![piece]).chain(both) {
+        // What is there twice, and is damaged in the same way: the last piece of each. The one from before is there too.
+        let last = written.clone().last().expect("the lock is there");
+        let twice = vec![last - LOCK_PIECES, last];
+        for places in written.map(|piece| vec![piece]).chain(both).chain([twice.clone()]) {
             for is_torn in [true, false] {
                 let mut other = flash.clone();
                 for piece in &places {
@@ -213,10 +219,7 @@ fn a_store_that_is_damaged_never_opens_a_locked_device() {
                 }
                 for _ in 0..2 {
                     let found = start(&mut other).lock;
-                    let is_right = match found {
-                        Ok(Record(record)) => record.code == Some(code),
-                        Err(why) => why == Unusable::Lost,
-                    };
+                    let is_right = found == Err(Unusable::Lost) || found == there.lock && places != twice;
                     assert!(is_right, "{at} {deed:?}, {places:?} torn: {is_torn}: {found:?}");
                 }
             }
