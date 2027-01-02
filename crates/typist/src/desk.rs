@@ -275,7 +275,7 @@ impl Desk {
                 profile = Profile { address, name, pairing, keeps_devices: remembers, ..profile };
             }
         }
-        let profile = Some(&profile).filter(|_| way == Way::Bluetooth);
+        let profile = (way == Way::Bluetooth).then_some(&profile);
         let mut taken = ways.take(owner, profile, takes_over);
         if taken.is_ok() {
             self.standing = ways.standing();
@@ -354,7 +354,7 @@ impl Desk {
 
     /// Who the computer sees on the cable, while the keyboard is there.
     pub fn identity(&self) -> Option<&UsbIdentity> {
-        Some(&self.identity).filter(|_| self.way() == Some(Way::Cable))
+        (self.way() == Some(Way::Cable)).then_some(&self.identity)
     }
 
     pub fn script_is_called(&self) -> Name<19> {

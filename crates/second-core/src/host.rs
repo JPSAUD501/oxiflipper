@@ -923,7 +923,7 @@ impl Host {
                 if !is_done {
                     self.timers.start(Timer::Seen, now.wrapping_add(TRY_AGAIN_AFTER));
                 } else if self.link.is_none() {
-                    self.timers.start(Timer::Seen, now.wrapping_add(u32::from(FAST_SECONDS) * 1000));
+                    self.timers.start(Timer::Seen, now.wrapping_add(FAST_SECONDS * 1000));
                     self.seen = if is_fast { Seen::Fast } else { Seen::Slow };
                 }
             }

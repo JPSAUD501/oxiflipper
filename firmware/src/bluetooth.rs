@@ -405,7 +405,7 @@ impl Bluetooth {
 
     /// Bytes from the phone, as many as there are. What was not read when the session ends is gone.
     pub fn read(&self, bytes: &mut [u8]) -> usize {
-        let length = self.from_phone().map_or(0, |mut line| line.take(bytes));
+        let length = self.line_from_phone().map_or(0, |mut line| line.take(bytes));
         if length > 0 {
             self.bell.signal(());
         }
@@ -416,18 +416,18 @@ impl Bluetooth {
     /// that did not when it ends are gone.
     pub fn try_write(&self, bytes: &[u8]) -> usize {
         self.bell.signal(());
-        self.to_phone().map_or(0, |mut line| line.put(bytes))
+        self.line_to_phone().map_or(0, |mut line| line.put(bytes))
     }
 
     fn pipes(&self) -> Option<RefMut<'_, Pipes>> {
         RefMut::filter_map(self.pipes.borrow_mut(), |pipes| pipes.as_deref_mut()).ok()
     }
 
-    fn from_phone(&self) -> Option<RefMut<'_, Line<[u8]>>> {
+    fn line_from_phone(&self) -> Option<RefMut<'_, Line<[u8]>>> {
         self.pipes().map(|pipes| RefMut::map(pipes, |pipes| &mut pipes.from_phone as _))
     }
 
-    fn to_phone(&self) -> Option<RefMut<'_, Line<[u8]>>> {
+    fn line_to_phone(&self) -> Option<RefMut<'_, Line<[u8]>>> {
         self.pipes().map(|pipes| RefMut::map(pipes, |pipes| &mut pipes.to_phone as _))
     }
 
@@ -469,7 +469,7 @@ impl Bluetooth {
     pub fn try_set(&self, channel: u8, value: &[u8]) -> bool {
         self.bell.signal(());
         let head = Head { channel, length: value.len() as u16, starts: true, goes_on: false };
-        self.to_phone().is_some_and(|mut line| line.put_packet(head, value))
+        self.line_to_phone().is_some_and(|mut line| line.put_packet(head, value))
     }
 
     /// Something left since [`Bluetooth::try_set`] had no room.
@@ -479,7 +479,7 @@ impl Bluetooth {
 
     /// A piece of what the other device wrote to an app. What it wrote just before it left is still here after that.
     pub fn poll_written(&self, cx: &Context<'_>, piece: &mut [u8; LONGEST_PIECE]) -> Poll<Head> {
-        let Some(head) = self.from_phone().and_then(|mut line| line.take_packet(piece)) else {
+        let Some(head) = self.line_from_phone().and_then(|mut line| line.take_packet(piece)) else {
             self.wake_me(cx);
             return Poll::Pending;
         };
@@ -540,10 +540,10 @@ impl Bluetooth {
 
     /// The values of an app are not of a session: whoever comes next can read them.
     fn forget_the_session(&self, role: &Role) {
-        if !matches!(role, Role::Own { .. }) {
-            if let Some(mut line) = self.to_phone() {
-                line.clear();
-            }
+        if !matches!(role, Role::Own { .. })
+            && let Some(mut line) = self.line_to_phone()
+        {
+            line.clear();
         }
         self.wanted.borrow_mut().report = None;
         let mut said = self.news();
@@ -920,7 +920,7 @@ impl Driver {
             host.stop(now());
         }
 
-        if !bluetooth.from_phone().is_some_and(|line| line.has()) {
+        if !bluetooth.line_from_phone().is_some_and(|line| line.has()) {
             host.emptied();
         }
         if !host.is_free() {
@@ -960,7 +960,7 @@ fn hear(bluetooth: &Bluetooth, host: &mut Host, packet: &[u8], is_broken: &mut b
         News::CodeWanted => return Some(Stop::CodeWanted),
         News::Broken(refusal) => return Some(Stop::Broken(Fault::Refused(refusal))),
         News::Received(bytes) => {
-            if bluetooth.from_phone().map_or(0, |mut line| line.put(bytes)) < bytes.len() {
+            if bluetooth.line_from_phone().map_or(0, |mut line| line.put(bytes)) < bytes.len() {
                 host.overrun();
             }
             bluetooth.tell();
@@ -968,7 +968,7 @@ fn hear(bluetooth: &Bluetooth, host: &mut Host, packet: &[u8], is_broken: &mut b
         News::Written { channel, starts, goes_on, bytes } => {
             let head = Head { channel, length: bytes.len() as u16, starts, goes_on };
             *is_broken &= !starts;
-            if !*is_broken && !bluetooth.from_phone().is_some_and(|mut line| line.put_packet(head, bytes)) {
+            if !*is_broken && !bluetooth.line_from_phone().is_some_and(|mut line| line.put_packet(head, bytes)) {
                 *is_broken = true;
                 bluetooth.lose(channel);
             }
@@ -979,7 +979,7 @@ fn hear(bluetooth: &Bluetooth, host: &mut Host, packet: &[u8], is_broken: &mut b
         News::CodesToCompare(code) => say_of_who_is_there(bluetooth, |device| State::ComparesCodes(device, code)),
         News::Paired => {
             bluetooth.forget_the_session(host.role());
-            if let Some(mut line) = bluetooth.from_phone() {
+            if let Some(mut line) = bluetooth.line_from_phone() {
                 line.clear();
             }
             bluetooth.news().sessions += 1;
@@ -987,10 +987,10 @@ fn hear(bluetooth: &Bluetooth, host: &mut Host, packet: &[u8], is_broken: &mut b
         }
         News::Closed(why) => {
             bluetooth.forget_the_session(host.role());
-            if !matches!(host.role(), Role::Own { .. } | Role::Serial { .. }) {
-                if let Some(mut line) = bluetooth.from_phone() {
-                    line.clear();
-                }
+            if !matches!(host.role(), Role::Own { .. } | Role::Serial { .. })
+                && let Some(mut line) = bluetooth.line_from_phone()
+            {
+                line.clear();
             }
             bluetooth.say(State::Alone(Some(why)));
         }
@@ -1022,7 +1022,7 @@ fn hear(bluetooth: &Bluetooth, host: &mut Host, packet: &[u8], is_broken: &mut b
 #[inline(never)]
 fn pass_words(bluetooth: &Bluetooth, host: &mut Host, room: usize) {
     let mut message = [0; LONGEST];
-    let length = bluetooth.to_phone().map_or(0, |mut line| line.take(&mut message[..room.min(LONGEST)]));
+    let length = bluetooth.line_to_phone().map_or(0, |mut line| line.take(&mut message[..room.min(LONGEST)]));
     // None is no message.
     if host.send(&message[..length]) {
         bluetooth.tell();
@@ -1033,7 +1033,7 @@ fn pass_words(bluetooth: &Bluetooth, host: &mut Host, room: usize) {
 #[inline(never)]
 fn pass_value(bluetooth: &Bluetooth, host: &mut Host) {
     let mut value = [0; Layout::LONGEST_VALUE];
-    let Some(head) = bluetooth.to_phone().and_then(|mut line| line.take_packet(&mut value)) else { return };
+    let Some(head) = bluetooth.line_to_phone().and_then(|mut line| line.take_packet(&mut value)) else { return };
     bluetooth.tell().was_taken = true;
     if !host.set(head.channel, value.get(..head.length.into()).unwrap_or_default()) {
         bluetooth.lose(head.channel);
