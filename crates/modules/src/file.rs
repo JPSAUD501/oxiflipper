@@ -122,7 +122,7 @@ impl Record {
         let Lengths { image, cold, zeros, moves } = lengths;
         let mut bytes = [0; 28];
         let (sum, numbers) = bytes.split_at_mut(size_of::<Sum>());
-        sum.copy_from_slice(&hash[..size_of::<Sum>()]);
+        sum.copy_from_slice(&Listed::sum(hash));
         let places = numbers.as_chunks_mut().0;
         places.iter_mut().zip([image, cold, zeros, moves]).for_each(|(place, number)| *place = number.to_le_bytes());
         numbers[size_of::<Lengths>()..].copy_from_slice(&work.to_le_bytes());
@@ -167,8 +167,13 @@ impl Needed {
 impl Listed {
     /// The hash is the SHA-256 of the whole file.
     pub const fn new(name: &'static str, hash: &[u8; 32], lengths: Lengths) -> Self {
-        let [sum, _] = hash.as_chunks().0 else { return Record::empty(name).listed };
-        Self { name, sum: *sum, lengths }
+        Self { name, sum: Self::sum(hash), lengths }
+    }
+
+    /// What the flash has of a file with this SHA-256, for whoever looks for that in a finished firmware.
+    pub const fn sum(hash: &[u8; 32]) -> Sum {
+        let [sum, _] = hash.as_chunks().0 else { return [0; _] };
+        *sum
     }
 
     /// Whether a file with this SHA-256 is the one that this firmware was made with.
