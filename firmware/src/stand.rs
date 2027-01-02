@@ -87,7 +87,11 @@ pub struct Own<const WORDS: usize>;
 
 impl<const WORDS: usize> Errands for Own<WORDS> {
     async fn run<T>(&self, stop: &Stop, work: impl FnOnce(Stand<'_>) -> T) -> T {
-        Stack::<WORDS>::new().run(|here| work(Stand::new(here, stop))).await
+        // As words it has no alignment of its own, which the memory of a piece could not give.
+        let mut memory = [const { MaybeUninit::uninit() }; WORDS];
+        let (mut work, mut done) = (Some(work), None);
+        Stacked.begin(&mut memory, &mut |here| done = work.take().map(|work| work(Stand::new(here, stop)))).await;
+        defmt::unwrap!(done)
     }
 }
 
