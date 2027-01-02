@@ -35,7 +35,7 @@ const GROUND: i32 = 9;
 const COMES_BACK: f32 = 1_300.0;
 
 /// All that there is on the whole canvas. Gives the row of the water and how the dolphin is, for the next picture.
-pub fn draw(canvas: &mut Canvas<'_>, score: &mut Score, world: World, says: Option<Says<'_>>) -> (f32, Dolphin) {
+pub fn draw(canvas: &mut Canvas<'_>, score: &mut Score<'_>, world: World, says: Option<Says<'_>>) -> (f32, Dolphin) {
     let is_still = canvas.moment().motion == Motion::Less;
     for splash in &mut score.splashes[1..] {
         splash.x = match (splash.over, score.leap) {
@@ -87,7 +87,7 @@ pub fn draw(canvas: &mut Canvas<'_>, score: &mut Score, world: World, says: Opti
     sea.draw_drops(canvas);
     let surface = (SURFACE + 1) as f32 + sea.sinks(dolphin.at.0);
     Sea { wading: &[dolphin.wades(surface)], ..sea }.draw_cut(canvas);
-    if score.is_asleep {
+    if score.life.is_asleep {
         things::snores(canvas, (46, nearest(dolphin.at.1) - 22), clock);
     }
     if let Some(says) = says.filter(|_| score.said >= 1.0) {
@@ -100,11 +100,11 @@ pub fn draw(canvas: &mut Canvas<'_>, score: &mut Score, world: World, says: Opti
 }
 
 /// Where it is and how, with what the water does to it.
-fn place(score: &Score, sea: &Sea<'_>, ground: i32, is_still: bool) -> Dolphin {
+fn place(score: &Score<'_>, sea: &Sea<'_>, ground: i32, is_still: bool) -> Dolphin {
     let floats = score.dolphin(is_still);
     let (_, up) = floats.at;
     let mut dolphin = stands(floats);
-    if !is_still && !score.is_asleep {
+    if !is_still && !score.life.is_asleep {
         // It keeps its place with the tail.
         dolphin.tail += 7.0 * sine(turns(score.clock, 1_900));
     }

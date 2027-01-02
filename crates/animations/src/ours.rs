@@ -116,21 +116,27 @@ pub struct Ours {
 /// What the person saw of it last.
 #[derive(Clone, Copy, Stays)]
 struct Seen {
-    /// When, and since when it was there all the time.
     at: u32,
-    opened: u32,
     points: u32,
-    /// Something had worked as it came.
-    is_proud: bool,
-    is_asleep: bool,
-    /// How much of the time its water stood still, in milliseconds.
-    stood: u32,
+    life: Life,
     /// The row of the water.
     row: f32,
     dolphin: Dolphin,
     /// How much of the thing beside it is out of the water, from 0 to 1.
     thing: f32,
     splash: Splash,
+}
+
+/// What goes on from one picture to the next.
+#[derive(Clone, Copy, Stays)]
+struct Life {
+    /// Since when it was there all the time.
+    opened: u32,
+    /// Something had worked as it came.
+    is_proud: bool,
+    is_asleep: bool,
+    /// How much of the time its water stood still, in milliseconds.
+    stood: u32,
 }
 
 const SIZE: f32 = 48.0;
@@ -194,14 +200,13 @@ impl Ours {
             }
             let last = score.splashes.iter().filter(|splash| splash.is_on(score.clock));
             let splash = last.min_by_key(|splash| score.clock.wrapping_sub(splash.at)).copied().unwrap_or(Splash::NONE);
-            let seen =
-                Seen { at: moment.now, points: world.points, row, dolphin, thing: score.thing, splash, ..score.seen };
-            self.seen.set(Some(seen));
+            let Score { thing, life, .. } = score;
+            self.seen.set(Some(Seen { at: moment.now, points: world.points, life, row, dolphin, thing, splash }));
         }
     }
 
     /// Works out what it does now.
-    fn play(&self, moment: Moment, world: World, says: Option<Says<'_>>) -> Score {
+    fn play(&self, moment: Moment, world: World, says: Option<Says<'_>>) -> Score<'_> {
         let now = moment.now;
         let seen = self.seen.get();
         // It was there all the time, unless another screen came and went.
@@ -209,22 +214,22 @@ impl Ours {
             let ago = now.wrapping_sub(seen.at);
             ago > AWAY && moment.age < ago
         });
-        let opened = seen.filter(|_| !is_new).map_or(now.wrapping_sub(moment.age), |seen| seen.opened);
+        let opened = seen.filter(|_| !is_new).map_or(now.wrapping_sub(moment.age), |seen| seen.life.opened);
         let is_proud = match seen {
             Some(seen) if is_new => world.points > seen.points,
-            Some(seen) => seen.is_proud,
+            Some(seen) => seen.life.is_proud,
             None => false,
         };
         let (since, open) = (now.wrapping_sub(self.since), now.wrapping_sub(opened));
         let comes = open < since;
         let time = since.min(open);
-        let from = self.from.filter(|_| !comes);
+        let from = self.from.as_ref().filter(|_| !comes);
 
         // Once it sleeps all of it gets slower, until it stands.
         let part = time.saturating_sub(SLOWS).min(STANDS - SLOWS) as f32 / (STANDS - SLOWS) as f32;
         let slowed = SLOWS + (part * (1.0 - part / 2.0) * (STANDS - SLOWS) as f32) as u32;
         let lives = if time < SLOWS { time } else { slowed };
-        let stood = from.map_or(0, |from| from.stood).wrapping_add(time - lives);
+        let stood = from.map_or(0, |from| from.life.stood).wrapping_add(time - lives);
         let sleepy = if world.hour == Hour::Night { SLEEPY_AT_NIGHT } else { SLEEPY };
         let is_glad_of_news = says.is_some_and(|says| says.thing.is_none());
         let is_asleep = lives >= sleepy + DOZES.long && !is_glad_of_news;
@@ -240,19 +245,7 @@ impl Ours {
             said: says.map_or(0.0, |_| 1.0),
             thing: 0.0,
             pushed: 0.0,
-            is_asleep,
-            seen: Seen {
-                at: now,
-                opened,
-                points: world.points,
-                is_proud,
-                is_asleep,
-                stood,
-                row: 0.0,
-                dolphin: Dolphin::new(0.0, 0.0, SIZE),
-                thing: 0.0,
-                splash: Splash::NONE,
-            },
+            life: Life { opened, is_proud, is_asleep, stood },
         };
         if let Some(from) = from {
             score.splashes[0] = from.splash;
@@ -306,7 +299,7 @@ impl Ours {
                 busy = COMES_UP.long;
             }
             Does::Rests => {}
-            Does::Looks(key) if from.is_some_and(|from| from.is_asleep) => {
+            Does::Looks(key) if from.is_some_and(|from| from.life.is_asleep) => {
                 score.add(&WAKES, lives);
                 let eye = &mut score.pose.dolphin.eye;
                 if (640..1_200).contains(&lives) {
@@ -350,7 +343,7 @@ impl Ours {
 
 /// On its side, where the display is wide: it floats, and what is under the water is not seen. Gives the row of the water and
 /// how the dolphin is, for the next picture.
-fn across(canvas: &mut Canvas<'_>, score: &mut Score, world: World, says: Option<Says<'_>>) -> (f32, Dolphin) {
+fn across(canvas: &mut Canvas<'_>, score: &mut Score<'_>, world: World, says: Option<Says<'_>>) -> (f32, Dolphin) {
     let is_still = canvas.moment().motion == Motion::Less;
     let layout = Layout::of(canvas, score.said);
 
@@ -410,7 +403,7 @@ fn across(canvas: &mut Canvas<'_>, score: &mut Score, world: World, says: Option
     }
     let surface = row + 1.0 + sea.sinks(dolphin.at.0);
     Sea { wading: &[dolphin.wades(surface), beside], ..sea }.draw(canvas);
-    if score.is_asleep {
+    if score.life.is_asleep {
         let (x, y) = dolphin.at;
         things::snores(canvas, (nearest(x) + AHEAD - 2, nearest(y) - 14), score.clock);
     }
@@ -421,8 +414,8 @@ fn across(canvas: &mut Canvas<'_>, score: &mut Score, world: World, says: Option
 }
 
 /// What it does now, before anybody knows how large the display is.
-struct Score {
-    from: Option<Seen>,
+struct Score<'a> {
+    from: Option<&'a Seen>,
     /// Since the last key, or since it came.
     time: u32,
     /// Of the water, and of all that goes round.
@@ -438,8 +431,7 @@ struct Score {
     thing: f32,
     /// How far the thing is from its place, in dots.
     pushed: f32,
-    is_asleep: bool,
-    seen: Seen,
+    life: Life,
 }
 
 /// What is seen seldom.
@@ -468,7 +460,7 @@ fn rests(world: World) -> Pose {
     Pose { dolphin, beat: 0.0, wave: 0.0, hop: 0.0, glad: 0.0 }
 }
 
-impl Score {
+impl Score<'_> {
     fn add(&mut self, what: &Move, time: u32) {
         what.add(&mut self.pose, time);
         for hit in what.hits {
@@ -572,7 +564,7 @@ impl Score {
             self.pose.glad = 1.0;
         } else if is_said {
             WORRIES.add(&mut self.pose, 0);
-        } else if self.is_asleep {
+        } else if self.life.is_asleep {
             DOZES.add(&mut self.pose, DOZES.long);
         }
     }
@@ -589,7 +581,7 @@ impl Score {
         let round = |each: u32| sine(turns(self.clock, each));
         // Its breath lifts it, and more when it sleeps.
         dolphin.at.1 += hop * round(1_040).abs();
-        if self.is_asleep {
+        if self.life.is_asleep {
             dolphin.at.1 += 1.3 * round(4_800);
         } else {
             // It rolls as it swims: its head comes up, its back follows, then its fin, and it sinks a little.
