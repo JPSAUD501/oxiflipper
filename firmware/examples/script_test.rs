@@ -30,7 +30,7 @@ use embassy_time::{Instant, Timer};
 use oxiflipper_app::{Hears, Progress, Tell};
 use oxiflipper_area_scripts::{
     END, Found, Run, Said, Scripts, Uses, Work, Wrong,
-    engine::{Console, Drivers, Engine, PATHS, Ports},
+    engine::{Console, Drivers, Engine, PATHS, Ports, Standing},
 };
 use oxiflipper_design::{Line, Signal};
 use oxiflipper_modules::{Bytes, Listed};
@@ -100,6 +100,7 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("pins.js", include_str!("script_test/pins.js")),
     ("typed.ts", include_str!("script_test/typed.ts")),
     ("endless.js", "while (true) {}"),
+    ("Dice.js", include_str!("../../assets/card/apps/Scripts/Examples/Dice.js")),
     ("display.js", "require(\"gui\"); delay(60000);"),
     ("radio.js", "require(\"subghz\"); delay(60000);"),
     ("serial.js", "require(\"serial\"); delay(60000);"),
@@ -169,6 +170,7 @@ struct Trial {
     engine: &'static mut Engine<'static, InArena<InFlash>>,
     stack: &'static mut Stack<STACK>,
     console: &'static Console,
+    standing: &'static mut Standing,
     images: ImageSlot<'static>,
     desk: &'static Desk,
     told: Told,
@@ -185,7 +187,8 @@ async fn all(arena: &'static Arena, desk: &'static Desk) {
     let machine = InArena::new(arena, &made::MANIFEST, InFlash);
     let engine = lasting(arena, || Engine::new(machine, &DEVICE, printed));
     let console = lasting(arena, Console::default);
-    let mut trial = Trial { engine, stack, console, images: ImageSlot::new(), desk, told: Told::default(), turn: 0 };
+    let (standing, images) = (lasting(arena, Standing::default), ImageSlot::new());
+    let mut trial = Trial { engine, stack, console, standing, images, desk, told: Told::default(), turn: 0 };
 
     for (name, says) in LARGE {
         found.is(name, trial.says(name, says).await.is_some());
@@ -197,7 +200,7 @@ async fn all(arena: &'static Arena, desk: &'static Desk) {
         let opened = trial.says(name, says).await;
         found.is(name, opened.is_some());
         if *name == "pins.js" {
-            found.check("files of code for 1000 reads of a pin", opened.unwrap_or(0), 3);
+            found.check("files of code for 1000 reads of a pin", opened.unwrap_or(0), 4);
         }
         found.check("bytes free after it", arena.free() as u32, free as u32);
     }
@@ -212,6 +215,9 @@ async fn all(arena: &'static Arena, desk: &'static Desk) {
     let session = arena.block(layout(SESSION));
     found.is("there is room for a program", session.is_some());
     waits(&mut trial, arena, &mut found).await;
+    let came = trial.runs("Dice.js", 1_000).await;
+    found.is("a script with a screen runs beside it", came.ending == Ending::Stopped && !came.wrong);
+    trial.ends().await;
     drop(session);
 
     trial.is_dropped("loads.js").await;
@@ -241,7 +247,7 @@ async fn waits(trial: &mut Trial, arena: &'static Arena, found: &mut Findings) {
 impl Trial {
     /// Does this, for as many milliseconds at most.
     async fn does(&mut self, work: Work, most: u64) -> Ending {
-        let Self { engine, stack, console, images, desk, told, .. } = self;
+        let Self { engine, stack, console, standing, images, desk, told, .. } = self;
         let (stop, mut pins) = (Stop::new(), Steps::default());
         let does = stack.run(|here| {
             let mut ports = Ports {
@@ -255,6 +261,7 @@ impl Trial {
                 name: "Oxi",
                 language: Language::English,
                 console,
+                standing,
                 here: Stand::new(here, &stop),
                 drivers: Drivers { permit: Some(&Yes), pins: Some(&mut pins), ..Drivers::default() },
             };

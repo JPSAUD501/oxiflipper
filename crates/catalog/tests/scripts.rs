@@ -9,8 +9,8 @@ use std::task::{Context, Poll, Waker};
 
 use crate::device::{Device, System};
 use oxiflipper_app::{Job, News, Runner, Why};
-use oxiflipper_area_scripts::engine::{AtHand, Console, Drivers, Engine, PATHS, Ports};
-use oxiflipper_area_scripts::{Found as InScript, Work as OfScript};
+use oxiflipper_area_scripts::engine::{AtHand, Console, Drivers, Engine, PATHS, Ports, Standing};
+use oxiflipper_area_scripts::{Found as InScript, LooksPorts, Work as OfScript, look};
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_ports::{Desk, Files, Here, ImageSlot, Slot, Stand, serve};
@@ -55,17 +55,26 @@ static CHIP: oxiflipper_script::Device =
 
 /// The task of the device that has the scripts.
 async fn works(room: &'static Room) {
-    let machine = AtHand::<{ 48 * 1024 }, { 16 * 1024 }>::new(|part| code(part.file()));
-    let engine = Rc::new(RefCell::new(Engine::new(machine, &CHIP, vec![0; 8 * 1024].leak())));
+    let machine = AtHand::<{ 48 * 1024 }, { 16 * 1024 }>::new(|part| code(part.file()), |_| 10 * 1024);
+    let engine = Engine::new(machine, &CHIP, vec![0; 8 * 1024].leak());
+    let kept = Rc::new(RefCell::new((engine, Standing::default())));
     let Hardware { clock, battery, random, person, .. } = &room.hardware;
     loop {
         let (running, work) = room.jobs.next().await;
-        let (running, engine) = (Rc::new(running), engine.clone());
+        let (running, kept) = (Rc::new(running), kept.clone());
         let job = running.clone();
         let does = move |here: &dyn Here| {
             let (changes, here) = (job.changes(), Stand::new(here, job.stop()));
+            let (engine, standing) = &mut *kept.borrow_mut();
+            let files = || Files::new(&room.desks[0]);
+            if work.looks() {
+                let ending = look(&work, LooksPorts { files: files(), here, standing }, &job.tell());
+                if !work.runs() || ending != Ending::Done {
+                    return ending;
+                }
+            }
             let mut ports = Ports {
-                files: Files::new(&room.desks[0]),
+                files: files(),
                 images: &room.images,
                 clock,
                 paths: PATHS,
@@ -75,10 +84,11 @@ async fn works(room: &'static Room) {
                 name: "Oxi",
                 language: Language::English,
                 console: &room.console,
+                standing,
                 here,
                 drivers: Drivers::default(),
             };
-            engine.borrow_mut().work(&work, &mut ports, &|| changes.take(), &job.tell())
+            engine.work(&work, &mut ports, &|| changes.take(), &job.tell())
         };
         room.ending.set(running.run(clock, || standing(does)).await);
     }

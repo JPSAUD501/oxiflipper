@@ -147,12 +147,16 @@ pub struct Serial {
     lost: Option<Taken>,
 }
 
-impl State for Serial {}
+impl State for Serial {
+    fn is_idle(&self) -> bool {
+        self.line.is_none()
+    }
+}
 
 impl Device for Serial {
-    fn module(&mut self, values: &mut dyn Values) -> Result<Value, Fault> {
+    fn module(&mut self, _: &str, values: &mut dyn Values) -> Result<Value, Fault> {
         let module = values.new_handle(Thing::Serial.id(), 0)?;
-        let data = Source::Device(Which::Serial, 0).give(values)?;
+        let data = Source { of: Which::Serial, at: 0 }.give(values)?;
         values.set(module, "data", data)?;
         Ok(module.into())
     }
@@ -160,11 +164,11 @@ impl Device for Serial {
     fn call(
         &mut self,
         values: &mut dyn Values,
-        called: Called,
+        called: &Called<'_>,
         job: &mut Option<Job>,
         ports: &mut Ports<'_>,
     ) -> Result<Reply, Fault> {
-        let does = find(called.class, called.item).ok_or(Refusal::Later.fault())?;
+        let does = called.does(find)?;
         match does {
             Does::SetUp => {
                 if self.line.is_some() {

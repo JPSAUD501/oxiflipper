@@ -9,7 +9,7 @@ use oxiflipper_design::Line;
 use oxiflipper_script::{Fault, Text, Value, Values};
 
 use super::life::refuse;
-use super::texts::utf8;
+use super::texts::letters;
 use crate::work::{Refusal, Screen};
 
 /// What a question has that says nothing about it.
@@ -20,7 +20,7 @@ const LEAST: u16 = 1;
 const ROOM: usize = 4 * oxiflipper_design::LONGEST;
 
 fn count(text: &[u8]) -> usize {
-    utf8(text).chars().count()
+    letters(text).count()
 }
 
 /// Whether the question can have this, when it is about its lengths. `starts` is the text that it starts with by now.

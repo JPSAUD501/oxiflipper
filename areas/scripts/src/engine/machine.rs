@@ -9,11 +9,14 @@
 use oxiflipper_ports::Stand;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_script::{
-    Classes, Code, File, FileDoor, JavaScript, Language, Loaded, Object, Part, Script, ScriptDoor, TypeScript, prepare,
+    Classes, Code, File, FileDoor, JavaScript, Language, Loaded, Object, Part, Script, ScriptDoor, TypeScript, held,
+    prepare, resize,
 };
 
+use super::asks::ASKS;
 use super::chores::{Chore, Does};
 use super::devices::{Kit, Module, Which};
+use super::room::Room;
 use super::storage::folders;
 
 /// The methods of a script that are files of their own. They come as code, which has to be of the same version as the
@@ -35,6 +38,8 @@ pub enum Extra {
     Device(Which),
     /// What it does with `storage`, when that is more than to have files open.
     Folders,
+    /// What every script asks for a few times: see [`Asks`](super::Asks).
+    Asks,
     /// It only stays until it is done.
     Chore(Chore),
 }
@@ -46,17 +51,8 @@ impl Extra {
             Self::Code(code) => code.module(),
             Self::Device(which) => which.module(),
             Self::Folders => "script_folders",
+            Self::Asks => "script_asks",
             Self::Chore(chore) => chore.module(),
-        }
-    }
-
-    /// The code that it takes the place of when both are more than there is room for. A script with files needs one or the
-    /// other at a time, and the device has the next one there in a few hundredths of a second.
-    pub const fn in_place_of(self) -> Option<Self> {
-        match self {
-            Self::Folders => Some(Self::Device(Which::Storage)),
-            Self::Device(Which::Storage) => Some(Self::Folders),
-            _ => None,
         }
     }
 }
@@ -66,6 +62,9 @@ pub type Reads<'w> = &'w mut dyn FnMut(&mut dyn FileDoor);
 
 /// What is done with a script while the half that runs is there.
 pub type Runs<'w> = &'w mut dyn FnMut(&mut dyn ScriptDoor, &mut dyn Library, &Kit);
+
+/// Whether a script can do without this until it asks for it again.
+pub type CanGo<'w> = &'w dyn Fn(Extra) -> bool;
 
 /// What is done with the code of a chore.
 pub type Chores<'w> = &'w mut dyn FnMut(Does, Stand<'_>);
@@ -95,9 +94,12 @@ pub trait Machine {
     /// Has the half that runs, and takes the script up: see [`Script::resume`].
     fn run(&mut self, here: Stand<'_>, classes: &Classes, with: Runs<'_>) -> Result<(), ProblemCode>;
 
-    /// Loads this, and keeps it for as long as it has the script, or until [another one](Extra::in_place_of) needs its place.
-    /// [`ProblemCode::Full`] when there is no memory for it.
-    fn bring(&mut self, here: Stand<'_>, extra: Extra) -> Result<(), ProblemCode>;
+    /// Loads this, and keeps it for as long as it has the script, or until another one needs its place. `can_go` says of
+    /// what is there whether it can. [`ProblemCode::Full`] when there is no memory for it.
+    fn bring(&mut self, here: Stand<'_>, extra: Extra, can_go: CanGo<'_>) -> Result<(), ProblemCode>;
+
+    /// Lets go of one that it brought, for more room, and says whether one could go. The script has it with the next run.
+    fn lets_go(&mut self, can_go: CanGo<'_>) -> bool;
 
     /// Has the code of a chore in the place of the halves for as long as `with` takes, and says where that stands.
     fn does(&mut self, here: Stand<'_>, chore: Chore, with: Chores<'_>) -> Result<(), ProblemCode>;
@@ -120,8 +122,10 @@ pub struct AtHand<const BLOCK: usize, const SCRATCH: usize> {
     /// How much of the block the script has.
     size: usize,
     library: fn(Part) -> &'static [u8],
-    loaded: Loaded,
     kit: Kit,
+    /// The code takes nothing of the block here, and the script has as much as if it did.
+    room: Room,
+    sizes: fn(Extra) -> usize,
 }
 
 /// The code of the parts at hand, which is nothing for one that is not there.
@@ -139,8 +143,17 @@ impl Library for Shelf {
 }
 
 impl<const BLOCK: usize, const SCRATCH: usize> AtHand<BLOCK, SCRATCH> {
-    pub const fn new(library: fn(Part) -> &'static [u8]) -> Self {
-        Self { block: [0; BLOCK], scratch: [0; SCRATCH], size: 0, library, loaded: Loaded::NONE, kit: Kit::NONE }
+    /// `sizes` says how many bytes each piece of code has on the device.
+    pub const fn new(library: fn(Part) -> &'static [u8], sizes: fn(Extra) -> usize) -> Self {
+        let room = Room::new(BLOCK);
+        Self { block: [0; BLOCK], scratch: [0; SCRATCH], size: 0, library, kit: Kit::NONE, room, sizes }
+    }
+
+    /// The script has all that is before this from now on.
+    fn give(&mut self, end: usize) {
+        if end != self.size && resize(&mut self.block, self.size, end) {
+            self.size = end;
+        }
     }
 }
 
@@ -181,8 +194,8 @@ impl<const BLOCK: usize, const SCRATCH: usize> Machine for AtHand<BLOCK, SCRATCH
     }
 
     fn run(&mut self, _: Stand<'_>, classes: &Classes, with: Runs<'_>) -> Result<(), ProblemCode> {
-        classes.bring(self.loaded);
-        self.kit.register(classes);
+        self.give(self.room.script());
+        classes.bring(self.kit.loaded);
         let block = self.block.get_mut(..self.size).unwrap_or_default();
         let mut script = Script::resume(block, classes).ok_or(ProblemCode::Failed)?;
         with(&mut script, &mut Shelf(self.library), &self.kit);
@@ -190,19 +203,28 @@ impl<const BLOCK: usize, const SCRATCH: usize> Machine for AtHand<BLOCK, SCRATCH
         Ok(())
     }
 
-    fn bring(&mut self, _: Stand<'_>, extra: Extra) -> Result<(), ProblemCode> {
+    fn bring(&mut self, _: Stand<'_>, extra: Extra, can_go: CanGo<'_>) -> Result<(), ProblemCode> {
+        let (held, bytes) = (held(self.block()), (self.sizes)(extra));
+        let place = self.room.find(bytes, held, can_go, &mut |gone| self.kit.drop(gone));
+        self.give(self.room.script().min(place.unwrap_or(BLOCK)));
+        let at = place.filter(|at| self.size <= *at).ok_or(ProblemCode::Full)?;
+        self.room.put(extra, at, bytes);
+        let loaded = &mut self.kit.loaded;
         match extra {
-            Extra::Code(Code::Expressions) => self.loaded.expressions = Loaded::ALL.expressions,
-            Extra::Code(Code::Curves) => {
-                (self.loaded.curves, self.kit.curves) = (Loaded::ALL.curves, Loaded::ALL.curves);
-            }
-            Extra::Code(Code::Tables) => self.loaded.tables = Loaded::ALL.tables,
-            Extra::Code(Code::Seldom) => self.loaded.seldom = Loaded::ALL.seldom,
+            Extra::Code(Code::Expressions) => loaded.expressions = Loaded::ALL.expressions,
+            Extra::Code(Code::Curves) => loaded.curves = Loaded::ALL.curves,
+            Extra::Code(Code::Tables) => loaded.tables = Loaded::ALL.tables,
+            Extra::Code(Code::Seldom) => loaded.seldom = Loaded::ALL.seldom,
             Extra::Device(which) => self.kit.put(which, Module::of(which).ok_or(ProblemCode::NotFound)?),
             Extra::Folders => self.kit.folders = Some(folders),
+            Extra::Asks => self.kit.asks = Some(ASKS),
             Extra::Chore(_) => return Err(ProblemCode::Failed),
         }
         Ok(())
+    }
+
+    fn lets_go(&mut self, can_go: CanGo<'_>) -> bool {
+        self.room.lets_go(can_go).map(|gone| self.kit.drop(gone)).is_some()
     }
 
     fn does(&mut self, here: Stand<'_>, chore: Chore, with: Chores<'_>) -> Result<(), ProblemCode> {
@@ -219,6 +241,6 @@ impl<const BLOCK: usize, const SCRATCH: usize> Machine for AtHand<BLOCK, SCRATCH
     }
 
     fn free(&mut self) {
-        (self.size, self.loaded, self.kit) = (0, Loaded::NONE, Kit::NONE);
+        (self.size, self.kit, self.room) = (0, Kit::NONE, Room::new(BLOCK));
     }
 }

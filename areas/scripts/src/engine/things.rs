@@ -23,14 +23,11 @@ macro_rules! things {
         }
 
         /// All of them, in one table for the engine.
-        pub const CLASSES: &[oxiflipper_script::Class] = &[$(oxiflipper_script::Class {
-            name: stringify!($thing),
-            members: &[
-                $(($name, oxiflipper_script::Member::Function),)*
-                $($(($other, $member),)*)?
-            ],
-            is_owned: false $(|| $owned)?,
-        }),*];
+        pub const CLASSES: &[oxiflipper_script::Class] = &[$(oxiflipper_script::Class::new(
+            concat!(stringify!($thing) $(, " ", $name)*),
+            &[$($(($other, $member)),*)?],
+            false $(|| $owned)?,
+        )),*];
 
         /// What the function at this place of a class does.
         fn find(class: u8, item: u8) -> Option<$does> {

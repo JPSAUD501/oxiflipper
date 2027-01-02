@@ -193,7 +193,7 @@ impl Area for Scripts {
                 // A path that does not fit there is not the first one next time.
                 self.last = Text::whole(self.run.path.as_str()).unwrap_or_default();
                 around.options.last = self.last.clone();
-                self.run(true)
+                self.run(true).into()
             }
             Screen::Waits { is_ending, .. } if is_ok => {
                 *is_ending = true;

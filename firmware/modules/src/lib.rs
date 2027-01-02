@@ -137,8 +137,8 @@ parts! {
         4, "rfid-type.mod", |job| rfid::type_in(job.work, job.ports.with(job.permit), job.stop, &job.tell);
         5, "rfid-record.mod", |job| rfid::record(job.work, job.ports.with(job.permit), job.stop, &job.tell);
     }
-    "scripts", scripts::Scripts, for<'p> () {
-        0, "scripts.mod", |job| ports::scripts::work(job.work);
+    "scripts", scripts::Scripts, for<'p> ScriptsPorts<'p> {
+        0, "scripts.mod", |job| ports::scripts::work(job);
     }
     "settings", settings::Settings, for<'p> SettingsPorts<'p> {
         0, "settings.mod", |job| ports::settings::work(&mut job);

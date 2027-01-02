@@ -23,7 +23,8 @@ type Engine = (Vec<Linked>, Vec<(Part, Vec<u8>)>);
 impl Workspace {
     pub(crate) fn engine(&self) -> Result<Engine, Box<dyn Error>> {
         let (folder, into) = (self.root.join(FOLDER), self.engine_folder());
-        let link = |base: u32| self.link(PACKAGE, &folder.join("module.x"), &into, &[(START, base)], &[]);
+        let link =
+            |base: u32| self.link(PACKAGE, &folder.join("module.x"), &into, &[(START, base)], &["--features=borrows"]);
         let (here, elsewhere) = (link(0)?, link(ELSEWHERE)?);
 
         let mut names = Vec::new();

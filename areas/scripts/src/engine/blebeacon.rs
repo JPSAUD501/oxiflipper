@@ -60,21 +60,25 @@ pub struct BleBeacon {
     is_sending: bool,
 }
 
-impl State for BleBeacon {}
+impl State for BleBeacon {
+    fn is_idle(&self) -> bool {
+        !self.is_on
+    }
+}
 
 impl Device for BleBeacon {
-    fn module(&mut self, _: &mut dyn Values) -> Result<Value, Fault> {
+    fn module(&mut self, _: &str, _: &mut dyn Values) -> Result<Value, Fault> {
         Ok(Thing::BleBeacon.id().into())
     }
 
     fn call(
         &mut self,
         values: &mut dyn Values,
-        called: Called,
+        called: &Called<'_>,
         _: &mut Option<Job>,
         ports: &mut Ports<'_>,
     ) -> Result<Reply, Fault> {
-        match find(called.class, called.item).ok_or(Refusal::Later.fault())? {
+        match called.does(find)? {
             Does::IsOn => return Ok(Value::bool(self.is_on).into()),
             Does::Configure if self.is_on => return Err(Refusal::IsOn.fault()),
             Does::Configure => self.config = Some(config(values)?),

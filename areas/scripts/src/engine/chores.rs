@@ -9,12 +9,14 @@
 use oxiflipper_ports::{Stand, Stopped};
 
 use super::devices::{Job, States};
-use super::{Ports, storage, subghz};
+use super::{Ports, storage, subghz, usbdisk};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Chore {
     /// Copies what is on the card, or throws it away with all that is in it.
     Files,
+    /// Makes a disk image.
+    Image,
     /// Sends a file below 1 GHz.
     Send,
 }
@@ -28,6 +30,7 @@ impl Chore {
     pub const fn module(self) -> &'static str {
         match self {
             Self::Files => "script_files",
+            Self::Image => "script_image",
             Self::Send => "script_send",
         }
     }
@@ -35,6 +38,7 @@ impl Chore {
     pub const fn code(self) -> Does {
         match self {
             Self::Files => storage::moves,
+            Self::Image => usbdisk::makes,
             Self::Send => subghz::sends,
         }
     }

@@ -25,30 +25,9 @@ pub const TYPES: &str = "types";
 pub const FIXTURES: &str = "types/ts-blank-space";
 pub const PROGRAMS: &str = "programs";
 
-static CLASSES: &[Class] = &[
-    Class {
-        name: "",
-        members: &[
-            ("print", Member::Function),
-            ("require", Member::Function),
-            ("setTimeout", Member::Function),
-            ("setInterval", Member::Function),
-            ("clearTimeout", Member::Function),
-            ("clearInterval", Member::Function),
-        ],
-        is_owned: false,
-    },
-    Class {
-        name: "console",
-        members: &[
-            ("log", Member::Function),
-            ("info", Member::Function),
-            ("warn", Member::Function),
-            ("error", Member::Function),
-            ("debug", Member::Function),
-        ],
-        is_owned: false,
-    },
+const CLASSES: &[Class] = &[
+    Class::new(" print require setTimeout setInterval clearTimeout clearInterval", &[], false),
+    Class::new("console log info warn error debug", &[], false),
 ];
 
 const MEMORY: usize = 128 * 1024;
@@ -243,7 +222,7 @@ impl Run {
     }
 
     fn go(&mut self, name: &str, source: &[u8], memory: &mut [u8]) -> Result<(), Fault> {
-        let classes = turns::classes(CLASSES);
+        let classes = turns::classes(&[CLASSES]);
         let mut script = Script::new(memory, &classes)?;
         let values = script.values().ok_or(Fault::Busy)?;
         let global = values.global();
@@ -267,6 +246,7 @@ impl Run {
                     }
                 }
                 Event::NeedsCode(_) => classes.bring(Loaded::ALL),
+                Event::NeedsRoom => script.end(Fault::Memory),
                 Event::Needs(part) => {
                     if let Err(fault) = turns::load_part(&mut script, part, &mut Steps(STEPS)) {
                         script.end(fault);

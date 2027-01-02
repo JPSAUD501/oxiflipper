@@ -7,14 +7,15 @@ use core::task::{Context, Poll};
 
 use oxiflipper_design::Text as Written;
 use oxiflipper_ports::disk::{self, End, Image};
-use oxiflipper_ports::{Stop, Taken, but};
+use oxiflipper_ports::{PlainFiles, Stand, Stop, Stopped, Taken, but};
 use oxiflipper_script::{Fault, Text, Value, Values};
 use oxiflipper_storage::Error;
 
 use super::Ports;
-use super::devices::{Called, Device, Halt, Job, Needs, State, Which, given, taken};
+use super::chores::Chore;
+use super::devices::{Called, Device, Halt, Job, Needs, State, States, Which, given, taken};
 use super::life::{Reply, Source, What, refuse};
-use super::paths::{Paths, Where};
+use super::paths::Where;
 use super::store::{Why, number};
 use super::things::things;
 use crate::work::Refusal;
@@ -46,6 +47,8 @@ pub enum Errand {
         place: Where,
         size: u64,
         is_ours: bool,
+        /// What came of it.
+        end: Option<Result<(), Why>>,
     },
     Start(Where),
     Stop,
@@ -65,12 +68,16 @@ pub struct UsbDisk {
     pub made: Option<u64>,
 }
 
-impl State for UsbDisk {}
+impl State for UsbDisk {
+    fn is_idle(&self) -> bool {
+        self.lent.is_none()
+    }
+}
 
 impl Device for UsbDisk {
-    fn module(&mut self, values: &mut dyn Values) -> Result<Value, Fault> {
+    fn module(&mut self, _: &str, values: &mut dyn Values) -> Result<Value, Fault> {
         let module = values.new_handle(Thing::UsbDisk.id(), 0)?;
-        let ejected = Source::Device(Which::UsbDisk, 0).give(values)?;
+        let ejected = Source { of: Which::UsbDisk, at: 0 }.give(values)?;
         values.set(module, "ejected", ejected)?;
         Ok(module.into())
     }
@@ -78,24 +85,24 @@ impl Device for UsbDisk {
     fn call(
         &mut self,
         values: &mut dyn Values,
-        called: Called,
+        called: &Called<'_>,
         job: &mut Option<Job>,
-        ports: &mut Ports<'_>,
+        _: &mut Ports<'_>,
     ) -> Result<Reply, Fault> {
-        let errand = match find(called.class, called.item).ok_or(Refusal::Later.fault())? {
+        let errand = match called.does(find)? {
             Does::CreateImage => {
                 let mut place = Where::NOWHERE;
-                image(values, &mut place, ports.paths)?;
+                image(values, &mut place)?;
                 let size: f64 = values.argument(1)?;
                 if !(1.0..=LARGEST).contains(&size) || libm::trunc(size) != size {
                     return Err(Fault::BadArgument(1));
                 }
-                Errand::Create { place, size: size as u64, is_ours: false }
+                Errand::Create { place, size: size as u64, is_ours: false, end: None }
             }
             Does::Start if self.lent.is_some() => return Err(Refusal::IsOn.fault()),
             Does::Start => {
                 let mut place = Where::NOWHERE;
-                image(values, &mut place, ports.paths)?;
+                image(values, &mut place)?;
                 Errand::Start(place)
             }
             _ if self.lent.is_none() => return Err(Refusal::IsOff.fault()),
@@ -144,14 +151,18 @@ impl Device for UsbDisk {
     }
 
     fn needs(&self, job: &Job, _: Option<&dyn Values>) -> Option<Needs> {
-        Some(Needs { room: (64, 1), is_long: matches!(job, Job::UsbDisk(Errand::Create { .. })) })
+        Some(Needs { room: (64, 1), is_long: matches!(job, Job::UsbDisk(Errand::Create { end: None, .. })) })
+    }
+
+    fn chore(&self, job: &Job) -> Option<Chore> {
+        matches!(job, Job::UsbDisk(Errand::Create { end: None, .. })).then_some(Chore::Image)
     }
 
     fn does(&mut self, values: &mut dyn Values, job: &mut Job, ports: &mut Ports<'_>) -> Result<Option<Value>, Halt> {
         let Job::UsbDisk(job) = job else { return Err(Refusal::Later.into()) };
         match job {
-            Errand::Create { place, size, is_ours } => {
-                create(place, *size, is_ours, ports).map_err(|why| halt(values, place, why))?;
+            Errand::Create { place, end, .. } => {
+                end.take().unwrap_or(Ok(())).map_err(|why| halt(values, place, why))?;
                 self.made = Some(number(place));
             }
             Errand::Start(place) => {
@@ -201,9 +212,9 @@ impl UsbDisk {
 }
 
 /// Goes to the file of the card that the script means.
-fn image(values: &mut dyn Values, place: &mut Where, paths: &dyn Paths) -> Result<(), Fault> {
+fn image(values: &mut dyn Values, place: &mut Where) -> Result<(), Fault> {
     let given: Text = values.argument(0)?;
-    if paths.is_file(place, values.text(given)) { Ok(()) } else { Err(Fault::BadArgument(0)) }
+    if place.is_file(values.text(given)) { Ok(()) } else { Err(Fault::BadArgument(0)) }
 }
 
 fn lend(place: &Where, ports: &mut Ports<'_>) -> Result<Result<(), Taken>, Refusal> {
@@ -217,19 +228,28 @@ fn is_file(place: &Where, ports: &mut Ports<'_>) -> Result<(), Why> {
     if info.is_folder { Err(Error::IsAFolder.into()) } else { Ok(()) }
 }
 
-#[inline(never)]
-fn create(place: &Where, size: u64, is_ours: &mut bool, ports: &mut Ports<'_>) -> Result<(), Why> {
-    makes_way(place, is_ours, ports)?;
+/// What [`Chore::Image`] does.
+pub fn makes(_: &mut States, job: &mut Job, ports: &mut Ports<'_>, here: Stand<'_>) -> Result<(), Stopped> {
+    if let Job::UsbDisk(Errand::Create { place, size, is_ours, end }) = job {
+        match create(place, *size, is_ours, ports, here) {
+            Err(Why::Stopped) => return Err(Stopped),
+            made => *end = Some(made),
+        }
+    }
+    Ok(())
+}
+
+fn create(place: &Where, size: u64, is_ours: &mut bool, ports: &mut Ports<'_>, here: Stand<'_>) -> Result<(), Why> {
+    makes_way(place, is_ours, ports.files.at(here))?;
     let mut serial = [0; 4];
     // A computer only tells two disks apart by it.
     _ = ports.random.fill(&mut serial);
-    Ok(ports.here.wait(ports.files.create_image(place.path()?, size, u32::from_le_bytes(serial)))??)
+    Ok(here.wait(ports.files.create_image(place.path()?, size, u32::from_le_bytes(serial)))??)
 }
 
 /// Nothing may have the name of the image, and its folder has to be there.
-#[inline(never)]
-fn makes_way(place: &Where, is_ours: &mut bool, ports: &mut Ports<'_>) -> Result<(), Why> {
-    let (files, path) = (ports.card(), place.path()?);
+fn makes_way(place: &Where, is_ours: &mut bool, files: PlainFiles<'_>) -> Result<(), Why> {
+    let path = place.path()?;
     match files.find(path)? {
         // It was stopped in the middle, and begins again.
         Some(_) if *is_ours => files.delete(path)?,

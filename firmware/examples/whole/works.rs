@@ -194,7 +194,7 @@ pub async fn work(running: &Running<'_>, order: &Order<Work>, held: Option<&mut 
             let (held, part) = held.zip(order.work.part()).ok_or(Ending::Failed(ProblemCode::Failed))?;
             let (permit, stop) = (order.permit.as_ref(), running.stop());
             let errand = Errand { work, held: held.open().first, permit, stop, line: &line };
-            on_card(Doing { part: part.part, errand, world }, order, card)
+            on_card(Doing { part: part.part, errand, world }, running, order, card)
         }),
     };
     match doing {
@@ -240,8 +240,8 @@ fn in_flash<'j>(
 ) -> Option<Put<'j>> {
     let (permit, stop, changes) = (order.permit.as_ref(), running.stop(), running.changes());
     macro_rules! areas {
-        ($($(#[$when:meta])* $Area:ident => |$work:ident, $tell:ident| $does:expr;)*) => {
-            $($(#[$when])* if let Some($work) = order.work.look::<area::$Area>() {
+        ($($Area:ident => |$work:ident, $tell:ident| $does:expr;)*) => {
+            $(if let Some($work) = order.work.look::<area::$Area>() {
                 return Some(placed(world.arena, async move || {
                     let telling = order.work.telling::<area::$Area>(running.tell());
                     let $tell = Tell::new(&telling);
@@ -260,18 +260,16 @@ fn in_flash<'j>(
     areas! {
         Home => |work, tell| home(work, &changes, stop, tell, world, card);
         Parts => |work, tell| parts(work, permit, stop, tell, world, card);
-        #[cfg(feature = "scripts")]
-        Scripts => |work, tell| crate::scripts::work(work, permit, &changes, stop, tell, world, card);
     }
     None
 }
 
-/// Every work whose code is on the card, with the ports of its area.
-fn on_card<'j>(doing: Doing<'j>, order: &Order<Work>, card: &'j dyn Card) -> Put<'j> {
+/// Every work whose code is on the card, with the ports of its area. For the scripts that is only a part of it.
+fn on_card<'j>(doing: Doing<'j>, running: &'j Running<'_>, order: &'j Order<Work>, card: &'j dyn Card) -> Put<'j> {
     let arena = doing.world.arena;
     macro_rules! areas {
-        ($($Area:ident => $does:expr;)*) => {
-            $(if doing.work::<area::$Area>().is_some() {
+        ($($(#[$when:meta])* $Area:ident => $does:expr;)*) => {
+            $($(#[$when])* if doing.work::<area::$Area>().is_some() {
                 return placed(arena, || $does);
             })*
         };
@@ -294,6 +292,8 @@ fn on_card<'j>(doing: Doing<'j>, order: &Order<Work>, card: &'j dyn Card) -> Put
         Update => update(doing, card);
         Settings => settings(doing, card);
         Connection => connection(doing);
+        #[cfg(feature = "scripts")]
+        Scripts => crate::scripts::work(doing, running, order, card);
         Diagnostics => crate::diagnostics::work(doing, card);
     }
     Err(Ending::Failed(ProblemCode::Unsupported))
