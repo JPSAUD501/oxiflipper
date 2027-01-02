@@ -134,25 +134,34 @@ async fn perform(part: &Part, motor: &Turns<Motor>, speaker: &Turns<Speaker>) ->
     let mut shakes = Shakes::new(motor, if can_vibrate { vibration } else { &[] });
     // Nothing while an app or a radio has the speaker.
     let mut turn = if tones.is_empty() || comfort.volume == 0 { None } else { speaker.try_take() };
-    let mut parts = turn.as_deref_mut().map(|parts| (parts.timer.reborrow(), parts.pin.lend()));
-    let playing = parts.as_mut().map(|(timer, pin)| Tones::new(timer.reborrow(), pin.pin()));
-    let mut sings = playing.map(|playing| Sings { playing, tones: tones.iter(), age: 0, next: Instant::now() });
     loop {
-        let sung = sings.as_mut().map_or(Instant::MAX, |sings| sings.go_on(comfort));
-        if sung == Instant::MAX {
-            sings = None;
-        }
-        let next = shakes.go_on().min(sung);
-        IS_QUIET.store(time != 0 || next == Instant::MAX, Relaxed);
-        // Stillness goes first, so that what is said in the same moment waits for its end and is not lost.
-        match select3(stillness(), NEXT.wait(), Timer::at(next)).await {
-            Either3::First(()) => break,
-            Either3::Second(newer) => return newer,
-            Either3::Third(()) => {}
+        let is_still = {
+            let mut parts = turn.as_deref_mut().map(|parts| (parts.timer.reborrow(), parts.pin.lend()));
+            let playing = parts.as_mut().map(|(timer, pin)| Tones::new(timer.reborrow(), pin.pin()));
+            let mut sings = playing.map(|playing| Sings { playing, tones: tones.iter(), age: 0, next: Instant::now() });
+            loop {
+                let sung = sings.as_mut().map_or(Instant::MAX, |sings| sings.go_on(comfort));
+                if sings.is_some() && sung == Instant::MAX {
+                    break false;
+                }
+                let next = shakes.go_on().min(sung);
+                IS_QUIET.store(time != 0 || next == Instant::MAX, Relaxed);
+                // Stillness goes first, so that what is said in the same moment waits for its end and is not lost.
+                match select3(stillness(), NEXT.wait(), Timer::at(next)).await {
+                    Either3::First(()) => break true,
+                    Either3::Second(newer) => return newer,
+                    Either3::Third(()) => {}
+                }
+            }
+        };
+        // Also when only the last tone is over, so that whoever wants the speaker next finds it free.
+        turn = None;
+        if is_still {
+            break;
         }
     }
     IS_QUIET.store(false, Relaxed);
-    drop((shakes, sings));
+    drop(shakes);
     wait_for_the_end().await
 }
 
