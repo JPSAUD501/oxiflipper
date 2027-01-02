@@ -216,13 +216,6 @@ const TRIES: u32 = 4;
 /// card that reads needs to find them.
 const RUN: u32 = 32;
 
-/// What a call is about: room for some blocks, or what goes into them.
-enum Job<'a> {
-    Read(&'a mut [Block]),
-    Write(&'a [Block]),
-    Zeros,
-}
-
 /// What comes next in a write.
 #[derive(Clone, Copy)]
 enum Next {
@@ -735,9 +728,18 @@ impl<S: Slot> Card<S> {
         has_all
     }
 
-    /// Does all that a call is about, and what goes wrong again.
+    /// Does all that a call is about, and what goes wrong again. `run` is one command: where the card has the block after
+    /// those that are done, and the number after the last one that it may do. It counts those that went well.
+    ///
+    /// It is told what to do, and does not choose it, so a program that only reads has nothing that writes.
     #[inline(never)]
-    fn go_through(&mut self, first: u32, count: u32, mut what: Job<'_>) -> Result<(), Fault> {
+    fn go_through(
+        &mut self,
+        command: u8,
+        first: u32,
+        count: u32,
+        run: &mut dyn FnMut(&mut Self, u32, u32, &mut u32) -> Option<()>,
+    ) -> Result<(), Fault> {
         let mut done = 0;
         // Nothing was wrong until now.
         (self.tries, self.fault) = (0, Fault::Stopped);
@@ -745,22 +747,14 @@ impl<S: Slot> Card<S> {
             let block = first + done;
             self.ready(block)?;
             if first.checked_add(count).is_none_or(|end| end > self.count) {
-                self.cause.command = Some(if let Job::Read(_) = what { READ } else { WRITE });
+                self.cause.command = Some(command);
                 _ = self.no::<()>(What::Beyond, None);
                 self.tell(Some(first));
                 return Err(Fault::Damaged);
             }
             let at = if self.counts_blocks { block } else { block * BLOCK as u32 };
             let end = count.min(done + RUN);
-            let went_well = match &mut what {
-                Job::Read(into) => {
-                    let run = into.get_mut(done as usize..end as usize).unwrap_or_default();
-                    self.read_run(at, run, &mut done)
-                }
-                Job::Write(from) => self.write_run(at, Some(from), end, &mut done),
-                Job::Zeros => self.write_run(at, None, end, &mut done),
-            };
-            if went_well.is_some() {
+            if run(self, at, end, &mut done).is_some() {
                 self.unfinished = Unfinished::Nothing;
             } else {
                 self.try_again(first + done)?;
@@ -828,15 +822,20 @@ impl<S: Slot> Blocks for Card<S> {
     }
 
     fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
-        self.go_through(first, into.len() as u32, Job::Read(into))
+        self.go_through(READ, first, into.len() as u32, &mut |card, at, end, done| {
+            let run = into.get_mut(*done as usize..end as usize).unwrap_or_default();
+            card.read_run(at, run, done)
+        })
     }
 
     fn write(&mut self, first: u32, from: &[Block]) -> Result<(), Fault> {
-        self.go_through(first, from.len() as u32, Job::Write(from))
+        self.go_through(WRITE, first, from.len() as u32, &mut |card, at, end, done| {
+            card.write_run(at, Some(from), end, done)
+        })
     }
 
     fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault> {
-        self.go_through(first, count, Job::Zeros)
+        self.go_through(WRITE, first, count, &mut |card, at, end, done| card.write_run(at, None, end, done))
     }
 }
 
