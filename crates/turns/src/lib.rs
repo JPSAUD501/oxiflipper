@@ -30,7 +30,7 @@ const PLACES: usize = 8;
 /// A part that one has at a time, in the order in which they asked.
 pub struct Turns<M: RawMutex, T: Rest> {
     line: Line<M>,
-    /// Whoever is first in the line finds it free.
+    /// Whoever is first in the line finds it free, so nobody waits here too. That wait would be there once more for each part.
     part: Mutex<M, T>,
 }
 
@@ -86,7 +86,10 @@ impl<M: RawMutex, T: Rest> Turns<M, T> {
 
     pub async fn take(&self) -> Turn<'_, M, T> {
         let place = self.line.first().await;
-        Turn { part: self.part.lock().await, _place: place }
+        let Ok(part) = self.part.try_lock() else {
+            unreachable!("who had it gave it back before the place in the line")
+        };
+        Turn { part, _place: place }
     }
 
     /// There is none while somebody has it or waits for it.
