@@ -188,6 +188,7 @@ impl Drop for Ride<'_> {
 }
 
 /// [`Stacks`] for the parts.
+#[allow(dead_code, reason = "a trial can be without parts")]
 pub struct Stacked;
 
 impl Stacks for Stacked {
