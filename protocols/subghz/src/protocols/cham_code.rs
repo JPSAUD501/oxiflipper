@@ -2,9 +2,9 @@
 
 use oxiflipper_signal::{Level, Pulse, bits};
 
-use super::{Kind, Listener};
+use super::{Found, Kind, Listener};
 use crate::sender::Find;
-use crate::{Code, Fact, Protocol, Refused, Secret, Switches};
+use crate::{Code, Fact, Remote, Secret, Switches};
 
 /// The old garage remotes of Chamberlain, with 7, 8 or 9 switches.
 ///
@@ -44,7 +44,7 @@ enum Step {
 }
 
 impl Listener for Ears {
-    fn hear(&mut self, pulse: Pulse) -> Option<Code> {
+    fn hear(&mut self, pulse: Pulse, found: &mut Found) {
         self.step = match self.step {
             Step::Start if pulse.is_near(UNIT, TOLERANCE) => {
                 self.pairs = Pairs::default();
@@ -52,9 +52,12 @@ impl Listener for Ears {
             }
             Step::Low if pulse.length() <= UNIT * 5 => Step::High(pulse.length() as u16),
             Step::Low => {
-                let code = self.pairs.code();
-                self.step = if code.is_some() { Step::Waiting } else { Step::Start };
-                return code;
+                self.step = Step::Start;
+                if let Some((bits, key)) = self.pairs.code() {
+                    self.step = Step::Waiting;
+                    found.code(bits, key.into());
+                }
+                return;
             }
             Step::High(low) => {
                 let is = |pair: [Pulse; 2]| {
@@ -71,7 +74,6 @@ impl Listener for Ears {
             _ if pulse.level() == Level::Low && pulse.is_near(UNIT * 39, TOLERANCE * 20) => Step::Start,
             _ => Step::Waiting,
         };
-        None
     }
 }
 
@@ -82,16 +84,15 @@ impl Pairs {
         self.ones = self.ones << 1 | u16::from(is_one);
     }
 
-    fn code(self) -> Option<Code> {
+    fn code(self) -> Option<(u8, u16)> {
         let ones = self.ones;
-        let (bits, key) = match (self.count, self.marks) {
+        Some(match (self.count, self.marks) {
             (10, 0b1101) => (7, ones >> 4 << 1 | ones >> 1 & 1),
             // The sixth of eight switches does nothing, and has a 0 in the key.
             (9, 0b1001) => (8, ones >> 4 << 3 | ones >> 1 & 3),
             (10, 0b1) => (9, ones >> 1),
             _ => return None,
-        };
-        Some(Code::heard(Protocol::ChamCode, bits, key.into()))
+        })
     }
 
     fn of(code: &Code) -> Self {
@@ -106,9 +107,8 @@ impl Pairs {
 
 impl Kind for ChamCode {
     type Listener = Ears;
-    type Frame = Pairs;
 
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, _remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         let key = code.key();
         tell(Fact::Switches(match code.bits() {
             7 => Switches::two(7, bits::reversed(key & 0x7F, 7) as u16),
@@ -120,12 +120,8 @@ impl Kind for ChamCode {
         }));
     }
 
-    fn frame(code: &Code, _secret: &Secret) -> Result<Pairs, Refused> {
-        Ok(Pairs::of(code))
-    }
-
-    fn pulse(pairs: &Pairs, at: u32) -> Option<Pulse> {
-        let mut find = Find(at);
+    fn pulse(code: &Code, at: u32) -> Option<Pulse> {
+        let (pairs, mut find) = (Pairs::of(code), Find(at));
         find.pulses(&[Pulse::low(UNIT * 39), Pulse::high(UNIT)]).or_else(|| {
             let place = u32::from(pairs.count).checked_sub(find.0 / 2 + 1)?;
             let is_set = |bits: u16| bits >> place & 1 == 1;

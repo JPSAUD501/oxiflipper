@@ -11,9 +11,9 @@ use core::marker::PhantomData;
 use oxiflipper_signal::{Level, Pulse};
 
 use super::ansonic::Ansonic;
-use super::{Bits, Kind, Listener};
+use super::{Bits, Found, Kind, Listener};
 use crate::sender::Find;
-use crate::{Code, Protocol};
+use crate::{Code, Extra, Protocol};
 
 /// How long a pulse may be, in microseconds, with the shortest and the longest that count.
 #[derive(Clone, Copy, Debug)]
@@ -182,6 +182,9 @@ impl Hearing {
     }
 }
 
+/// What the key is in these bits, and how many the code has, when it is one and not only as long as one.
+pub(crate) type Check = fn(Bits) -> Option<(u8, u64)>;
+
 /// A protocol whose bits are pairs.
 pub(crate) trait Paired: Kind {
     const PROTOCOL: Protocol;
@@ -190,13 +193,8 @@ pub(crate) trait Paired: Kind {
     /// protocol that comes later in the list can be heard in between. A [`Repeated`] one that goes on also still counts
     /// the code before when another protocol was found since then.
     const GOES_ON: bool = false;
-    /// The code in these bits, if it is one.
-    const CODE: fn(Protocol, Bits) -> Option<Code> = any;
-}
-
-/// Whatever has as many bits as a code of this protocol.
-fn any(protocol: Protocol, bits: Bits) -> Option<Code> {
-    Code::new(protocol, bits.count().into(), bits.number())
+    /// None when all bits of that length are codes.
+    const CHECK: Option<Check> = None;
 }
 
 /// What there is to know to hear a [`Paired`] protocol, so that one function hears all of them.
@@ -205,12 +203,12 @@ pub(crate) struct Row {
     pub protocol: Protocol,
     goes_on: bool,
     shape: &'static Shape,
-    code: fn(Protocol, Bits) -> Option<Code>,
+    check: Option<Check>,
 }
 
 impl Row {
     const fn of<P: Paired>() -> Self {
-        Self { protocol: P::PROTOCOL, goes_on: P::GOES_ON, shape: P::SHAPE, code: P::CODE }
+        Self { protocol: P::PROTOCOL, goes_on: P::GOES_ON, shape: P::SHAPE, check: P::CHECK }
     }
 
     pub const fn count(each: &[Option<Self>]) -> usize {
@@ -236,13 +234,22 @@ impl Row {
         rows
     }
 
-    pub fn hear(&self, hearing: &mut Hearing, pulse: Pulse) -> Option<Code> {
-        let Heard::Over(bits) = hearing.hear(self.shape, pulse) else { return None };
-        let code = (self.code)(self.protocol, bits)?;
-        if !self.goes_on {
-            *hearing = Hearing::default();
+    pub fn hear(&self, hearing: &mut Hearing, pulse: Pulse, found: &mut Found) {
+        if let Heard::Over(bits) = hearing.hear(self.shape, pulse)
+            && let Some((bits, key)) = self.code(bits)
+        {
+            found.code(bits, key);
+            if !self.goes_on {
+                *hearing = Hearing::default();
+            }
         }
-        Some(code)
+    }
+
+    fn code(&self, bits: Bits) -> Option<(u8, u64)> {
+        match self.check {
+            Some(check) => check(bits),
+            None => self.protocol.fits(bits.count().into()).then_some((bits.count(), bits.number())),
+        }
     }
 }
 
@@ -257,10 +264,10 @@ impl<P: Paired + Default> Listener for Ears<P> {
 
 /// A protocol that says so little that one code alone could be noise. It only counts when it came twice.
 pub(crate) trait Repeated: Paired {
-    /// The code with what its pulses say: how long all of them were, from the start or the first bit on, and the
-    /// silence after it.
-    fn timed(code: Code, _length: u32, _silence: u32) -> Code {
-        code
+    /// What its pulses say, from how long all of them were, from the start or the first bit on, and the silence after
+    /// it.
+    fn timed(_length: u32, _silence: u32) -> Extra {
+        Extra::None
     }
 }
 
@@ -278,32 +285,29 @@ struct Twice {
 }
 
 impl Twice {
-    /// The code with how long its pulses were.
-    fn hear(&mut self, row: &Row, pulse: Pulse) -> Option<(Code, u32)> {
+    fn hear(&mut self, row: &Row, timed: fn(u32, u32) -> Extra, pulse: Pulse, found: &mut Found) {
         match self.hearing.hear(row.shape, pulse) {
             Heard::Nothing => self.length = self.length.saturating_add(pulse.length()),
             // A start that is high belongs to the code, and the silence before it does not.
             Heard::Head => self.length = if pulse.level() == Level::High { pulse.length() } else { 0 },
             Heard::Over(bits) => {
                 let length = core::mem::take(&mut self.length);
-                let code = (row.code)(row.protocol, bits)?;
-                let is_new = core::mem::replace(&mut self.last, code.key() as u32) != self.last;
+                let Some((bits, key)) = row.code(bits) else { return };
+                let is_new = core::mem::replace(&mut self.last, key as u32) != self.last;
                 if !is_new && self.last != 0 {
+                    found.code_with(bits, key, timed(length, pulse.length()));
                     if !row.goes_on {
                         self.hearing = Hearing::default();
                     }
-                    return Some((code, length));
                 }
             }
         }
-        None
     }
 }
 
 impl<P: Repeated + Default> Listener for EarsForTwo<P> {
-    fn hear(&mut self, pulse: Pulse) -> Option<Code> {
-        let (code, length) = self.0.hear(&const { Row::of::<P>() }, pulse)?;
-        Some(P::timed(code, length, pulse.length()))
+    fn hear(&mut self, pulse: Pulse, found: &mut Found) {
+        self.0.hear(&const { Row::of::<P>() }, P::timed, pulse, found);
     }
 
     fn reset(&mut self) {

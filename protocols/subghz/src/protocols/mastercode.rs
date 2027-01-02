@@ -4,7 +4,7 @@ use oxiflipper_signal::{Level, Pulse};
 
 use super::Kind;
 use super::fixed::{Ears, End, Paired, Sent, Shape, Window};
-use crate::{Code, Fact, Protocol, Refused, Secret, Switches};
+use crate::{Code, Fact, Protocol, Remote, Secret, Switches};
 
 /// A remote with eight switches of three positions.
 #[derive(Clone, Copy, Default, Debug)]
@@ -37,18 +37,13 @@ impl Paired for Mastercode {
 
 impl Kind for Mastercode {
     type Listener = Ears<Self>;
-    type Frame = Code;
 
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, _remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         let key = code.key() as u32;
         tell(Fact::Button((key >> 2) as u8 & 3, None));
         // The first switch comes last.
         let pairs = (2..10).fold(0, |pairs, pair| pairs << 2 | key >> (pair * 2) & 3);
         tell(Fact::Switches(Switches::three(8, pairs)));
-    }
-
-    fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(*code)
     }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {

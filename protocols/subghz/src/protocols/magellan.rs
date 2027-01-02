@@ -2,10 +2,10 @@
 
 use oxiflipper_signal::{Crc, Level, Pulse, bits};
 
-use super::fixed::{Ears, End, Paired, Preamble, Sent, Shape, Window};
+use super::fixed::{Check, Ears, End, Paired, Preamble, Sent, Shape, Window};
 use super::{Bits, Kind};
 use crate::sender::Find;
-use crate::{Code, Device, Event, Fact, Protocol, Refused, Secret};
+use crate::{Code, Device, Event, Fact, Protocol, Remote, Secret};
 
 /// The sensors and remotes of Paradox Magellan alarms.
 #[derive(Clone, Copy, Default, Debug)]
@@ -39,20 +39,19 @@ impl Paired for Magellan {
         one: [Window::near(SHORT, TOLERANCE), Window::near(LONG, TOLERANCE)],
         end: End::Stop(Window::from(LONG * 3)),
     };
-    const CODE: fn(Protocol, Bits) -> Option<Code> = code;
+    const CHECK: Option<Check> = Some(check);
 }
 
-fn code(protocol: Protocol, bits: Bits) -> Option<Code> {
+fn check(bits: Bits) -> Option<(u8, u64)> {
     let [data @ .., check] = (bits.number() as u32).to_be_bytes();
     let is_whole = u16::from(bits.count()) == BITS && CHECK.of(&data) == check.into();
-    is_whole.then(|| Code::heard(protocol, BITS, bits.number()))
+    is_whole.then_some((BITS as u8, bits.number()))
 }
 
 impl Kind for Magellan {
     type Listener = Ears<Self>;
-    type Frame = Code;
 
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, _remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         let [_, what, high, low] = (bits::reversed(code.key() >> 8 & 0xFF_FFFF, 24) as u32).to_be_bytes();
         tell(Fact::PrintedSerial(u32::from(high) * 1000 + u32::from(low)));
         tell(Fact::Command(what.into()));
@@ -82,10 +81,6 @@ impl Kind for Magellan {
             _ => return,
         };
         tell(Fact::Event(event));
-    }
-
-    fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(*code)
     }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {

@@ -88,6 +88,15 @@ impl Code {
         Self { key, ..self }
     }
 
+    pub const fn set_key(&mut self, key: u64) {
+        self.key = key;
+    }
+
+    /// As [`with`](Self::with).
+    pub const fn set_extra(&mut self, extra: Extra) {
+        self.extra = extra;
+    }
+
     pub const fn protocol(&self) -> Protocol {
         self.protocol
     }

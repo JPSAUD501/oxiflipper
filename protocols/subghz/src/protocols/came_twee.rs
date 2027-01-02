@@ -3,8 +3,8 @@
 use oxiflipper_signal::{Level, Manchester, Pulse};
 
 use super::rolling::{Halves, Lengths, Sent};
-use super::{Kind, Listener};
-use crate::{Code, Fact, Protocol, Refused, Remote, Secret, Switches};
+use super::{Found, Kind, Listener};
+use crate::{Code, Extra, Fact, Refused, Remote, Secret, Switches};
 
 /// A remote whose ten switches say which one it is.
 ///
@@ -25,18 +25,20 @@ const FIRST: u64 = 0x3F_FF72 << 32;
 pub(crate) struct Ears(Halves);
 
 impl Listener for Ears {
-    fn hear(&mut self, pulse: Pulse) -> Option<Code> {
+    fn hear(&mut self, pulse: Pulse, found: &mut Found) {
         if !self.0.is_reading() {
             if pulse.level() == Level::Low && pulse.is_near(SILENCE, 5000) {
                 self.0 = Halves::from(Manchester::BETWEEN_BITS);
             }
-            return None;
+            return;
         }
-        let bits = self.0.hear(pulse, &LENGTHS)?;
+        let Some(bits) = self.0.hear(pulse, &LENGTHS) else { return };
         self.0 = Halves::from(Manchester::BETWEEN_BITS);
         // Here a 1 is high first.
         let key = !bits.number() & ((1 << BITS) - 1);
-        (bits.count() == BITS).then(|| Code::heard(Protocol::CameTwee, BITS.into(), key))
+        if bits.count() == BITS {
+            found.code(BITS, key);
+        }
     }
 }
 
@@ -44,9 +46,9 @@ const fn mask(which: u32) -> u32 {
     0x0E0E_0E00 + 0x0F0F_0F11 * which
 }
 
-fn code(plain: u32) -> Code {
+fn key(plain: u32) -> u64 {
     // Files have the first of the codes, as in upstream.
-    Code::heard(Protocol::CameTwee, BITS.into(), FIRST | u64::from(plain ^ mask(CODES - 1)))
+    FIRST | u64::from(plain ^ mask(CODES - 1))
 }
 
 /// What all the codes of a remote have in common. None when none of them ends like this one.
@@ -58,9 +60,8 @@ fn open(code: &Code) -> Option<u32> {
 
 impl Kind for CameTwee {
     type Listener = Ears;
-    type Frame = u32;
 
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, _remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         if let Some(plain) = open(code) {
             tell(Fact::Button((plain >> 6 & 0xF) as u8, None));
             tell(Fact::Switches(Switches::two(10, (plain >> 18) as u16)));
@@ -72,24 +73,29 @@ impl Kind for CameTwee {
         open(code).map(|plain| Remote { serial: (plain >> 4 & 0xFF_FFFF).into(), button: 0, counter: None })
     }
 
-    fn make(_code: &Code, remote: &Remote, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(code((remote.serial as u32 & 0xFF_FFFF) << 4))
+    fn make(code: &mut Code, remote: &Remote, _secret: &Secret) -> Result<(), Refused> {
+        code.set_key(key((remote.serial as u32 & 0xFF_FFFF) << 4));
+        code.set_extra(Extra::None);
+        Ok(())
     }
 
-    fn blank(bits: u16) -> Option<Code> {
-        (bits == BITS.into()).then(|| code(0))
+    fn blank(code: &mut Code) -> Result<(), Refused> {
+        code.set_key(key(0));
+        Ok(())
     }
 
-    fn of_press(code: &Code) -> Code {
-        open(code).map_or(*code, |plain| code.with_key(plain.into()))
+    fn of_press(code: &mut Code) {
+        if let Some(plain) = open(code) {
+            code.set_key(plain.into());
+        }
     }
 
-    fn frame(code: &Code, _secret: &Secret) -> Result<u32, Refused> {
-        open(code).ok_or(Refused::CannotBeSent)
+    fn ready(code: &mut Code, _secret: &Secret) -> Result<(), Refused> {
+        open(code).map(drop).ok_or(Refused::CannotBeSent)
     }
 
-    fn pulse(plain: &u32, at: u32) -> Option<Pulse> {
+    fn pulse(code: &Code, at: u32) -> Option<Pulse> {
         let which = (CODES - 1).checked_sub(at / SENT.pulses())?;
-        SENT.pulse(FIRST | u64::from(plain ^ mask(which)), at % SENT.pulses())
+        SENT.pulse(FIRST | u64::from(open(code)? ^ mask(which)), at % SENT.pulses())
     }
 }

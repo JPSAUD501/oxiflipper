@@ -4,7 +4,7 @@ use oxiflipper_signal::{Level, Pulse, bits};
 
 use super::Kind;
 use super::fixed::{Ears, End, Paired, Sent, Shape, Window};
-use crate::{Code, Fact, Protocol, Refused, Secret, Switches};
+use crate::{Code, Fact, Protocol, Remote, Secret, Switches};
 
 /// A remote with ten switches.
 #[derive(Clone, Copy, Default, Debug)]
@@ -34,9 +34,8 @@ impl Paired for Doitrand {
 
 impl Kind for Doitrand {
     type Listener = Ears<Self>;
-    type Frame = Code;
 
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, _remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         let key = code.key();
         tell(Fact::Button((key >> 18) as u8 & 3, None));
         // The next four are the bits from 32 down to 29, and the four after them those from 36 down to 33.
@@ -46,10 +45,6 @@ impl Kind for Doitrand {
             | bits::reversed(key >> 33 & 0xF, 4) << 5
             | (key >> 25 & 1) << 9;
         tell(Fact::Switches(Switches::two(10, switches as u16)));
-    }
-
-    fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(*code)
     }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {

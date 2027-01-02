@@ -3,10 +3,10 @@
 use oxiflipper_signal::{Level, Manchester, Pulse};
 
 use super::rolling::{Halves, Lengths};
-use super::{Kind, Listener};
+use super::{Found, Kind, Listener, tell_remote};
 use crate::count::{around, next};
 use crate::sender::Find;
-use crate::{Code, Fact, Key, Press, Protocol, Refused, Remote, Secret, Step};
+use crate::{Code, Fact, Key, Press, Refused, Remote, Secret, Step};
 
 /// A rolling code that hides its counter, and needs no secret to be read.
 ///
@@ -38,20 +38,22 @@ const PULSES: u32 = 2 + 60 * 2 + 1;
 pub(crate) struct Ears(Halves);
 
 impl Listener for Ears {
-    fn hear(&mut self, pulse: Pulse) -> Option<Code> {
+    fn hear(&mut self, pulse: Pulse, found: &mut Found) {
         if !self.0.is_reading() {
             // The silence before a code is the long one in TOP42R and TOP44R, and the short one in TOP44RBN.
             let is_header = pulse.is_near(WHOLE * 10, TOLERANCE * 20) || pulse.is_near(WHOLE * 60, TOLERANCE * 40);
             if pulse.level() == Level::Low && is_header {
                 self.0 = Halves::from(Manchester::INSIDE_BIT);
             }
-            return None;
+            return;
         }
-        let bits = self.0.hear(pulse, &LENGTHS)?;
+        let Some(bits) = self.0.hear(pulse, &LENGTHS) else { return };
         self.0 = Halves::from(Manchester::INSIDE_BIT);
         // Here a 1 is high first.
         let key = !bits.number() & ((1 << HEARD_BITS) - 1);
-        (bits.count() == HEARD_BITS).then(|| Code::heard(Protocol::CameAtomo, BITS, key))
+        if bits.count() == HEARD_BITS {
+            found.code(BITS as u8, key);
+        }
     }
 }
 
@@ -87,13 +89,11 @@ const OTHER: u8 = 0x10;
 
 impl Kind for CameAtomo {
     type Listener = Ears;
-    type Frame = Parts;
 
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
-        let remote = read(code);
-        tell(Fact::serial(remote.serial));
-        tell(Fact::Button(remote.button, None));
-        remote.counter.map(Fact::Counter).into_iter().for_each(&mut *tell);
+    fn facts(code: &Code, _secret: &Secret, remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
+        if let Some(remote) = remote {
+            tell_remote(remote, None, tell);
+        }
         tell(Fact::Held(open(code.key())[0].into()));
     }
 
@@ -101,7 +101,7 @@ impl Kind for CameAtomo {
         Some(read(code))
     }
 
-    fn make(code: &Code, remote: &Remote, _secret: &Secret) -> Result<Code, Refused> {
+    fn make(code: &mut Code, remote: &Remote, _secret: &Secret) -> Result<(), Refused> {
         let button = match remote.button {
             button @ 1..=4 => (button - 1) * 2,
             button if button & !0xF == OTHER => button & 0xF,
@@ -110,7 +110,8 @@ impl Kind for CameAtomo {
         let [c1, c0] = (remote.counter.unwrap_or(0) as u16).to_be_bytes();
         let [s3, s2, s1, s0] = (remote.serial as u32).to_be_bytes();
         let held = open(code.key())[0];
-        Ok(code.with_key(close([held, c1, c0, s3, s2, s1, s0, button << 4])))
+        code.set_key(close([held, c1, c0, s3, s2, s1, s0, button << 4]));
+        Ok(())
     }
 
     fn button(button: u8, key: Key, _secret: &Secret) -> Option<u8> {
@@ -134,33 +135,30 @@ impl Kind for CameAtomo {
         }
     }
 
-    fn after(code: &Code) -> Code {
+    fn after(code: &mut Code) {
         let mut parts = open(code.key());
         parts[0] = parts[0].wrapping_add(1);
-        code.with_key(close(parts))
+        code.set_key(close(parts));
     }
 
-    fn of_press(code: &Code) -> Code {
+    fn of_press(code: &mut Code) {
         let mut parts = open(code.key());
         parts[0] = 0;
-        code.with_key(close(parts))
+        code.set_key(close(parts));
     }
 
-    fn blank(bits: u16) -> Option<Code> {
+    fn blank(code: &mut Code) -> Result<(), Refused> {
         let key = close([HELD_OF_NEW, 0, 0, 0, 0, 0, 0, 0]);
-        Code::new(Protocol::CameAtomo, bits, key)
+        code.set_key(key);
+        Ok(())
     }
 
-    fn frame(code: &Code, _secret: &Secret) -> Result<Parts, Refused> {
-        Ok(open(code.key()))
-    }
-
-    fn pulse(parts: &Parts, at: u32) -> Option<Pulse> {
+    fn pulse(code: &Code, at: u32) -> Option<Pulse> {
         let mut find = Find(at);
         if let Some(pulse) = find.pulses(&HEADER) {
             return Some(pulse);
         }
-        let mut parts = *parts;
+        let mut parts = open(code.key());
         parts[0] = *HELD.get((find.0 / PULSES) as usize)?;
         let key = close(parts);
         // The last half joins the silence when it is low, and upstream does not make the silence longer for it.

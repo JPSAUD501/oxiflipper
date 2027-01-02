@@ -2,8 +2,8 @@
 
 use oxiflipper_signal::{Crc, Level, Manchester, Pulse, Width};
 
-use super::{Bits, Kind, Listener};
-use crate::{Channel, Code, Fact, Protocol, Refused, Secret, State};
+use super::{Bits, Found, Kind, Listener};
+use crate::{Channel, Code, Fact, Refused, Remote, Secret, State};
 
 /// The sensors of Honeywell alarms and of 2GIG, for doors and windows.
 ///
@@ -47,44 +47,42 @@ impl Default for Ears {
 }
 
 impl Listener for Ears {
-    fn hear(&mut self, pulse: Pulse) -> Option<Code> {
+    fn hear(&mut self, pulse: Pulse, found: &mut Found) {
         let width = if pulse.is_near(HALF, TOLERANCE) {
             Width::Half
         } else if pulse.is_near(WHOLE, TOLERANCE * 2) {
             Width::Whole
         } else {
-            self.reset();
-            return None;
+            return self.reset();
         };
         // The first bit is a 1, so what is low before anything else is the first half of it.
         if self.is_waiting && pulse.level() == Level::Low {
-            return None;
+            return;
         }
         self.is_waiting = false;
         match self.halves.feed(pulse.level(), width) {
             Ok(Some(first)) => self.bits.push(first == Level::Low),
-            Ok(None) => return None,
+            Ok(None) => return,
             // It was the second half of one bit and the first half of the next, so now we know where the bits are.
             Err(_) => {
                 *self = Self { is_waiting: false, ..Self::default() };
-                return None;
+                return;
             }
         }
         let key = self.bits.number();
         if key >> 48 & 0x3FFF != 0x3FFE || !is_whole(key) {
-            return None;
+            return;
         }
         self.reset();
-        Some(Code::heard(Protocol::HoneywellSec, BITS, START | key & !(0xFFFF << 48)))
+        found.code(BITS as u8, START | key & !(0xFFFF << 48));
     }
 }
 
 impl Kind for HoneywellSec {
     type Listener = Ears;
-    type Frame = Code;
 
     /// Files from before the start was filled up have fewer bits.
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, _remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         let key = code.key();
         tell(Fact::PrintedSerial((key >> 24) as u32 & 0xF_FFFF));
         tell(Fact::Channel(Channel::Number((key >> 44) as u8 & 0xF)));
@@ -99,8 +97,9 @@ impl Kind for HoneywellSec {
         states.into_iter().for_each(|(state, bit)| tell(Fact::State(state, key >> bit & 1 == 1)));
     }
 
-    fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(code.with_key(START | code.key() & !(0xFFFF << 48)))
+    fn ready(code: &mut Code, _secret: &Secret) -> Result<(), Refused> {
+        code.set_key(START | code.key() & !(0xFFFF << 48));
+        Ok(())
     }
 
     /// Two halves of the same level are a little shorter together than two alone, so the second one of a bit is.

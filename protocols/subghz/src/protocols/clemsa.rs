@@ -4,7 +4,7 @@ use oxiflipper_signal::{Level, Pulse};
 
 use super::Kind;
 use super::fixed::{Ears, End, Paired, Sent, Shape, Window};
-use crate::{Code, Fact, Protocol, Refused, Secret, Switches};
+use crate::{Code, Fact, Protocol, Remote, Secret, Switches};
 
 /// A remote with eight switches of three positions.
 #[derive(Clone, Copy, Default, Debug)]
@@ -36,15 +36,10 @@ impl Paired for Clemsa {
 
 impl Kind for Clemsa {
     type Listener = Ears<Self>;
-    type Frame = Code;
 
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, _remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         tell(Fact::Button(code.key() as u8 & 3, None));
         tell(Fact::Switches(Switches::three(8, code.key() as u32 >> 2)));
-    }
-
-    fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(*code)
     }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {

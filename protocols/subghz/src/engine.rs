@@ -43,11 +43,14 @@ impl Codes for Engine {
     }
 
     fn is_same(&self, one: &Code, other: &Code) -> bool {
-        let said = |code: &Code| match code.extra() {
-            Extra::Pace(_) | Extra::Maker(_) | Extra::Held(_) => code.with(Extra::None),
-            _ => protocols::of_press(code),
+        let said = |mut code: Code| {
+            match code.extra() {
+                Extra::Pace(_) | Extra::Maker(_) | Extra::Held(_) => code.set_extra(Extra::None),
+                _ => protocols::of_press(&mut code),
+            }
+            code
         };
-        said(one) == said(other)
+        said(*one) == said(*other)
     }
 
     fn facts(&self, code: &Code, secret: &Secret, tell: &mut dyn FnMut(Fact)) {
@@ -78,29 +81,35 @@ impl Codes for Engine {
     }
 
     fn owned(&self, code: &Code, owner: Option<&Owner>) -> Code {
-        protocols::owned(code, owner)
+        let mut code = *code;
+        protocols::owned(&mut code, owner);
+        code
     }
 
     fn with_remote(&self, code: &Code, remote: &Remote, secret: &Secret) -> Result<Code, Refused> {
-        protocols::make(code, remote, secret)
+        let mut code = *code;
+        protocols::make(&mut code, remote, secret).map(|()| code)
     }
 
     fn create(&self, new: &New, secret: &Secret) -> Result<Code, Refused> {
-        let blank = protocols::blank(new.protocol, new.bits).ok_or(Refused::CannotBeSent)?;
-        let extra = match (blank.extra(), secret) {
+        let mut code = Code::new(new.protocol, new.bits, 0).ok_or(Refused::CannotBeSent)?;
+        protocols::blank(&mut code)?;
+        match (code.extra(), secret) {
             (Extra::Maker(_), Secret::Maker(owner)) => {
-                Extra::Maker(Maker { name: Some(*owner.name()), seed: new.seed })
+                code.set_extra(Extra::Maker(Maker { name: Some(*owner.name()), seed: new.seed }));
             }
-            (Extra::Seed(_), _) => Extra::Seed(new.seed),
-            (extra, _) => *extra,
-        };
-        self.with_remote(&blank.with(extra), &new.remote, secret)
+            (Extra::Seed(_), _) => code.set_extra(Extra::Seed(new.seed)),
+            _ => {}
+        }
+        protocols::make(&mut code, &new.remote, secret).map(|()| code)
     }
 
     fn press(&mut self, code: &Code, press: &Press, secret: &Secret) -> Result<Sending, Refused> {
-        let (sent, kept) = self.next(code, press, secret)?;
+        let (mut sent, mut kept) = self.next(code, press, secret)?;
         self.say(&sent, secret)?;
-        Ok(Sending { sent: protocols::after(&sent), kept: protocols::after(&kept) })
+        protocols::after(&mut sent);
+        protocols::after(&mut kept);
+        Ok(Sending { sent, kept })
     }
 
     fn say(&mut self, code: &Code, secret: &Secret) -> Result<(), Refused> {

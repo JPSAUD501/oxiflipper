@@ -2,9 +2,9 @@
 
 use oxiflipper_signal::{Level, Pulse};
 
-use super::{Kind, Listener};
+use super::{Found, Kind, Listener};
 use crate::sender::Find;
-use crate::{Code, Extra, Fact, Pace, Protocol, Refused, Secret};
+use crate::{Code, Extra, Fact, Pace, Remote, Secret};
 
 /// Wireless switches and doorbells.
 ///
@@ -39,7 +39,7 @@ enum Step {
 }
 
 impl Listener for Ears {
-    fn hear(&mut self, pulse: Pulse) -> Option<Code> {
+    fn hear(&mut self, pulse: Pulse, found: &mut Found) {
         let is_short = pulse.is_near(SHORT, TOLERANCE);
         let is_long = pulse.is_near(LONG, TOLERANCE * 3);
         let is_low = pulse.level() == Level::Low;
@@ -60,12 +60,14 @@ impl Listener for Ears {
             _ => self.step = Step::Waiting,
         }
         if self.count < BITS {
-            return None;
+            return;
         }
         let pace = Pace { pulse: self.length / (u32::from(BITS) * 4), guard: None };
         let is_same = self.last == self.bits && self.bits != 0;
         *self = Self { last: self.bits, ..Self::default() };
-        is_same.then(|| Code::heard(Protocol::Legrand, BITS.into(), self.last.into()).with(Extra::Pace(pace)))
+        if is_same {
+            found.code_with(BITS, self.last.into(), Extra::Pace(pace));
+        }
     }
 }
 
@@ -79,16 +81,11 @@ impl Ears {
 
 impl Kind for Legrand {
     type Listener = Ears;
-    type Frame = Code;
 
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, _remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         if let Extra::Pace(pace) = code.extra() {
             tell(Fact::Pulse(pace.pulse));
         }
-    }
-
-    fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(*code)
     }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {

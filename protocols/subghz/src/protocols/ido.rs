@@ -4,7 +4,7 @@ use oxiflipper_signal::Level;
 
 use super::Kind;
 use super::fixed::{Ears, End, Paired, Shape, Window};
-use crate::{Code, Fact, Protocol, Secret};
+use crate::{Code, Fact, Protocol, Remote, Secret};
 
 /// The rolling code of iDo. Upstream has no way to make the next one.
 #[derive(Clone, Copy, Default, Debug)]
@@ -28,9 +28,8 @@ impl Paired for Ido {
 
 impl Kind for Ido {
     type Listener = Ears<Self>;
-    type Frame = ();
 
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, _remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         let number = code.reversed();
         let fixed = number as u32 & 0xFF_FFFF;
         tell(Fact::Fixed(fixed));

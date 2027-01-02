@@ -2,7 +2,7 @@
 
 use oxiflipper_signal::{Level, Pulse};
 
-use super::fixed::{Ears, End, Paired, Sent, Shape, Window};
+use super::fixed::{Check, Ears, End, Paired, Sent, Shape, Window};
 use super::{Bits, Kind};
 use crate::sender::Find;
 use crate::{Action, Code, Fact, Key, Protocol, Refused, Remote, Secret};
@@ -37,21 +37,20 @@ impl Paired for Hollarm {
         one: [Window::near(SHORT, TOLERANCE), Window::near(SHORT * 8, TOLERANCE)],
         end: End::Stop(Window::near(SHORT * 12, TOLERANCE)),
     };
-    const CODE: fn(Protocol, Bits) -> Option<Code> = code;
+    const CHECK: Option<Check> = Some(check);
 }
 
-fn code(protocol: Protocol, bits: Bits) -> Option<Code> {
+fn check(bits: Bits) -> Option<(u8, u64)> {
     let key = bits.number() >> 1;
     let is_whole = u16::from(bits.count()) == BITS - 1 && sum(key) == key as u8;
-    is_whole.then(|| Code::heard(protocol, BITS, key))
+    is_whole.then_some((BITS as u8, key))
 }
 
 impl Kind for Hollarm {
     type Listener = Ears<Self>;
-    type Frame = Code;
 
-    fn facts(code: &Code, secret: &Secret, tell: &mut dyn FnMut(Fact)) {
-        let Some(remote) = Self::remote(code, secret) else { return };
+    fn facts(code: &Code, _secret: &Secret, remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
+        let Some(remote) = remote else { return };
         tell(Fact::serial(remote.serial));
         let key = code.key();
         tell(Fact::Checksum(key as u8, Some(sum(key) == key as u8)));
@@ -74,21 +73,19 @@ impl Kind for Hollarm {
         Some(Remote { serial: key >> 16 & 0xFF_FFFF, button: (key >> 8) as u8 & 0xF, counter: None })
     }
 
-    fn make(code: &Code, remote: &Remote, _secret: &Secret) -> Result<Code, Refused> {
+    fn make(code: &mut Code, remote: &Remote, _secret: &Secret) -> Result<(), Refused> {
         let key = (remote.serial & 0xFF_FFFF) << 16 | code.key() & 0xF000 | u64::from(remote.button & 0xF) << 8;
-        Ok(code.with_key(key | u64::from(sum(key))))
+        code.set_key(key | u64::from(sum(key)));
+        Ok(())
     }
 
     fn button(button: u8, key: Key, _secret: &Secret) -> Option<u8> {
         super::roger::button(button, key)
     }
 
-    fn blank(bits: u16) -> Option<Code> {
-        Code::new(Protocol::Hollarm, bits, 0x2000)
-    }
-
-    fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(*code)
+    fn blank(code: &mut Code) -> Result<(), Refused> {
+        code.set_key(0x2000);
+        Ok(())
     }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {

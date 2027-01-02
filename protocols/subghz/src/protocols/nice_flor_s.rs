@@ -3,10 +3,10 @@
 use oxiflipper_signal::{Level, Pulse};
 
 use super::rolling::{LongBits, is_short_first, other_button};
-use super::{Kind, Listener};
+use super::{Found, Kind, Listener};
 use crate::count::{around, next};
 use crate::sender::Find;
-use crate::{Code, Extra, Fact, Key, Model, Press, Protocol, Refused, Remote, Secret};
+use crate::{Code, Extra, Fact, Key, Model, Press, Refused, Remote, Secret};
 
 /// Nice's FloR-S, and Nice One, which says the same with a checksum after it.
 ///
@@ -48,7 +48,7 @@ enum Step {
 }
 
 impl Listener for Ears {
-    fn hear(&mut self, pulse: Pulse) -> Option<Code> {
+    fn hear(&mut self, pulse: Pulse, found: &mut Found) {
         let is_edge = pulse.is_near(EDGE, TOLERANCE * 3);
         self.step = match (self.step, pulse.level()) {
             (Step::Waiting, Level::Low) if pulse.is_near(SHORT * 38, TOLERANCE * 38) => Step::StartHigh,
@@ -59,7 +59,7 @@ impl Listener for Ears {
             }
             (Step::High, Level::High) if pulse.is_near(EDGE, TOLERANCE) => {
                 self.step = Step::Waiting;
-                return code_of(self.bits);
+                return find_in(self.bits, found);
             }
             (Step::High, Level::High) => Step::Low(pulse.length()),
             (Step::Low(high), Level::Low) => match is_short_first(high, pulse, (SHORT, TOLERANCE), (LONG, TOLERANCE)) {
@@ -71,20 +71,19 @@ impl Listener for Ears {
             },
             _ => Step::Waiting,
         };
-        None
     }
 }
 
-fn code_of(bits: LongBits) -> Option<Code> {
+fn find_in(bits: LongBits, found: &mut Found) {
     let number = bits.number();
     match bits.count().into() {
-        BITS => Some(Code::heard(Protocol::NiceFlorS, BITS, number)),
+        BITS => found.code(BITS as u8, number),
         ONE_BITS => {
             let key = bits.before() << (64 - MORE_BITS) | number >> MORE_BITS;
             let more = number as u32 & 0xF_FFFF;
-            Some(Code::heard(Protocol::NiceFlorS, ONE_BITS, key).with(Extra::More(more)))
+            found.code_with(ONE_BITS as u8, key, Extra::More(more));
         }
-        _ => None,
+        _ => {}
     }
 }
 
@@ -172,25 +171,32 @@ fn numbered(code: &Code, number: u8) -> (u64, u32) {
     (key, if code.bits() == ONE_BITS { more(key, number, number != 0) } else { 0 })
 }
 
-fn with(code: &Code, key: u64, more: u32) -> Code {
-    let code = code.with_key(key);
-    if code.bits() == ONE_BITS { code.with(Extra::More(more)) } else { code }
+fn set(code: &mut Code, key: u64, more: u32) {
+    code.set_key(key);
+    if code.bits() == ONE_BITS {
+        code.set_extra(Extra::More(more));
+    }
+}
+
+fn number(code: &mut Code, number: u8) {
+    let (key, more) = numbered(code, number);
+    set(code, key, more);
 }
 
 impl Kind for NiceFlorS {
     type Listener = Ears;
-    type Frame = Code;
 
-    fn facts(code: &Code, secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         if code.bits() == ONE_BITS {
             tell(Fact::Model(Model::NiceOne));
         }
-        let remote = Self::remote(code, secret);
         if let Some(remote) = remote {
             tell(Fact::serial(remote.serial));
         }
         tell(Fact::Button(button(code.key()), None));
-        remote.and_then(|remote| remote.counter).map(Fact::Counter).into_iter().for_each(&mut *tell);
+        if let Some(counter) = remote.and_then(|remote| remote.counter) {
+            tell(Fact::Counter(counter));
+        }
         if let Extra::More(more) = code.extra() {
             let said = *more as u8;
             let is_right = checksum(code.key() << 12 | u64::from(more >> 8 & 0xFFF)) == said;
@@ -204,14 +210,15 @@ impl Kind for NiceFlorS {
     }
 
     /// A new one has the number that upstream gives it, and here its checksum too.
-    fn make(code: &Code, remote: &Remote, secret: &Secret) -> Result<Code, Refused> {
+    fn make(code: &mut Code, remote: &Remote, secret: &Secret) -> Result<(), Refused> {
         let table = table(secret).ok_or(Refused::NoTable)?;
         if remote.button > 0xF {
             return Err(Refused::NoSuchButton);
         }
         let hidden = hide(remote.counter.unwrap_or(0) as u16, remote.serial as u32 & 0x0FFF_FFFF, table);
-        let (key, more) = numbered(&code.with_key(with_number(hidden, remote.button, 0)), NUMBER_OF_NEW);
-        Ok(with(code, key, more))
+        code.set_key(with_number(hidden, remote.button, 0));
+        number(code, NUMBER_OF_NEW);
+        Ok(())
     }
 
     fn button(button: u8, key: Key, _secret: &Secret) -> Option<u8> {
@@ -226,21 +233,20 @@ impl Kind for NiceFlorS {
         }
     }
 
-    fn after(code: &Code) -> Code {
-        let (key, more) = numbered(code, CODES - 1);
-        with(code, key, more)
+    fn after(code: &mut Code) {
+        number(code, CODES - 1);
     }
 
-    fn of_press(code: &Code) -> Code {
-        with(code, with_number(code.key(), button(code.key()), 0), 0)
+    fn of_press(code: &mut Code) {
+        set(code, with_number(code.key(), button(code.key()), 0), 0);
     }
 
-    fn blank(bits: u16) -> Option<Code> {
-        Code::new(Protocol::NiceFlorS, bits, 0)
+    fn blank(_code: &mut Code) -> Result<(), Refused> {
+        Ok(())
     }
 
-    fn frame(code: &Code, secret: &Secret) -> Result<Code, Refused> {
-        table(secret).map(|_| *code).ok_or(Refused::NoTable)
+    fn ready(_code: &mut Code, secret: &Secret) -> Result<(), Refused> {
+        table(secret).map(drop).ok_or(Refused::NoTable)
     }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {

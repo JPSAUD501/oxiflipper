@@ -2,9 +2,9 @@
 
 use oxiflipper_signal::{Level, Pulse};
 
-use super::{Bits, Kind, Listener};
+use super::{Bits, Found, Kind, Listener};
 use crate::sender::Find;
-use crate::{Code, Fact, Protocol, Refused, Secret, Switches};
+use crate::{Code, Fact, Protocol, Remote, Secret, Switches};
 
 /// Dickert's MAHS remotes, with ten switches inside for the person and eight that were set where it was made. Each has
 /// three positions, and is two bits of the code.
@@ -33,7 +33,7 @@ enum Step {
 }
 
 impl Listener for Ears {
-    fn hear(&mut self, pulse: Pulse) -> Option<Code> {
+    fn hear(&mut self, pulse: Pulse, found: &mut Found) {
         let is_short = pulse.is_near(SHORT, TOLERANCE);
         match (self.step, pulse.level()) {
             (Step::Start, Level::High) if is_short => self.step = Step::Low,
@@ -50,11 +50,11 @@ impl Listener for Ears {
                 if pulse.level() == Level::Low && pulse.is_near(LONG * 50, TOLERANCE * 70) {
                     self.step = Step::Start;
                 }
-                let count = bits.count().into();
-                return Code::new(Protocol::DickertMahs, count, bits.number());
+                if Protocol::DickertMahs.fits(bits.count().into()) {
+                    found.code(bits.count(), bits.number());
+                }
             }
         }
-        None
     }
 }
 
@@ -75,16 +75,11 @@ fn switches(count: u8, key: u64) -> Switches {
 
 impl Kind for DickertMahs {
     type Listener = Ears;
-    type Frame = Code;
 
     /// The remotes that are known have 36, and upstream takes longer codes too.
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, _remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         tell(Fact::Switches(switches(10, code.key() >> 16)));
         tell(Fact::FactorySwitches(switches(8, code.key())));
-    }
-
-    fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(*code)
     }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {

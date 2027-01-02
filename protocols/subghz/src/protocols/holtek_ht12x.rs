@@ -2,10 +2,10 @@
 
 use oxiflipper_signal::{Level, Pulse, bits};
 
-use super::fixed::{EarsForTwo, End, Paired, Repeated, Shape, Window};
+use super::fixed::{Check, EarsForTwo, End, Paired, Repeated, Shape, Window};
 use super::{Bits, Kind};
 use crate::sender::Find;
-use crate::{Code, Extra, Fact, Pace, Protocol, Refused, Secret, Switches};
+use crate::{Code, Extra, Fact, Pace, Protocol, Remote, Secret, Switches};
 
 /// The chips HT12A and HT12E: eight switches and four buttons, as fast as a resistor says.
 #[derive(Clone, Copy, Default, Debug)]
@@ -30,36 +30,31 @@ impl Paired for HoltekHt12x {
 
     /// In what upstream recorded, both pulses of a 1 are equally long. The shape has the two bits the other way around,
     /// because such a pair counts as its 0.
-    const CODE: fn(Protocol, Bits) -> Option<Code> = code;
+    const CHECK: Option<Check> = Some(check);
 }
 
 impl Repeated for HoltekHt12x {
-    fn timed(code: Code, length: u32, _silence: u32) -> Code {
-        code.with(Extra::Pace(Pace { pulse: length / (u32::from(BITS) * 3 + 1), guard: None }))
+    fn timed(length: u32, _silence: u32) -> Extra {
+        Extra::Pace(Pace { pulse: length / (u32::from(BITS) * 3 + 1), guard: None })
     }
 }
 
-fn code(protocol: Protocol, bits: Bits) -> Option<Code> {
+fn check(bits: Bits) -> Option<(u8, u64)> {
     let is_whole = u16::from(bits.count()) == BITS;
-    is_whole.then(|| Code::heard(protocol, BITS, !bits.number() & 0xFFF))
+    is_whole.then_some((BITS as u8, !bits.number() & 0xFFF))
 }
 
 impl Kind for HoltekHt12x {
     type Listener = EarsForTwo<Self>;
-    type Frame = Code;
 
     /// A button that is down and a switch that is on are a 0.
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, _remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         let key = !code.key();
         tell(Fact::Buttons(bits::reversed(key & 0xF, 4) as u8));
         tell(Fact::Switches(Switches::two(8, bits::reversed(key >> 4 & 0xFF, 8) as u16)));
         if let Extra::Pace(pace) = code.extra() {
             tell(Fact::Pulse(pace.pulse));
         }
-    }
-
-    fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(*code)
     }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {

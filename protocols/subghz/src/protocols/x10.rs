@@ -2,9 +2,9 @@
 
 use oxiflipper_signal::Level;
 
-use super::fixed::{Ears, End, Paired, Shape, Window};
+use super::fixed::{Check, Ears, End, Paired, Shape, Window};
 use super::{Bits, Kind};
-use crate::{Action, Channel, Code, Fact, Protocol, Secret};
+use crate::{Action, Channel, Code, Fact, Protocol, Remote, Secret};
 
 /// The remotes of the X10 system for lamps and sockets.
 #[derive(Clone, Copy, Default, Debug)]
@@ -29,20 +29,19 @@ impl Paired for X10 {
     };
 
     /// Every second byte is the one before it with all bits turned around.
-    const CODE: fn(Protocol, Bits) -> Option<Code> = code;
+    const CHECK: Option<Check> = Some(check);
 }
 
-fn code(protocol: Protocol, bits: Bits) -> Option<Code> {
+fn check(bits: Bits) -> Option<(u8, u64)> {
     let [first, second, third, fourth] = (bits.number() as u32).to_be_bytes();
     let is_whole = u16::from(bits.count()) == BITS && second == !first && fourth == !third;
-    is_whole.then(|| Code::heard(protocol, BITS, bits.number()))
+    is_whole.then_some((BITS as u8, bits.number()))
 }
 
 impl Kind for X10 {
     type Listener = Ears<Self>;
-    type Frame = ();
 
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, _remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         let [house, _, what, _] = (code.key() as u32).to_be_bytes();
         tell(Fact::Channel(Channel::Letter(HOUSES[usize::from(house >> 4)] - b'A')));
         // The two that make a lamp darker and brighter are for the lamp that was switched last.

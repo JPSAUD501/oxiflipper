@@ -2,8 +2,8 @@
 
 use oxiflipper_signal::{Level, Pulse};
 
-use super::Kind;
 use super::fixed::{EarsForTwo, End, Paired, Repeated, Shape, Window};
+use super::{Kind, tell_remote};
 use crate::sender::Find;
 use crate::{Code, Extra, Fact, Key, Pace, Protocol, Refused, Remote, Secret};
 
@@ -34,9 +34,9 @@ impl Paired for Princeton {
 }
 
 impl Repeated for Princeton {
-    fn timed(code: Code, length: u32, silence: u32) -> Code {
+    fn timed(length: u32, silence: u32) -> Extra {
         let pulse = length / (u32::from(BITS) * 4 + 1);
-        code.with(Extra::Pace(Pace { pulse, guard: Some(guard(silence, pulse)) }))
+        Extra::Pace(Pace { pulse, guard: Some(guard(silence, pulse)) })
     }
 }
 
@@ -48,12 +48,10 @@ fn guard(silence: u32, pace: u32) -> u8 {
 
 impl Kind for Princeton {
     type Listener = EarsForTwo<Self>;
-    type Frame = Code;
 
-    fn facts(code: &Code, secret: &Secret, tell: &mut dyn FnMut(Fact)) {
-        if let Some(remote) = Self::remote(code, secret) {
-            tell(Fact::serial(remote.serial));
-            tell(Fact::Button(remote.button, None));
+    fn facts(code: &Code, _secret: &Secret, remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
+        if let Some(remote) = remote {
+            tell_remote(remote, None, tell);
         }
         if let Extra::Pace(pace) = code.extra() {
             tell(Fact::Pulse(pace.pulse));
@@ -73,14 +71,15 @@ impl Kind for Princeton {
         Some(Remote { serial, button, counter: None })
     }
 
-    fn make(code: &Code, remote: &Remote, _secret: &Secret) -> Result<Code, Refused> {
+    fn make(code: &mut Code, remote: &Remote, _secret: &Secret) -> Result<(), Refused> {
         let button = u64::from(remote.button);
         let number = match remote.button {
             0x30 | 0xC0 => remote.serial << 8 | button,
             0xF3 | 0xFC => remote.serial << 8 | button & 0xF,
             _ => remote.serial << 4 | button & 0xF,
         };
-        Ok(code.with_key(code.key() & !0xFF_FFFF | number & 0xFF_FFFF))
+        code.set_key(code.key() & !0xFF_FFFF | number & 0xFF_FFFF);
+        Ok(())
     }
 
     fn button(button: u8, key: Key, _secret: &Secret) -> Option<u8> {
@@ -106,12 +105,9 @@ impl Kind for Princeton {
         (button != 0).then_some(button)
     }
 
-    fn blank(bits: u16) -> Option<Code> {
-        Some(Code::new(Protocol::Princeton, bits, 0)?.with(Extra::Pace(NEW)))
-    }
-
-    fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(*code)
+    fn blank(code: &mut Code) -> Result<(), Refused> {
+        code.set_extra(Extra::Pace(NEW));
+        Ok(())
     }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {

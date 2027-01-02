@@ -3,8 +3,8 @@
 use oxiflipper_signal::{Level, Manchester, Pulse};
 
 use super::rolling::{Halves, Lengths, Sent};
-use super::{Kind, Listener};
-use crate::{Code, Fact, Protocol, Refused, Remote, Secret};
+use super::{Found, Kind, Listener};
+use crate::{Code, Fact, Refused, Remote, Secret};
 
 /// The remotes RB2 and RB2M of Revers, which have one button and always say the same.
 #[derive(Debug)]
@@ -23,7 +23,7 @@ pub(crate) struct Ears(Halves);
 
 impl Listener for Ears {
     /// Nothing says where a code starts, so it looks at the last 64 bits after each one.
-    fn hear(&mut self, pulse: Pulse) -> Option<Code> {
+    fn hear(&mut self, pulse: Pulse, found: &mut Found) {
         self.0.hear(pulse, &LENGTHS);
         if self.0.is_spoiled() {
             self.reset();
@@ -34,14 +34,14 @@ impl Listener for Ears {
                 self.0 = Halves::from(Manchester::INSIDE_BIT);
                 self.0.bits.push(true);
             }
-            return None;
+            return;
         }
         let key = self.0.bits.number();
         let is_code = self.0.bits.count() >= BITS && key & 0x3FF == 0x200 && key >> 48 & 0xFF == 0xFF;
-        is_code.then(|| {
+        if is_code {
             self.reset();
-            Code::heard(Protocol::ReversRb2, BITS.into(), key)
-        })
+            found.code(BITS, key);
+        }
     }
 }
 
@@ -51,9 +51,8 @@ const fn serial(code: &Code) -> u64 {
 
 impl Kind for ReversRb2 {
     type Listener = Ears;
-    type Frame = u64;
 
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, _remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         tell(Fact::serial(serial(code)));
     }
 
@@ -61,20 +60,18 @@ impl Kind for ReversRb2 {
         Some(Remote { serial: serial(code), button: 0, counter: None })
     }
 
-    fn make(code: &Code, remote: &Remote, _secret: &Secret) -> Result<Code, Refused> {
+    fn make(code: &mut Code, remote: &Remote, _secret: &Secret) -> Result<(), Refused> {
         let others = code.key() & !(u64::from(u32::MAX) << 10);
-        Ok(code.with_key(others | (remote.serial & u64::from(u32::MAX)) << 10))
+        code.set_key(others | (remote.serial & u64::from(u32::MAX)) << 10);
+        Ok(())
     }
 
-    fn blank(bits: u16) -> Option<Code> {
-        Code::new(Protocol::ReversRb2, bits, 0xFFFF_F000_0000_0200)
+    fn blank(code: &mut Code) -> Result<(), Refused> {
+        code.set_key(0xFFFF_F000_0000_0200);
+        Ok(())
     }
 
-    fn frame(code: &Code, _secret: &Secret) -> Result<u64, Refused> {
-        Ok(code.key())
-    }
-
-    fn pulse(key: &u64, at: u32) -> Option<Pulse> {
-        if at / SENT.pulses() < TIMES { SENT.pulse(*key, at % SENT.pulses()) } else { None }
+    fn pulse(code: &Code, at: u32) -> Option<Pulse> {
+        if at / SENT.pulses() < TIMES { SENT.pulse(code.key(), at % SENT.pulses()) } else { None }
     }
 }
