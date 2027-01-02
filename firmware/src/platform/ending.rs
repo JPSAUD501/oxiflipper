@@ -17,7 +17,7 @@ use embassy_time::{Duration, with_timeout};
 use oxiflipper_rescue::{Mode, Notes};
 use oxiflipper_services::log::Level;
 use oxiflipper_ui::Erased;
-use oxiflipper_whole::{End, Ending, Kind, Next, Parts, Wiped};
+use oxiflipper_whole::{End, Ending, Kind, Next, Parts, Step, Wiped};
 
 use crate::{
     calendar,
@@ -64,7 +64,7 @@ const _: () = assert!(Wiped::WORD != Notes::WORD);
 #[embassy_executor::task]
 pub async fn run(store: &'static Store, keeper: &'static Keeper, shared: &'static Shared) {
     let owners = Owners { store, keeper, shared, is_quiet: Cell::new(false) };
-    let late = &mut |step| log::say!(Level::Warning, "end", "{step:?} takes too long, so it is left");
+    let late = &mut |step: Step| log::say!(Level::Warning, "end", "{} takes too long, so it is left", step.word());
     let listen = async {
         power::wants_off().await;
         ask(End::then(Next::Off));

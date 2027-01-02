@@ -3,6 +3,8 @@
 //! The gauge of the battery. The datasheet is wrong about how to write to it, so the order and the waits are upstream's,
 //! from `lib/drivers/bq27220.c`.
 
+use core::fmt;
+
 use embassy_time::{Duration, Instant};
 use oxiflipper_parts::{
     charger::State,
@@ -19,8 +21,6 @@ use crate::{
     log,
 };
 
-#[derive(Debug)]
-#[allow(dead_code, reason = "the log prints what is inside")]
 pub enum Fault {
     Bus(Error),
     /// Something else answers at its address.
@@ -31,8 +31,20 @@ pub enum Fault {
     Forgot,
 }
 
+/// For the log.
+impl fmt::Display for Fault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Bus(why) => fmt::Debug::fmt(why, f),
+            Self::IsNot(number) => write!(f, "{number:#06x} is there in its place"),
+            Self::Late(goal) => write!(f, "it is not {} in time", goal.word()),
+            Self::Forgot => f.write_str("it does not keep what it is given"),
+        }
+    }
+}
+
 /// Where it has to get to before it hears more.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 pub enum Goal {
     Unsealed,
     Open,
@@ -43,6 +55,17 @@ pub enum Goal {
 }
 
 impl Goal {
+    const fn word(self) -> &'static str {
+        match self {
+            Self::Unsealed => "unsealed",
+            Self::Open => "open",
+            Self::Started => "started",
+            Self::Updating => "ready to learn",
+            Self::Updated => "done with learning",
+            Self::Sealed => "sealed",
+        }
+    }
+
     /// How long it may take, in milliseconds.
     const fn time(self) -> u64 {
         match self {

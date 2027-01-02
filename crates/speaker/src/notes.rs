@@ -23,7 +23,7 @@ pub struct Heard {
 }
 
 impl Notes {
-    pub const NONE: Self = Self { waiting: [Note::rest(0); NOTES], count: 0, since: 0 };
+    pub const NONE: Self = Self { waiting: [Note::held(Pitch(0)).at(0); NOTES], count: 0, since: 0 };
 
     /// Adds as many as there is room for, and says how many. Nothing comes after a note without an end.
     pub fn add(&mut self, notes: &[Note], now: u64) -> usize {
