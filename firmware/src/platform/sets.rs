@@ -28,7 +28,7 @@ use crate::{
     bench::Bench,
     card::Keeper,
     loader::Doing,
-    piece::{Brought, Name, Performs, Piece, bring, piece},
+    piece::{Brought, Loaded, Name, Performs, Piece, bring, piece},
     rooms::Shelves,
     shared::Shared,
     signals::Rings,
@@ -327,7 +327,12 @@ impl Sets {
     /// Does this job with the code of the piece.
     pub async fn run<P: Piece<Done = Done>>(&self, stop: &Stop, job: P::Job<'_>) -> Done {
         let mut job = Some(job);
-        self.bring(Name::of::<P>(), stop, &mut |code| Some(code.of::<P>()?.perform(job.take()?))).await
+        let begin = &mut |code: Brought| {
+            // SAFETY: `bring` gives the code of the name that it gets, which is the one of `P`.
+            let code = unsafe { Loaded::<P>::known(code) };
+            Some(code.perform(job.take()?))
+        };
+        self.bring(Name::of::<P>(), stop, begin).await
     }
 
     /// The code comes beside what is open. What nobody uses of that goes first when there is no room. It is the same for all

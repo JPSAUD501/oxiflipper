@@ -13,7 +13,7 @@ use super::cable::{Role, Stage, TRIES_AGAIN, Users};
 use crate::{
     arena::Arena,
     card::Keeper,
-    piece::{Brought, Name, Performs, Piece, bring},
+    piece::{Brought, Loaded, Name, Performs, Piece, bring},
     placed::Placed,
 };
 
@@ -31,8 +31,7 @@ pub struct Comes {
     keeper: &'static Keeper,
     name: Name,
     of: NonNull<()>,
-    /// None when that is another piece.
-    begin: for<'s> unsafe fn(Brought, Stage<'s>, NonNull<()>) -> Option<Performs<'s, ()>>,
+    begin: for<'s> unsafe fn(Brought, Stage<'s>, NonNull<()>) -> Performs<'s, ()>,
 }
 
 impl<P, R: 'static> AtCable<P, R>
@@ -40,15 +39,17 @@ where
     P: for<'j> Piece<Job<'j> = (Stage<'j>, &'j R), Done = ()>,
 {
     pub fn new(of: &'static R, keeper: &'static Keeper) -> Self {
+        /// Nothing in here depends on which piece or what it is, so the linker makes one of all.
+        ///
         /// # Safety
-        /// It is of an `R` that is there for good.
-        unsafe fn begin<'s, P, R: 'static>(code: Brought, stage: Stage<'s>, of: NonNull<()>) -> Option<Performs<'s, ()>>
+        /// The code is that of `P`, and the address of an `R` that is there for good.
+        unsafe fn begin<'s, P, R: 'static>(code: Brought, stage: Stage<'s>, of: NonNull<()>) -> Performs<'s, ()>
         where
             P: for<'j> Piece<Job<'j> = (Stage<'j>, &'j R), Done = ()>,
         {
             // SAFETY: as above.
-            let of: &'static R = unsafe { of.cast().as_ref() };
-            Some(code.of::<P>()?.perform((stage, of)))
+            let (code, of): (Loaded<P>, &'static R) = unsafe { (Loaded::known(code), of.cast().as_ref()) };
+            code.perform((stage, of))
         }
         let role = Comes { keeper, name: Name::of::<P>(), of: NonNull::from(of).cast(), begin: begin::<P, R> };
         Self { of, role, code: PhantomData }
@@ -59,10 +60,9 @@ impl Role for Comes {
     fn play<'s>(&'s self, stage: Stage<'s>, arena: &'static Arena) -> Option<Placed<'s>> {
         Placed::new(arena, move || async move {
             let Some(code) = bring_for(self.name, stage.users, arena, self.keeper).await else { return };
-            // SAFETY: `new` made both of the same `R`, which is there for good.
-            if let Some(acts) = unsafe { (self.begin)(code, stage, self.of) } {
-                acts.await;
-            }
+            // SAFETY: it was brought by the name of the piece that `new` made this for, and `of` is of the same `R`, which is there
+            // for good.
+            unsafe { (self.begin)(code, stage, self.of) }.await;
         })
     }
 }

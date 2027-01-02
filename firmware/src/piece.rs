@@ -239,6 +239,17 @@ impl Brought {
     }
 }
 
+impl<P> Loaded<P> {
+    /// For who knows which piece it is without a look, and then needs no code of its own for each.
+    ///
+    /// # Safety
+    /// [`bring`] gave it for the [`Name`] of `P`.
+    #[allow(dead_code, reason = "as above")]
+    pub unsafe fn known(code: Brought) -> Self {
+        Self(code, PhantomData)
+    }
+}
+
 impl<P: Piece> Loaded<P> {
     pub fn perform(self, job: P::Job<'_>) -> Performs<'_, P::Done> {
         let Self(Brought { code, .. }, _) = self;
