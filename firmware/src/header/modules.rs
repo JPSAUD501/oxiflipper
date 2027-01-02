@@ -85,10 +85,10 @@ pub fn log_to(place: Option<(Which, Line)>) -> Result<(), Unfit> {
 /// How a module goes by in the table of who has what. It says no name of its own.
 const MODULE: &str = "";
 
-impl Ask {
+impl<'n> Ask<'n> {
     /// For who had these parts before, or wants them beside what the person sees: a module lets go of them, and another job
     /// does not.
-    pub fn again(by: &str, parts: Parts) -> Result<Wish, Taken> {
+    pub fn again(by: &'n str, parts: Parts) -> Result<Wish, Taken> {
         match Self::new(by, parts).lend() {
             Err(taken) if taken.by.as_str() == MODULE => Self::new(by, parts).taking_over(true).lend(),
             answer => answer,

@@ -97,7 +97,7 @@ impl<'a> ForApps<'a> {
         Self { name, shared, rings, law, choices }
     }
 
-    async fn borrow(&self, ask: Ask) -> Result<Loan, Refusal> {
+    async fn borrow(&self, ask: Ask<'_>) -> Result<Loan, Refusal> {
         let wish = ask.lend().map_err(|_| OTHER)?;
         match select(wish, Timer::after(PATIENCE)).await {
             Either::First(Ok(loan)) => Ok(loan),

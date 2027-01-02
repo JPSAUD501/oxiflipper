@@ -40,11 +40,14 @@ use crate::{
 /// Two ports that wait for a module, a few jobs, and what one app has open at once, which is a loan for each pin at most, and
 /// one for the converter, for a line and for the 5 V.
 const PLACES: usize = 21;
+/// Of those ports, those jobs and that app.
+const NAMES: usize = 8;
 
-static LENDING: CriticalSectionMutex<RefCell<Lending<Holder, PLACES>>> =
-    CriticalSectionMutex::new(RefCell::new(Lending::new()));
+type Table = Lending<Holder, NAMES, PLACES>;
 
-pub(super) fn with<R>(act: impl FnOnce(&mut Lending<Holder, PLACES>) -> R) -> R {
+static LENDING: CriticalSectionMutex<RefCell<Table>> = CriticalSectionMutex::new(RefCell::new(Table::new()));
+
+pub(super) fn with<R>(act: impl FnOnce(&mut Table) -> R) -> R {
     LENDING.lock(|lending| act(&mut lending.borrow_mut()))
 }
 
@@ -90,7 +93,7 @@ pub fn own(mut wires: Wires) {
     for pin in [Pin::Swc, Pin::Sio] {
         give_to_the_probe(pin);
     }
-    with(Lending::open);
+    with(Table::open);
 }
 
 /// Leaves these as after a reset of the chip, wherever their driver was. A pin does that by itself.
@@ -139,19 +142,19 @@ pub(super) fn no_power(why: Why) {
 
 /// What a job wants of the header, and how.
 #[must_use]
-pub struct Ask {
-    by: Holder,
+pub struct Ask<'n> {
+    by: &'n str,
     parts: Parts,
     manner: Manner,
     is_fed: bool,
     is_asleep: bool,
 }
 
-impl Ask {
+impl<'n> Ask<'n> {
     /// With the name that a person reads when somebody else wants the same. All that the job uses at one time is best in one
     /// loan, so that it gets all or nothing.
-    pub fn new(by: &str, parts: Parts) -> Self {
-        Self { by: Holder::of(by), parts, manner: Manner::Asks, is_fed: false, is_asleep: false }
+    pub const fn new(by: &'n str, parts: Parts) -> Self {
+        Self { by, parts, manner: Manner::Asks, is_fed: false, is_asleep: false }
     }
 
     /// The person said that whoever has them now has to go.
@@ -185,7 +188,7 @@ impl Ask {
         // The feed is first, so that a fault from before does not count for the loan.
         let feed = is_fed.then(Feed::new);
         let number = with(|lending| {
-            let answer = lending.ask(by, parts, manner, is_fed);
+            let answer = lending.ask(Holder::of(by), parts, manner, is_fed);
             answer.map_err(|by| Taken { by: by.cloned().unwrap_or_default(), is_cable: false })
         })?;
         Ok(Wish(Some(Loan {

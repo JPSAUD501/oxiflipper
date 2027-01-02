@@ -265,7 +265,7 @@ async fn console(shared: &'static Shared) {
     }
 }
 
-async fn lend(ask: Ask) -> Loan {
+async fn lend(ask: Ask<'_>) -> Loan {
     defmt::unwrap!(defmt::unwrap!(ask.lend().ok()).await.ok())
 }
 
@@ -871,7 +871,7 @@ async fn use_port(shared: &'static Shared, line: &str, speaks: &Spoken<'_>) -> R
 }
 
 /// Another job, which wants what it asks for for a second, after the first one heard something.
-async fn once_heard(heard: &Cell<u32>, ask: impl FnOnce(&'static str) -> Ask) {
+async fn once_heard(heard: &Cell<u32>, ask: impl FnOnce(&'static str) -> Ask<'static>) {
     while heard.get() == 0 {
         Timer::after_millis(10).await;
     }
