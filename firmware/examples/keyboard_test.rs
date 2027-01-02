@@ -138,6 +138,10 @@ struct Report {
     is_paired: AtomicU32,
     /// Caps Lock, as the remote sees it.
     has_caps_lock: AtomicU32,
+    /// The keys that were down at the last look, one bit for each in the order of [`Keys`]. What they ask for is done.
+    down: AtomicU32,
+    /// When that look was, in milliseconds. The clock of the computer that plays all this goes ahead of it.
+    now: AtomicU32,
 }
 
 /// Nothing here reads the mark, so without this it would not be there.
@@ -150,6 +154,8 @@ static REPORT: Report = Report {
     code: AtomicU32::new(0),
     is_paired: AtomicU32::new(0),
     has_caps_lock: AtomicU32::new(0),
+    down: AtomicU32::new(0),
+    now: AtomicU32::new(0),
 };
 
 mod script {
@@ -432,6 +438,8 @@ async fn person(
             }
         }
         show(keyboard.now(), bluetooth.now());
+        REPORT.down.store(now.iter().rev().fold(0, |bits, &is_down| bits << 1 | u32::from(is_down)), Relaxed);
+        REPORT.now.store(Instant::now().as_millis() as u32, Relaxed);
     }
 }
 

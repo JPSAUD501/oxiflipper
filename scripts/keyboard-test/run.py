@@ -25,13 +25,15 @@ from typing import NamedTuple
 SCRIPTS = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(SCRIPTS / "emulator"), str(SCRIPTS / "usb-test")]
 from computer import EMULATOR, Computer, Refused  # noqa: E402
+from fingers import Fingers  # noqa: E402
 from trial import Trial  # noqa: E402
 
 sys.path.insert(0, str(EMULATOR / "scripts"))
 import fe_ble  # noqa: E402
 
 MARK = b"oxi keyboard t1\0"
-KEYS = {"up": "up", "down": "down", "left": "left", "right": "right", "ok": "ret", "back": "backspace"}
+KEYS = "up", "down", "left", "right", "ok", "back"
+"""In the order in which the firmware has them."""
 PATIENCE = 30
 # How many reads a computer has waiting. The keyboard is there for it once it took three reports.
 AHEAD = 4
@@ -54,6 +56,11 @@ class Report(NamedTuple):
     code: int
     is_paired: int
     has_caps_lock: int
+    down: int
+    now: int
+
+    def is_down(self, key: str) -> bool:
+        return bool(self.down >> KEYS.index(key) & 1)
 
 
 class Flipper(Trial):
@@ -62,25 +69,40 @@ class Flipper(Trial):
     def __init__(self, firmware: Path):
         with socket.create_server(("127.0.0.1", 0)) as free:
             self.port = free.getsockname()[1]
-        super().__init__(firmware, EMULATOR, "--usbip", str(self.port), "--radio-stack", "1.20.0", counts=False)
+        self.fingers = Fingers(PATIENCE)
+        given = "--usbip", str(self.port), "--radio-stack", "1.20.0"
+        super().__init__(firmware, EMULATOR, *given, counts=False, parts=self.fingers.parts)
+
+    def __exit__(self, *how: object) -> None:
+        super().__exit__(*how)
+        self.fingers.close()
 
     def report(self) -> Report:
         end = time.monotonic() + PATIENCE
         while (there := self.after(MARK)) is None:
             assert time.monotonic() < end, "it did not start"
             time.sleep(0.05)
-        return Report(*struct.unpack_from("<6I", there))
+        return Report(*struct.unpack_from("<8I", there))
 
-    def wait(self, is_so: Callable[[Report], bool], seconds: float = PATIENCE) -> Report:
-        end = time.monotonic() + seconds
+    def wait(self, is_so: Callable[[Report], bool]) -> Report:
+        end = time.monotonic() + PATIENCE
         while not is_so(now := self.report()):
             assert time.monotonic() < end, now
             time.sleep(0.05)
         return now
 
+    def rest(self, milliseconds: int) -> Report:
+        """By its own clock, which is behind the one here when this computer is busy."""
+        end = self.report().now + milliseconds
+        return self.wait(lambda now: now.now >= end)
+
     def press(self, key: str) -> None:
-        self.ask(f"sendkey {KEYS[key]} 150")
-        time.sleep(0.4)
+        """As a person does: it stays down until the device did something about it."""
+        self.report()  # Before it runs, nobody looks at the keys.
+        self.fingers.put(key, True)
+        self.wait(lambda now: now.is_down(key))
+        self.fingers.put(key, False)
+        self.wait(lambda now: not now.is_down(key))
 
     def cable(self, how: str) -> None:
         # The emulator only listens to one at a time.
@@ -223,10 +245,9 @@ def script_by_cable(flipper: Flipper) -> None:
     flipper.press("down")
     with AtCable(flipper) as computer:
         assert computer.read_text(len(TEXT)) == TEXT
-        flipper.wait(lambda now: now.script == DONE)
-        ended = time.monotonic()
+        ended = flipper.wait(lambda now: now.script == DONE).now
         assert set(computer.read_to_the_end()) <= {NOTHING}
-        assert time.monotonic() - ended > 0.8, "it left at once"
+        assert flipper.report().now - ended > 800, "it left at once"
     assert not flipper.is_in_the_air()
 
 
@@ -303,7 +324,7 @@ def remote_at_cable(flipper: Flipper) -> None:
         flipper.wait(lambda now: now.has_caps_lock == 1)
         flipper.press("right")
         flipper.wait(lambda now: now.script == REFUSED)
-        time.sleep(1)
+        flipper.rest(1000)
         assert flipper.report().link == AT_CABLE and not flipper.is_in_the_air()
 
         flipper.press("up")
@@ -313,24 +334,24 @@ def remote_at_cable(flipper: Flipper) -> None:
         other.find("Keyboard Oxi")
         with Computer(flipper.port, patience=PATIENCE) as computer:
             computer.configure()
-            time.sleep(1)
+            flipper.rest(1000)
             flipper.press("back")
         with AtCable(flipper) as computer:
             flipper.wait(lambda now: now.link == AT_CABLE)
             flipper.press("ok")
             assert computer.read_text(1) == [SHIFT_A]
             flipper.press("left")
-            left = time.monotonic()
+            left = flipper.report().now
             assert computer.read(1) == [NOTHING]
             assert set(computer.read_to_the_end()) <= {NOTHING}
-            assert 3.5 < time.monotonic() - left < 7, time.monotonic() - left
-    flipper.wait(lambda now: now.link == 0, 1)
+            assert 4000 < (stayed := flipper.report().now - left) < 6000, stayed
+    assert (now := flipper.rest(100)).link == 0, now
 
 
 def remote_by_air(flipper: Flipper) -> None:
     flipper.report()
     flipper.cable("unplug")
-    time.sleep(3)
+    flipper.rest(3000)
     with ByAir(flipper) as computer:
         flipper.press("left")
         flipper.wait(lambda now: now.link == WAITS_BY_AIR)
@@ -355,8 +376,7 @@ def remote_by_air(flipper: Flipper) -> None:
         assert computer.read(1) == [NOTHING]
         # The next one within five seconds has the same link.
         flipper.press("left")
-        time.sleep(6)
-        assert flipper.report().link == BY_AIR
+        assert (now := flipper.rest(6000)).link == BY_AIR, now
         flipper.press("left")
         assert computer.central.wait_disconnected()[0] == "flipper"
     assert not flipper.is_in_the_air()
