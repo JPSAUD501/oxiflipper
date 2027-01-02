@@ -12,7 +12,7 @@ use cortex_m::{asm, peripheral::DWT};
 use defmt_rtt as _;
 use oxiflipper_design::{
     Alphabet, Canvas, Fact, Frame, Icon, Keyboard, Moment, Reached, Scroll, Text, Turn, Typewriter, Weight,
-    theme::{self, Face, Theme},
+    theme::{self, Face, Form, Theme},
 };
 use panic_probe as _;
 
@@ -199,20 +199,23 @@ fn theme_without(letter: &str) -> Theme<'static> {
     let rooms = unsafe { &mut *room.0.get() };
     let faces = [(Face::Regular, Weight::Regular), (Face::Bold, Weight::Bold), (Face::Numerals, Weight::Bold)];
     faces.into_iter().zip(rooms).fold(Theme::new(u64::MAX, &ICON_DOTS), |theme, ((face, weight), bytes)| {
-        let dark = u16::to_le_bytes((1 << (face.foot() + 1)) - 1);
-        bytes[..2].copy_from_slice(&dark);
-        let mut end = 0;
-        for code in 0..theme::Alphabet::CODES {
-            let own = char::from(theme::Alphabet::FIRST + code as u8);
+        let rows = (1 << (face.foot() + 1)) - 1;
+        let (form, first, last) = (Form::of(rows), theme::Alphabet::FIRST, u8::MAX);
+        bytes[..4].copy_from_slice(&theme::Alphabet::start(rows, first, last));
+        let mut end = theme::Alphabet::head(first, last);
+        bytes[4..][..2].copy_from_slice(&theme::Alphabet::place(end as u16, form));
+        for (code, at) in (first..=last).zip(1..) {
+            let own = char::from(code);
             let both = Text::<8>::from_format(format_args!("{own}{own}"));
             let one = Text::<4>::from_format(format_args!("{own}"));
             let width = (weight.width(both.as_str()) - weight.width(one.as_str())) as usize;
             if one.as_str() != letter {
-                let columns = &mut bytes[theme::Alphabet::HEAD + 2 * end..][..2 * width.min(theme::Alphabet::WIDEST)];
-                columns.as_chunks_mut().0.iter_mut().for_each(|column| *column = dark);
-                end += columns.len() / 2;
+                let columns = &mut bytes[end..][..form.bytes() * width.min(theme::Alphabet::WIDEST)];
+                let column = form.column(rows);
+                columns.chunks_exact_mut(form.bytes()).for_each(|dots| dots.copy_from_slice(&column[..form.bytes()]));
+                end += columns.len();
             }
-            bytes[2 * code + 4..][..2].copy_from_slice(&(end as u16).to_le_bytes());
+            bytes[4 + 2 * at..][..2].copy_from_slice(&theme::Alphabet::place(end as u16, form));
         }
         theme.with(face, defmt::unwrap!(theme::Alphabet::of(bytes)))
     })

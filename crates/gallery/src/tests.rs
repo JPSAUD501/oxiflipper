@@ -2,7 +2,7 @@
 
 use oxiflipper_design::{
     Canvas, Color, Fit, Frame,
-    theme::{Alphabet, Face, Theme},
+    theme::{Alphabet, Face, Form, Theme},
 };
 
 use super::*;
@@ -1228,15 +1228,17 @@ fn the_quick_panel_changes_what_it_shows() {
 fn odd_theme() -> Theme<'static> {
     let icons = vec![0xFF; Icon::ALL.len() * Theme::ICON].leak();
     Face::ALL.into_iter().fold(Theme::new(u64::MAX, icons), |theme, face| {
-        let mut bytes = u16::to_le_bytes((1 << (face.foot() + 1)) - 1).to_vec();
-        let widths = (0..Alphabet::CODES).map(|code| 1 + code * 7 % Alphabet::WIDEST);
-        let ends = widths.scan(0, |end, width| {
-            *end += width;
-            Some(*end)
-        });
-        let ends = [0].into_iter().chain(ends).collect::<Vec<_>>();
-        bytes.extend(ends.iter().flat_map(|end| (*end as u16).to_le_bytes()));
-        bytes.extend((0..ends[Alphabet::CODES]).flat_map(|_| u16::to_le_bytes((1 << (face.foot() + 1)) - 1)));
+        let rows = (1 << (face.foot() + 1)) - 1;
+        let (form, first, last) = (Form::of(rows), Alphabet::FIRST, u8::MAX);
+        let widths = (0..=usize::from(last - first)).map(|at| 1 + at * 7 % Alphabet::WIDEST);
+        let (mut bytes, mut columns) = (Alphabet::start(rows, first, last).to_vec(), Vec::new());
+        let place = |columns: &Vec<u8>| Alphabet::place((Alphabet::head(first, last) + columns.len()) as u16, form);
+        for width in widths {
+            bytes.extend(place(&columns));
+            columns.extend(form.column(rows)[..form.bytes()].repeat(width));
+        }
+        bytes.extend(place(&columns));
+        bytes.extend(columns);
         theme.with(face, Alphabet::of(bytes.leak()).expect("it has its head"))
     })
 }
