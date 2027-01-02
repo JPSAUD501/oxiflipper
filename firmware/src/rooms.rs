@@ -320,6 +320,10 @@ impl<const IS_ON_CARD: bool> Memory for Rooms<IS_ON_CARD> {
         defmt::unwrap!(self.block(shape).ok())
     }
 
+    fn forgets(&mut self) {
+        self.0.0.forget_codes();
+    }
+
     fn work<R: Registry>(&mut self, part: PartId, wanted: Wanted<'_, Marked>) -> Option<Work> {
         Some(match wanted {
             Wanted::Lasts(what) => Work::Lasts(what.clone()),

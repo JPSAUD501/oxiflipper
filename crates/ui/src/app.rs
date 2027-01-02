@@ -77,6 +77,19 @@ pub enum Wish {
     Panel,
 }
 
+/// Who has the memory for the code of the screens.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MemoryIs {
+    /// The screens, and what is on has its code.
+    Here,
+    /// A mod: see [`App::gives_memory`].
+    Given,
+    /// It too, and what somebody wants to open needs it. So the mod closes.
+    Wanted,
+    /// The mod is gone, and the code of what is on is not there yet.
+    OnItsWay,
+}
+
 /// What the shell runs: the screens, and what they are about.
 ///
 /// The areas of the device do not write this. They are each an [`Area`](crate::Area), and the registry makes one of these
@@ -269,6 +282,17 @@ pub trait App {
     /// to use only opens, and waits for a key.
     fn arrived(&mut self, _: Result<(), ProblemCode>, _is_let: bool, _: &mut Device<'_>) -> Change {
         Change::Stay
+    }
+
+    /// A mod that the screen opened needs the memory, so the code of all that is open goes. What is on stays as it is, and its
+    /// work goes on, until [`App::gets_memory_back`].
+    fn gives_memory(&mut self) {}
+
+    /// The mod is gone. What is on waits for its code like anything else, so [`App::arrived`] comes right after this.
+    fn gets_memory_back(&mut self, _now: u32) {}
+
+    fn memory_is(&self) -> MemoryIs {
+        MemoryIs::Here
     }
 
     /// Whether there is an area with this name.

@@ -78,6 +78,9 @@ pub trait Memory: Sized + 'static {
     /// The code of the first screen, or of a [part that stays](crate::Area::RESIDENT), which never goes.
     fn always(gate: &'static dyn Gate<Self::Cases>) -> Self::Code;
 
+    /// Somebody else needs the memory now, so what is only kept for the next time goes.
+    fn forgets(&mut self) {}
+
     /// Puts what an area knows, and what its works keep, on the card as it is, byte for byte. [`Stays`] allows for that, for
     /// as long as this firmware runs. It gives both back when it cannot. Whoever wants the room before all of it is written
     /// waits.
