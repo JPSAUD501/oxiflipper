@@ -805,7 +805,7 @@ fn package(name: &str) -> BTreeMap<String, Vec<u8>> {
 /// The flash of a device with a made-up firmware of so many pages.
 fn firmware(seed: u32, pages: usize) -> Vec<u8> {
     let start = Page::START + u32::from(Page::FIRMWARE) * PAGE as u32;
-    image(&program(1, Page::START, 20_000), &program(seed, start, pages * PAGE))
+    image(&program(1, Page::START, 15_000), &program(seed, start, pages * PAGE))
 }
 
 /// Bytes that no other seed gives, and that begin as a program does at this address.
