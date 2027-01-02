@@ -9,6 +9,9 @@ use oxiflipper_design::{
 
 use super::texts::utf8;
 
+/// Gives the lines of a text that has so much room across, one after the other, and says how many there are.
+type Lines = fn(&str, i32, &mut dyn FnMut(usize, &str)) -> usize;
+
 pub struct Lends {
     /// The start of these bytes that is text.
     pub text: fn(&[u8]) -> &str,
@@ -16,8 +19,7 @@ pub struct Lends {
     pub canvas: for<'f> fn(&'f mut Frame, Turn) -> Canvas<'f>,
     /// The picture with this number.
     pub icon: fn(u8) -> &'static Drawing<'static>,
-    /// Gives the lines of a text that has so much room across, one after the other, and says how many there are.
-    pub lines: fn(&str, i32, &mut dyn FnMut(usize, &str)) -> usize,
+    pub lines: Lines,
     /// The start of a text that has no room for all of it, with dots after it.
     pub started: fn(&str, i32) -> Line,
     pub width: fn(&str, Weight) -> i32,
@@ -36,7 +38,7 @@ pub const LENDS: &Lends = &Lends {
     started: |text, room| started(text, room, Weight::Regular),
     width: |text, weight| weight.width(text),
     numerals_width,
-    even: |canvas, text, x, y| _ = canvas.write_even(text, x, y),
+    even: |canvas, text, x, y| canvas.write_even(text, x, y),
     fill: |canvas, area, ink| canvas.fill(area, ink),
     select: |canvas, area| canvas.select(area),
 };

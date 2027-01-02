@@ -342,8 +342,8 @@ fn item(values: &mut dyn Values, what: What, typed: &str) -> Result<Value, Fault
             let mut bytes = [0; crate::work::BYTES];
             let count = (typed.len() / 2).min(bytes.len());
             let digit = |letter: u8| (letter as char).to_digit(16).unwrap_or(0) as u8;
-            for (byte, two) in bytes.iter_mut().zip(typed.as_bytes().chunks_exact(2)) {
-                *byte = digit(two[0]) << 4 | digit(two[1]);
+            for (byte, &[high, low]) in bytes.iter_mut().zip(typed.as_bytes().as_chunks().0) {
+                *byte = digit(high) << 4 | digit(low);
             }
             return values.new_buffer(&bytes[..count]);
         }
