@@ -201,6 +201,7 @@ impl Mods {
         let screen = match self.file() {
             Some(_) if self.window.count().is_none() => return self.show_opening("opening", to, sight),
             Some(_) => "with",
+            None if self.is_games() => "games",
             None => "list",
         };
         if self.window.count().is_none() {

@@ -7,7 +7,7 @@ use oxiflipper_design::{Icon, Line, Text};
 use oxiflipper_ports::mods as port;
 use oxiflipper_ui::{Both, Stays};
 
-use crate::words::{ALL, OPEN_WITH};
+use crate::words::{ALL, GAMES, OPEN_WITH};
 
 pub(crate) type Folder = Text<32>;
 
@@ -19,7 +19,7 @@ struct Known {
 }
 
 const KNOWN: [Known; 10] = [
-    Known { words: Both("Games", "Jogos"), icon: Icon::Game, folders: &["Games"] },
+    Known { words: GAMES, icon: Icon::Game, folders: &["Games"] },
     Known { words: Both("Cards", "Cartões"), icon: Icon::Card, folders: &["NFC", "RFID"] },
     Known { words: Both("Keys", "Chaves"), icon: Icon::Key, folders: &["iButton"] },
     Known { words: Both("Signals", "Sinais"), icon: Icon::Radio, folders: &["Sub-GHz"] },
