@@ -379,10 +379,10 @@ fn across(canvas: &mut Canvas<'_>, score: &mut Score<'_>, world: World, says: Op
         beside = Some(Wading::floats(114.0, 6.0));
     }
     if world.is_charging {
-        things::steam(canvas, sea.row, &layout.warm, score.clock);
+        things::steam(canvas, sea.row, &[10, 24, 100], score.clock);
     }
     match score.wonder {
-        Some((Wonder::Calf, part)) => calf(canvas, &layout, part),
+        Some((Wonder::Calf, part)) => calf(canvas, (layout.x, layout.row), part),
         Some((Wonder::Star, part)) => things::star(canvas, sky, part),
         None => {}
     }
@@ -623,8 +623,6 @@ struct Layout {
     row: f32,
     /// How much of the way of a move there is room for.
     reach: f32,
-    /// Where it is warm.
-    warm: [i32; 3],
 }
 
 impl Layout {
@@ -634,7 +632,7 @@ impl Layout {
         let middle = (width - AHEAD + BEHIND) as f32 / 2.0;
         let aside = (BEHIND + 1) as f32;
         let row = (height - 18) as f32 + 2.0 * said;
-        Self { x: middle + (aside - middle) * said, row, reach: 1.0 - 0.6 * said, warm: [10, 24, 100] }
+        Self { x: middle + (aside - middle) * said, row, reach: 1.0 - 0.6 * said }
     }
 
     fn say(&self, canvas: &mut Canvas<'_>, bubble: &Bubble) {
@@ -674,10 +672,10 @@ fn drips(canvas: &mut Canvas<'_>, sea: &Sea<'_>, layout: &Layout, part: f32, dol
     }
 }
 
-/// A small one leaps over the large one.
-fn calf(canvas: &mut Canvas<'_>, layout: &Layout, part: f32) {
+/// A small one leaps over the large one, which is at this column. The water has this row.
+fn calf(canvas: &mut Canvas<'_>, (x, row): (f32, f32), part: f32) {
     let rise = 46.0;
-    let at = (layout.x - 1.0 + 104.0 * (part - 0.5), layout.row + 11.0 - rise * 4.0 * part * (1.0 - part));
+    let at = (x - 1.0 + 104.0 * (part - 0.5), row + 11.0 - rise * 4.0 * part * (1.0 - part));
     let heading = 58.0 - 116.0 * part;
     Dolphin { heading, bend: 44.0, tail: 14.0 * sine(part * 3.0), ..Dolphin::new(at.0, at.1, 23.0) }.draw(canvas);
 }

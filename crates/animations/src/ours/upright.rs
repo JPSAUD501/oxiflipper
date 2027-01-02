@@ -15,7 +15,7 @@ use oxiflipper_design::{
 use oxiflipper_packs::Tail;
 
 use super::{
-    Bubble, FLIES, FLOATS_BENT, FLOATS_NOD, FLOATS_UP, Hour, Layout, Says, Score, Wonder, World, calf,
+    Bubble, FLIES, FLOATS_BENT, FLOATS_NOD, FLOATS_UP, Hour, Says, Score, Wonder, World, calf,
     moves::{DIVES, quick, soft},
     things,
 };
@@ -66,9 +66,7 @@ pub fn draw(canvas: &mut Canvas<'_>, score: &mut Score<'_>, world: World, says: 
         things::steam(canvas, SURFACE, &[6, 40, 58], clock);
     }
     match score.wonder {
-        Some((Wonder::Calf, part)) => {
-            calf(canvas, &Layout { x: 32.0, row: SURFACE as f32, reach: 0.0, warm: [0; 3] }, part);
-        }
+        Some((Wonder::Calf, part)) => calf(canvas, (32.0, SURFACE as f32), part),
         Some((Wonder::Star, part)) => things::star(canvas, sky, part),
         None => {}
     }
@@ -181,10 +179,15 @@ fn sway(at: i32) -> i32 {
 fn deep(canvas: &mut Canvas<'_>, clock: u32, has_body: bool) {
     let drift = (clock / 480) as i32;
     for (under, most, apart) in [(5, 5, 14), (9, 3, 22), (17, 4, 37), (28, 2, 29), (41, 3, 53)] {
-        for x in (0..canvas.width()).filter(|x| (x + drift + 3 * under).rem_euclid(apart) < most) {
-            if !(has_body && BODY.contains(&x)) {
-                canvas.dot(x, SURFACE + under, Ink::Dark);
+        // The first one began before the left edge, or at it.
+        let mut from = -((drift + 3 * under) % apart);
+        while from < canvas.width() {
+            for x in from..from + most {
+                if !(has_body && BODY.contains(&x)) {
+                    canvas.dot(x, SURFACE + under, Ink::Dark);
+                }
             }
+            from += apart;
         }
     }
 }
