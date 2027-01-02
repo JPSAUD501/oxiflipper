@@ -20,5 +20,5 @@ mod ways;
 mod wire;
 
 pub use typist::Typist;
-pub use ways::{Owner, Standing, Ways, What};
+pub use ways::{Owner, Standing, Ways};
 pub use wire::Wire;

@@ -5,7 +5,7 @@ use core::{
     convert::Infallible,
     future::{Future, poll_fn},
     mem,
-    pin::Pin,
+    pin::pin,
     task::{Context, Poll},
 };
 
@@ -18,14 +18,14 @@ use oxiflipper_ports::{
     computer::{self, Asker, Computer, Down, Role, State, Way},
 };
 
-use crate::{Owner, Standing, Ways, What, Wire, desk::Desk};
+use crate::{Owner, Standing, Ways, Wire, desk::Desk};
 
 /// How many can wait for something here at once. When there are more, all of them look again.
 const WAITING: usize = 6;
 
 /// The one keyboard. Everybody who has a reference to it runs on one executor.
 ///
-/// It needs [`run`](Self::run), and a [`serve`](Self::serve) for each way.
+/// It needs [`run`](Self::run), and somebody who plays its turns on the cable with [`serve`](Self::serve).
 pub struct Typist<W> {
     inner: RefCell<Inner<W>>,
     bell: RefCell<MultiWakerRegistration<WAITING>>,
@@ -88,15 +88,15 @@ impl<W> Typist<W> {
         change(&mut self.inner.borrow_mut().ways)
     }
 
-    /// For whoever plays the turns: which one it is now, if the keyboard is on a way.
-    pub fn turn(&self) -> Option<(u32, What)> {
+    /// For whoever plays the turns on the cable: which one it is now, if the keyboard is there, and who the computer sees.
+    pub fn turn(&self) -> Option<(u32, UsbIdentity)> {
         let desk = &self.inner.borrow().desk;
-        desk.what().map(|what| (desk.turn(), what))
+        desk.identity().map(|identity| (desk.turn(), *identity))
     }
 
-    /// The next turn on this way, or the one that there is.
-    pub async fn turn_on(&self, way: Way) -> u32 {
-        self.until(|desk| desk.what().filter(|what| what.way() == way).map(|_| desk.turn())).await
+    /// The same, once it is there.
+    pub async fn next_turn(&self) -> u32 {
+        poll_fn(|cx| self.poll(cx, |Inner { desk, .. }| desk.identity().map(|_| desk.turn()))).await
     }
 
     /// How it is with the way of this turn.
@@ -107,12 +107,8 @@ impl<W> Typist<W> {
     /// Carries what is typed for as long as this turn lasts. When that is over, it lets go of all keys and ends. It can be
     /// dropped anywhere, such as when the cable is out, and begun again for the same turn.
     pub async fn serve(&self, turn: u32, wire: &mut dyn Wire) {
-        let mut serving = Serving { typist: self, turn, step: Step::Waits, has_arrived: false, lamps: None };
+        let mut serving = Serving::new(self, turn);
         poll_fn(|cx| serving.poll(cx, wire)).await;
-    }
-
-    async fn until<T>(&self, mut look: impl FnMut(&mut Desk) -> Option<T>) -> T {
-        poll_fn(|cx| self.poll(cx, |inner| look(&mut inner.desk))).await
     }
 
     fn poll<T>(&self, cx: &Context<'_>, look: impl FnOnce(&mut Inner<W>) -> Option<T>) -> Poll<T> {
@@ -135,29 +131,50 @@ impl<W> Typist<W> {
 }
 
 impl<W: Ways> Typist<W> {
-    /// Lets go and leaves in time, and looks after the ways, for as long as the device is on.
-    pub async fn run(&self) -> ! {
-        let mut alarm = Timer::at(Instant::MAX);
-        match poll_fn(|cx| self.look_after(cx, &mut alarm)).await {}
+    /// Lets go and leaves in time, looks after the ways, and plays the turns in the `air`, for as long as the device is on.
+    pub async fn run(&self, air: &mut dyn Wire) -> ! {
+        let mut serving = None;
+        match poll_fn(|cx| self.look_after(cx, &mut serving, air)).await {}
     }
 
-    fn look_after(&self, cx: &mut Context<'_>, alarm: &mut Timer) -> Poll<Infallible> {
+    fn look_after<'t>(
+        &'t self,
+        cx: &mut Context<'_>,
+        serving: &mut Option<Serving<'t, W>>,
+        air: &mut dyn Wire,
+    ) -> Poll<Infallible> {
         loop {
-            let Inner { desk, ways } = &mut *self.inner.borrow_mut();
-            let mut bell = self.bell.borrow_mut();
-            if desk.settle(ways, now()) {
-                bell.wake();
+            let has_changed = {
+                let Inner { desk, ways } = &mut *self.inner.borrow_mut();
+                if desk.settle(ways, now()) {
+                    self.bell.borrow_mut().wake();
+                }
+                if serving.is_none() && desk.way() == Some(Way::Bluetooth) {
+                    *serving = Some(Serving::new(self, desk.turn()));
+                }
+                if let Some(at) = desk.deadline(now()) {
+                    // This wakes it then. A timer is never over the first time that it is asked.
+                    _ = pin!(Timer::at(Instant::from_millis(at))).poll(cx);
+                }
+                ways.poll_changed(cx, desk.standing()).is_ready()
+            };
+            let is_over = serving.as_mut().is_some_and(|serving| serving.poll(cx, air).is_ready());
+            if is_over {
+                *serving = None;
             }
-            bell.register(cx.waker());
-            *alarm = Timer::at(desk.deadline(now()).map_or(Instant::MAX, Instant::from_millis));
-            if ways.poll_changed(cx, desk.standing()).is_pending() && Pin::new(&mut *alarm).poll(cx).is_pending() {
+            self.bell.borrow_mut().register(cx.waker());
+            if !has_changed && !is_over {
                 return Poll::Pending;
             }
         }
     }
 }
 
-impl<W> Serving<'_, W> {
+impl<'t, W> Serving<'t, W> {
+    const fn new(typist: &'t Typist<W>, turn: u32) -> Self {
+        Self { typist, turn, step: Step::Waits, has_arrived: false, lamps: None }
+    }
+
     fn poll(&mut self, cx: &mut Context<'_>, wire: &mut dyn Wire) -> Poll<()> {
         let (typist, turn) = (self.typist, self.turn);
         loop {
@@ -274,7 +291,7 @@ impl<W: Ways> Keyboard for &Typist<W> {
     }
 
     fn rest(&mut self) {
-        self.change_all(|Inner { desk, ways }| desk.rest_script(ways, now()));
+        self.change_all(|Inner { desk, ways }| desk.rest(ways, Owner::Script, now()));
     }
 }
 
@@ -314,7 +331,7 @@ impl<W: Ways> Computer for Typist<W> {
     }
 
     fn rest(&self) {
-        self.change_all(|Inner { desk, ways }| desk.rest_remote(ways, now()));
+        self.change_all(|Inner { desk, ways }| desk.rest(ways, Owner::Remote, now()));
     }
 
     fn called(&self, name: &str) -> Name<19> {

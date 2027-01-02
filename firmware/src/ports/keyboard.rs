@@ -10,13 +10,13 @@ use core::{
     task::{Context, Poll},
 };
 
-use embassy_futures::join::join;
 use embassy_time::Duration;
+use oxiflipper_bluetooth::Profile;
 use oxiflipper_design::Text;
 use oxiflipper_hid::{Lamps, Report};
-use oxiflipper_ports::{Gone, NotReady, computer::Way};
+use oxiflipper_ports::{Gone, NotReady};
 use oxiflipper_second_core::{Book, Me, Taken, Use};
-use oxiflipper_typist::{Owner, Standing, Typist, What, Wire};
+use oxiflipper_typist::{Owner, Standing, Typist, Wire};
 use oxiflipper_usb::{By, Computer, KeyboardState, State as CableState, Unsent, User};
 
 use crate::{
@@ -69,19 +69,12 @@ pub fn is_played_by(keyboard: &Keyboard, role: &'static dyn Role) {
 /// that part of it.
 #[embassy_executor::task]
 pub async fn run(keyboard: &'static Keyboard, roles: &'static Roles) {
-    let by_air = async {
-        let mut air = Air { keyboard, bluetooth: roles.bluetooth(), is_sending: false, lamps: None };
-        loop {
-            let turn = keyboard.turn_on(Way::Bluetooth).await;
-            keyboard.serve(turn, &mut air).await;
-        }
-    };
-    join(keyboard.run(), by_air).await;
+    keyboard.run(&mut Air { keyboard, bluetooth: roles.bluetooth(), is_sending: false, lamps: None }).await;
 }
 
 impl Acts for Keyboard {
     async fn act(&self, stage: Stage<'_>) {
-        let Some((turn, What::Cable(identity))) = self.turn() else {
+        let Some((turn, identity)) = self.turn() else {
             // It was given back since the owner looked, and he hears of that next.
             return pending().await;
         };
@@ -101,30 +94,38 @@ impl oxiflipper_typist::Ways for Ways {
         !matches!(self.taken, Taking::Radio(_)) && self.roles.is_taken()
     }
 
-    fn take(&mut self, owner: Owner, what: &What, takes_over: bool) -> Result<(), NotReady> {
-        self.taken = match *what {
-            What::Cable(_) => {
+    fn take(&mut self, owner: Owner, profile: Option<&Profile>, takes_over: bool) -> Result<(), NotReady> {
+        let who = owner.name();
+        let in_use = match profile {
+            None => {
                 let role = self.role.ok_or(NotReady::Failed)?;
                 let by = if takes_over { By::Person } else { By::Program };
-                Taking::Cable(self.users.claim(owner.name(), by, role).map_err(|user| match user {
+                match self.users.claim(who, by, role) {
+                    Ok(claim) => {
+                        self.taken = Taking::Cable(claim);
+                        return Ok(());
+                    }
                     // A program that did not say who it is.
-                    User::Program(who) if who.is_empty() => NotReady::InUse(Text::of("USB")),
-                    User::Program(who) | User::Job(who) => NotReady::InUse(Text::of(who.as_str())),
-                })?)
+                    Err(User::Program(who)) if who.is_empty() => Text::of("USB"),
+                    Err(user) => user.name(),
+                }
             }
-            What::Bluetooth(profile) => {
+            Some(&profile) => {
                 let book = match owner {
                     Owner::Script => Book::Scripts,
                     Owner::Remote => Book::Remote,
                 };
-                let hold = self.roles.take(owner.name(), Use::Keyboard { book, profile }, takes_over);
-                Taking::Radio(hold.map_err(|taken| match taken {
-                    Taken::By(who) => NotReady::InUse(who),
-                    Taken::Closed => NotReady::Failed,
-                })?)
+                match self.roles.take(who, Use::Keyboard { book, profile }, takes_over) {
+                    Ok(hold) => {
+                        self.taken = Taking::Radio(hold);
+                        return Ok(());
+                    }
+                    Err(Taken::By(who)) => who,
+                    Err(Taken::Closed) => return Err(NotReady::Failed),
+                }
             }
         };
-        Ok(())
+        Err(NotReady::InUse(in_use))
     }
 
     fn standing(&self) -> Standing {
@@ -136,15 +137,13 @@ impl oxiflipper_typist::Ways for Ways {
     }
 
     fn poll_changed(&self, cx: &mut Context<'_>, known: Standing) -> Poll<()> {
-        if self.standing() != known {
-            return Poll::Ready(());
-        }
         // A change that means nothing here wakes too, and is looked at again.
         match &self.taken {
-            Taking::Nothing => Poll::Pending,
-            Taking::Cable(claim) => claim.poll_state(cx, Some(claim.state())).map(|_| ()),
-            Taking::Radio(hold) => hold.poll_standing(cx, hold.standing()).map(|_| ()),
+            Taking::Nothing => return Poll::Pending,
+            Taking::Cable(claim) => claim.wake_me(cx),
+            Taking::Radio(_) => self.roles.wake_me(cx),
         }
+        if self.standing() == known { Poll::Pending } else { Poll::Ready(()) }
     }
 
     /// The radio has nothing for it, so others get that when it is given back, a little later.
