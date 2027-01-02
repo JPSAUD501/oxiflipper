@@ -3,7 +3,7 @@
 use oxiflipper_calls::Card;
 use oxiflipper_design::Text;
 use oxiflipper_hash::{Sha256, sha256};
-use oxiflipper_ports::{Files, mods::ModName};
+use oxiflipper_ports::{Missed, PlainFiles, mods::ModName};
 use oxiflipper_storage::{Error, File};
 
 use super::{
@@ -165,14 +165,13 @@ impl<'a> Grants<'a> {
 
     /// Gives each of them, and only then says whether the seal is right and the file the last one. With no file there are
     /// none.
-    pub(super) async fn each(&self, files: &mut Files<'_>, each: &mut dyn FnMut(&Grant)) -> Result<Option<Old>, Error> {
-        let mut file = match files.open(path(FILE)?).await {
-            Ok(file) => file,
-            Err(Error::NotFound) => return Ok(None),
-            Err(error) => return Err(error),
+    pub(super) fn each(&self, files: PlainFiles<'_>, each: &mut dyn FnMut(&Grant)) -> Result<Option<Old>, Missed> {
+        let mut file = match files.open(path(FILE)?) {
+            Err(Missed::Card(Error::NotFound)) => return Ok(None),
+            file => file?,
         };
         let mut head = [0; HEAD];
-        if files.read(&mut file, 0, &mut head).await? < head.len() {
+        if files.read(&mut file, 0, &mut head)? < head.len() {
             return Ok(None);
         }
         let Some((count, book)) = read_head(&head).filter(|(count, _)| *count <= MOST) else { return Ok(None) };
@@ -188,7 +187,7 @@ impl<'a> Grants<'a> {
         let mut left = count as usize * Grant::LENGTH;
         while left > 0 {
             let part = &mut bytes[..left.min(AT_ONCE * Grant::LENGTH)];
-            if files.read(&mut file, at, part).await? < part.len() {
+            if files.read(&mut file, at, part)? < part.len() {
                 return Ok(None);
             }
             hash.update(part);
@@ -197,12 +196,12 @@ impl<'a> Grants<'a> {
             left -= part.len();
         }
         let mut seal = [0; SEAL];
-        let is_whole = files.read(&mut file, at, &mut seal).await? == SEAL;
+        let is_whole = files.read(&mut file, at, &mut seal)? == SEAL;
         Ok((is_whole && seal == self.seal(hash)).then_some(Old { file, count, book }))
     }
 
     /// What the person said about this package, and about one that it could be a newer version of.
-    pub async fn find(&self, files: &mut Files<'_>, package: &Package<'_>) -> Result<Known, Error> {
+    pub fn find(&self, files: PlainFiles<'_>, package: &Package<'_>) -> Result<Known, Missed> {
         let card = &package.card;
         let id = digest_of(card.id);
         let (mut own, mut before, mut most) = (None, None, 0);
@@ -216,7 +215,7 @@ impl<'a> Grants<'a> {
                 (before, most) = (Some(grant.clone()), is_like);
             }
         };
-        if self.each(files, &mut look).await?.is_none() {
+        if self.each(files, &mut look)?.is_none() {
             return Ok(Known { folder: folders(card.folder).next(), ..Known::default() });
         }
         if let Some(own) = own {
@@ -225,7 +224,7 @@ impl<'a> Grants<'a> {
         for name in folders(card.folder) {
             let mut is_taken = false;
             let mut look = |grant: &Grant| is_taken |= is_same(grant.folder.as_str(), name.as_str());
-            let is_right = self.each(files, &mut look).await?.is_some();
+            let is_right = self.each(files, &mut look)?.is_some();
             if !is_taken || !is_right {
                 return Ok(Known { own: None, before, folder: Some(name) });
             }

@@ -2,11 +2,11 @@
 
 use oxiflipper_calls::Card;
 use oxiflipper_design::Line;
-use oxiflipper_ports::Files;
+use oxiflipper_ports::{Missed, PlainFiles};
 use oxiflipper_storage::Error;
-use oxiflipper_trash::{make_way, split};
+use oxiflipper_trash::{plain::make_way, split};
 
-use super::{DATA, grants::HomeName, path};
+use super::{file::home, grants::HomeName, path};
 
 /// Where the older versions of the apps that we wrote again kept their things, from the root of the card. A package names
 /// where its own were, and what it names becomes its own. So without this list one could name `nfc`, or a folder of the
@@ -32,30 +32,30 @@ fn is_old(place: &str) -> bool {
 
 /// Moves what an older version left elsewhere, when the app does not have it yet. When that goes wrong the app opens as a new
 /// one, and what was there is still there for the next time. Only a card that is gone counts.
-pub(super) async fn take_over(files: &mut Files<'_>, card: &Card<'_>, folder: &HomeName) -> Result<(), Error> {
-    let home = Line::from_format(format_args!("{DATA}/{}", folder.as_str()));
+pub(super) fn take_over(files: PlainFiles<'_>, card: &Card<'_>, folder: &HomeName) -> Result<(), Missed> {
+    let home = home(folder.as_str());
     if let Some(old) = card.old_folder.filter(|old| is_old(old)) {
-        gone(carry(files, old, home.as_str()).await)?;
+        gone(carry(files, old, home.as_str()))?;
     }
     if let Some((old, new)) = card.old_file.filter(|(old, _)| is_old(old)) {
         let new = Line::from_format(format_args!("{}/{new}", home.as_str()));
-        gone(carry(files, old, new.as_str()).await)?;
+        gone(carry(files, old, new.as_str()))?;
     }
     Ok(())
 }
 
-fn gone(end: Result<(), Error>) -> Result<(), Error> {
-    if end == Err(Error::Gone) { end } else { Ok(()) }
+fn gone(end: Result<(), Missed>) -> Result<(), Missed> {
+    if let Err(Missed::Card(Error::Gone) | Missed::Stopped) = end { end } else { Ok(()) }
 }
 
-async fn carry(files: &mut Files<'_>, old: &str, new: &str) -> Result<(), Error> {
+fn carry(files: PlainFiles<'_>, old: &str, new: &str) -> Result<(), Missed> {
     let old = Line::from_format(format_args!("/ext/{old}"));
-    if files.stat(path(new)?).await != Err(Error::NotFound) {
+    if files.find(path(new)?)?.is_some() {
         return Ok(());
     }
-    files.stat(path(old.as_str())?).await?;
-    make_way(files, split(new).0).await?;
-    files.rename(path(old.as_str())?, path(new)?).await
+    files.stat(path(old.as_str())?)?;
+    make_way(files, split(new).0)?;
+    files.rename(path(old.as_str())?, path(new)?)
 }
 
 #[cfg(test)]

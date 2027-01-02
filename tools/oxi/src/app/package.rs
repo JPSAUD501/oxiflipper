@@ -2,12 +2,11 @@
 
 //! The file of an app, read by the same code that reads it on the Flipper.
 
-use std::{convert::Infallible, fs, path::Path};
+use std::{fs, path::Path};
 
 use oxiflipper_calls::LONGEST_CARD;
 use oxiflipper_client::Error;
 use oxiflipper_kit::Group;
-use oxiflipper_modules::Bytes;
 use oxiflipper_sandbox::{Checked, Refusal};
 
 use crate::ask::here;
@@ -24,23 +23,10 @@ pub struct Package {
     pub content: Vec<u8>,
 }
 
-struct Rest<'a>(&'a [u8]);
-
-impl Bytes for Rest<'_> {
-    type Error = Infallible;
-
-    async fn read(&mut self, into: &mut [u8]) -> Result<usize, Infallible> {
-        let (now, rest) = self.0.split_at(into.len().min(self.0.len()));
-        into[..now.len()].copy_from_slice(now);
-        self.0 = rest;
-        Ok(now.len())
-    }
-}
-
 impl Package {
-    pub fn read(content: Vec<u8>) -> Result<Self, Refusal<Infallible>> {
+    pub fn read(content: Vec<u8>) -> Result<Self, Refusal> {
         let mut room = [0; LONGEST_CARD];
-        let checked = oxiflipper_pretend::run(Checked::new(&mut Rest(&content), &mut room))?;
+        let checked = Checked::new(&mut &content[..], &mut room)?;
         let (card, memory) = (checked.package().card, checked.package().memory().size());
         Ok(Self {
             id: card.id.into(),
@@ -58,7 +44,7 @@ impl Package {
     }
 }
 
-fn why(refusal: Refusal<Infallible>) -> &'static str {
+fn why(refusal: Refusal) -> &'static str {
     match refusal {
         Refusal::NotAnApp => "it is not an app. The file of one ends with .oxi, and `oxi app build` makes it",
         Refusal::OtherFirmware => {
@@ -68,7 +54,7 @@ fn why(refusal: Refusal<Infallible>) -> &'static str {
         Refusal::TooOld => "it was made for an Oxiflipper of long ago. Build it again, or get a newer one",
         Refusal::Cut | Refusal::Changed | Refusal::NotAllowed => "it is not whole. Copy it again from where it came",
         Refusal::NoRoom => "it asks for more memory than there is. Let it keep less",
-        Refusal::Unread(never) => match never {},
+        Refusal::Unread(_) => "it cannot be read",
     }
 }
 

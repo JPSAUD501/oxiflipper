@@ -6,16 +6,17 @@
 
 use std::{
     cell::{Cell, RefCell, RefMut},
-    future::pending,
+    task::{Context, Poll},
 };
 
 use oxiflipper_calls::{Call, Called, Crosses, DESK, Did, Event, LONGEST_NAME, Reader, Request, Writer};
+use oxiflipper_design::Turn;
 use oxiflipper_kit::{
     self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, LogLevel, Naming, NoRandom, Note, Order, Rgb, Sound,
     Units, bluetooth::Name,
 };
-use oxiflipper_pretend::Clock as Hand;
-use oxiflipper_sandbox::{Cage, Drawer, Folder, Left, Slots, World};
+use oxiflipper_pretend::{Clock as Hand, Served};
+use oxiflipper_sandbox::{Cage, Drawer, End, Folder, Guest, Home, Left, Now, Screen, Slots, Window, World};
 
 /// What the app does with an event.
 #[derive(Clone)]
@@ -88,6 +89,53 @@ impl Puppet {
         to.put("Word");
         left(Call::Next, to.length())
     }
+}
+
+/// An app that asks for these, one after the other, and then does not go on.
+struct Asks<'a> {
+    desk: Vec<u8>,
+    requests: std::slice::Iter<'a, Request<'a>>,
+    answers: &'a mut Vec<Vec<u8>>,
+}
+
+impl Asks<'_> {
+    fn next(&mut self) -> Left {
+        let Some(request) = self.requests.next() else { return Left::Hung };
+        let mut to = Writer::new(&mut self.desk);
+        to.put(*request);
+        left(Call::Ask, to.length())
+    }
+}
+
+impl Cage for Asks<'_> {
+    fn desk(&mut self) -> &mut [u8] {
+        &mut self.desk
+    }
+
+    async fn call(&mut self, _: usize) -> Left {
+        self.next()
+    }
+
+    async fn go_on(&mut self, length: usize) -> Left {
+        self.answers.push(self.desk[..length].to_vec());
+        self.next()
+    }
+}
+
+/// What an app with these files hears when it asks for this.
+pub async fn answers(home: Home<'_>, served: &Served<'_>, requests: &[Request<'_>]) -> Vec<Vec<u8>> {
+    let (mut answers, screen, window) = (Vec::new(), Screen::new(), Window::shut());
+    let asks = Asks { desk: vec![0; DESK], requests: requests.iter(), answers: &mut answers };
+    let mut guest = Guest::new(asks, home, served, Mute, Mute, &screen, &window);
+    let clock =
+        Clock { time: DateTime::from_seconds(0), millisecond: 0, hours: Hours::Day, order: Order::DayMonthYear };
+    let (language, units, turn) = (kit::Language::English, Units::default(), Turn::Landscape);
+    let (battery, naming) = (Battery::default(), Naming::default());
+    let now = Now { time: 0, language, units, name: Name::new("Flipper"), turn, clock, battery, naming };
+    let length = guest.begin(&Event::Wake, false, &now).expect("it is new");
+    assert_eq!(guest.cross(length).await, Err(End::Hung));
+    drop(guest);
+    answers
 }
 
 fn left(call: Call, length: usize) -> Left {
@@ -197,12 +245,11 @@ impl World for Outside<'_> {
     fn naming(&self) -> Naming {
         Naming::default()
     }
-    async fn until(&self, time: u32) {
-        let clock: &dyn oxiflipper_ports::Clock = self.clock;
-        clock.until(time.into()).await;
+    fn poll_until(&self, cx: &mut Context<'_>, time: u32) -> Poll<()> {
+        oxiflipper_ports::Clock::poll_until(self.clock, cx, time.into())
     }
-    async fn hungry(&self) -> u32 {
-        pending().await
+    fn poll_hungry(&self, _: &mut Context<'_>) -> Poll<u32> {
+        Poll::Pending
     }
     fn feed(&self, _: u32, _: &[i16]) {}
     fn lend(&self, is_on: bool) {

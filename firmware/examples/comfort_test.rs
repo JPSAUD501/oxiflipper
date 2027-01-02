@@ -8,7 +8,7 @@
 #![no_main]
 #![allow(dead_code, unfulfilled_lint_expectations, reason = "it takes the files of the firmware, and not all in them")]
 
-use core::sync::atomic::AtomicU16;
+use core::{future::poll_fn, sync::atomic::AtomicU16};
 
 use cortex_m::asm;
 use defmt_rtt as _;
@@ -354,7 +354,7 @@ async fn hear_app(speaker: &Turns<Speaker>, arena: &'static Arena, found: &mut F
 async fn feed(voice: &Voice, count: usize, half: i32, late: Option<usize>) {
     let mut piece = [0; SAMPLES];
     for at in 0..=count / SAMPLES {
-        let number = voice.hungry().await;
+        let number = poll_fn(|cx| voice.poll_hungry(cx)).await;
         if late == Some(at) {
             Timer::after_millis(500).await;
         }

@@ -5,10 +5,10 @@ use core::ops::{ControlFlow, Range};
 use oxiflipper_calls::{Reader, Writer};
 use oxiflipper_design::{Line, inside, is_same_name};
 use oxiflipper_kit::{Entry, Trouble};
-use oxiflipper_ports::{Files as Card, Folder};
+use oxiflipper_ports::{Folder, PlainFiles};
 use oxiflipper_stays::Stays;
 
-use crate::files::trouble;
+use crate::files::Why;
 
 /// The start of the list of the files that come with an app. After it comes a [`Listed`] for each, by name, and right after
 /// the list all that they have in them, in the same order.
@@ -75,19 +75,14 @@ pub(crate) struct Shipped {
 
 impl Shipped {
     /// Gives each file, with where it begins in the package.
-    async fn each(
-        &self,
-        card: &mut Card<'_>,
-        mut hear: impl FnMut(Listed<'_>, u64) -> ControlFlow<()>,
-    ) -> Result<(), Trouble> {
-        let mut package =
-            card.open(Folder::CARD.path(self.package.as_str()).map_err(trouble)?).await.map_err(trouble)?;
+    fn each(&self, files: PlainFiles<'_>, hear: &mut dyn FnMut(Listed<'_>, u64) -> ControlFlow<()>) -> Result<(), Why> {
+        let mut package = files.open(Folder::CARD.path(self.package.as_str())?)?;
         let Range { start, end } = self.shelf.0;
         let (mut at, mut place) = (start + List::LENGTH as u64, end);
         while at < end {
             let mut room = [0; ROOM];
             let most = usize::try_from(end - at).unwrap_or(ROOM).min(ROOM);
-            let count = card.read(&mut package, at, &mut room[..most]).await.map_err(trouble)?;
+            let count = files.read(&mut package, at, &mut room[..most])?;
             let mut from = Reader::new(&room[..count]);
             let mut left = count;
             while let (Ok(name), Ok(bytes)) = (from.take(), from.take()) {
@@ -100,49 +95,36 @@ impl Shipped {
             }
             // Not even one of them was there whole.
             if left == count {
-                return Err(Trouble::Damaged);
+                return Err(Trouble::Damaged.into());
             }
         }
         Ok(())
     }
 
     /// Where a file is in the package, and how long it is.
-    async fn find(&self, card: &mut Card<'_>, name: &str) -> Result<(u64, u32), Trouble> {
-        let mut found = Err(Trouble::Gone);
-        let hear = |listed: Listed<'_>, place| {
+    pub fn find(&self, files: PlainFiles<'_>, name: &str) -> Result<(u64, u32), Why> {
+        let mut found = Err(Why(Trouble::Gone));
+        self.each(files, &mut |listed, place| {
             if !is_same_name(listed.name, name) {
                 return ControlFlow::Continue(());
             }
             found = Ok((place, listed.bytes));
             ControlFlow::Break(())
-        };
-        self.each(card, hear).await?;
+        })?;
         found
     }
 
-    pub async fn size(&self, card: &mut Card<'_>, name: &str) -> Result<u32, Trouble> {
-        self.find(card, name).await.map(|(_, bytes)| bytes)
-    }
-
-    pub async fn read(&self, card: &mut Card<'_>, name: &str, from: u32, into: &mut [u8]) -> Result<usize, Trouble> {
-        let (place, bytes) = self.find(card, name).await?;
-        let count = usize::try_from(bytes.saturating_sub(from)).unwrap_or(usize::MAX).min(into.len());
-        let mut package =
-            card.open(Folder::CARD.path(self.package.as_str()).map_err(trouble)?).await.map_err(trouble)?;
-        card.read(&mut package, place + u64::from(from), &mut into[..count]).await.map_err(trouble)
-    }
-
-    pub async fn list(
+    pub fn list(
         &self,
-        card: &mut Card<'_>,
+        files: PlainFiles<'_>,
         folder: &str,
         from: u32,
         each: &mut dyn FnMut(Entry<'_>) -> bool,
-    ) -> Result<(), Trouble> {
+    ) -> Result<(), Why> {
         // What is in one folder comes one after the other.
-        let (mut last, mut next) = (Line::default(), 0);
+        let (mut last, mut next) = (Line::EMPTY, 0);
         let mut is_there = folder.is_empty();
-        let hear = |Listed { name, bytes }: Listed<'_>, _| {
+        self.each(files, &mut |Listed { name, bytes }, _| {
             let Some(name) = inside(name, folder).filter(|name| !name.is_empty()) else {
                 return ControlFlow::Continue(());
             };
@@ -159,8 +141,7 @@ impl Shipped {
             };
             next += 1;
             if place < from || each(entry) { ControlFlow::Continue(()) } else { ControlFlow::Break(()) }
-        };
-        self.each(card, hear).await?;
-        if is_there { Ok(()) } else { Err(Trouble::Gone) }
+        })?;
+        if is_there { Ok(()) } else { Err(Trouble::Gone.into()) }
     }
 }

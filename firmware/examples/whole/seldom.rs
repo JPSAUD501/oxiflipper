@@ -4,7 +4,7 @@
 //! it is in pieces on the card. What an app uses of the hardware comes when it first asks for that, and is there until the
 //! app is gone.
 
-use core::convert::Infallible;
+use core::{alloc::Layout, convert::Infallible};
 
 use embassy_futures::select::{Either, Either3, select, select3};
 use oxiflipper_app_air::{AppAir, Room as AirRoom, Space};
@@ -19,6 +19,7 @@ use oxiflipper_sandbox::{Can, Done, Errand, Listing, Window};
 use oxiflipper_storage::Error;
 
 use crate::{
+    arena::Arena,
     drivers::{self, Driven, NO_ROOM, both},
     handed,
     kept::Kept,
@@ -36,6 +37,7 @@ use crate::{
         files::OwnDesk,
         makers::MakersKey,
     },
+    stand::Stack,
 };
 
 pub struct Seldom {
@@ -55,20 +57,20 @@ impl Seldom {
     }
 
     pub async fn list(&self, listing: Listing<'_>) -> Option<Result<u16, Trouble>> {
-        Some(match self.load::<List>().await {
-            Ok(code) => code.perform(listing).await,
-            Err(why) => Err(unread(why)?),
-        })
+        match self.load::<List>().await {
+            Ok(code) => code.perform((listing, self.world.arena)).await,
+            Err(why) => Some(Err(unread(why)?)),
+        }
     }
 
     async fn look_up<P>(&self, errand: Errand<'_>) -> Option<Result<Done, Trouble>>
     where
-        P: for<'j> Piece<Job<'j> = Errand<'j>, Done = Result<Done, Trouble>>,
+        P: for<'j> Piece<Job<'j> = (Errand<'j>, &'static Arena), Done = Option<Result<Done, Trouble>>>,
     {
-        Some(match self.load::<P>().await {
-            Ok(code) => code.perform(errand).await,
-            Err(why) => Err(unread(why)?),
-        })
+        match self.load::<P>().await {
+            Ok(code) => code.perform((errand, self.world.arena)).await,
+            Err(why) => Some(Err(unread(why)?)),
+        }
     }
 
     pub async fn errand(&self, errand: Errand<'_>) -> Option<Result<Done, Trouble>> {
@@ -155,36 +157,38 @@ piece!(List, "mods-list.piece", owns "crates/sandbox/src/shelf/make.rs");
 
 // SAFETY: what stays is the list on the card, and how many mods it has.
 unsafe impl Piece for List {
-    type Job<'j> = Listing<'j>;
-    type Done = Result<u16, Trouble>;
+    type Job<'j> = (Listing<'j>, &'static Arena);
+    type Done = Option<Result<u16, Trouble>>;
 
-    async fn perform(listing: Self::Job<'_>) -> Self::Done {
-        listing.make().await
+    async fn perform((listing, arena): Self::Job<'_>) -> Self::Done {
+        let mut block = arena.block(Layout::new::<Stack<1536>>())?;
+        Some(Stack::<1536>::place(block.bytes())?.run(|here| listing.make(here)).await)
     }
 }
 
 /// What a person or the one who opens a mod waits for each time is by itself, so that it is small.
 macro_rules! errand {
-    ($Errand:ident, $name:literal, $perform:ident, owns $($file:literal)+) => {
+    ($Errand:ident, $name:literal, $perform:ident on $size:literal, owns $($file:literal)+) => {
         struct $Errand;
         piece!($Errand, $name, owns $($file)+);
 
         // SAFETY: what stays is what the counter offers and how many the list has, which is letters and numbers, and wakers of
         // the executor.
         unsafe impl Piece for $Errand {
-            type Job<'j> = Errand<'j>;
-            type Done = Result<Done, Trouble>;
+            type Job<'j> = (Errand<'j>, &'static Arena);
+            type Done = Option<Result<Done, Trouble>>;
 
-            async fn perform(errand: Self::Job<'_>) -> Self::Done {
-                errand.$perform().await
+            async fn perform((errand, arena): Self::Job<'_>) -> Self::Done {
+                let mut block = arena.block(Layout::new::<Stack<{ $size / 4 }>>())?;
+                Some(Stack::<{ $size / 4 }>::place(block.bytes())?.run(|here| errand.$perform(here)).await)
             }
         }
     };
 }
 
-errand!(Look, "mods-look.piece", look, owns
+errand!(Look, "mods-look.piece", look on 6144, owns
     "crates/sandbox/src/shelf/look.rs" "crates/sandbox/src/shelf/old.rs" "crates/sandbox/src/shelf/ready.rs");
-errand!(Work, "mods-work.piece", work, owns
+errand!(Work, "mods-work.piece", work on 8192, owns
     "crates/sandbox/src/shelf/deed.rs" "crates/sandbox/src/shelf/keep.rs");
 
 async fn air(App { name, window, seldom }: App<'_>) -> Driven {

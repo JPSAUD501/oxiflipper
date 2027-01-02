@@ -8,7 +8,7 @@ use core::{
 };
 
 use oxiflipper_calls::{
-    Bad, Computer, NfcRequest, OnAir, OnBluetooth, Request, UsbRoleBytes, Wave, Ways, WireUse, Wired, Writer,
+    Bad, Computer, NfcRequest, OnAir, OnBluetooth, Reader, Request, UsbRoleBytes, Wave, Ways, WireUse, Wired, Writer,
     put_answer,
 };
 use oxiflipper_design::Line;
@@ -21,7 +21,6 @@ use oxiflipper_kit::{
 use crate::{
     drivers::{Can, Drivers},
     guard::{Guard, Rules},
-    guest::asked,
     rules::{
         cards::{CoilUse, ContactUse},
         nfc::NfcUse,
@@ -128,6 +127,14 @@ impl<'a> Wanted<'a> {
             _ => {}
         }
     }
+}
+
+/// What the app asks for, which is all of the message.
+fn asked(message: &[u8]) -> Result<Request<'_>, Bad> {
+    let mut from = Reader::new(message);
+    let request = from.take()?;
+    from.finish()?;
+    Ok(request)
 }
 
 /// How long the answer is. Otherwise what the app said makes no sense.

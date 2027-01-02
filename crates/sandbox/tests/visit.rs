@@ -13,8 +13,8 @@ use std::{
 use oxiflipper_calls::{Answer, Did, Ends, Event, Request, Wish};
 use oxiflipper_design::{DELAY, HOLD, Key, REPEAT, Signal, Touch, Turn};
 use oxiflipper_kit::{self as kit, End as Typing, Next, Rights, Through, Typed};
-use oxiflipper_ports::{Desk, Files, Slot, serve};
-use oxiflipper_pretend::{Clock as Hand, Device, Tasks};
+use oxiflipper_ports::{Desk, Slot, serve};
+use oxiflipper_pretend::{Clock as Hand, Device, Served, Tasks};
 use oxiflipper_sandbox::{Bell, Beside, Door, Drawer, End, Game, Guest, Home, Visit, catch_up, run};
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{
@@ -139,13 +139,15 @@ fn with_app(
     let storage = RefCell::new(Storage::new(device.card.clone()));
     let puppet = Puppet::new(device.clock.clone(), act);
     let world = Outside { clock: &device.clock, is_lent: &is_lent };
-    let home = Home::new(Files::new(&desk), "mine", Rights::NONE, None).expect("the name is short");
+    let home = Home::new(&desk, "mine", Rights::NONE, None).expect("the name is short");
+    let served = Served::new(serve(async || storage.borrow_mut(), &desks, Box::leak(Box::default()), &device.clock));
+    let served = &served;
     let mut tasks = Tasks::new();
-    tasks.add(serve(async || storage.borrow_mut(), &desks, Box::leak(Box::default()), &device.clock));
+    tasks.add(served.task());
     let (visit, ends, opens) = (&visit, &end, &RefCell::new(None));
     tasks.add(async move {
         Slot::new(desks[1]).mount().await.expect("a card");
-        let mut guest = Guest::new(puppet, home, Mute, Mute, visit.screen(), visit.window());
+        let mut guest = Guest::new(puppet, home, served, Mute, Mute, visit.screen(), visit.window());
         let end = run(&mut guest, visit, &world, None, 0).await;
         ends.set(Some(end.map(|end| *opens.borrow_mut() = end)));
     });

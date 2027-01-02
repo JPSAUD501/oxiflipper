@@ -4,6 +4,7 @@
 
 use core::fmt::Write as _;
 
+use oxiflipper_calls::Answer as Heard;
 use oxiflipper_calls::Wish;
 use oxiflipper_design::{
     Action, Alphabet, Commands, Content, Detail, Dial, Dialing, Icon, Key, Keyboard, LONGEST, Line, List, Message,
@@ -13,10 +14,12 @@ use oxiflipper_kit::{Answer, Bytes, Clock, Language, When, name_of};
 use oxiflipper_ui::{Change, Shown};
 
 mod folder;
+mod naming;
 mod words;
 
 use folder::{Chose, Found, Item};
 pub use folder::{Drawer, Folder};
+use naming::{Checked, Naming, Refused};
 use words::{WORDS, Words};
 
 /// A question that is on the screen, in the place of the app.
@@ -57,22 +60,6 @@ pub(crate) enum Kind {
     Name(Naming),
 }
 
-pub(crate) struct Naming {
-    pub ends: Text<32>,
-    /// The file that has the name now, if there is one.
-    pub own: Option<Line>,
-    /// Why there is another name than the one that was typed.
-    why: Refused,
-    /// The person wants to save it, and the card has to say whether it is free.
-    pub is_asked: bool,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Refused {
-    Taken,
-    BadName,
-}
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Given {
     Nothing,
@@ -105,8 +92,7 @@ impl Asking {
             Wish::Exact { title, longest, text } => (title, keyboard(Alphabet::Exact, longest, text, Kind::Text)),
             Wish::Secret { title, longest } => (title, keyboard(Alphabet::Password, longest, "", Kind::Secret)),
             Wish::Name { title, ends, name, own } => {
-                let (ends, own) = (Text::of(ends), own.map(Line::of));
-                let kind = Kind::Name(Naming { ends, own, why: Refused::Taken, is_asked: false });
+                let kind = Kind::Name(Naming::new(ends, own));
                 (title, keyboard(Alphabet::Name, LONGEST as u16, name, kind))
             }
             Wish::Hex { title, least, most, bytes } => {
@@ -145,9 +131,22 @@ impl Asking {
         matches!(self.way, Way::Files { .. })
     }
 
-    pub fn typed(&self) -> Option<(Line, &Kind)> {
-        let Way::Keyboard { keyboard, kind } = &self.way else { return None };
-        Some((Line::of(keyboard.text()), kind))
+    /// What was typed, or nothing.
+    pub fn text(&self) -> &str {
+        if let Way::Keyboard { keyboard, .. } = &self.way { keyboard.text() } else { "" }
+    }
+
+    /// The same as the app hears of it. The caller has the text, and a place for what it is in bytes.
+    pub fn answer<'t>(&self, text: &'t str, bytes: &'t mut Bytes) -> Heard<'t> {
+        match &self.way {
+            Way::Keyboard { kind: Kind::Secret, .. } => Heard::Secret(text),
+            Way::Keyboard { kind: Kind::Name(_), .. } => Heard::Name(text.trim()),
+            Way::Keyboard { kind: Kind::Hex, .. } => {
+                *bytes = bytes_of(text);
+                Heard::Hex(bytes.as_slice())
+            }
+            _ => Heard::Text(text),
+        }
     }
 
     /// The app said that this will not do. False is that there is nothing to correct, and then the question is over: the
@@ -169,12 +168,35 @@ impl Asking {
         true
     }
 
-    /// The name that the card has to say something about.
-    pub fn naming(&mut self) -> Option<(&mut Keyboard, &mut Naming)> {
+    fn naming(&mut self) -> Option<(&mut Keyboard, &mut Naming)> {
         match &mut self.way {
             Way::Keyboard { keyboard, kind: Kind::Name(naming) } if naming.is_asked => Some((keyboard, naming)),
             _ => None,
         }
+    }
+
+    /// The card has to say whether a name is free.
+    pub fn has_name(&mut self) -> bool {
+        self.naming().is_some()
+    }
+
+    /// Goes on with that, once the card said whether the last file that this gave `was_there`. It gives the next one to ask
+    /// for. None is that there is none, and then the second is whether the person has to read something.
+    pub fn check_name(&mut self, was_there: Option<bool>) -> (Option<Line>, bool) {
+        let Some((keyboard, naming)) = self.naming() else { return (None, false) };
+        if was_there == Some(true) {
+            naming.is_taken();
+        }
+        match naming.check(keyboard.text(), was_there == Some(false)) {
+            Checked::Asks(file) => return (Some(file), false),
+            Checked::Other(name, why) => {
+                naming.offer(keyboard, name.as_str(), why);
+                return (None, true);
+            }
+            Checked::Free => {}
+        }
+        self.given = Some(Given::Typed);
+        (None, false)
     }
 
     /// The person goes back while the card is asked for the name, so nobody needs it any more.
@@ -199,7 +221,7 @@ impl Asking {
             Way::Keyboard { keyboard, kind } => match (keyboard.touch(touch, is_ok, turn, now), kind) {
                 (Typing::Going, _) => return Change::Moved,
                 (Typing::Left, _) => self.given = Some(Given::Nothing),
-                (Typing::Saved, Kind::Name(naming)) => naming.is_asked = true,
+                (Typing::Saved, Kind::Name(naming)) => naming.ask(),
                 (Typing::Saved, _) => self.given = Some(Given::Typed),
             },
             Way::Dial { dial, .. } => match (touch, i32::try_from(number_of(dial))) {
@@ -294,14 +316,6 @@ impl Drop for Asking {
     }
 }
 
-impl Naming {
-    /// Another name takes the place of the one that was typed, and the person reads why.
-    pub fn offer(&mut self, keyboard: &mut Keyboard, name: &str, why: Refused) {
-        keyboard.offer(name);
-        (self.why, self.is_asked) = (why, false);
-    }
-}
-
 fn show_files(folder: &Folder, title: &str, empty: &str, to: &mut Shown<'_>, language: Language) {
     let words = WORDS.of(language);
     let picks = &folder.picks;
@@ -371,7 +385,7 @@ fn hex(least: usize, most: usize) -> Keyboard {
     Keyboard::new(Alphabet::Hex, 2 * most).with_lengths(lengths)
 }
 
-pub(crate) fn bytes_of(text: &str) -> Bytes {
+fn bytes_of(text: &str) -> Bytes {
     let mut bytes = [0; Bytes::MOST];
     let digits = text.chars().filter_map(|digit| digit.to_digit(16));
     let count = digits.enumerate().map(|(at, digit)| {

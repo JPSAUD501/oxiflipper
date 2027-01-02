@@ -31,11 +31,9 @@ use oxiflipper_kit::{
     self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, Language, Leaves, LogLevel, Naming, NoRandom, Note,
     Order, Rgb, Sound, Units, bluetooth::Name,
 };
-use oxiflipper_modules::Bytes;
 use oxiflipper_parts::{identity, keys::Contacts};
-use oxiflipper_ports::{Antenna, Card, Files, Folder, Limits};
-use oxiflipper_sandbox::{Checked, End, Guest, Home, Now, Screen, Slots, Window, load};
-use oxiflipper_storage::{Error, File};
+use oxiflipper_ports::{Antenna, Card, Files, Limits};
+use oxiflipper_sandbox::{End, Guest, Home, Now, Screen, Slots, Window};
 
 #[path = "../src/arena.rs"]
 mod arena;
@@ -59,6 +57,8 @@ mod clock;
 mod crash;
 #[path = "../src/display.rs"]
 mod display;
+#[path = "../src/errand.rs"]
+mod errand;
 #[path = "../src/feedback.rs"]
 mod feedback;
 #[path = "../src/flash.rs"]
@@ -77,6 +77,8 @@ mod keys;
 mod light;
 #[path = "../src/log.rs"]
 mod log;
+#[path = "trial/on_card.rs"]
+mod on_card;
 #[path = "../src/platform"]
 mod platform {
     pub mod card;
@@ -119,8 +121,12 @@ mod signals;
 mod sleep;
 #[path = "../src/speaker.rs"]
 mod speaker;
+#[path = "../src/stand.rs"]
+mod stand;
 #[path = "../src/strip.rs"]
 mod strip;
+#[path = "trial/app.rs"]
+mod talk;
 #[path = "../src/time.rs"]
 mod time;
 #[path = "../src/turns.rs"]
@@ -154,7 +160,6 @@ const REGION: [u8; 22] = [
     0x0A, 0x02, b'B', b'R', 0x12, 0x10, 0x08, 0x90, 0xA3, 0xBF, 0xCE, 0x01, 0x10, 0xF0, 0xBC, 0xA9, 0xCF, 0x01, 0x18,
     0x0A, 0x20, 0x64,
 ];
-const APPS: Folder = Folder::new("apps");
 const PACKAGE: &str = "radios.oxi";
 /// How long a signal may go on after the person ended it, and how long others may wait for their turn, in milliseconds.
 const AT_ONCE: u32 = 10;
@@ -448,18 +453,18 @@ impl Place<'_> {
         let Self { shared, arena, seat, screen, keys, contacts, for_apps, asked, cards, found, room, space } = self;
         let [card, other_card] = *cards;
         let mut head = [0; LONGEST_CARD];
-        let checked = defmt::unwrap!(Checked::new(&mut Package::open(card).await, &mut head).await.ok());
+        let checked = defmt::unwrap!(on_card::check(card, PACKAGE, &mut head).await.ok());
         let mut block = defmt::unwrap!(arena.block(checked.package().memory()));
         let base = block.start().addr().get() as u32;
         let rights = checked.package().card.rights;
         let allowed = checked.allow(rights, None);
-        let placed = defmt::unwrap!(load(&mut Package::open(card).await, &allowed, block.bytes(), base).await.ok());
+        let placed = defmt::unwrap!(on_card::bring(card, PACKAGE, &allowed, block.bytes(), base).await.ok());
         let cage = defmt::unwrap!(Cage::new(seat, block, &placed));
-        let home = defmt::unwrap!(Home::new(Files::new(card), "radios", rights, None));
+        let home = defmt::unwrap!(Home::new(card, "radios", rights, None));
 
         let air = &AppAir::new(&*asked, &Ticking, space);
         let window = &Window::new(rights, rights);
-        let guest = Guest::new(cage, home, Mute, Mute, screen, window);
+        let guest = Guest::new(cage, home, &errand::Worker, Mute, Mute, screen, window);
         let since = Instant::now();
         let mut codes = oxiflipper_subghz::Engine::default();
         let mut host =
@@ -476,40 +481,9 @@ impl Place<'_> {
     }
 }
 
-/// The file of the app, from its start to its end.
-struct Package<'a> {
-    files: Files<'a>,
-    file: File,
-    at: u64,
-}
-
-impl<'a> Package<'a> {
-    async fn open(card: &'a dyn Card) -> Self {
-        let mut files = Files::new(card);
-        let path = defmt::unwrap!(APPS.path(PACKAGE).ok());
-        loop {
-            // The card takes a moment when the device starts.
-            match files.open(path).await {
-                Ok(file) => return Self { files, file, at: 0 },
-                Err(_) => Timer::after_millis(20).await,
-            }
-        }
-    }
-}
-
-impl Bytes for Package<'_> {
-    type Error = Error;
-
-    async fn read(&mut self, into: &mut [u8]) -> Result<usize, Error> {
-        let count = self.files.read(&mut self.file, self.at, into).await?;
-        self.at += count as u64;
-        Ok(count)
-    }
-}
-
 /// What is between the person and the app.
 struct Host<'h, 'a> {
-    guest: Guest<'h, Cage<'h>, Home<'h>, Mute, Mute>,
+    guest: talk::App<'h, Mute, Mute>,
     air: &'h AppAir<'a>,
     window: &'h Window,
     screen: &'h Screen,
@@ -535,8 +509,8 @@ impl Host<'_, '_> {
             }
         };
         let key = next_key(self.keys, self.contacts);
-        match select4(self.window.comes(), key, wake, Timer::at(until)).await {
-            Either4::First(()) => self.end = apart(|| self.guest.come(at(now()), |_| ())).await.err(),
+        match select4(talk::comes(self.window), key, wake, Timer::at(until)).await {
+            Either4::First(()) => self.end = apart(|| talk::come(&mut self.guest, at(now()), |_| ())).await.err(),
             Either4::Second((Key::Back, true)) => {
                 (self.since, self.pressed) = (Instant::now(), Some(Key::Back));
                 self.window.leaves(Leaves::Back);
@@ -553,7 +527,7 @@ impl Host<'_, '_> {
     }
 
     async fn tell(&mut self, event: Event<'_>) {
-        self.end = apart(|| self.guest.tell(event, at(now()), |_| ())).await.err();
+        self.end = apart(|| talk::tell(&mut self.guest, event, at(now()), |_| ())).await.err();
     }
 
     fn says(&self, words: &str) -> bool {

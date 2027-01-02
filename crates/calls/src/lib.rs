@@ -15,6 +15,7 @@
 extern crate std;
 
 mod air;
+mod asked;
 mod bluetooth;
 mod card;
 mod cards;
@@ -38,6 +39,7 @@ mod wire;
 mod wires;
 
 pub use air::{AirNews, LONGEST_MADE, Lengths, OnAir, read_pulses};
+pub use asked::{Asked, What};
 pub use bluetooth::{LONGEST_ROLE, OnBluetooth, RoleBytes, answer_bluetooth};
 pub use card::{Card, CardCommand, LONGEST_CARD, Written};
 pub use cards::{KeyUse, Piece, RfidUse};

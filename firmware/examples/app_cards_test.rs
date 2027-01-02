@@ -34,11 +34,8 @@ use oxiflipper_kit::{
     self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, Language, Leaves, LogLevel, Naming, NoRandom, Note,
     Order, Rgb, Sound, Units, bluetooth::Name,
 };
-use oxiflipper_modules::Bytes;
 use oxiflipper_parts::{identity::Panel, keys::Contacts};
-use oxiflipper_ports::{Files, Folder};
-use oxiflipper_sandbox::{Checked, End, Guest, Home, Now, Screen, Slots, Window, load};
-use oxiflipper_storage::{Error, File};
+use oxiflipper_sandbox::{End, Guest, Home, Now, Screen, Slots, Window};
 
 #[path = "../src/arena.rs"]
 mod arena;
@@ -62,6 +59,8 @@ mod clock;
 mod crash;
 #[path = "../src/display.rs"]
 mod display;
+#[path = "../src/errand.rs"]
+mod errand;
 #[path = "../src/feedback.rs"]
 mod feedback;
 #[path = "../src/flash.rs"]
@@ -80,6 +79,8 @@ mod keys;
 mod light;
 #[path = "../src/log.rs"]
 mod log;
+#[path = "trial/on_card.rs"]
+mod on_card;
 #[path = "../src/platform"]
 mod platform {
     pub mod card;
@@ -115,8 +116,12 @@ mod signals;
 mod sleep;
 #[path = "../src/speaker.rs"]
 mod speaker;
+#[path = "../src/stand.rs"]
+mod stand;
 #[path = "../src/strip.rs"]
 mod strip;
+#[path = "trial/app.rs"]
+mod talk;
 #[path = "../src/time.rs"]
 mod time;
 #[path = "../src/turns.rs"]
@@ -350,37 +355,6 @@ async fn run(mut place: Place, device: Device, memory: &'static mut Memory) {
     select(keep, unsafe { Pin::new_unchecked(room(arena).write(apps)) }).await;
 }
 
-/// A package on the card.
-struct Package<'c> {
-    files: Files<'c>,
-    file: File,
-    at: u64,
-}
-
-impl<'c> Package<'c> {
-    async fn open(mut files: Files<'c>, name: &str) -> Self {
-        let name = Line::from_format(format_args!("{name}.oxi"));
-        let path = defmt::unwrap!(Folder::new("apps").path(name.as_str()).ok());
-        loop {
-            match files.open(path).await {
-                Ok(file) => return Self { files, file, at: 0 },
-                // The card is not there yet.
-                Err(_) => Timer::after_millis(50).await,
-            }
-        }
-    }
-}
-
-impl Bytes for Package<'_> {
-    type Error = Error;
-
-    async fn read(&mut self, into: &mut [u8]) -> Result<usize, Error> {
-        let count = self.files.read(&mut self.file, self.at, into).await?;
-        self.at += count as u64;
-        Ok(count)
-    }
-}
-
 /// What the stack has where the app never wrote.
 const PAINT: u8 = 0xa5;
 
@@ -390,19 +364,20 @@ async fn open(place: &mut Place, cards: &AppCards<'static, Device>, name: &str) 
     let card = desk.card();
     let mut room = [0; LONGEST_CARD];
     // The trial is where it can go wrong, so it says why and does not go on.
-    let checked = Checked::new(&mut Package::open(Files::new(card), name).await, &mut room).await;
-    let checked = defmt::unwrap!(checked.ok());
+    let file = Line::from_format(format_args!("{name}.oxi"));
+    let file = file.as_str();
+    let checked = defmt::unwrap!(on_card::check(card, file, &mut room).await.ok());
     let (layout, rights) = (checked.package().memory(), checked.package().card.rights);
     let mut block = defmt::unwrap!(arena.block(layout));
     let base = block.start().addr().get() as u32;
-    let file = &mut Package::open(Files::new(card), name).await;
-    let placed = defmt::unwrap!(load(file, &checked.allow(rights, None), block.bytes(), base).await.ok());
+    let allowed = checked.allow(rights, None);
+    let placed = defmt::unwrap!(on_card::bring(card, file, &allowed, block.bytes(), base).await.ok());
     let stack = placed.stack.start as usize..placed.stack.end as usize;
     block.bytes()[stack.clone()].fill(PAINT);
-    let files = defmt::unwrap!(Home::new(Files::new(card), name, rights, None));
+    let files = defmt::unwrap!(Home::new(card, name, rights, None));
     let cage = defmt::unwrap!(Cage::new(seat, block, &placed));
     let window = &Window::new(rights, rights);
-    let guest = Guest::new(cage, files, Mute, Mute, screen, window);
+    let guest = Guest::new(cage, files, &errand::Worker, Mute, Mute, screen, window);
     LONGEST.store(0, Relaxed);
     say!("{name} opens");
     let mut heard = Heard::new();
@@ -419,7 +394,7 @@ async fn open(place: &mut Place, cards: &AppCards<'static, Device>, name: &str) 
     end
 }
 
-type Open<'a> = Guest<'a, Cage<'a>, Home<'a>, Mute, Mute>;
+type Open<'a> = talk::App<'a, Mute, Mute>;
 
 async fn play(mut guest: Open<'_>, screen: &Screen, cards: &AppCards<'static, Device>) -> Option<End> {
     // What the person does while the app is busy waits for it, and Back ends what it sends without it.
@@ -472,7 +447,7 @@ async fn play(mut guest: Open<'_>, screen: &Screen, cards: &AppCards<'static, De
             did == Did::Closed
         };
         let mut event = Event::Open { file: None, random: 1 };
-        while !guest.tell(event, now(), hear).await? {
+        while !talk::tell(&mut guest, event, now(), hear).await? {
             event = loop {
                 if has_changed.take() {
                     CHANGED.signal(());
@@ -484,8 +459,8 @@ async fn play(mut guest: Open<'_>, screen: &Screen, cards: &AppCards<'static, De
                         None => core::future::pending().await,
                     }
                 };
-                match select3(window.comes(), touches.receive(), wakes).await {
-                    Either3::First(()) => _ = guest.come(now(), hear).await?,
+                match select3(talk::comes(window), touches.receive(), wakes).await {
+                    Either3::First(()) => _ = talk::come(&mut guest, now(), hear).await?,
                     Either3::Second(Touch::Release(Key::Back)) => break Event::Back,
                     Either3::Second(touch) => break Event::Touch { touch, is_ok: touch == Touch::Press(Key::Ok) },
                     Either3::Third(()) => break Event::Wake,

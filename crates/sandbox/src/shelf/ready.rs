@@ -9,16 +9,16 @@ use oxiflipper_design::{Line, Text};
 use oxiflipper_kit::Family;
 use oxiflipper_nfc::Protocol;
 use oxiflipper_ports::{
-    Files,
+    PlainFiles,
     mods::{Key, Refusal, Trouble},
 };
 use oxiflipper_stays::Stays;
 
 use super::{
     Errand,
-    file::{self, Reader, trouble},
+    file::Stored,
     grants::HomeName,
-    index::{self, path_of},
+    index::{List, path_of},
     old, path,
 };
 use crate::{
@@ -40,43 +40,41 @@ pub struct Ready {
 }
 
 impl Errand<'_> {
-    pub(super) async fn ready(&self, count: u16, key: &Key) -> Result<Ready, Trouble> {
+    pub(super) fn ready(&self, files: PlainFiles<'_>, count: u16, key: &Key) -> Result<Ready, Trouble> {
         let Key::Mod(id) = key else { return Err(Trouble::Refused(Refusal::Missing)) };
-        let whole = path_of(self.card, count, key).await?;
-        let mut file = Reader::open(self.card, path(whole.as_str()).map_err(trouble)?).await.map_err(trouble)?;
+        let whole = path_of(files, count, key)?;
+        let mut stored = Stored::open(files, path(whole.as_str())?)?;
         let mut room = [0; LONGEST_CARD];
-        let package = Package::look(&mut file, &mut room).await.map_err(file::refused)?;
+        let package = Package::look(&mut stored.on(files), &mut room)?;
         // The file could be another one since the list was made.
         if package.card.id != id.as_str() {
             return Err(Trouble::NotFound);
         }
-        let mut files = Files::new(self.card);
-        let known = self.grants.find(&mut files, &package).await.map_err(trouble)?;
+        let known = self.grants.find(files, &package)?;
         let allowed = known.allowed().ok_or(Trouble::Unsigned)?;
         let folder = known.folder.ok_or(Trouble::Refused(Refusal::Damaged))?;
-        old::take_over(&mut files, &package.card, &folder).await.map_err(trouble)?;
+        old::take_over(files, &package.card, &folder)?;
         let (memory, shelf) = (package.memory(), package.shelf());
         Ok(Ready { at: 0, id: id.clone(), path: whole, folder, allowed, memory, shelf })
     }
 
     /// The next one that could say something about such a card, in the order of the list. One that cannot open is left out,
     /// because another one may know it.
-    pub(super) async fn who_knows(&self, count: u16, protocol: Protocol) -> Result<Option<Ready>, Trouble> {
+    pub(super) fn who_knows(
+        &self,
+        files: PlainFiles<'_>,
+        count: u16,
+        protocol: Protocol,
+    ) -> Result<Option<Ready>, Trouble> {
         let Some(family) = family(protocol) else { return Ok(None) };
-        for at in self.from..count {
-            let record = {
-                let files = &mut Files::new(self.card);
-                let mut list = index::open(files).await?;
-                index::read(files, &mut list, at).await?
-            };
-            let Some(key) = record.key().filter(|_| record.explains.has(family)) else { continue };
-            match self.ready(count, &key).await {
-                Ok(ready) => return Ok(Some(Ready { at, ..ready })),
-                Err(Trouble::NoCard) => return Err(Trouble::NoCard),
-                Err(_) => {}
+        List::open(files, count)?.find(self.from, &mut |at, record| {
+            let Some(key) = record.key().filter(|_| record.explains.has(family)) else { return Ok(None) };
+            match self.ready(files, count, &key) {
+                Ok(ready) => Ok(Some(Ready { at, ..ready })),
+                Err(Trouble::NoCard) => Err(Trouble::NoCard),
+                Err(_) => Ok(None),
             }
-        }
-        Ok(None)
+        })
     }
 }
 

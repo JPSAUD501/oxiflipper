@@ -34,11 +34,10 @@ use oxiflipper_kit::{
     self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, Language, Leaves, LogLevel, Naming, NoRandom, Note,
     Order, Rgb, Right, Rights, Sound, Units, bluetooth::Name, nfc::Frame,
 };
-use oxiflipper_modules::Bytes;
 use oxiflipper_parts::keys::Contacts;
 use oxiflipper_ports::{Files, Folder, Pool};
-use oxiflipper_sandbox::{Checked, End, Guest, Home, Now, Screen, Slots, Window, load};
-use oxiflipper_storage::{Error, File};
+use oxiflipper_sandbox::{End, Guest, Home, Now, Screen, Slots, Window};
+use oxiflipper_storage::Error;
 
 #[path = "../src/arena.rs"]
 mod arena;
@@ -62,6 +61,8 @@ mod clock;
 mod crash;
 #[path = "../src/display.rs"]
 mod display;
+#[path = "../src/errand.rs"]
+mod errand;
 #[path = "../src/feedback.rs"]
 mod feedback;
 #[path = "../src/flash.rs"]
@@ -80,6 +81,8 @@ mod keys;
 mod light;
 #[path = "../src/log.rs"]
 mod log;
+#[path = "trial/on_card.rs"]
+mod on_card;
 #[path = "../src/platform"]
 mod platform {
     pub mod card;
@@ -117,8 +120,12 @@ mod signals;
 mod sleep;
 #[path = "../src/speaker.rs"]
 mod speaker;
+#[path = "../src/stand.rs"]
+mod stand;
 #[path = "../src/strip.rs"]
 mod strip;
+#[path = "trial/app.rs"]
+mod talk;
 #[path = "../src/time.rs"]
 mod time;
 #[path = "../src/turns.rs"]
@@ -376,7 +383,7 @@ struct Stage {
 
 /// An app that is open, with all that it reaches of the outside.
 struct Opened<'a> {
-    guest: Guest<'a, Cage<'a>, Home<'a>, Mute, Mute>,
+    guest: talk::App<'a, Mute, Mute>,
     window: &'a Window,
     desk: &'a Desk,
     /// The file that these apps keep.
@@ -397,19 +404,18 @@ impl Stage {
         let (screen, bench) = (self.screen, self.bench);
         let app = async {
             let mut room = [0; LONGEST_CARD];
-            let checked = defmt::unwrap!(
-                Checked::new(&mut Package::open(Files::new(look.card()), name).await, &mut room).await.ok()
-            );
+            let package = Line::from_format(format_args!("{name}.oxi"));
+            let checked = defmt::unwrap!(on_card::check(look.card(), package.as_str(), &mut room).await.ok());
             let mut block = defmt::unwrap!(self.arena.block(checked.package().memory()));
             let base = block.start().addr().get() as u32;
             let rights = checked.package().card.rights;
             let allowed = checked.allow(rights, None);
-            let file = &mut Package::open(Files::new(look.card()), name).await;
-            let placed = defmt::unwrap!(load(file, &allowed, block.bytes(), base).await.ok());
+            let placed = on_card::bring(look.card(), package.as_str(), &allowed, block.bytes(), base).await;
+            let placed = defmt::unwrap!(placed.ok());
             let cage = defmt::unwrap!(Cage::new(&mut self.seat, block, &placed));
-            let home = defmt::unwrap!(Home::new(Files::new(own.card()), name, rights, None));
+            let home = defmt::unwrap!(Home::new(own.card(), name, rights, None));
             let window = &Window::new(rights, CARD);
-            let guest = Guest::new(cage, home, Mute, Mute, screen, window);
+            let guest = Guest::new(cage, home, &errand::Worker, Mute, Mute, screen, window);
             WAITED.store(0, Relaxed);
             let file = Line::from_format(format_args!("apps_data/{name}/Card.nfc"));
             let files = Files::new(look.card());
@@ -432,7 +438,7 @@ impl Stage {
 
 impl Opened<'_> {
     async fn tell(&mut self, event: Event<'_>) -> Result<(), End> {
-        self.guest.tell(event, now(), |_| ()).await
+        talk::tell(&mut self.guest, event, now(), |_| ()).await
     }
 
     /// Opens it with this file, and then presses OK.
@@ -511,8 +517,8 @@ async fn person(mut app: Opened<'_>) {
                 None => core::future::pending().await,
             }
         };
-        end = match select4(app.window.comes(), BACK.wait(), PRESSED.wait(), wake).await {
-            Either4::First(()) => app.guest.come(now(), |_| ()).await.map(drop),
+        end = match select4(talk::comes(app.window), BACK.wait(), PRESSED.wait(), wake).await {
+            Either4::First(()) => talk::come(&mut app.guest, now(), |_| ()).await.map(drop),
             Either4::Second(()) if app.desk.is_sending() => {
                 app.leave();
                 Ok(())
@@ -631,37 +637,6 @@ fn now() -> Now {
         clock: CLOCK,
         battery: Battery::default(),
         naming: Naming::default(),
-    }
-}
-
-/// A package on the card.
-struct Package<'c> {
-    files: Files<'c>,
-    file: File,
-    at: u64,
-}
-
-impl<'c> Package<'c> {
-    async fn open(mut files: Files<'c>, name: &str) -> Self {
-        let name = Line::from_format(format_args!("{name}.oxi"));
-        let path = defmt::unwrap!(Folder::new("apps").path(name.as_str()).ok());
-        loop {
-            match files.open(path).await {
-                Ok(file) => return Self { files, file, at: 0 },
-                // The card is not there yet.
-                Err(_) => Timer::after_millis(50).await,
-            }
-        }
-    }
-}
-
-impl Bytes for Package<'_> {
-    type Error = Error;
-
-    async fn read(&mut self, into: &mut [u8]) -> Result<usize, Error> {
-        let count = self.files.read(&mut self.file, self.at, into).await?;
-        self.at += count as u64;
-        Ok(count)
     }
 }
 

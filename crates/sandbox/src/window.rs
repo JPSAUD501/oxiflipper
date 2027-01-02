@@ -8,13 +8,14 @@ use core::{
 };
 
 use embassy_futures::select::{Either, select};
-use oxiflipper_calls::{Bad, LONGEST_TOLD, REQUEST, Request, Writer, put_answer, put_news, read_pulses, read_strokes};
+use oxiflipper_calls::{Bad, LONGEST_TOLD, REQUEST, Writer, put_answer, put_news, read_pulses, read_strokes};
 use oxiflipper_design::Line;
 use oxiflipper_kit::{Leaves, Led, MADE, News, Part, Refusal, Rights, STROKES, Stroke, Trouble, signal::Pulse};
-use oxiflipper_ports::WakerSlot;
+use oxiflipper_ports::{Stand, WakerSlot};
 
 use crate::{
     drivers::Can,
+    files::{Home, Why},
     guard::{Guard, Press},
 };
 
@@ -83,7 +84,7 @@ enum Knows {
 
 /// What comes of the hardware for the app.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Comes {
+pub enum Comes {
     News {
         /// A program that leads the app pressed something, as the person let it.
         is_key: bool,
@@ -207,52 +208,37 @@ impl Window {
         self.guard.borrow_mut()
     }
 
-    /// Where the guest puts what the app said last.
-    pub(crate) fn request(&self) -> RefMut<'_, [u8; LONGEST_TOLD]> {
-        self.request.borrow_mut()
-    }
-
     pub(crate) fn reply(&self) -> RefMut<'_, [u8; REQUEST]> {
         self.reply.borrow_mut()
     }
 
-    pub(crate) fn file(&self) -> RefMut<'_, Line> {
-        self.file.borrow_mut()
+    /// Ready when something came for the app, which is the first thing to do then: to [take](Self::take) it, and to tell the
+    /// app. Nobody may look at what else there is before this, or it would be lost. Whoever goes on with something else
+    /// [says so](Self::works).
+    pub fn poll_comes(&self, cx: &Context<'_>) -> Poll<()> {
+        if self.turn.get() == Turn::Works {
+            self.goes(&self.drivers, Turn::Waits);
+        }
+        self.poll(&self.guest, cx, |turn| matches!(turn, Turn::Comes(_)).then_some(()))
     }
 
-    /// Ready when something came for the app, which is the first thing to do then, with [`Guest::come`](crate::Guest::come).
-    /// Nobody may look at what else there is before this, or it would be lost.
-    pub async fn comes(&self) {
-        struct Waits<'w>(&'w Window);
-        impl Drop for Waits<'_> {
-            fn drop(&mut self) {
-                if self.0.turn.get() == Turn::Waits {
-                    self.0.goes(&self.0.drivers, Turn::Works);
-                }
-            }
+    /// The app has something to do, and hears of nothing that comes from now on.
+    pub fn works(&self) {
+        if self.turn.get() == Turn::Waits {
+            self.goes(&self.drivers, Turn::Works);
         }
-        let waits = Waits(self);
-        poll_fn(|cx| {
-            if self.turn.get() == Turn::Works {
-                self.goes(&self.drivers, Turn::Waits);
-            }
-            self.poll(&self.guest, cx, |turn| matches!(turn, Turn::Comes(_)).then_some(()))
-        })
-        .await;
-        drop(waits);
     }
 
     /// Takes what came. The app is at work with it from here on.
-    pub(crate) fn take(&self) -> Option<Comes> {
+    pub fn take(&self) -> Option<Comes> {
         let Turn::Comes(comes) = self.turn.get() else { return None };
         self.turn.set(Turn::Works);
         Some(comes)
     }
 
-    /// The app gave so many bytes for what a driver wanted of it, and they are in the place of the request.
-    pub(crate) async fn give(&self, length: usize) -> Result<(), Bad> {
-        self.length.set(length);
-        self.goes(&self.drivers, Turn::Gives);
+    /// The app gave these bytes for what a driver wanted of it.
+    pub(crate) async fn give(&self, given: &[u8]) -> Result<(), Bad> {
+        self.passes(given, Turn::Gives);
         let done = poll_fn(|cx| {
             self.poll(&self.guest, cx, |turn| if let Turn::Done(done) = turn { Some(done) } else { None })
         });
@@ -261,9 +247,9 @@ impl Window {
         done.map(drop)
     }
 
-    /// Passes on a request of this length. False is that nobody is there for it, and nobody would come, which nobody has to
-    /// when it `is_end`.
-    pub(crate) fn ask(&self, of: Can, is_end: bool, length: usize) -> bool {
+    /// Passes on a request. False is that nobody is there for it, and nobody would come, which nobody has to when it
+    /// `is_end`.
+    pub(crate) fn ask(&self, of: Can, is_end: bool, request: &[u8]) -> bool {
         let (there, brings) = (of.and(self.there.get()), of.and(self.brings.get()));
         let turn = match (there, brings) {
             (Can::NOTHING, Can::NOTHING) => return false,
@@ -271,9 +257,15 @@ impl Window {
             (Can::NOTHING, brings) => Turn::Lacks(brings),
             (there, _) => Turn::Asks(there),
         };
-        self.length.set(length);
-        self.goes(&self.drivers, turn);
+        self.passes(request, turn);
         true
+    }
+
+    /// It is no longer than the place for it.
+    fn passes(&self, message: &[u8], turn: Turn) {
+        self.request.borrow_mut()[..message.len()].copy_from_slice(message);
+        self.length.set(message.len());
+        self.goes(&self.drivers, turn);
     }
 
     pub(crate) fn poll_hears(&self, cx: &Context<'_>) -> Poll<Hears> {
@@ -292,8 +284,10 @@ impl Window {
         self.goes(&self.drivers, Turn::Knows(Knows::Press(press)));
     }
 
-    pub(crate) fn placed(&self, place: Result<Line, Trouble>) {
-        let place = place.map(|place| *self.file.borrow_mut() = place);
+    /// Finds the file that a driver wonders about.
+    pub(crate) fn placed(&self, here: Stand<'_>, home: &Home<'_>, is_written: bool) {
+        let mut file = self.file.borrow_mut();
+        let place = home.place(here, file.as_str(), is_written).map(|place| *file = place).map_err(|Why(why)| why);
         self.goes(&self.drivers, Turn::Knows(Knows::Place(place)));
     }
 }
@@ -445,21 +439,4 @@ impl Window {
         })
         .await
     }
-}
-
-/// Who is there for a request. None is that it is not one for the hardware.
-pub(crate) const fn of(request: &Request<'_>) -> Option<Can> {
-    Some(match request {
-        Request::Stop(part) => Can::of(*part),
-        Request::KeepSending(part) => Can::of(*part).and(Can::SENDS),
-        Request::OnAir(_) => Can::AIR,
-        Request::Nfc(_) => Can::NFC,
-        Request::Rfid(_) => Can::RFID,
-        Request::ContactKey(_) => Can::CONTACT_KEY,
-        Request::Wired(_) => Can::WIRED,
-        Request::OneWire(_) => Can::ONE_WIRE,
-        Request::Bluetooth(_) => Can::BLUETOOTH,
-        Request::Computer(_) => Can::COMPUTER,
-        _ => return None,
-    })
 }

@@ -16,7 +16,7 @@ mod wires;
 use std::{
     cell::RefCell,
     collections::VecDeque,
-    future::{Future, pending, ready},
+    future::{Future, pending, poll_fn, ready},
     rc::Rc,
 };
 
@@ -33,10 +33,10 @@ use oxiflipper_kit::{
     Modules, NamedBy, Naming, NoKey, NoRandom, Note, Order, Over, Pitch, Refusal, Rgb, Right, Rights, SAMPLES,
     SerialPort, Sound, Space, Stroke, Trouble, Units, bluetooth::Name,
 };
-use oxiflipper_ports::{Desk, Files, Slot, serve};
-use oxiflipper_pretend::{Device, Tasks};
+use oxiflipper_ports::{Desk, Slot, serve};
+use oxiflipper_pretend::{Device, Served, Tasks};
 use oxiflipper_sandbox::{
-    Cage, Can, Drivers, End, Fault, Files as OfApp, Guest, Home, Left, Now, Screen, Slots, Window, serve as serve_app,
+    Cage, Can, Comes, Drivers, End, Fault, Guest, Home, Left, Now, Screen, Slots, Window, serve as serve_app,
 };
 use oxiflipper_storage::Storage;
 
@@ -51,15 +51,42 @@ async fn with<T>(window: &Window, mut drivers: impl Drivers, work: impl Future<O
     }
 }
 
-/// An idle app hears of what a driver does here, which gives its own word of it too.
+/// The app, whatever it runs in.
+type App<'a, C, S, D> = Guest<'a, 'a, C, Served<'static>, S, D>;
+
+/// Tells the app something, and says what `hear` made of what it did.
+async fn tell<T>(
+    guest: &mut App<'_, impl Cage, impl Sound, impl kit::Device + Slots>,
+    event: Event<'_>,
+    now: Now,
+    hear: impl Fn(Did<'_>) -> T,
+) -> Result<T, End> {
+    let length = guest.begin(&event, false, &now)?;
+    let length = guest.cross(length).await?;
+    let mut heard = None;
+    guest.said(length, &mut |did| heard = Some(hear(did)))?;
+    Ok(heard.expect("it did something"))
+}
+
+/// An idle app hears of what a driver does here, which gives its own word of it too. None is that its screen stays.
 async fn comes<T>(
-    guest: &mut Guest<'_, impl Cage, impl OfApp, impl Sound, impl kit::Device + Slots>,
+    guest: &mut App<'_, impl Cage, impl Sound, impl kit::Device + Slots>,
     driver: impl Future<Output = T>,
 ) -> (Result<Option<()>, End>, T) {
     let window = guest.window();
     let app = async {
-        window.comes().await;
-        guest.come(NOW, |_| ()).await
+        poll_fn(|cx| window.poll_comes(cx)).await;
+        let (event, is_led) = match window.take().expect("it came") {
+            Comes::News { is_key } => (Event::News(Rest::FOLLOWS), is_key),
+            Comes::Pulses { part, most } => (Event::Pulses { part, most }, false),
+            Comes::Strokes { from, most } => (Event::Strokes { from, most }, false),
+        };
+        let length = guest.begin(&event, is_led, &NOW)?;
+        let length = guest.cross(length).await?;
+        match event {
+            Event::News(_) => guest.said(length, &mut |_| ()).map(Some),
+            _ => guest.gives(length).await.map(|()| None),
+        }
     };
     let driver = async {
         window.idle(ready(())).await.expect("it has nothing to do");
@@ -325,17 +352,22 @@ impl kit::Device for Known {
 }
 
 struct Room {
-    device: Device,
-    desks: [Desk; 2],
+    device: &'static Device,
+    desks: &'static [Desk; 2],
+    served: Served<'static>,
 }
 
 impl Room {
     fn new() -> Self {
-        let room = Self { device: Device::new(), desks: [Desk::new(), Desk::new()] };
-        room.device.card.put("nfc/Casa.nfc", b"card");
-        room.device.card.put("apps_data/other/secret.txt", b"theirs");
-        room.device.card.put("apps_data/mine/old.txt", b"before");
-        room
+        let device: &Device = Box::leak(Box::new(Device::new()));
+        let desks: &[Desk; 2] = Box::leak(Box::new([Desk::new(), Desk::new()]));
+        let both: &[&Desk; 2] = Box::leak(Box::new([&desks[0], &desks[1]]));
+        let storage: &RefCell<_> = Box::leak(Box::new(RefCell::new(Storage::new(device.card.clone()))));
+        let served = Served::new(serve(async || storage.borrow_mut(), both, Box::leak(Box::default()), &device.clock));
+        device.card.put("nfc/Casa.nfc", b"card");
+        device.card.put("apps_data/other/secret.txt", b"theirs");
+        device.card.put("apps_data/mine/old.txt", b"before");
+        Self { device, desks, served }
     }
 
     /// Lets something use the card until it is done.
@@ -343,16 +375,7 @@ impl Room {
         let done = RefCell::new(None);
         {
             let mut tasks = Tasks::new();
-            tasks.add(async {
-                let storage = RefCell::new(Storage::new(self.device.card.clone()));
-                serve(
-                    async || storage.borrow_mut(),
-                    &[&self.desks[0], &self.desks[1]],
-                    Box::leak(Box::default()),
-                    &self.device.clock,
-                )
-                .await
-            });
+            tasks.add(self.served.task());
             tasks.add(async {
                 Slot::new(&self.desks[1]).mount().await.expect("a card");
                 *done.borrow_mut() = Some(work.await);
@@ -367,18 +390,15 @@ impl Room {
     }
 
     fn home_with(&self, rights: Rights) -> Home<'_> {
-        let files = Files::new(&self.desks[0]);
-        Home::new(files, "mine", rights, Some("/ext/nfc/Casa.nfc")).expect("the names are short")
+        Home::new(&self.desks[0], "mine", rights, Some("/ext/nfc/Casa.nfc")).expect("the names are short")
     }
 
     /// The end of the app after these steps, or that it goes on.
     fn play(&self, steps: Vec<Step>) -> Result<(), End> {
         let screen = Screen::new();
-        self.run(Guest::new(script(steps), self.home(), Mute, Mute, &screen, &Window::shut()).tell(
-            Event::Wake,
-            NOW,
-            |_| (),
-        ))
+        let window = &Window::shut();
+        let mut guest = Guest::new(script(steps), self.home(), &self.served, Mute, Mute, &screen, window);
+        self.run(tell(&mut guest, Event::Wake, NOW, |_| ()))
     }
 }
 
@@ -453,9 +473,10 @@ fn an_app_keeps_its_own_files() {
         hears("deleted", Ok(()), says(Did::Stay, None)),
     ];
     let screen = Screen::new();
-    let home = Home::new(Files::new(&room.desks[0]), "new", Rights::NONE, None).expect("the name is short");
-    let end =
-        room.run(Guest::new(script(steps), home, Mute, Mute, &screen, &Window::shut()).tell(Event::Wake, NOW, |_| ()));
+    let home = Home::new(&room.desks[0], "new", Rights::NONE, None).expect("the name is short");
+    let window = &Window::shut();
+    let mut guest = Guest::new(script(steps), home, &room.served, Mute, Mute, &screen, window);
+    let end = room.run(tell(&mut guest, Event::Wake, NOW, |_| ()));
     assert_eq!(end, Ok(()));
     assert_eq!(room.device.card.names("apps_data/new"), ["b.txt"]);
     assert_eq!(room.device.card.file("apps_data/new/b.txt"), Some(b"mine".to_vec()));
@@ -486,8 +507,8 @@ fn a_right_opens_the_rest_of_the_card() {
     let screen = Screen::new();
     let play = |rights, steps| {
         let window = &Window::shut();
-        let guest = &mut Guest::new(script(steps), room.home_with(rights), Mute, Mute, &screen, window);
-        assert_eq!(room.run(guest.tell(Event::Wake, NOW, |_| ())), Ok(()));
+        let guest = &mut Guest::new(script(steps), room.home_with(rights), &room.served, Mute, Mute, &screen, window);
+        assert_eq!(room.run(tell(guest, Event::Wake, NOW, |_| ())), Ok(()));
     };
     let steps = vec![
         asks(Request::Size { name: secret }),
@@ -536,11 +557,9 @@ fn no_right_opens_the_pairings() {
         if name.starts_with('/') {
             home.choose(&Line::of(name));
         }
-        let end = room.run(Guest::new(script(steps), home, Mute, Mute, &screen, &Window::shut()).tell(
-            Event::Wake,
-            NOW,
-            |_| (),
-        ));
+        let window = &Window::shut();
+        let mut guest = Guest::new(script(steps), home, &room.served, Mute, Mute, &screen, window);
+        let end = room.run(tell(&mut guest, Event::Wake, NOW, |_| ()));
         assert_eq!(end, Ok(()), "{name}");
     }
     assert_eq!(room.device.card.file(".int/.bt.keys"), Some(b"keys".to_vec()));
@@ -712,14 +731,19 @@ fn an_app_gives_samples_and_its_screen_stays() {
     ];
     let (screen, heard) = (Screen::new(), RefCell::new(Vec::new()));
     let window = &Window::shut();
-    let mut guest = Guest::new(script(steps), room.home(), Heard(&heard), Mute, &screen, window);
-    assert_eq!(room.run(guest.tell(Event::Wake, NOW, |did| did == Did::Moved)), Ok(true));
+    let mut guest = Guest::new(script(steps), room.home(), &room.served, Heard(&heard), Mute, &screen, window);
+    assert_eq!(room.run(tell(&mut guest, Event::Wake, NOW, |did| did == Did::Moved)), Ok(true));
     let mut samples = [0; SAMPLES];
-    assert_eq!(room.run(guest.samples(NOW, &mut samples)), Ok(2));
+    let gives = |guest: &mut App<'_, _, _, _>, samples: &mut _| {
+        let length = guest.begin(&Event::Samples, false, &NOW)?;
+        let length = room.run(guest.cross(length))?;
+        guest.samples(length, samples)
+    };
+    assert_eq!(gives(&mut guest, &mut samples), Ok(2));
     assert_eq!(samples[..3], [1, -1, 0]);
     assert!(screen.show(&mut |_| {}));
-    assert_eq!(room.run(guest.samples(NOW, &mut samples)), Err(End::Nonsense));
-    assert_eq!(room.run(guest.tell(Event::Wake, NOW, |_| ())), Err(End::Nonsense));
+    assert_eq!(gives(&mut guest, &mut samples), Err(End::Nonsense));
+    assert_eq!(room.run(tell(&mut guest, Event::Wake, NOW, |_| ())), Err(End::Nonsense));
     assert_eq!(heard.take(), notes);
 }
 
@@ -741,8 +765,8 @@ fn an_app_reads_what_the_device_says_of_itself() {
     ];
     let (room, screen) = (Room::new(), Screen::new());
     let window = &Window::shut();
-    let mut guest = Guest::new(script(steps), room.home(), Mute, Known, &screen, window);
-    assert_eq!(room.run(guest.tell(Event::CardChanged, NOW, |_| ())), Ok(()));
+    let mut guest = Guest::new(script(steps), room.home(), &room.served, Mute, Known, &screen, window);
+    assert_eq!(room.run(tell(&mut guest, Event::CardChanged, NOW, |_| ())), Ok(()));
 }
 
 /// The file from before stays, whatever the app does instead of the end of a new one.
@@ -816,9 +840,9 @@ fn what_changes_after_it_was_copied_changes_nothing() {
     ];
     let screen = Screen::new();
     let window = &Window::shut();
-    let mut guest = Guest::new(Restless(script(steps)), room.home(), Mute, Mute, &screen, window);
+    let mut guest = Guest::new(Restless(script(steps)), room.home(), &room.served, Mute, Mute, &screen, window);
     // Something may be on the desk only once for each turn of the app, and the firmware writes what it says there too.
-    let did = room.run(guest.tell(Event::Wake, NOW, |did| did == Did::Moved));
+    let did = room.run(tell(&mut guest, Event::Wake, NOW, |did| did == Did::Moved));
     assert_eq!(did, Ok(true));
     assert_eq!(room.device.card.file("apps_data/mine/new.txt"), Some(b"right".to_vec()));
     assert_eq!((screen.wakes(), screen.keeps_light()), (Some(9000), true));
@@ -831,11 +855,11 @@ fn an_app_that_is_over_stays_over() {
     let screen = Screen::new();
     let window = &Window::shut();
     let steps = vec![says(Did::Stay, None), says(Did::Closed, None)];
-    let mut guest = Guest::new(script(steps), room.home(), Mute, Mute, &screen, window);
-    let mut tell = |event| room.run(guest.tell(event, NOW, |_| ()));
-    assert_eq!(tell(Event::Wake), Ok(()));
-    assert_eq!(tell(Event::Back), Ok(()));
-    assert_eq!(tell(Event::Wake), Err(End::Stopped));
+    let mut guest = Guest::new(script(steps), room.home(), &room.served, Mute, Mute, &screen, window);
+    let mut hears = |event| room.run(tell(&mut guest, event, NOW, |_| ()));
+    assert_eq!(hears(Event::Wake), Ok(()));
+    assert_eq!(hears(Event::Back), Ok(()));
+    assert_eq!(hears(Event::Wake), Err(End::Stopped));
 
     /// Never comes out.
     struct Forever([u8; DESK]);
@@ -851,9 +875,9 @@ fn an_app_that_is_over_stays_over() {
         }
     }
     let window = &Window::shut();
-    let mut guest = Guest::new(Forever([0; DESK]), room.home(), Mute, Mute, &screen, window);
-    room.run(select(guest.tell(Event::Wake, NOW, |_| ()), async {}));
-    assert_eq!(room.run(guest.tell(Event::Wake, NOW, |_| ())), Err(End::Stopped));
+    let mut guest = Guest::new(Forever([0; DESK]), room.home(), &room.served, Mute, Mute, &screen, window);
+    room.run(select(tell(&mut guest, Event::Wake, NOW, |_| ()), async {}));
+    assert_eq!(room.run(tell(&mut guest, Event::Wake, NOW, |_| ())), Err(End::Stopped));
 }
 
 #[test]
@@ -861,9 +885,16 @@ fn an_app_does_not_say_that_something_is_sent() {
     let room = Room::new();
     let screen = Screen::new();
     let window = &Window::shut();
-    let mut guest =
-        Guest::new(script(vec![says(Did::Says(Signal::Sending), None)]), room.home(), Mute, Mute, &screen, window);
-    assert_eq!(room.run(guest.tell(Event::Wake, NOW, |did| did == Did::Moved)), Ok(true));
+    let mut guest = Guest::new(
+        script(vec![says(Did::Says(Signal::Sending), None)]),
+        room.home(),
+        &room.served,
+        Mute,
+        Mute,
+        &screen,
+        window,
+    );
+    assert_eq!(room.run(tell(&mut guest, Event::Wake, NOW, |did| did == Did::Moved)), Ok(true));
 }
 
 /// Also when the clock goes round, and for a time that is over.
@@ -880,9 +911,16 @@ fn an_app_sleeps_a_little_between_two_turns() {
         (3, u32::MAX - 100, 13),
     ] {
         let window = &Window::shut();
-        let mut guest =
-            Guest::new(script(vec![says(Did::Progress, Some(wakes))]), room.home(), Mute, Mute, &screen, window);
-        assert_eq!(room.run(guest.tell(Event::Wake, Now { time, ..NOW }, |_| ())), Ok(()));
+        let mut guest = Guest::new(
+            script(vec![says(Did::Progress, Some(wakes))]),
+            room.home(),
+            &room.served,
+            Mute,
+            Mute,
+            &screen,
+            window,
+        );
+        assert_eq!(room.run(tell(&mut guest, Event::Wake, Now { time, ..NOW }, |_| ())), Ok(()));
         assert_eq!(screen.wakes(), Some(then), "{time}, {wakes}");
     }
 }
@@ -893,14 +931,14 @@ fn what_an_app_hears_does_not_put_off_what_it_waits_for() {
     let screen = Screen::new();
     let steps = (0..4).map(|_| says(Did::Stay, Some(5000))).collect();
     let window = &Window::shut();
-    let mut guest = Guest::new(script(steps), room.home(), Mute, Mute, &screen, window);
+    let mut guest = Guest::new(script(steps), room.home(), &room.served, Mute, Mute, &screen, window);
     for (time, event, then) in [
         (4995, Event::Wake, 5005),
         (5003, Event::ClockSet, 5005),
         (5020, Event::ClockSet, 5005),
         (5021, Event::Wake, 5031),
     ] {
-        assert_eq!(room.run(guest.tell(event, Now { time, ..NOW }, |_| ())), Ok(()));
+        assert_eq!(room.run(tell(&mut guest, event, Now { time, ..NOW }, |_| ())), Ok(()));
         assert_eq!(screen.wakes(), Some(then), "{time}");
     }
 }
@@ -926,10 +964,10 @@ fn an_app_gives_strokes_and_its_screen_stays() {
     ];
     let screen = Screen::new();
     let window = &Window::shut();
-    let mut guest = Guest::new(script(steps), room.home(), Mute, Mute, &screen, window);
+    let mut guest = Guest::new(script(steps), room.home(), &room.served, Mute, Mute, &screen, window);
     let mut into = [Stroke::Rest(0); 2];
     room.run(async {
-        assert_eq!(guest.tell(Event::Wake, NOW, |_| ()).await, Ok(()));
+        assert_eq!(tell(&mut guest, Event::Wake, NOW, |_| ()).await, Ok(()));
         let typed = comes(&mut guest, window.strokes(7, &mut into)).await;
         assert_eq!(typed, (Ok(None), Some(&[Stroke::Letter('a'); 2][..])));
         assert_eq!(screen.wakes(), Some(9000));
@@ -959,8 +997,8 @@ fn the_hardware_answers_and_the_app_goes_on() {
     let all = Rights::NONE.with(Right::Accessory);
     let play = |steps, is_there| {
         let (screen, window) = (Screen::new(), &Window::new(all, all));
-        let mut guest = Guest::new(script(steps), room.home(), Mute, Mute, &screen, window);
-        let app = guest.tell(Event::Wake, NOW, |_| ());
+        let mut guest = Guest::new(script(steps), room.home(), &room.served, Mute, Mute, &screen, window);
+        let app = tell(&mut guest, Event::Wake, NOW, |_| ());
         room.run(async { if is_there { with(window, Idle, app).await } else { app.await } })
     };
     let steps = || vec![ask(OnBluetooth::Forget), refused(ask(OnBluetooth::Forget)), refused(says(Did::Stay, None))];
@@ -971,14 +1009,14 @@ fn the_hardware_answers_and_the_app_goes_on() {
     let (screen, window) = (Screen::new(), &Window::new(all, all));
     let broken = expects(Err(Refusal::Broken), ask(OnBluetooth::Forget));
     let steps = vec![ask(OnBluetooth::Forget), broken, refused(says(Did::Stay, None))];
-    let mut guest = Guest::new(script(steps), room.home(), Mute, Mute, &screen, window);
+    let mut guest = Guest::new(script(steps), room.home(), &room.served, Mute, Mute, &screen, window);
     let brings = async {
         window.lacks(Can::BLUETOOTH).await;
         window.cannot(Refusal::Broken);
         window.lacks(Can::BLUETOOTH).await;
         serve_app(window, &mut Idle).await
     };
-    let app = async { select(brings, guest.tell(Event::Wake, NOW, |_| ())).await };
+    let app = async { select(brings, tell(&mut guest, Event::Wake, NOW, |_| ())).await };
     assert!(matches!(room.run(app), Either::Second(Ok(()))));
     let bad = Box::new(|desk: &mut [u8], _| {
         let length = write(desk, |to| {
@@ -1035,8 +1073,8 @@ fn the_log_has_what_an_app_says_in_one_line_and_why_it_ended() {
     let steps = vec![says(LogLevel::Info, "one\r\n\x1b[31mtwo"), says(LogLevel::Debug, "too much"), fails];
     let (log, screen) = (RefCell::new(Vec::new()), Screen::new());
     let window = &Window::shut();
-    let mut guest = Guest::new(script(steps), room.home(), Mute, Book(&log), &screen, window);
-    assert_eq!(room.run(guest.tell(Event::Wake, NOW, |_| ())), Err(End::Failed(0x1a2c)));
+    let mut guest = Guest::new(script(steps), room.home(), &room.served, Mute, Book(&log), &screen, window);
+    assert_eq!(room.run(tell(&mut guest, Event::Wake, NOW, |_| ())), Err(End::Failed(0x1a2c)));
     drop(guest);
     let expected = [(LogLevel::Info, "one   [31mtwo"), (LogLevel::Error, "It failed at 0x1a2c")];
     assert_eq!(log.into_inner(), expected.map(|(level, text)| (level, text.to_owned())));
@@ -1050,9 +1088,10 @@ fn nothing_opens_by_itself() {
     let screen = Screen::new();
     for (event, wanted) in [(Event::Back, open), (Event::Wake, Did::Closed)] {
         let window = &Window::shut();
-        let mut guest = Guest::new(script(vec![says(open, None)]), room.home(), Mute, Mute, &screen, window);
-        assert_eq!(room.run(guest.tell(event, NOW, |did| did == wanted)), Ok(true));
-        assert_eq!(room.run(guest.tell(Event::Wake, NOW, |_| ())), Err(End::Stopped));
+        let mut guest =
+            Guest::new(script(vec![says(open, None)]), room.home(), &room.served, Mute, Mute, &screen, window);
+        assert_eq!(room.run(tell(&mut guest, event, NOW, |did| did == wanted)), Ok(true));
+        assert_eq!(room.run(tell(&mut guest, Event::Wake, NOW, |_| ())), Err(End::Stopped));
     }
     let home = room.home();
     let whole = |file| home.whole(file).map(|file| file.as_str().to_owned());

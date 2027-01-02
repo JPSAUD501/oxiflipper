@@ -4,70 +4,67 @@
 
 use oxiflipper_design::Text;
 use oxiflipper_ports::{
-    Files,
+    Here, PlainFiles, Stand, Stop,
     mods::{Answer, Listed, Trouble},
 };
 
 use super::{
     Done, Errand,
-    counter::{Item, Question, Reply},
+    counter::{Item, Reply, What},
+    errand::Desk,
     file::file_bytes,
-    index,
+    index::List,
     record::Record,
 };
 
 impl Errand<'_> {
     /// For everything but a [deed](Self::is_deed).
-    pub async fn look(self) -> Result<Done, Trouble> {
-        let count = match self.index.count(self.card, self.language).await? {
+    pub fn look(self, here: &dyn Here) -> Result<Done, Trouble> {
+        let never = Stop::new();
+        let files = PlainFiles::new(self.card, Stand::new(here, &never));
+        let desk = Desk { files, counter: self.counter };
+        let count = match self.index.count(files, self.language)? {
             Ok(count) => count,
             Err(digest) => return Ok(Done::Unlisted(digest)),
         };
-        match self.question {
-            Question::Folders => self.folders(count).await.map(Done::Answer),
-            Question::List { .. } => self.list(count).await.map(Done::Answer),
-            Question::Open(wanted) => self.ready(count, &wanted.key).await.map(Done::Ready),
-            Question::Explain { protocol, .. } => {
-                let next = self.who_knows(count, *protocol).await?;
-                Ok(next.map_or(Done::Answer(Answer::Done), Done::Ready))
-            }
-            Question::Deed(_) => Err(Trouble::Failed),
+        let question = self.counter.question();
+        let ready = match question.what {
+            What::Folders => return folders(desk, count),
+            What::List { .. } => return list(desk, count),
+            What::Open => Some(self.ready(files, count, &question.wanted.key)?),
+            What::Explain(protocol) => self.who_knows(files, count, protocol)?,
+            _ => return Err(Trouble::Failed),
+        };
+        let done = if ready.is_some() { Done::Ready } else { Done::Answered };
+        *self.ready = ready;
+        Ok(done)
+    }
+}
+
+fn folders(desk: Desk<'_>, count: u16) -> Result<Done, Trouble> {
+    List::open(desk.files, count)?.find::<()>(0, &mut |_, record| {
+        let group = Text::whole(record.group()).filter(|group| record.is_first && !group.as_str().is_empty());
+        if let Some(group) = group {
+            desk.offer(Item::Folder(group))?;
         }
-    }
+        Ok(None)
+    })?;
+    desk.counter.tell(Answer::Count(count));
+    Ok(Done::Answered)
+}
 
-    async fn folders(&self, count: u16) -> Result<Answer, Trouble> {
-        self.each(count, async |_, record| {
-            if let Some(group) = Text::whole(record.group()).filter(|_| record.is_first)
-                && !record.group().is_empty()
-            {
-                self.counter.offer(Item::Folder(group)).await;
-            }
-        })
-        .await
-    }
-
-    async fn list(&self, count: u16) -> Result<Answer, Trouble> {
-        self.each(count, async |files, record| {
-            // Only of those that are shown somebody looks how large their files are.
-            if self.counter.offer(Item::Row(record.clone())).await == Reply::Wants
-                && let Some(key) = record.key()
-            {
-                let Record { name, icon, bytes, refused, folder, .. } = record;
-                let its = file_bytes(files, folder.as_str()).await.unwrap_or_default();
-                let listed = Listed { key, name, icon, bytes: bytes.saturating_add(its), refused };
-                self.counter.offer(Item::Listed(listed)).await;
-            }
-        })
-        .await
-    }
-
-    async fn each(&self, count: u16, mut each: impl AsyncFnMut(&mut Files<'_>, Record)) -> Result<Answer, Trouble> {
-        let mut files = Files::new(self.card);
-        let mut list = index::open(&mut files).await?;
-        for at in 0..count {
-            let record = index::read(&mut files, &mut list, at).await?;
-            each(&mut files, record).await;
+/// The counter knows how many of them the asker wanted.
+fn list(desk: Desk<'_>, count: u16) -> Result<Done, Trouble> {
+    List::open(desk.files, count)?.find::<()>(0, &mut |_, record| {
+        // Only of those that are shown somebody looks how large their files are.
+        if desk.offer(Item::Row(record.clone()))? == Reply::Wants
+            && let Some(key) = record.key()
+        {
+            let Record { name, icon, bytes, refused, folder, .. } = record;
+            let its = file_bytes(desk.files, folder.as_str()).unwrap_or_default();
+            desk.offer(Item::Listed(Listed { key, name, icon, bytes: bytes.saturating_add(its), refused }))?;
         }
-        Ok(Answer::Count(count))
-    }
+        Ok(None)
+    })?;
+    Ok(Done::Answered)
 }

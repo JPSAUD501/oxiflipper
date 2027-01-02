@@ -24,10 +24,8 @@ use oxiflipper_kit::{
     self as kit, Battery, Block, Clock, Crypt, DateTime, Deed, Glow, Hours, Language, LogLevel, Naming, NoKey,
     NoRandom, Note, Order, Rgb, Rights, Sound, Units, bluetooth::Name,
 };
-use oxiflipper_modules::Bytes;
-use oxiflipper_ports::{Card, Files, Folder, KeyDesk, Keys, Pool};
-use oxiflipper_sandbox::{Allowed, Checked, Guest, Home, Now, Package, Screen, Slots, Window, load};
-use oxiflipper_storage::{Error, File};
+use oxiflipper_ports::{Files, Folder, KeyDesk, Keys, Pool};
+use oxiflipper_sandbox::{Allowed, Guest, Home, Now, Screen, Slots, Window};
 use oxiflipper_ui::Erased;
 
 #[path = "../src/arena.rs"]
@@ -54,6 +52,8 @@ mod clock;
 mod crash;
 #[path = "../src/display.rs"]
 mod display;
+#[path = "../src/errand.rs"]
+mod errand;
 #[path = "../src/feedback.rs"]
 mod feedback;
 #[path = "../src/flash.rs"]
@@ -70,6 +70,8 @@ mod keys;
 mod light;
 #[path = "../src/log.rs"]
 mod log;
+#[path = "trial/on_card.rs"]
+mod on_card;
 #[path = "../src/platform"]
 mod platform {
     pub mod card;
@@ -103,8 +105,12 @@ mod shared;
 mod sleep;
 #[path = "../src/speaker.rs"]
 mod speaker;
+#[path = "../src/stand.rs"]
+mod stand;
 #[path = "../src/strip.rs"]
 mod strip;
+#[path = "trial/app.rs"]
+mod talk;
 #[path = "../src/time.rs"]
 mod time;
 #[path = "../src/turns.rs"]
@@ -288,7 +294,7 @@ impl Place<'_> {
     async fn allow(&self, file: &str, before: Option<&Allowed>) -> Option<Allowed> {
         let mut desk = self.packages.borrow_mut();
         let mut room = [0; LONGEST_CARD];
-        let checked = Checked::new(&mut OnCard::open(desk.card(), file).await.ok()?, &mut room).await.ok()?;
+        let checked = on_card::check(desk.card(), file, &mut room).await.ok()?;
         Some(checked.allow(Rights::NONE, before))
     }
 
@@ -304,18 +310,18 @@ impl Place<'_> {
         let (mut packages, mut home, mut seat) =
             (self.packages.borrow_mut(), self.home.borrow_mut(), self.seat.borrow_mut());
         let mut room = [0; LONGEST_CARD];
-        let Ok(mut package) = OnCard::open(packages.card(), file).await else { return false };
-        let Ok(looked) = Package::look(&mut package, &mut room).await else { return false };
-        let home = Home::new(Files::new(home.card()), looked.card.folder, allowed.rights(), None);
-        let (Some(home), Some(mut block)) = (home, self.arena.block(looked.memory())) else { return false };
+        let Ok(checked) = on_card::check(packages.card(), file, &mut room).await else { return false };
+        let package = checked.package();
+        let home = Home::new(home.card(), package.card.folder, allowed.rights(), None);
+        let (Some(home), Some(mut block)) = (home, self.arena.block(package.memory())) else { return false };
         let base = block.start().addr().get() as u32;
-        package.at = 0;
-        let Ok(placed) = load(&mut package, allowed, block.bytes(), base).await else { return false };
+        let placed = on_card::bring(packages.card(), file, allowed, block.bytes(), base).await;
+        let Ok(placed) = placed else { return false };
         let Some(cage) = Cage::new(&mut seat, block, &placed) else { return false };
         let device = Mine { secrets: self.secrets, keys: self.keys, app: *allowed };
         let window = Window::shut();
-        let mut guest = Guest::new(cage, home, Mute, device, self.screen, &window);
-        if guest.tell(Event::Open { file: Some(deed), random: 0 }, now(), |_| ()).await.is_err() {
+        let mut guest = Guest::new(cage, home, &errand::Worker, Mute, device, self.screen, &window);
+        if talk::tell(&mut guest, Event::Open { file: Some(deed), random: 0 }, now(), |_| ()).await.is_err() {
             return false;
         }
         let mut is_said = false;
@@ -338,32 +344,6 @@ fn now() -> Now {
         turn: Turn::Landscape,
         clock: CLOCK,
         battery: Battery::default(),
-    }
-}
-
-/// The file of a package on the card, from its start on.
-struct OnCard<'c> {
-    files: Files<'c>,
-    file: File,
-    at: u64,
-}
-
-impl<'c> OnCard<'c> {
-    async fn open(card: &'c dyn Card, name: &str) -> Result<Self, Error> {
-        const APPS: Folder = Folder::new("apps");
-        let mut files = Files::new(card);
-        let file = files.open(APPS.path(name)?).await?;
-        Ok(Self { files, file, at: 0 })
-    }
-}
-
-impl Bytes for OnCard<'_> {
-    type Error = Error;
-
-    async fn read(&mut self, into: &mut [u8]) -> Result<usize, Error> {
-        let count = self.files.read(&mut self.file, self.at, into).await?;
-        self.at += count as u64;
-        Ok(count)
     }
 }
 

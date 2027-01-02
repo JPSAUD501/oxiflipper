@@ -2,29 +2,30 @@
 
 //! What is looked up of one mod, and what changes one.
 
-use embassy_futures::select::{Either, select};
 use oxiflipper_calls::LONGEST_CARD;
 use oxiflipper_design::{Line, Text};
 use oxiflipper_kit::{Group, License, Right as KitRight, Rights as KitRights};
 use oxiflipper_ports::{
-    Files, Slot,
+    Here, Missed, PlainFiles, Stand, Stop, but,
     mods::{About, Answer, Delete, Installed, Key, Kin, Refusal, Right, Rights, Trouble, Trust, Wiring},
 };
 use oxiflipper_storage::Error;
-use oxiflipper_trash::{Put, Who, clear, find_free, is_same, make_way, measure, put, room, split};
+use oxiflipper_trash::{
+    Who, is_same,
+    plain::{Gone, clear, find_free, make_way, put, weigh},
+    room, split,
+};
 
 use super::{
-    APPS, DATA, Done, Errand, OWN,
-    counter::{Deed, Item, Question, Target},
-    file::{self, Reader, both, file_bytes, is_listed, trouble},
+    APPS, Done, Errand, OWN,
+    counter::{Item, Question, Wanted, What},
+    errand::Desk,
+    file::{Stored, both, file_bytes, home, is_listed},
     grants::{Grant, HomeName, Known},
     index::path_of,
     path,
 };
-use crate::{
-    apart::apart,
-    package::{Checked, Package},
-};
+use crate::package::{Checked, Package};
 
 /// Where a mod is until all of it is checked.
 const NEW: &str = "/ext/.mods/new.oxi";
@@ -41,56 +42,56 @@ enum Said {
 
 impl Errand<'_> {
     /// One that changes something for good ends by itself when nobody waits for it any more, as soon as it can.
-    pub async fn work(self) -> Result<Done, Trouble> {
-        let Question::Deed(deed) = self.question else { return Err(Trouble::Failed) };
-        if let Deed::About(Target::Path(path)) = deed {
-            return self.show(path.as_str()).await.map(Done::Answer);
+    pub fn work(self, here: &dyn Here) -> Result<Done, Trouble> {
+        let never = Stop::new();
+        let files = PlainFiles::new(self.card, Stand::new(here, &never));
+        let Question { what, wanted: Wanted { key, file } } = &*self.counter.question();
+        if matches!(what, What::About) && !file.as_str().is_empty() {
+            return self.show(files, file.as_str());
         }
-        let count = match self.index.count(self.card, self.language).await? {
+        let count = match self.index.count(files, self.language)? {
             Ok(count) => count,
             Err(digest) => return Ok(Done::Unlisted(digest)),
         };
-        let answer = match deed {
-            Deed::About(Target::Key(key)) => self.show(self.path_of(count, key).await?.as_str()).await,
-            Deed::About(Target::Path(path)) => self.show(path.as_str()).await,
-            Deed::Trust { key, kin } => self.hear(count, key, Said::Yes(*kin)).await,
-            Deed::Allow { key, right, is_allowed } => self.hear(count, key, Said::Allowed(*right, *is_allowed)).await,
-            Deed::Install { from, folder, is_unsigned } => {
-                self.index.look_again();
-                self.install(count, from.as_str(), folder.as_str(), *is_unsigned).await.map(Answer::Installed)
+        let find = || path_of(files, count, key);
+        let answer = match what {
+            What::About => return self.show(files, find()?.as_str()),
+            What::Trust(kin) => self.keep(files, find()?.as_str(), Said::Yes(*kin)).map(|()| Answer::Done)?,
+            What::Allow(right, is_allowed) => {
+                self.keep(files, find()?.as_str(), Said::Allowed(*right, *is_allowed)).map(|()| Answer::Done)?
             }
-            Deed::Delete { key, how } => {
+            What::Install { folder, is_unsigned } => {
                 self.index.look_again();
-                self.delete(count, key, *how).await.map(Answer::Trashed)
+                let from = file.as_str();
+                Answer::Installed(self.install(files, count, from, folder.as_str(), *is_unsigned)?)
             }
+            What::Delete(how) => {
+                self.index.look_again();
+                Answer::Trashed(self.delete(files, find()?.as_str(), *how)?)
+            }
+            _ => return Err(Trouble::Failed),
         };
-        answer.map(Done::Answer)
+        self.counter.tell(answer);
+        Ok(Done::Answered)
     }
 
-    async fn path_of(&self, count: u16, key: &Key) -> Result<Line, Trouble> {
-        path_of(self.card, count, key).await
+    fn show(&self, files: PlainFiles<'_>, path: &str) -> Result<Done, Trouble> {
+        let about = Item::About(self.about(files, path)?);
+        Desk { files, counter: self.counter }.offer(about)?;
+        Ok(Done::Answered)
     }
 
-    async fn show(&self, path: &str) -> Result<Answer, Trouble> {
-        let about = self.about(path).await?;
-        self.counter.offer(Item::About(about)).await;
-        Ok(Answer::Done)
-    }
-
-    async fn about(&self, whole: &str) -> Result<About, Trouble> {
+    fn about(&self, files: PlainFiles<'_>, whole: &str) -> Result<About, Trouble> {
         let language = self.language;
-        let place = path(whole).map_err(trouble)?;
-        let mut file = Reader::open(self.card, place).await.map_err(trouble)?;
-        let mut room = [0; LONGEST_CARD];
-        let bytes = file.size();
-        let package = match Package::look(&mut file, &mut room).await.map_err(file::refused) {
+        let mut stored = Stored::open(files, path(whole)?)?;
+        let (bytes, mut room) = (stored.size(), [0; LONGEST_CARD]);
+        let package = match Package::look(&mut stored.on(files), &mut room).map_err(Trouble::from) {
             Ok(package) => package,
             Err(Trouble::Refused(refusal)) => return Ok(unknown(whole, bytes, refusal)),
             Err(trouble) => return Err(trouble),
         };
-        let mut files = Files::new(self.card);
         let card = &package.card;
-        let known = self.grants.find(&mut files, &package).await.map_err(trouble)?;
+        let known = self.grants.find(files, &package)?;
         let allowed = known.allowed();
         let mut rights = Rights::default();
         for right in Right::ALL {
@@ -99,7 +100,7 @@ impl Errand<'_> {
             }
         }
         let file_bytes = match &known.folder {
-            Some(folder) => file_bytes(&mut files, folder.as_str()).await,
+            Some(folder) => file_bytes(files, folder.as_str()),
             None => None,
         };
         let id = Text::whole(card.id).filter(|_| !card.id.is_empty());
@@ -128,19 +129,13 @@ impl Errand<'_> {
         })
     }
 
-    async fn hear(&self, count: u16, key: &Key, said: Said) -> Result<Answer, Trouble> {
-        let whole = self.path_of(count, key).await?;
-        self.keep(whole.as_str(), said).await.map(|()| Answer::Done)
-    }
-
     /// Reads all of a package, and keeps what the person said about this very file.
-    async fn keep(&self, whole: &str, said: Said) -> Result<(), Trouble> {
-        let mut file = Reader::open(self.card, path(whole).map_err(trouble)?).await.map_err(trouble)?;
+    fn keep(&self, files: PlainFiles<'_>, whole: &str, said: Said) -> Result<(), Trouble> {
+        let mut stored = Stored::open(files, path(whole)?)?;
         let mut room = [0; LONGEST_CARD];
-        let checked = Checked::new(&mut file, &mut room).await.map_err(file::refused)?;
+        let checked = Checked::new(&mut stored.on(files), &mut room)?;
         let card = &checked.package().card;
-        let mut files = Files::new(self.card);
-        let known = self.grants.find(&mut files, checked.package()).await.map_err(trouble)?;
+        let known = self.grants.find(files, checked.package())?;
         let grant = match said {
             // What they allowed it before stays.
             Said::Yes(_) if known.allowed().is_some() => return Ok(()),
@@ -165,43 +160,38 @@ impl Errand<'_> {
                 Grant { allowed: checked.allow(rights, Some(&own.allowed)), ..own.clone() }
             }
         };
-        self.grants.keep(&mut files, &grant).await.map_err(trouble)
+        Ok(self.grants.keep(files, &grant)?)
     }
 
-    async fn install(&self, count: u16, from: &str, group: &str, is_unsigned: bool) -> Result<Installed, Trouble> {
+    fn install(
+        &self,
+        files: PlainFiles<'_>,
+        count: u16,
+        from: &str,
+        group: &str,
+        is_unsigned: bool,
+    ) -> Result<Installed, Trouble> {
         let name = split(from).1;
         if !is_listed(name) || group.contains(['/', '\\']) || group.starts_with('.') {
             return Err(Trouble::Failed);
         }
         // Until it is checked nothing of the card changes, so there it can stop.
-        let copied = select(apart(|| self.bring(from, is_unsigned)), self.counter.given_up()).await;
-        let installed = match copied {
-            Either::First(Ok(new)) => apart(|| self.put_in(count, new, group, name)).await,
-            Either::First(Err(trouble)) => Err(trouble),
-            Either::Second(()) => Err(Trouble::Failed),
-        };
+        let copied = self.bring(files.with(self.counter.gone()), from, is_unsigned);
+        let installed = copied.and_then(|new| self.put_in(files, count, new, group, name));
         if installed.is_err() {
-            let _ = self.throw_away().await;
+            _ = throw_away(files);
         }
         installed
     }
 
-    async fn throw_away(&self) -> Result<(), Error> {
-        match Files::new(self.card).delete(path(NEW)?).await {
-            Err(Error::NotFound) => Ok(()),
-            end => end,
-        }
-    }
-
     /// Copies it to where nobody looks, and checks the copy.
-    async fn bring(&self, from: &str, is_unsigned: bool) -> Result<Installed, Trouble> {
-        let mut file = Reader::open(self.card, path(from).map_err(trouble)?).await.map_err(trouble)?;
-        let total = file.size();
+    fn bring(&self, files: PlainFiles<'_>, from: &str, is_unsigned: bool) -> Result<Installed, Trouble> {
+        let mut stored = Stored::open(files, path(from)?)?;
+        let total = stored.size();
         let mut room = [0; LONGEST_CARD];
-        let checked = Checked::new(&mut file, &mut room).await.map_err(file::refused)?;
+        let checked = Checked::new(&mut stored.on(files), &mut room)?;
         let card = &checked.package().card;
-        let mut files = Files::new(self.card);
-        let known = self.grants.find(&mut files, checked.package()).await.map_err(trouble)?;
+        let known = self.grants.find(files, checked.package())?;
         if !is_unsigned && known.allowed().is_none() {
             return Err(Trouble::Unsigned);
         }
@@ -210,20 +200,21 @@ impl Errand<'_> {
         let version = Text::of(card.version);
         let wanted = checked.allow(KitRights::NONE, None);
 
-        self.throw_away().await.map_err(trouble)?;
-        make_way(&mut files, OWN).await.map_err(trouble)?;
-        let mut old = files.open(path(from).map_err(trouble)?).await.map_err(trouble)?;
-        let mut saving = files.save(path(NEW).map_err(trouble)?).await.map_err(trouble)?;
-        let mut done = 0;
-        while done < total {
-            let next = total.min(done + PIECE);
-            saving.copy(&mut old, done.into()..next.into()).await.map_err(trouble)?;
-            done = next;
-            self.counter.show(Item::Progress(done, total));
-        }
-        saving.finish().await.map_err(trouble)?;
-        let mut file = Reader::open(self.card, path(NEW).map_err(trouble)?).await.map_err(trouble)?;
-        let copied = Checked::new(&mut file, &mut room).await.map_err(file::refused)?;
+        throw_away(files)?;
+        make_way(files, OWN)?;
+        let mut old = files.open(path(from)?)?;
+        files.save(path(NEW)?, &mut |saving| {
+            let mut done = 0;
+            while done < total {
+                let next = total.min(done + PIECE);
+                saving.copy(&mut old, done.into()..next.into())?;
+                done = next;
+                self.counter.show(Item::Progress(done, total));
+            }
+            Ok(())
+        })?;
+        let mut stored = Stored::open(files, path(NEW)?)?;
+        let copied = Checked::new(&mut stored.on(files), &mut room)?;
         if !copied.package().is(&wanted) {
             return Err(Trouble::Failed);
         }
@@ -231,61 +222,52 @@ impl Errand<'_> {
     }
 
     /// This one gets its place, and then the one from before goes to the trash. So whatever goes wrong, there is one.
-    async fn put_in(&self, count: u16, new: Installed, group: &str, name: &str) -> Result<Installed, Trouble> {
-        let key = Key::Mod(new.id.clone());
-        let old = match self.path_of(count, &key).await {
-            Ok(path) => Some(path),
+    fn put_in(
+        &self,
+        files: PlainFiles<'_>,
+        count: u16,
+        new: Installed,
+        group: &str,
+        name: &str,
+    ) -> Result<Installed, Trouble> {
+        let old = match path_of(files, count, &Key::Mod(new.id.clone())) {
             Err(Trouble::NotFound) => None,
-            Err(trouble) => return Err(trouble),
+            old => Some(old?),
         };
-        let mut files = Files::new(self.card);
-        let mut whole = move_in(&mut files, group, name).await.map_err(trouble)?;
+        let mut whole = move_in(files, group, name)?;
         let mut replaced = None;
         if let Some(old) = &old {
-            replaced = Some(self.version_of(old.as_str()).await);
-            if let Err(error) = self.throw(old.as_str(), None).await {
-                let _ = files.delete(path(whole.as_str()).map_err(trouble)?).await;
-                return Err(trouble(error));
+            replaced = Some(version_of(files, old.as_str()).unwrap_or_default());
+            if let Err(missed) = self.throw(files, old.as_str(), None) {
+                _ = files.delete(path(whole.as_str())?);
+                return Err(missed.into());
             }
             // Until now that one had the name.
-            let wanted = place_of(group, name);
-            if is_same(old.as_str(), wanted.as_str())
-                && files
-                    .rename(path(whole.as_str()).map_err(trouble)?, path(old.as_str()).map_err(trouble)?)
-                    .await
-                    .is_ok()
+            if is_same(old.as_str(), place_of(group, name).as_str())
+                && files.rename(path(whole.as_str())?, path(old.as_str())?).is_ok()
             {
                 whole = old.clone();
             }
         }
         // Whoever installs it said that it may open. Only the person says that it is a newer version of what they have, so
         // that is asked when it opens, as is one for which this could not be written.
-        if self.known_of(whole.as_str()).await.is_ok_and(|known| known.before.is_none()) {
-            let _ = self.keep(whole.as_str(), Said::Yes(Kin::Another)).await;
+        if self.known_of(files, whole.as_str()).is_ok_and(|known| known.before.is_none()) {
+            _ = self.keep(files, whole.as_str(), Said::Yes(Kin::Another));
         }
         Ok(Installed { replaced, ..new })
     }
 
-    async fn version_of(&self, whole: &str) -> Text<16> {
-        let Ok(path) = path(whole) else { return Text::default() };
-        let Ok(mut file) = Reader::open(self.card, path).await else { return Text::default() };
-        let mut room = [0; LONGEST_CARD];
-        match Package::look(&mut file, &mut room).await {
-            Ok(package) => Text::of(package.card.version),
-            Err(_) => Text::default(),
-        }
-    }
-
     /// What is known of the package in this file. Of one that cannot be read nothing is.
-    async fn known_of(&self, whole: &str) -> Result<Known, Trouble> {
-        let mut file = match Reader::open(self.card, path(whole).map_err(trouble)?).await.map_err(trouble) {
-            Ok(file) => file,
-            Err(Trouble::Failed) => return Ok(Known::default()),
-            Err(trouble) => return Err(trouble),
+    fn known_of(&self, files: PlainFiles<'_>, whole: &str) -> Result<Known, Trouble> {
+        let find = || {
+            let mut stored = Stored::open(files, path(whole)?)?;
+            let mut room = [0; LONGEST_CARD];
+            let package = Package::look(&mut stored.on(files), &mut room)?;
+            // What goes wrong with the other file is not for this one to hide.
+            Ok(self.grants.find(files, &package))
         };
-        let mut room = [0; LONGEST_CARD];
-        match Package::look(&mut file, &mut room).await.map_err(file::refused) {
-            Ok(package) => self.grants.find(&mut Files::new(self.card), &package).await.map_err(trouble),
+        match find() {
+            Ok(known) => Ok(known?),
             Err(Trouble::Refused(_) | Trouble::Failed) => Ok(Known::default()),
             Err(trouble) => Err(trouble),
         }
@@ -294,52 +276,57 @@ impl Errand<'_> {
     /// Puts the file of a mod in the trash, with its own files when they go too, and gives its number there. A file of which
     /// the card does not know where it is has nothing in it that could come back, and is only deleted. Nobody can read there
     /// which files are its own.
-    async fn throw(&self, whole: &str, with: Option<&str>) -> Result<Option<u32>, Error> {
-        let mut files = Files::new(self.card);
-        let mut bytes = measure(&mut files, whole, &mut |_| {}).await?.bytes;
+    fn throw(&self, files: PlainFiles<'_>, whole: &str, with: Option<&str>) -> Result<Option<u32>, Missed> {
+        let mut bytes = files.stat(path(whole)?)?.size;
         if let Some(with) = with {
-            bytes = bytes.saturating_add(measure(&mut files, with, &mut |_| {}).await?.bytes);
+            bytes = bytes.saturating_add(weigh(files, with)?);
         }
-        let space = Slot::new(self.card).space().await?;
         let who = if self.is_front { Who::Person } else { Who::Program(Text::default()) };
-        let thing = Put { path: whole, parts: &[], with, who: &who, when: self.clock.date(), bytes, favorite: None };
-        match put(&mut files, thing, room(space.total)).await {
-            Err(Error::Corrupt) if with.is_none() => files.delete(path(whole)?).await.map(|()| None),
+        let gone = Gone { path: whole, with, who: &who, when: self.clock.date(), bytes };
+        match put(files, gone, room(files.space()?.total)) {
+            Err(Missed::Card(Error::Corrupt)) if with.is_none() => files.delete(path(whole)?).map(|()| None),
             thrown => thrown.map(Some),
         }
     }
 
-    async fn delete(&self, count: u16, key: &Key, how: Delete) -> Result<Option<u32>, Trouble> {
-        let mut files = Files::new(self.card);
-        let whole = self.path_of(count, key).await?;
-        let known = self.known_of(whole.as_str()).await?;
-        let home = match &known.folder {
-            Some(folder) if !how.keeps_files => home_of(&mut files, folder).await.map_err(trouble)?,
+    fn delete(&self, files: PlainFiles<'_>, whole: &str, how: Delete) -> Result<Option<u32>, Trouble> {
+        let known = self.known_of(files, whole)?;
+        let its_home = match &known.folder {
+            Some(folder) if !how.keeps_files => home_of(files, folder)?,
             _ => None,
         };
 
-        let number = if how.is_for_good {
-            if let Some(home) = &home {
-                clear(&mut files, home.as_str(), &mut |_| {}).await.map_err(trouble)?;
+        let mut number = None;
+        if how.is_for_good {
+            if let Some(home) = &its_home {
+                clear(files, home.as_str())?;
             }
             self.counter.show(Item::Progress(1, 2));
-            files.delete(path(whole.as_str()).map_err(trouble)?).await.map_err(trouble)?;
-            None
+            files.delete(path(whole)?)?;
         } else {
-            let with = home.as_ref().map(Line::as_str);
-            self.throw(whole.as_str(), with).await.map_err(trouble)?
-        };
+            number = self.throw(files, whole, its_home.as_ref().map(Line::as_str))?;
+        }
         self.counter.show(Item::Progress(2, 2));
         if let Some(own) = known.own() {
             // Its folder and its key are its own for as long as it can come back, or its files are there.
-            let _ = if how.is_for_good && home_of(&mut files, &own.folder).await == Ok(None) {
-                self.grants.forget(&mut files, &own.folder).await
+            _ = if how.is_for_good && home_of(files, &own.folder) == Ok(None) {
+                self.grants.forget(files, &own.folder)
             } else {
-                self.grants.keep(&mut files, &Grant { is_deleted: true, ..own.clone() }).await
+                self.grants.keep(files, &Grant { is_deleted: true, ..own.clone() })
             };
         }
         Ok(number)
     }
+}
+
+fn throw_away(files: PlainFiles<'_>) -> Result<(), Missed> {
+    files.delete(path(NEW)?).or_else(but(Error::NotFound))
+}
+
+fn version_of(files: PlainFiles<'_>, whole: &str) -> Result<Text<16>, Trouble> {
+    let mut stored = Stored::open(files, path(whole)?)?;
+    let mut room = [0; LONGEST_CARD];
+    Ok(Text::of(Package::look(&mut stored.on(files), &mut room)?.card.version))
 }
 
 /// Where a file of this name is in this group of `apps`.
@@ -348,23 +335,19 @@ fn place_of(group: &str, name: &str) -> Line {
     Line::from_format(format_args!("{APPS}{between}{group}/{name}"))
 }
 
-async fn move_in(files: &mut Files<'_>, group: &str, name: &str) -> Result<Line, Error> {
+fn move_in(files: PlainFiles<'_>, group: &str, name: &str) -> Result<Line, Missed> {
     let wanted = place_of(group, name);
     let folder = split(wanted.as_str()).0;
-    make_way(files, folder).await?;
-    let to = find_free(files, folder, name, &[]).await?;
-    files.rename(path(NEW)?, path(to.as_str())?).await?;
+    make_way(files, folder)?;
+    let to = find_free(files, folder, name)?;
+    files.rename(path(NEW)?, path(to.as_str())?)?;
     Ok(to)
 }
 
 /// The folder of a mod, when it is there.
-async fn home_of(files: &mut Files<'_>, folder: &HomeName) -> Result<Option<Line>, Error> {
-    let home = Line::from_format(format_args!("{DATA}/{}", folder.as_str()));
-    match files.stat(path(home.as_str())?).await {
-        Ok(_) => Ok(Some(home)),
-        Err(Error::NotFound) => Ok(None),
-        Err(error) => Err(error),
-    }
+fn home_of(files: PlainFiles<'_>, folder: &HomeName) -> Result<Option<Line>, Missed> {
+    let home = home(folder.as_str());
+    Ok(files.find(path(home.as_str())?)?.map(|_| home))
 }
 
 /// A file that says nothing about itself has only its name.

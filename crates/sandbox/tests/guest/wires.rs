@@ -122,7 +122,7 @@ fn play(rights: Rights, driver: Driver, all: Vec<Then>) -> Vec<String> {
         steps.extend(during(asked));
     }
     let window = &Window::new(rights, rights);
-    let mut guest = Guest::new(script(steps), room.home(), Mute, Mute, &screen, window);
+    let mut guest = Guest::new(script(steps), room.home(), &room.served, Mute, Mute, &screen, window);
     room.run(with(window, Lent(&driver), async {
         for event in events {
             let heard = match event {
@@ -130,8 +130,8 @@ fn play(rights: Rights, driver: Driver, all: Vec<Then>) -> Vec<String> {
                     window.lock(is_locked);
                     continue;
                 }
-                Ok(Hears::Key) => guest.tell(OK, NOW, |_| ()).await,
-                Ok(Hears::Timer) => guest.tell(Event::Wake, NOW, |_| ()).await,
+                Ok(Hears::Key) => tell(&mut guest, OK, NOW, |_| ()).await,
+                Ok(Hears::Timer) => tell(&mut guest, Event::Wake, NOW, |_| ()).await,
                 Ok(Hears::News(news)) => {
                     let (heard, crosses) = comes(&mut guest, async { window.tell(&news) }).await;
                     assert!(crosses);

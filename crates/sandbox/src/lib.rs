@@ -31,6 +31,8 @@ mod shipped;
 mod visit;
 mod window;
 
+use guest::errand;
+
 pub use apart::apart;
 pub use ask::{Drawer, Folder};
 pub use bell::Bell;
@@ -39,14 +41,14 @@ pub use cage::{Access, Cage, Left, Placed};
 pub use cover::{REGIONS, Region, cover, grain};
 pub use drivers::{Can, Drivers};
 pub use fault::Fault;
-pub use files::{Files, Home, Piece, Pieces, trouble};
+pub use files::{Home, trouble};
 pub use guest::{End, Guest, Now, Screen};
 pub use host::{World, run};
-pub use package::{Allowed, Checked, Head, Package, Refusal, Sizes, load};
+pub use package::{Allowed, Checked, Head, Loading, Package, Refusal, Sizes, Source, load};
 pub use random::Numbers;
 pub use secrets::{Kept, Secret, Slots, Unmade, Vault, make_secret, own_key};
 pub use serve::serve;
-pub use shelf::{Counter, Counters, Done, Errand, Facts, Keeper, Listing, Machine, Opening, Sorter, Tally};
+pub use shelf::{Counter, Counters, Done, Errand, Keeper, Listing, Machine, Opening, Sorter, Tally};
 pub use shipped::{List, Listed, Shelf};
 pub use visit::Visit;
-pub use window::{Act, Window};
+pub use window::{Act, Comes, Window};

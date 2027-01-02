@@ -10,8 +10,10 @@ use core::{
     cell::{Cell, RefCell, RefMut},
     convert::Infallible,
     future::Future,
+    pin::pin,
     ptr::NonNull,
     sync::atomic::Ordering::Relaxed,
+    task::{Context, Poll},
 };
 
 use embassy_executor::Spawner;
@@ -30,8 +32,8 @@ use oxiflipper_ports::{
     mods::{Next, Refusal, Trouble},
 };
 use oxiflipper_sandbox::{
-    Allowed, Bell, Counters, Done, Door, Drawer, Errand, Facts, Folder, Guest, Keeper, Listing, Machine, Numbers,
-    Opening, Screen, Slots, Sorter, Tally, Visit, Window, World, apart, run,
+    Allowed, Bell, Counters, Done, Door, Drawer, End, Errand, Folder, Guest, Keeper, Listing, Machine, Numbers,
+    Opening, Slots, Sorter, Tally, Visit, World, run,
 };
 use oxiflipper_services::{battery::Reading, glow, log::Level};
 
@@ -39,7 +41,9 @@ use super::seldom::Seldom;
 use crate::{
     arena::Arena,
     cage::{Cage, Seat},
-    calendar, feedback,
+    calendar,
+    errand::Worker,
+    feedback,
     held::Held,
     kept::Kept,
     light::{self, NO_GUEST},
@@ -121,8 +125,55 @@ impl Host {
     async fn cage<'s>(&self, seat: &'s mut Seat, opening: &Opening<'_>) -> Result<Cage<'s>, Trouble> {
         let mut block = self.arena.block(opening.memory()).ok_or(TOO_BIG)?;
         let base = block.start().addr().get() as u32;
-        let placed = opening.load(block.bytes(), base).await?;
+        let placed = opening.load(&Worker, block.bytes(), base).await?;
         Cage::new(seat, block, &placed).ok_or(Trouble::Refused(Refusal::Damaged))
+    }
+
+    async fn open(&'static self, opening: &Opening<'_>) -> Result<Option<Next>, Trouble> {
+        let mut seat = self.seat.lock().await;
+        let cage = self.cage(&mut seat, opening).await?;
+        let mut seed = [0; 32];
+        // Without the noise of the chip a game goes on, with numbers that somebody could guess, and a key is not made.
+        let mut numbers = self.shared.random.fill(&mut seed).await.is_ok().then(|| Numbers::new(seed));
+        let mut start = time().to_le_bytes();
+        if let Some(numbers) = &mut numbers {
+            numbers.fill(&mut start);
+        }
+        let Likes { language, turn, .. } = (self.around.likes)();
+        let (id, allowed) = (opening.id(), opening.allowed());
+        let visit = Kept::new(self.arena, || Visit::new(&self.bell, self, language, turn, opening.rights()));
+        let visit = visit.ok_or(TOO_BIG)?;
+        let voice = Kept::new(self.arena, || Voice::new(self.arena)).ok_or(TOO_BIG)?;
+        let body = Body::new(self);
+        let hands = Hands { around: &self.around, body: &body, numbers, id, locks: self.locks, allowed };
+        let home = opening.home()?;
+        let guest = || Guest::new(cage, home, &Worker, &*voice, hands, visit.screen(), visit.window());
+        let mut guest = Kept::new(self.arena, guest).ok_or(TOO_BIG)?;
+        let world = Outside { around: &self.around, voice: &voice, body: &body };
+        let broke = |end: End| {
+            log::say!(Level::Warning, "mods", "{id} ended by itself: {end:?}");
+            Trouble::Refused(Refusal::Broke)
+        };
+        if let Some(file) = opening.explains() {
+            // Nobody plays, shines or shakes for it, because none of that is started here.
+            let facts = guest.explain(&world.now(language, turn), file).await.map_err(broke)?;
+            opening.tell(facts).await;
+            return Ok(None);
+        }
+        let _opened = Opened::new(self, &visit);
+        let app = run(&mut guest, &visit, &world, opening.file(), u32::from_le_bytes(start));
+        let app = select(app, calendar::when_set(|| visit.clock_set()));
+        // They are there before the app says its first word.
+        let drivers = select(self.around.seldom.serve(id, visit.window()), voice.run(&self.shared.speaker));
+        match select4(drivers, app, body.blink(), body.vibrate()).await {
+            Either4::Second(Either::First(end)) => {
+                Ok(end.map_err(broke)?.map(|next| Next { file: next.file, comes_back: next.comes_back }))
+            }
+            Either4::Second(Either::Second(never))
+            | Either4::First(Either::First(never) | Either::Second(never))
+            | Either4::Third(never)
+            | Either4::Fourth(never) => match never {},
+        }
     }
 
     /// Comes back when the app did something. [`catch_up`](oxiflipper_sandbox::catch_up) then takes it to the shell.
@@ -223,11 +274,6 @@ impl Machine for &'static Host {
         Kept::new(self.arena, || Sorter::EMPTY)
     }
 
-    async fn within<F: Future>(&self, make: impl FnOnce() -> F) -> Option<F::Output> {
-        let mut work = Kept::new(self.arena, make)?;
-        Some(work.pinned().await)
-    }
-
     fn list(&self, listing: Listing<'_>) -> impl Future<Output = Option<Result<u16, Trouble>>> {
         self.around.seldom.list(listing)
     }
@@ -244,73 +290,10 @@ impl Machine for &'static Host {
         time()
     }
 
-    async fn run(&self, opening: Opening<'_>) -> Result<Option<Next>, Trouble> {
-        let host = *self;
-        let mut seat = host.seat.lock().await;
-        let cage = host.cage(&mut seat, &opening).await?;
-        let mut seed = [0; 32];
-        // Without the noise of the chip a game goes on, with numbers that somebody could guess, and a key is not made.
-        let mut numbers = host.shared.random.fill(&mut seed).await.is_ok().then(|| Numbers::new(seed));
-        let mut start = time().to_le_bytes();
-        if let Some(numbers) = &mut numbers {
-            numbers.fill(&mut start);
-        }
-        let Likes { language, turn, .. } = (host.around.likes)();
-        let (id, allowed, rights) = (opening.id(), opening.allowed(), opening.rights());
-        let visit = Kept::new(host.arena, || Visit::new(&host.bell, host, language, turn, rights)).ok_or(TOO_BIG)?;
-        let voice = Kept::new(host.arena, || Voice::new(host.arena)).ok_or(TOO_BIG)?;
-        let body = Body::new(host);
-        let hands = Hands { around: &host.around, body: &body, numbers, id, locks: host.locks, allowed };
-        let home = opening.home()?;
-        let mut guest =
-            Kept::new(host.arena, || Guest::new(cage, home, &*voice, hands, visit.screen(), visit.window()))
-                .ok_or(TOO_BIG)?;
-        let _opened = Opened::new(host, &visit);
-        let world = Outside { around: &host.around, voice: &voice, body: &body };
-        let app = apart(|| run(&mut guest, &visit, &world, opening.file(), u32::from_le_bytes(start)));
-        let app = select(app, calendar::when_set(|| visit.clock_set()));
-        // They are there before the app says its first word.
-        let drivers = select(host.around.seldom.serve(id, visit.window()), voice.run(&host.shared.speaker));
-        match select4(drivers, app, body.blink(), body.vibrate()).await {
-            Either4::Second(Either::First(Ok(next))) => {
-                Ok(next.map(|next| Next { file: next.file, comes_back: next.comes_back }))
-            }
-            Either4::Second(Either::First(Err(end))) => {
-                log::say!(Level::Warning, "mods", "{id} ended by itself: {end:?}");
-                Err(Trouble::Refused(Refusal::Broke))
-            }
-            Either4::Second(Either::Second(never))
-            | Either4::First(Either::First(never) | Either::Second(never))
-            | Either4::Third(never)
-            | Either4::Fourth(never) => match never {},
-        }
-    }
-
-    /// Nobody plays, shines or shakes for it, because none of that is started here.
-    async fn explain(&self, opening: Opening<'_>, facts: &mut Facts) -> Result<(), Trouble> {
-        let host = *self;
-        let Some(file) = opening.file() else { return Ok(()) };
-        let mut seat = host.seat.lock().await;
-        let cage = host.cage(&mut seat, &opening).await?;
-        let mut seed = [0; 32];
-        let numbers = host.shared.random.fill(&mut seed).await.is_ok().then(|| Numbers::new(seed));
-        let screen = Kept::new(host.arena, Screen::new).ok_or(TOO_BIG)?;
-        let window = Kept::new(host.arena, Window::shut).ok_or(TOO_BIG)?;
-        let (voice, body) = (Kept::new(host.arena, || Voice::new(host.arena)).ok_or(TOO_BIG)?, Body::new(host));
-        let (id, allowed) = (opening.id(), opening.allowed());
-        let hands = Hands { around: &host.around, body: &body, numbers, id, locks: host.locks, allowed };
-        let home = opening.home()?;
-        // Of the same type as the one that is open, or the flash has all of it twice.
-        let mut guest =
-            Kept::new(host.arena, || Guest::new(cage, home, &*voice, hands, &screen, &window)).ok_or(TOO_BIG)?;
-        let Likes { language, turn, .. } = (host.around.likes)();
-        let now = Outside { around: &host.around, voice: &voice, body: &body }.now(language, turn);
-        let mut hear = |fact: oxiflipper_design::Fact<'_>| facts.add(fact);
-        let end = apart(|| guest.explain(now, file, &mut hear)).await;
-        end.map_err(|end| {
-            log::say!(Level::Warning, "mods", "{id} explains nothing: {end:?}");
-            Trouble::Refused(Refusal::Broke)
-        })
+    async fn run(&self, opening: &Opening<'_>) -> Result<Option<Next>, Trouble> {
+        // It is only there meanwhile, or nobody else would ever have its memory.
+        let mut work = Kept::new(self.arena, || self.open(opening)).ok_or(TOO_BIG)?;
+        work.pinned().await
     }
 }
 
@@ -354,13 +337,13 @@ impl World for Outside<'_> {
         (self.around.likes)().naming
     }
 
-    fn until(&self, moment: u32) -> impl Future<Output = ()> {
+    fn poll_until(&self, cx: &mut Context<'_>, moment: u32) -> Poll<()> {
         let left = moment.wrapping_sub(time()) as i32;
-        Timer::after_millis(left.max(0) as u64)
+        pin!(Timer::after_millis(left.max(0) as u64)).poll(cx)
     }
 
-    fn hungry(&self) -> impl Future<Output = u32> {
-        self.voice.hungry()
+    fn poll_hungry(&self, cx: &mut Context<'_>) -> Poll<u32> {
+        self.voice.poll_hungry(cx)
     }
 
     fn feed(&self, stream: u32, samples: &[i16]) {
