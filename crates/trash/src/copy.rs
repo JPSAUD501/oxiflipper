@@ -446,8 +446,8 @@ pub async fn merge(files: &mut Files<'_>, from: &str, to: &str) -> Result<u32, E
 }
 
 /// Takes the files out of an archive into a new folder, which is there whole or not at all, and gives how many they were.
-/// It is a .tar, and [`archive_end`](crate::archive_end) says which ones can be packed as well. Those are unpacked in
-/// `window`, whatever is in it. What `watch` hears is how much of the archive is done.
+/// It is a .tar, and one that [is packed](crate::is_packed) is unpacked in `window`, whatever is in it. What `watch` hears
+/// is how much of the archive is done.
 ///
 /// [`Error::Corrupt`] is for what is no archive or is not whole, and [`Error::BadName`] for one with a name that the card
 /// cannot have, or that leads out of the folder.
@@ -455,7 +455,7 @@ pub async fn unpack(
     mut files: Between<'_, '_>,
     archive: &str,
     to: &str,
-    window: &mut [u8; WINDOW],
+    window: Option<&mut [u8; WINDOW]>,
     watch: Watch<'_>,
 ) -> Result<(End, u32), Error> {
     let goes_on = apart(|| begin(files.to(), watch.has_begun)).await?;
@@ -473,12 +473,12 @@ async fn unpack_beside(
     files: &mut Between<'_, '_>,
     archive: &str,
     half: &str,
-    window: &mut [u8; WINDOW],
+    window: Option<&mut [u8; WINDOW]>,
     (watch, goes_on): (Watch<'_>, bool),
     count: &mut u32,
 ) -> Result<End, Error> {
     let file = files.from().open(Path::named(archive)?).await?;
-    let mut archive = Archive::of(file, archive, window);
+    let mut archive = Archive::of(file, archive, window)?;
     make_way(files.to(), half).await?;
     let mut at = 0;
     while let Some((member, next)) = tar::next(files.from(), &mut archive, at).await? {

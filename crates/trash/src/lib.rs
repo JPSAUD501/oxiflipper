@@ -20,7 +20,7 @@ pub mod plain;
 mod tar;
 mod trash;
 
-pub use archive::{archive_end, unpacked_size};
+pub use archive::{archive_end, is_packed, unpacked_size};
 pub use copy::{Between, End, Over, Watch, copy, has_something, merge, move_over, move_to, pack, unpack};
 pub use folders::{
     Measured, Seen, Walk, clear, family, find_free, is_in, is_same, is_taken, join, make_way, measure, split,

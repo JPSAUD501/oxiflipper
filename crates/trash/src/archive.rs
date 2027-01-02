@@ -21,6 +21,11 @@ pub fn archive_end(name: &str) -> Option<&'static str> {
     PACKED.into_iter().chain([".tar"]).find(|end| has_end(name, end))
 }
 
+/// Whether an archive is packed, by its name, so that [`unpack`](crate::unpack) needs a window for it.
+pub fn is_packed(name: &str) -> bool {
+    PACKED.into_iter().any(|end| has_end(name, end))
+}
+
 fn has_end(name: &str, end: &str) -> bool {
     let (name, end) = (name.as_bytes(), end.as_bytes());
     name.len().checked_sub(end.len()).is_some_and(|at| name[at..].eq_ignore_ascii_case(end))
@@ -81,10 +86,14 @@ struct Packed<'w> {
 
 impl<'w> Archive<'w> {
     /// In a call of its own, which makes it in its place: it is large, and each way there would be on the stack once more.
+    /// [`Error::InUse`] is for one that [is packed](is_packed) when there is no window.
     #[inline(never)]
-    pub fn of(file: File, path: &str, window: &'w mut [u8; WINDOW]) -> Self {
-        let packed = PACKED.into_iter().find(|end| has_end(path, end)).map(|end| Packed {
-            window,
+    pub fn of(file: File, path: &str, window: Option<&'w mut [u8; WINDOW]>) -> Result<Self, Error> {
+        let Some(end) = PACKED.into_iter().find(|end| has_end(path, end)) else {
+            return Ok(Self { file, packed: None });
+        };
+        let packed = Packed {
+            window: window.ok_or(Error::InUse)?,
             unpacker: Unpacker::new(end),
             input: [0; ROOM],
             left: 0..0,
@@ -92,8 +101,8 @@ impl<'w> Archive<'w> {
             ready: 0..0,
             at: 0,
             next: 0,
-        });
-        Self { file, packed }
+        };
+        Ok(Self { file, packed: Some(packed) })
     }
 
     /// Whether [`Archive::finish`] finds out that a part of it is missing.

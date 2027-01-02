@@ -92,14 +92,14 @@ impl Worker<'_> {
         permit: Option<&Permit>,
         window: Option<&mut [u8; WINDOW]>,
     ) -> Ending {
-        match (part, window) {
-            (BROWSER, _) => pin!(self.look(work, held)).await,
-            (ERRANDS, _) => pin!(self.run_errand(work, held, permit)).await,
-            (JOBS, _) => pin!(self.run_job(work, permit)).await,
-            (UNPACKING, Some(window)) => pin!(self.run_unpacking(work, permit, window)).await,
-            (DELETING, _) => pin!(self.run_deleting(work, permit)).await,
-            (MAKING, _) => pin!(self.run_making(work, permit)).await,
-            (ANSWERS, _) => pin!(self.answer(work)).await,
+        match part {
+            BROWSER => pin!(self.look(work, held)).await,
+            ERRANDS => pin!(self.run_errand(work, held, permit)).await,
+            JOBS => pin!(self.run_job(work, permit)).await,
+            UNPACKING => pin!(self.run_unpacking(work, permit, window)).await,
+            DELETING => pin!(self.run_deleting(work, permit)).await,
+            MAKING => pin!(self.run_making(work, permit)).await,
+            ANSWERS => pin!(self.answer(work)).await,
             _ => ending(Err(NOT_OURS)),
         }
     }

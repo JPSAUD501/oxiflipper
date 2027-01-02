@@ -116,8 +116,9 @@ pub fn open(facts: &Facts, file: &str) -> Found<Vec<Open>> {
             let window = Layout::new::<[u8; WINDOW]>();
             let window = ask("window of an archive", window, End::Low);
             let disk = future("disk_of")?;
-            // The window is for an archive and the disk for what is in an image.
+            // The window is for a packed archive, and the disk for what is in an image.
             if file == "files-unpack.mod" {
+                ways.push(vec![future("files")?, window.clone()]);
                 ways.push(vec![future("files")?, window, disk]);
             } else {
                 ways.push(vec![future("files")?, disk]);
@@ -189,7 +190,10 @@ pub fn open(facts: &Facts, file: &str) -> Found<Vec<Open>> {
         let mut work = vec![facts.slip(area)?];
         work.extend(drivers);
         work.push(facts.work(file)?);
-        Ok(Open { name: file.to_owned(), room, code: Some(facts.code(file)?), work, needs: 0, has_cable })
+        // Both are seldom there, so this does not stand for the part.
+        let is_archive_in_image = area == "files" && work.len() == 5;
+        let name = if is_archive_in_image { "a packed archive in a disk image" } else { file };
+        Ok(Open { name: name.to_owned(), room, code: Some(facts.code(file)?), work, needs: 0, has_cable })
     });
     open.collect()
 }

@@ -479,8 +479,8 @@ async fn files(doing: Doing<'_>, card: &dyn Card) -> Ending {
     let may_open = doing.work::<area::Files>().zip(held).is_some_and(|(work, held)| work.may_open_image(held));
     let disk = if may_open { disk_of(arena, &slot, &sheet, doing.world.keeper) } else { None };
     let images = disk.is_some().then_some(&slot as &dyn Images);
-    let space = window.as_mut().and_then(|window| window.bytes().as_mut_array());
-    let works = doing.go::<area::Files>(FilesPorts { card, images, clock: &Ticking, space });
+    let window = window.as_mut().and_then(|window| window.bytes().as_mut_array());
+    let works = doing.go::<area::Files>(FilesPorts { card, images, clock: &Ticking, window });
     let Some(disk) = disk else { return works.await };
     match select(works, disk).await {
         Either::First(ending) => ending,

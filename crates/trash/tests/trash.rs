@@ -289,13 +289,13 @@ fn an_archive_is_there_whole_or_not_at_all() {
         ("zeros.tar", &in_the_zeros),
     ]);
     let unpack = |archive: &str, to: &str| {
-        let (stop, mut space) = (Stop::new(), Box::new([0; WINDOW]));
+        let stop = Stop::new();
         room.run(async |files| {
             unpack(
                 Between::One(files),
                 archive,
                 to,
-                &mut space,
+                None,
                 Watch { stop: &stop, each: &mut |_| {}, has_begun: &Cell::new(false) },
             )
             .await
@@ -331,7 +331,7 @@ fn the_packed_archives_of_momentum_open_and_damaged_ones_leave_nothing() {
                 Between::One(files),
                 archive,
                 to,
-                &mut space,
+                Some(&mut space),
                 Watch { stop: &stop, each: &mut |_| {}, has_begun: &Cell::new(false) },
             )
             .await
@@ -355,7 +355,7 @@ fn what_was_packed_comes_out_as_it_was() {
     let long = format!("notes/{}/{}.txt", "folder é".repeat(8), "n".repeat(60));
     let files = [("notes/one.txt", &[7; 600][..]), ("notes/none.txt", b""), (&*long, b"deep"), (".trash/1/x", b"-")];
     let room = Room::new(&files);
-    let (stop, mut space) = (Stop::new(), Box::new([0; WINDOW]));
+    let stop = Stop::new();
     let pack = |from: &str, to: &str| {
         room.run(async |files| {
             pack(Between::One(files), from, to, Watch { stop: &stop, each: &mut |_| {}, has_begun: &Cell::new(false) })
@@ -364,13 +364,13 @@ fn what_was_packed_comes_out_as_it_was() {
     };
     assert_eq!(pack("/ext", "/ext/all.tar"), Ok(End::Whole));
     assert_eq!(pack("/ext/notes/one.txt", "/ext/one.tar"), Ok(End::Whole));
-    let mut unpack = |archive: &str, to: &str| {
+    let unpack = |archive: &str, to: &str| {
         room.run(async |files| {
             unpack(
                 Between::One(files),
                 archive,
                 to,
-                &mut space,
+                None,
                 Watch { stop: &stop, each: &mut |_| {}, has_begun: &Cell::new(false) },
             )
             .await

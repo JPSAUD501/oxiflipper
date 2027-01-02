@@ -169,8 +169,8 @@ pub enum About {
 
 impl Work {
     /// Whether whoever does it needs the window where a packed archive comes out.
-    pub const fn needs_window(&self) -> bool {
-        matches!(self, Self::Unpack { .. })
+    pub fn needs_window(&self) -> bool {
+        matches!(self, Self::Unpack { from, .. } if oxiflipper_trash::is_packed(from.as_str()))
     }
 
     /// Whether it may open a disk image, by the names in its paths. An image takes 9 KB while it is open, so whoever does the

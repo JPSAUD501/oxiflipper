@@ -49,7 +49,10 @@ pub const CASES: &[Known] = &[
             "subghz-saved",
         ],
     },
-    Known { why: "The window of an archive is beside the largest part of the files.", cases: &["files-unpack"] },
+    Known {
+        why: "The window of the archive and the disk of the image are beside the largest part of the files.",
+        cases: &["a packed archive in a disk image"],
+    },
     Known {
         why: "All drivers are there at once for a script whose page cannot say what it uses.",
         cases: &["a script with files, pins and a radio"],

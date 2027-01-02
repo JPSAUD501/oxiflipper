@@ -621,7 +621,7 @@ async fn work(jobs: &'static Jobs, mut desk: OwnDesk, links: &'static dyn Links,
                         2 => worker.run_job(work, permit).await,
                         // It is as large as the window of a packed archive.
                         _ => match Kept::new(arena, || [0; WINDOW]) {
-                            Some(mut window) => worker.run_unpacking(work, permit, &mut window).await,
+                            Some(mut window) => worker.run_unpacking(work, permit, Some(&mut window)).await,
                             None => Ending::Failed(ProblemCode::Busy),
                         },
                     }

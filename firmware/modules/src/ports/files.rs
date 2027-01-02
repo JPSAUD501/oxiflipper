@@ -7,7 +7,6 @@ use oxiflipper_archive::WINDOW;
 pub use oxiflipper_area_files::Files;
 use oxiflipper_area_files::{Found, Worker};
 use oxiflipper_ports::{Card, Clock, Images, Stop, apart};
-use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::Ending;
 
 use crate::Job;
@@ -17,8 +16,8 @@ pub struct FilesPorts<'p> {
     /// None for a work that opens no disk image, as `Work::may_open_image` says.
     pub images: Option<&'p dyn Images>,
     pub clock: &'p dyn Clock,
-    /// Only to unpack an archive. It takes as much memory as half of a part, so nobody has it for anything else.
-    pub space: Option<&'p mut [u8; WINDOW]>,
+    /// Only for a work that [needs it](oxiflipper_area_files::Work::needs_window). It is as large as half of a part.
+    pub window: Option<&'p mut [u8; WINDOW]>,
 }
 
 impl<'p> FilesPorts<'p> {
@@ -29,8 +28,6 @@ impl<'p> FilesPorts<'p> {
 
 pub(crate) async fn unpack(job: &mut Job<'_, Files>) -> Ending {
     let worker = job.ports.worker(job.stop, &job.tell);
-    match &mut job.ports.space {
-        Some(space) => apart(|| worker.run_unpacking(job.work, job.permit, space)).await,
-        None => Ending::Failed(ProblemCode::Failed),
-    }
+    let window = job.ports.window.as_deref_mut();
+    apart(|| worker.run_unpacking(job.work, job.permit, window)).await
 }
