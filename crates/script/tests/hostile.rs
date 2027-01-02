@@ -8,7 +8,7 @@ extern crate alloc;
 mod shell;
 
 use oxiflipper_script::{
-    CallId, Classes, Event, Fault, FileDoor, Function, Loaded, PAGE, Part, Reading, Script, Text, Value, shrink,
+    CallId, Classes, Event, Fault, FileDoor, Function, Loaded, PAGE, Part, Reading, Script, Text, Value, resize,
 };
 use proptest::prelude::*;
 use shell::turns::{self, Names, Pace, Source, Steps};
@@ -159,7 +159,7 @@ impl Pace for Turns {
 /// How many turns a file takes to its end, to be read and to run.
 fn turns(text: &str) -> Turns {
     let mut memory = vec![0; 128 * 1024];
-    let classes = turns::classes(shell::CLASSES);
+    let classes = turns::classes(&[shell::CLASSES]);
     let mut script = Script::new(&mut memory, &classes).expect("there is memory");
     for part in Part::ALL {
         script.offer(part, true);
@@ -170,6 +170,7 @@ fn turns(text: &str) -> Turns {
         match turns.run(&mut script) {
             Event::Paused { .. } => {}
             Event::NeedsCode(_) => classes.bring(Loaded::ALL),
+            Event::NeedsRoom => script.end(Fault::Memory),
             Event::Needs(part) => turns::load_part(&mut script, part, &mut turns).expect("there is room"),
             Event::Failed(fault) => panic!("{fault:?}: {text:.200}"),
             _ => return turns,
@@ -316,7 +317,7 @@ fn a_loop_without_an_end_can_be_left_at_any_time() {
         "let p = print.apply; let a = [p]; a.push(a); p.apply(p, a);",
     ] {
         let mut memory = vec![0; 2048];
-        let classes = Classes::new(shell::CLASSES);
+        let classes = Classes::new(&[shell::CLASSES]);
         let (mut script, _) = started(&mut memory, &classes, source);
         for _ in 0..10_000 {
             let event = script.run(10);
@@ -330,7 +331,7 @@ fn a_loop_without_an_end_can_be_left_at_any_time() {
 #[test]
 fn a_script_that_failed_stays_that_way() {
     let mut memory = vec![0; 2048];
-    let classes = Classes::new(shell::CLASSES);
+    let classes = Classes::new(&[shell::CLASSES]);
     let (mut script, _) = started(&mut memory, &classes, "let a = 1;\nzork;\nprint(a);");
     assert_eq!(script.run(100), Event::Failed(Fault::NotDefined));
     assert_eq!(script.run(100), Event::Idle);
@@ -380,12 +381,12 @@ fn what_the_host_makes_lives_until_the_script_runs() {
     let mut calls = 0;
     for size in (1000..3400).step_by(28) {
         let mut memory = vec![0; size];
-        let classes = Classes::new(shell::CLASSES);
+        let classes = Classes::new(&[shell::CLASSES]);
         let (mut script, _) = started(&mut memory, &classes, text);
         for _ in 0..100 {
             let event = until_it_stops(&mut script, 61);
             let Event::Call(delay, ..) = event else {
-                assert_eq!(event, Event::Failed(Fault::Memory), "in {size} bytes");
+                assert!(matches!(event, Event::NeedsRoom | Event::Failed(Fault::Memory)), "{event:?} in {size} bytes");
                 break;
             };
             if turns::make_room(&mut script, &mut Steps(3), 64, 4).is_err() {
@@ -433,7 +434,7 @@ fn what_the_host_makes_lives_until_the_script_runs() {
 #[test]
 fn a_call_waits_until_no_code_runs() {
     let mut memory = vec![0; 4096];
-    let classes = Classes::new(shell::CLASSES);
+    let classes = Classes::new(&[shell::CLASSES]);
     let text = "let seen = 0; let tick = function(by) { seen = seen * 10 + by; return seen; };
         delay(1); let before = seen; for (let i = 0; i < 500; i++) { [i]; } delay(2); before;";
     let (mut script, file) = started(&mut memory, &classes, text);
@@ -588,13 +589,14 @@ fn a_script_goes_on_at_another_address() {
     }
 }
 
-/// The host takes memory away in the middle of a call. The script ends as it would have, or without memory.
+/// The host takes memory away in the middle of a call, or takes it and gives it back. The script ends as it would have, or
+/// without memory.
 #[test]
 fn a_script_goes_on_in_less_memory() {
     const SIZE: usize = 4096;
     let text = "let kept = [1.5, {name: 'x'}]; let sum = function(n) { if (n) return n + sum(n - 1); print(); return 0; };
         let first = sum(9); let more = []; for (let i = 0; i < 40; i++) more.push({i: i}); kept[1].name + first.toString() + more.length.toString()";
-    let classes = Classes::new(shell::CLASSES);
+    let classes = Classes::new(&[shell::CLASSES]);
     let mut ends = [0; 3];
     for size in (0..SIZE).step_by(8) {
         let mut memory = vec![0; SIZE];
@@ -607,24 +609,34 @@ fn a_script_goes_on_in_less_memory() {
             }
         };
         let block = script.pause();
-        let is_smaller = shrink(block, size);
-        let (block, rest) = block.split_at_mut(if is_smaller { size } else { SIZE });
-        rest.fill(0xff);
-        let mut script = Script::resume(block, &classes).expect("the script was put down");
+        let is_smaller = resize(block, SIZE, size);
+        block[if is_smaller { size } else { SIZE }..].fill(0xff);
+        // Every other one gets all of it again.
+        let is_smaller = is_smaller && (size % 16 == 0 || !resize(block, size, SIZE));
+        let mut end = usize::from(is_smaller);
+        let has = if is_smaller { size } else { SIZE };
+        block[has..].fill(0xff);
+        let mut script = Script::resume(&mut block[..has], &classes).expect("the script was put down");
         script.answer(call, Value::UNDEFINED);
-        let end = loop {
+        loop {
             match script.run(97) {
                 Event::Paused { .. } => {}
                 Event::Returned(_, value) => {
                     let values = script.values().expect("it is at rest");
                     let text: Text = values.read_as(value).expect("it is a text");
                     assert_eq!(values.text(text), b"x4540", "{size}");
-                    break if is_smaller { 1 } else { 0 };
+                    break;
                 }
-                Event::Failed(Fault::Memory) if is_smaller => break 2,
+                // It goes on where it was when it has more again.
+                Event::NeedsRoom if end == 1 => {
+                    script.pause();
+                    assert!(resize(block, size, SIZE), "{size}");
+                    script = Script::resume(block, &classes).expect("the script was put down");
+                    end = 2;
+                }
                 event => panic!("{event:?} in {size}"),
             }
-        };
+        }
         ends[end] += 1;
     }
     assert!(ends.iter().all(|count| *count > 10), "{ends:?}");

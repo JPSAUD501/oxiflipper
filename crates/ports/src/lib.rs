@@ -76,7 +76,7 @@ pub use gps::{Gps, Receiving, SerialPins};
 pub use header::{
     Connected, Drives, Fault, HeldPins, Holder, ModuleEnd, Modules, Pin, PinSet, Pins, Power, Pull, Supply, Taken, Use,
 };
-pub use here::{Here, Stand};
+pub use here::{Errands, Here, Stand};
 pub use key_cable::{CableLost, KeyCable, NoComputer, Plugged, User};
 pub use keyboard::{Gone, Keyboard, Me, NotReady, Typing};
 pub use links::{

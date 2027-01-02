@@ -93,7 +93,7 @@ impl Sha256 {
 }
 
 fn compress(state: &mut [u32; 8], block: &[u8; 64]) {
-    if cfg!(feature = "small") { round_by_round(state, block) } else { sixteen_at_a_time(state, block) }
+    if cfg!(feature = "small") { round_by_round(state, block) } else { eight_at_a_time(state, block) }
 }
 
 fn round_by_round(state: &mut [u32; 8], block: &[u8; 64]) {
@@ -126,26 +126,28 @@ fn round_by_round(state: &mut [u32; 8], block: &[u8; 64]) {
     }
 }
 
-/// Sixteen rounds are written out, and gone through four times. So every word has a register or a place of its own, and
-/// nothing is moved from one round to the next. That takes 1 KB more than a loop over each round and a third of the time,
-/// and a person waits for the hash of each part of the firmware that comes from the card.
-fn sixteen_at_a_time(state: &mut [u32; 8], block: &[u8; 64]) {
-    let mut words = [0; 16];
+/// Eight rounds are written out, and gone through eight times, with all the words made before. So every word has a register
+/// or a place of its own, and nothing is moved from one round to the next. That takes a third of the time of a loop over
+/// each round, and a person waits for the hash of each part of the firmware that comes from the card.
+fn eight_at_a_time(state: &mut [u32; 8], block: &[u8; 64]) {
+    let mut words = [0; 64];
     for (word, bytes) in words.iter_mut().zip(block.as_chunks().0) {
         *word = u32::from_be_bytes(*bytes);
     }
+    for at in 0..48 {
+        let Some([oldest, older, .., between, _, _, _, _, newer, _, new]) = words[at..].first_chunk_mut::<17>() else {
+            break;
+        };
+        *new = oldest
+            .wrapping_add(older.rotate_right(7) ^ older.rotate_right(18) ^ (*older >> 3))
+            .wrapping_add(*between)
+            .wrapping_add(newer.rotate_right(17) ^ newer.rotate_right(19) ^ (*newer >> 10));
+    }
     let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = *state;
-    for (time, constants) in ROUNDS.as_chunks::<16>().0.iter().enumerate() {
+    for (constants, words) in ROUNDS.as_chunks::<8>().0.iter().zip(words.as_chunks::<8>().0) {
         macro_rules! round {
             ($at:literal: $a:ident $b:ident $c:ident $d:ident $e:ident $f:ident $g:ident $h:ident) => {
-                if time > 0 {
-                    let (older, newer) = (words[($at + 1) % 16], words[($at + 14) % 16]);
-                    words[$at] = words[$at]
-                        .wrapping_add(older.rotate_right(7) ^ older.rotate_right(18) ^ (older >> 3))
-                        .wrapping_add(words[($at + 9) % 16])
-                        .wrapping_add(newer.rotate_right(17) ^ newer.rotate_right(19) ^ (newer >> 10));
-                }
-                // The three turns of each are the same as these, with one instruction less.
+                // The three turns of each are the same as in the other way, with one instruction less.
                 let first = $h
                     .wrapping_add(($e ^ $e.rotate_right(5) ^ $e.rotate_right(19)).rotate_right(6))
                     .wrapping_add($g ^ ($e & ($f ^ $g)))
@@ -165,14 +167,6 @@ fn sixteen_at_a_time(state: &mut [u32; 8], block: &[u8; 64]) {
         round!(5: d e f g h a b c);
         round!(6: c d e f g h a b);
         round!(7: b c d e f g h a);
-        round!(8: a b c d e f g h);
-        round!(9: h a b c d e f g);
-        round!(10: g h a b c d e f);
-        round!(11: f g h a b c d e);
-        round!(12: e f g h a b c d);
-        round!(13: d e f g h a b c);
-        round!(14: c d e f g h a b);
-        round!(15: b c d e f g h a);
     }
     for (word, new) in state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
         *word = word.wrapping_add(new);
@@ -199,7 +193,7 @@ mod tests {
             let (mut small, mut fast) = (state, state);
             let block = block.as_flattened().try_into().expect("64 bytes");
             round_by_round(&mut small, block);
-            sixteen_at_a_time(&mut fast, block);
+            eight_at_a_time(&mut fast, block);
             prop_assert_eq!(small, fast);
         }
 

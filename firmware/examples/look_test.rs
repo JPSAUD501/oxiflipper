@@ -70,6 +70,8 @@ mod clock;
 #[path = "../src/display.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod display;
+#[path = "../src/errand.rs"]
+mod errand;
 #[path = "../src/feedback.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod feedback;
@@ -160,6 +162,8 @@ mod slips;
 #[path = "../src/speaker.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod speaker;
+#[path = "../src/stand.rs"]
+mod stand;
 #[path = "../src/time.rs"]
 mod time;
 #[path = "../src/turns.rs"]

@@ -128,6 +128,8 @@ mod sleep;
 mod slips;
 #[path = "../src/speaker.rs"]
 mod speaker;
+#[path = "../src/stand.rs"]
+mod stand;
 #[path = "../src/strip.rs"]
 mod strip;
 #[path = "../src/time.rs"]
@@ -558,7 +560,7 @@ fn ask(shell: &mut Shell<System<InFlash>>, number: &mut u32) -> Option<Order<Tic
             REPORT.found.write(|pen| _ = write!(pen, "{why:?}"));
             None
         }
-        Ok(()) => match shell.ask(*number + 1, &request, None) {
+        Ok(_) => match shell.ask(*number + 1, &request, None) {
             Ok(order) => {
                 *number += 1;
                 REPORT.began.fetch_add(1, Relaxed);

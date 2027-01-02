@@ -8,7 +8,7 @@ use core::{
     cell::{Cell, RefCell},
     ops::Range,
     ptr::{self, NonNull},
-    sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering},
+    sync::atomic::{AtomicBool, AtomicU32, Ordering},
 };
 
 use embassy_sync::blocking_mutex::CriticalSectionMutex;
@@ -46,7 +46,7 @@ static CODES: CriticalSectionMutex<Cell<[Option<Code>; 8]>> = CriticalSectionMut
 #[allow(dead_code, reason = "not every program keeps a crash")]
 #[inline(never)] // A crash asks often, and has to do with little of the stack.
 pub fn code_with(address: u32) -> Option<Code> {
-    let has_it = |code: &Code| (code.start..code.start + code.part.image).contains(&address);
+    let has_it = |code: &Code| (code.start..code.start + code.part.image() as u32).contains(&address);
     CODES.lock(|codes| codes.get()).into_iter().flatten().find(has_it)
 }
 
@@ -80,8 +80,6 @@ fn change_codes(is_it: impl Fn(&Option<Code>) -> bool, to: Option<Code>) {
 pub struct Arena {
     start: NonNull<u8>,
     shelf: CriticalSectionMutex<RefCell<Shelf<MOST>>>,
-    /// The least that was free.
-    least: AtomicUsize,
 }
 
 // SAFETY: the start is only an address, the shelf has its lock, and what is in a block is of whoever has the block.
@@ -107,7 +105,7 @@ impl Arena {
         let is_first = !IS_TAKEN.swap(true, Ordering::Relaxed);
         is_first.then(|| {
             let shelf = CriticalSectionMutex::new(RefCell::new(Shelf::new(start.addr().get()..end)));
-            let arena = Self { start, shelf, least: AtomicUsize::new(usize::MAX) };
+            let arena = Self { start, shelf };
             arena.note();
             arena
         })
@@ -167,7 +165,7 @@ impl Arena {
     /// The least that was free since the start, in bytes.
     #[allow(dead_code, reason = "an app does not ask")]
     pub fn least_free(&self) -> usize {
-        self.least.load(Ordering::Relaxed)
+        self.shelf.lock(|shelf| shelf.borrow().least())
     }
 
     /// What is free in one place, one after the other.
@@ -177,9 +175,7 @@ impl Arena {
     }
 
     fn note(&self) {
-        let free = self.free();
-        self.least.fetch_min(free, Ordering::Relaxed);
-        FREE.store(free as u32, Ordering::Relaxed);
+        FREE.store(self.free() as u32, Ordering::Relaxed);
     }
 }
 

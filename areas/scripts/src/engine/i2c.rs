@@ -52,21 +52,25 @@ pub struct I2c {
     is_taken: bool,
 }
 
-impl State for I2c {}
+impl State for I2c {
+    fn is_idle(&self) -> bool {
+        !self.is_taken
+    }
+}
 
 impl Device for I2c {
-    fn module(&mut self, _: &mut dyn Values) -> Result<Value, Fault> {
+    fn module(&mut self, _: &str, _: &mut dyn Values) -> Result<Value, Fault> {
         Ok(Thing::I2c.id().into())
     }
 
     fn call(
         &mut self,
         values: &mut dyn Values,
-        called: Called,
+        called: &Called<'_>,
         job: &mut Option<Job>,
         _: &mut Ports<'_>,
     ) -> Result<Reply, Fault> {
-        let does = find(called.class, called.item).ok_or(Refusal::Later.fault())?;
+        let does = called.does(find)?;
         let address = u8::try_from(values.argument::<u32>(0)?).map_err(|_| Fault::BadArgument(0))?;
         let mut reads = 0;
         let mut at = 1;

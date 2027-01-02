@@ -193,7 +193,7 @@ fn shoot(script: &Script, turn: Turn, language: Language, settings: &[String]) -
         return Ok((reel?, Vec::new()));
     }
     let room = Room::new(&folder().join("card"))?;
-    let mut device = Device::new(&room, language, turn, settings)?;
+    let mut device = Device::new(room, language, turn, settings)?;
     let reel = play(script, turn, &mut device)?;
     Ok((reel, device.undone().map(str::to_owned).collect()))
 }

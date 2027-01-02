@@ -19,9 +19,14 @@ pub struct Antenna<'b> {
 }
 
 impl<'b> Antenna<'b> {
-    /// None when there is no memory for a wait, so that nobody finds that out with a card on the back.
-    pub fn new(parts: Parts<'b>, arena: &'b Arena) -> Option<Self> {
-        Some(Self { near: near::Antenna::new(parts), place: arena.block_beside(ROOM)? })
+    /// The memory for a wait. It is taken first, so that nobody finds out that there is none with a card on the back.
+    pub fn place(arena: &'b Arena) -> Option<Block<'b>> {
+        arena.block_beside(ROOM)
+    }
+
+    /// `place` is an [`Antenna::place`].
+    pub fn new(parts: Parts<'b>, place: Block<'b>) -> Self {
+        Self { near: near::Antenna::new(parts), place }
     }
 }
 

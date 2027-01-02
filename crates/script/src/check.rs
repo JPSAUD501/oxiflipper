@@ -474,6 +474,7 @@ fn run(source: &str, memory: usize, steps: usize) -> (u32, Event) {
             // What it left to be done later comes after that.
             Event::Paused { .. } | Event::Returned(..) => {}
             Event::NeedsCode(_) => classes.bring(Loaded::ALL),
+            Event::NeedsRoom => script.end(Fault::Memory),
             Event::Needs(part) => {
                 let code = oxiflipper_script_library::code(part.file());
                 loop {

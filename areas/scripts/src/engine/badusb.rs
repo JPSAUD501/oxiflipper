@@ -16,7 +16,7 @@ use oxiflipper_script::{Choice, Fault, Object, OneOf, Text, Value, Values};
 use super::Ports;
 use super::devices::{Called, Device, Halt, Job, Needs, State, Which, given, taken};
 use super::life::{Reply, refuse};
-use super::paths::{On, Paths, Where};
+use super::paths::{On, Where};
 use super::things::things;
 use crate::work::Refusal;
 
@@ -132,24 +132,28 @@ pub struct BadUsb {
     now: u64,
 }
 
-impl State for BadUsb {}
+impl State for BadUsb {
+    fn is_idle(&self) -> bool {
+        !self.is_open
+    }
+}
 
 impl Device for BadUsb {
-    fn module(&mut self, _: &mut dyn Values) -> Result<Value, Fault> {
+    fn module(&mut self, _: &str, _: &mut dyn Values) -> Result<Value, Fault> {
         Ok(Thing::BadUsb.id().into())
     }
 
     fn call(
         &mut self,
         values: &mut dyn Values,
-        called: Called,
+        called: &Called<'_>,
         job: &mut Option<Job>,
         ports: &mut Ports<'_>,
     ) -> Result<Reply, Fault> {
-        let does = find(called.class, called.item).ok_or(Refusal::Later.fault())?;
+        let does = called.does(find)?;
         let types = match (does, self.me) {
             (Does::SetUp, Some(_)) => return Err(Refusal::SetUp.fault()),
-            (Does::SetUp, None) => return sets_up(values, job, ports.paths),
+            (Does::SetUp, None) => return sets_up(values, job),
             (_, None) => return Err(Refusal::NotSetUp.fault()),
             (Does::Quit, Some(_)) => {
                 self.rests(ports);
@@ -407,14 +411,14 @@ impl BadUsb {
 
 /// What it says of itself is large, so it is not on the stack of everything else that the module does.
 #[inline(never)]
-fn sets_up(values: &mut dyn Values, job: &mut Option<Job>, paths: &dyn Paths) -> Result<Reply, Fault> {
-    let (me, layout) = identity(values, paths)?;
+fn sets_up(values: &mut dyn Values, job: &mut Option<Job>) -> Result<Reply, Fault> {
+    let (me, layout) = identity(values)?;
     *job = Some(Job::BadUsb(Typing { does: Types::SetUp(me, layout), step: 0, next: 0 }));
     Ok(Reply::Later)
 }
 
 /// Who the script wants to be, and the file of its layout.
-fn identity(values: &mut dyn Values, paths: &dyn Paths) -> Result<(Me, Option<Where>), Fault> {
+fn identity(values: &mut dyn Values) -> Result<(Me, Option<Where>), Fault> {
     let mut usb = UsbIdentity::default();
     let Some(settings) = values.argument::<Option<Object>>(0)? else { return Ok((Me::Cable(usb), None)) };
     for (name, number) in [("vid", &mut usb.vendor), ("pid", &mut usb.product)] {
@@ -431,7 +435,7 @@ fn identity(values: &mut dyn Values, paths: &dyn Paths) -> Result<(Me, Option<Wh
     let mut place = None;
     if let Some(path) = layout {
         let place = place.insert(Where::NOWHERE);
-        if paths.set(place, values.text(path)).is_err() || paths.is_secret(place) {
+        if place.set(values.text(path)).is_err() || place.is_secret() {
             return Err(wrong(values, "layoutPath"));
         }
     }

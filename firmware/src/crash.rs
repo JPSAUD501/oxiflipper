@@ -20,12 +20,12 @@ use cortex_m::{
 use embassy_stm32::pac::{PWR, RCC};
 use embassy_sync::blocking_mutex::CriticalSectionMutex;
 use embassy_time::Instant;
-use oxiflipper_modules::callers;
+use oxiflipper_modules::{GUARD, callers};
 use oxiflipper_services::{
     Text,
     calendar::Stamp,
     log::Level,
-    record::{self, Cause, DEPTH, Facts, Fault, GUARD, Last, RadioCore, Record, Registers},
+    record::{self, Cause, DEPTH, Facts, Fault, Last, RadioCore, Record, Registers},
 };
 
 use crate::{
@@ -46,13 +46,13 @@ unsafe extern "C" {
     static _card_stack: u32;
     static _card_stack_end: u32;
     // From the linker script of cortex-m-rt.
-    static __sheap: u32;
+    static _stack_end: u32;
     static _stack_start: u32;
     static __stext: u32;
 }
 
 fn guard() -> Range<u32> {
-    record::guard(addr_of!(__sheap) as u32)
+    oxiflipper_modules::guard(addr_of!(_stack_end) as u32)
 }
 
 /// The stack of `main` and of every task.
@@ -124,16 +124,17 @@ fn build() -> u32 {
     u32::from_be(unsafe { (*addr_of!(_build_id))[4] })
 }
 
-/// Writes it to the log, and gives the record its date, so it comes after the calendar has it. It takes more of the stack
-/// than a start has to spare, so it is for a task.
+/// Says in the log that it happened and where, and gives the record its date, so it comes after the calendar has it. The
+/// whole record is told by the piece that writes its report. It takes more of the stack than a start has to spare, so it is
+/// for a task.
 #[inline(never)]
 pub fn tell() {
     let Some(last) = BEFORE.lock(|before| *before) else { return };
     let level = if matches!(last, Last::Crash | Last::Hang) { Level::Error } else { Level::Info };
     log::say!(level, "start", "{} {}, after {:?}", env!("CARGO_PKG_NAME"), VERSION, last);
     let record = with_record(|record| *record);
-    if record.is_new() {
-        record.tell(&mut |line| log::say!(Level::Error, "crash", "{line}"));
+    if record.is_new() && !record.place().is_empty() {
+        log::say!(Level::Error, "crash", "at {}", record.place());
     }
     let now = calendar::now();
     with_record(|record| record.is_told(now));
@@ -146,7 +147,7 @@ pub fn last() -> Option<Last> {
 }
 
 /// The record that no file has yet, of this start or of one before it, and when it was told.
-#[allow(dead_code, reason = "nobody opens home yet")]
+#[inline(never)]
 pub fn waiting() -> Option<(Record, Stamp)> {
     let record = with_record(|record| record.is_there().then_some(*record))?;
     Some((record, record.told().unwrap_or_else(calendar::now)))
@@ -234,7 +235,7 @@ fn code_before(address: u32) -> Option<[u16; 2]> {
 /// Whether this is in a function that is only called when something is wrong.
 fn is_cold(address: u32) -> bool {
     match code_with(address) {
-        Some(code) => address - code.start < code.part.cold,
+        Some(code) => address - code.start < code.part.cold(),
         None => (addr_of!(_cold_start) as u32..addr_of!(_cold_end) as u32).contains(&address),
     }
 }

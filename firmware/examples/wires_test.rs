@@ -66,6 +66,8 @@ mod crash;
 mod display;
 #[path = "whole/drivers.rs"]
 mod drivers;
+#[path = "../src/errand.rs"]
+mod errand;
 #[path = "../src/feedback.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod feedback;
@@ -85,6 +87,7 @@ mod held;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
 #[path = "../src/kept.rs"]
+#[allow(dead_code, reason = "nothing here keeps any")]
 mod kept;
 #[path = "../src/keys.rs"]
 #[allow(dead_code, reason = "the board has its wires")]
@@ -136,6 +139,8 @@ mod sleep;
 #[path = "../src/speaker.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod speaker;
+#[path = "../src/stand.rs"]
+mod stand;
 #[path = "../src/strip.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod strip;

@@ -148,6 +148,7 @@ fn too_large(now: &Measure) -> Vec<String> {
         ("flash", image.flash, FLASH),
         ("stack", image.stack.all().bytes, image.room),
         ("stack of the card", image.card.0.bytes, image.card.1),
+        ("stack of the errands", image.errands.0.bytes, image.errands.1),
         ("memory from the start", image.memory, always),
     ]
     .map(|(what, takes, most)| (format!("The {what} of the firmware"), takes, most));

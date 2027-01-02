@@ -3,16 +3,19 @@
 //! What is on the card of the areas that are open: the files of their parts, and what an area knows while others need its
 //! memory.
 
+use core::future::poll_fn;
+
 use embassy_futures::select::{Either, select};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use oxiflipper_card::{Listener, Seen, Step};
-use oxiflipper_modules::{Bytes, Files, Listed};
+use oxiflipper_modules::{Beside, FOLDER, Files, Listed, Source};
 use oxiflipper_storage::{Error, File};
 use oxiflipper_ui::{BadCard, SdCard};
 
 use crate::{
     card::{Keeper, OfCard},
-    from_card::{FromCard, Lent, path},
+    errand::errand,
+    from_card::{OnCard, path},
     platform::trash,
     rooms::Shelves,
 };
@@ -20,14 +23,17 @@ use crate::{
 /// A folder for the areas that made room. What is in it is only for as long as the device is on, so nothing of it is left
 /// after the next start.
 const AWAY: &str = "oxiflipper/away";
+/// It, and the one that it is in.
+const FOLDERS: [&str; 2] = ["oxiflipper", AWAY];
 
 /// The one who does what the shelves want of the card. It waits for its turn like all others.
 #[embassy_executor::task]
 pub async fn run(shelves: &'static Shelves, keeper: &'static Keeper) {
-    shelves.0.run(async || OnCard(keeper.files().await)).await
+    loop {
+        let task = poll_fn(|cx| shelves.0.poll_task(cx)).await;
+        errand(|here| OnCard::take(keeper, here).map(|mut card| shelves.0.does(task, &mut card))).await.ok();
+    }
 }
-
-pub(super) struct OnCard(pub(super) Lent);
 
 /// An empty file, in a folder that is made when it is not there.
 fn empty(card: &mut OfCard, name: &str) -> Result<File, Error> {
@@ -39,8 +45,8 @@ fn empty(card: &mut OfCard, name: &str) -> Result<File, Error> {
         Err(Error::NotFound) => {}
         made => return made,
     }
-    for (at, _) in AWAY.match_indices('/').chain([(AWAY.len(), "")]) {
-        match card.make_folder(AWAY.get(..at).unwrap_or_default()) {
+    for folder in FOLDERS {
+        match card.make_folder(folder) {
             Ok(()) | Err(Error::Exists) => {}
             Err(error) => return Err(error),
         }
@@ -48,35 +54,29 @@ fn empty(card: &mut OfCard, name: &str) -> Result<File, Error> {
     card.create(name)
 }
 
-impl Files for OnCard {
+impl Files for OnCard<'_> {
     type Error = Error;
 
-    async fn part(&mut self, part: &'static Listed) -> Result<impl Bytes<Error = Error>, Error> {
-        FromCard::open(&mut self.0, part.name).await
+    fn part(&mut self, part: &'static Listed) -> Result<impl Source<Error = Error>, Error> {
+        self.open(FOLDER, part.name)
     }
 
-    async fn write(&mut self, area: usize, at: usize, bytes: &[u8]) -> Result<(), Error> {
+    fn area(&mut self, area: usize) -> Result<impl Source<Error = Error>, Error> {
+        self.open(AWAY, area)
+    }
+
+    fn write(&mut self, area: usize, at: usize, bytes: &[u8], beside: Beside<'_>) -> Result<(), Error> {
         let name = path(AWAY, area);
         let write = &mut |card: &mut OfCard| {
             let mut file = if at == 0 { empty(card, name.as_str())? } else { card.open(name.as_str())? };
             card.write(&mut file, at as u64, bytes).map(drop)
         };
-        self.0.run(write).await
+        self.run_beside(write, beside)
     }
 
-    async fn read(&mut self, area: usize, at: usize, into: &mut [u8]) -> Result<(), Error> {
-        let name = path(AWAY, area);
-        let read = &mut |card: &mut OfCard| {
-            let mut file = card.open(name.as_str())?;
-            let count = card.read(&mut file, at as u64, into)?;
-            if count == into.len() { Ok(()) } else { Err(Error::Changed) }
-        };
-        self.0.run(read).await
-    }
-
-    async fn forget(&mut self, area: usize) {
+    fn forget(&mut self, area: usize) {
         // Where there is no card any more there is nothing to delete either.
-        _ = self.0.delete(path(AWAY, area).as_str()).await;
+        _ = self.run(&mut |card| card.delete(path(AWAY, area).as_str()));
     }
 }
 

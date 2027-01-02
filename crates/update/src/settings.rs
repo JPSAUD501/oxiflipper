@@ -20,30 +20,28 @@ const ONCE_WITHOUT_A_DOT: [&str; 6] =
 
 /// Writes the settings to an archive that Momentum takes back, and gives its size. What `leave_out` says yes to is not
 /// in it. The file is there whole or not at all. Each file goes through `room`, which has a block at least.
-pub async fn save_settings<F: Files>(
-    files: &mut F,
+pub fn save_settings(
+    files: &mut dyn Files,
     to: &str,
     leave_out: impl Fn(&str) -> bool,
     room: &mut [u8],
 ) -> Result<u64, Reason> {
     const NEW: &str = ".new";
     let new = Path::of(&[to, NEW]).ok_or(Reason::CardWrite)?;
-    remove(files, &new).await?;
-    let mut copy = files.create(&new).await.map_err(Reason::writing)?;
+    remove(files, &new)?;
+    let mut copy = files.create(&new).map_err(Reason::writing)?;
     let mut at = 0;
     let mut next = Some(Place::START);
     while let Some(place) = next {
         // A list and an open file take turns with the card, so it goes one name at a time.
         let mut entry = None;
-        let found = files
-            .list(SETTINGS, place, &mut |name, info| {
-                if entry.is_some() {
-                    return ControlFlow::Break(());
-                }
-                entry = Some(Path::of(&[name]).filter(|name| !name.is_empty()).map(|name| (name, info)));
-                ControlFlow::Continue(())
-            })
-            .await;
+        let found = files.list(SETTINGS, place, &mut |name, info| {
+            if entry.is_some() {
+                return ControlFlow::Break(());
+            }
+            entry = Some(Path::of(&[name]).filter(|name| !name.is_empty()).map(|name| (name, info)));
+            ControlFlow::Continue(())
+        });
         next = match found {
             Err(Error::NotFound) => None,
             found => found.map_err(Reason::reading)?,
@@ -52,36 +50,31 @@ pub async fn save_settings<F: Files>(
         // Momentum has no folders in there, and an archive of this kind has short names only.
         let Some((name, info)) = entry.filter(|(name, info)| !info.is_folder && !leave_out(name)) else { continue };
         let head = header(&name, Some(info.size)).ok_or(Reason::CardWrite)?;
-        append(files, &mut copy, &mut at, &head).await?;
+        append(files, &mut copy, &mut at, &head)?;
         let path = Path::of(&[SETTINGS, "/", &name]).ok_or(Reason::CardWrite)?;
-        let mut file = files.open(&path).await.map_err(Reason::reading)?;
+        let mut file = files.open(&path).map_err(Reason::reading)?;
         let mut from = 0;
         while from < info.size {
-            let count = files.read(&mut file, from, room).await.map_err(Reason::reading)?;
+            let count = files.read(&mut file, from, room).map_err(Reason::reading)?;
             if count == 0 {
                 return Err(Reason::CardRead);
             }
-            append(files, &mut copy, &mut at, &room[..count]).await?;
+            append(files, &mut copy, &mut at, &room[..count])?;
             from += count as u64;
         }
         let filling = (info.size.next_multiple_of(BLOCK as u64) - info.size) as usize;
-        append_zeros(files, &mut copy, &mut at, filling, room).await?;
+        append_zeros(files, &mut copy, &mut at, filling, room)?;
     }
     for _ in 0..2 {
-        append_zeros(files, &mut copy, &mut at, BLOCK, room).await?;
+        append_zeros(files, &mut copy, &mut at, BLOCK, room)?;
     }
-    files.replace(&new, to).await.map_err(Reason::writing)?;
+    files.replace(&new, to).map_err(Reason::writing)?;
     Ok(at)
 }
 
-pub(crate) async fn append<F: Files>(
-    files: &mut F,
-    file: &mut File,
-    at: &mut u64,
-    mut bytes: &[u8],
-) -> Result<(), Reason> {
+pub(crate) fn append(files: &mut dyn Files, file: &mut File, at: &mut u64, mut bytes: &[u8]) -> Result<(), Reason> {
     while !bytes.is_empty() {
-        let count = files.write(file, *at, bytes).await.map_err(Reason::writing)?;
+        let count = files.write(file, *at, bytes).map_err(Reason::writing)?;
         if count == 0 {
             return Err(Reason::NoRoom(0));
         }
@@ -92,8 +85,8 @@ pub(crate) async fn append<F: Files>(
 }
 
 /// At most a block of zeros. They are made in `room`, because the updater has no space for some that lie in it.
-async fn append_zeros<F: Files>(
-    files: &mut F,
+fn append_zeros(
+    files: &mut dyn Files,
     file: &mut File,
     at: &mut u64,
     count: usize,
@@ -101,12 +94,12 @@ async fn append_zeros<F: Files>(
 ) -> Result<(), Reason> {
     let zeros = room.get_mut(..count).ok_or(Reason::CardWrite)?;
     zeros.fill(0);
-    append(files, file, at, zeros).await
+    append(files, file, at, zeros)
 }
 
 /// Deletes a file, if there is one.
-pub(crate) async fn remove<F: Files>(files: &mut F, path: &str) -> Result<(), Reason> {
-    match files.delete(path).await {
+pub(crate) fn remove(files: &mut dyn Files, path: &str) -> Result<(), Reason> {
+    match files.delete(path) {
         Ok(()) | Err(Error::NotFound) => Ok(()),
         Err(error) => Err(Reason::writing(error)),
     }
@@ -122,23 +115,23 @@ pub struct Restored {
 
 /// Puts the settings of a copy in the place of the ones that are there. The copy is read to its end first, so one that is
 /// damaged changes nothing. Settings that it does not have stay.
-pub async fn restore_settings<F: Files>(files: &mut F, from: &str, work: &mut Workspace) -> Result<Restored, Reason> {
-    let copy = check_settings(files, from, work).await?;
+pub fn restore_settings(files: &mut dyn Files, from: &str, work: &mut Workspace) -> Result<Restored, Reason> {
+    let copy = check_settings(files, from, work)?;
     // One of another time must not pass for that of this copy, also when this is cut.
-    remove(files, OWN).await?;
-    match files.make_folder(SETTINGS).await {
+    remove(files, OWN)?;
+    match files.make_folder(SETTINGS) {
         Ok(()) | Err(Error::Exists) => {}
         Err(error) => return Err(Reason::writing(error)),
     }
     let mut restore = Restore::new(true);
-    read_archive(files, from, work, &mut restore).await?;
+    read_archive(files, from, work, &mut restore)?;
     Ok(copy)
 }
 
 /// Reads a copy to its end, writes nothing, and gives what would come back from it.
-pub async fn check_settings<F: Files>(files: &mut F, from: &str, work: &mut Workspace) -> Result<Restored, Reason> {
+pub fn check_settings(files: &mut dyn Files, from: &str, work: &mut Workspace) -> Result<Restored, Reason> {
     let mut look = Restore::new(false);
-    read_archive(files, from, work, &mut look).await?;
+    read_archive(files, from, work, &mut look)?;
     Ok(Restored { files: look.count, has_own: look.has_own })
 }
 
@@ -162,8 +155,8 @@ impl Restore {
 /// A file is written under this name, and then takes the place of the one that is there.
 const HALF: &str = ".int/.half";
 
-impl<F: Files> Sink<F> for Restore {
-    async fn take(&mut self, files: &mut F, event: Event<'_>) -> Result<(), Reason> {
+impl Sink for Restore {
+    fn take(&mut self, files: &mut dyn Files, event: Event<'_>) -> Result<(), Reason> {
         match event {
             Event::Folder(_) => {}
             Event::File(name, _) => {
@@ -175,8 +168,8 @@ impl<F: Files> Sink<F> for Restore {
                 }
                 self.own = (*path == *OWN).then(OwnCheck::new);
                 if self.writes {
-                    remove(files, HALF).await?;
-                    self.file = Some((files.create(HALF).await.map_err(Reason::writing)?, path, 0));
+                    remove(files, HALF)?;
+                    self.file = Some((files.create(HALF).map_err(Reason::writing)?, path, 0));
                 }
                 self.count += 1;
             }
@@ -185,7 +178,7 @@ impl<F: Files> Sink<F> for Restore {
                     own.add(bytes);
                 }
                 if let Some((file, _, at)) = &mut self.file {
-                    append(files, file, at, bytes).await?;
+                    append(files, file, at, bytes)?;
                 }
             }
             Event::End => {
@@ -194,7 +187,7 @@ impl<F: Files> Sink<F> for Restore {
                     self.has_own = true;
                 }
                 if let Some((_, path, _)) = self.file.take() {
-                    files.replace(HALF, &path).await.map_err(Reason::writing)?;
+                    files.replace(HALF, &path).map_err(Reason::writing)?;
                 }
             }
         }

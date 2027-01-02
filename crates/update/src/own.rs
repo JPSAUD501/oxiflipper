@@ -8,10 +8,9 @@
 
 use core::ops::Range;
 
-use oxiflipper_rescue::{Crc, Path};
-use oxiflipper_storage::{Error, File};
+use oxiflipper_rescue::Crc;
 
-use crate::{Files, Reason, SETTINGS};
+use crate::Reason;
 
 /// Where it is. Momentum knows no such file and leaves it alone.
 pub const OWN: &str = ".int/.oxi.settings";
@@ -26,52 +25,22 @@ const WHOLE: u32 = 0x2144_df1c;
 /// Gives what the store has now, in one piece or in several, and nothing when nothing was ever set.
 pub type Show<'a> = dyn Fn(&mut dyn FnMut(&[u8])) + 'a;
 
-pub async fn write_own<F: Files>(files: &mut F, show: &Show<'_>, room: &mut [u8]) -> Result<(), Error> {
-    match files.make_folder(SETTINGS).await {
-        Ok(()) | Err(Error::Exists) => {}
-        Err(error) => return Err(error),
+/// Gives the whole file to `put`, a part each time. It says no when somebody set something in between: others have their
+/// turn while the card writes, and then it is to be written once more.
+pub fn give_own<E>(show: &Show<'_>, put: &mut dyn FnMut(&[u8]) -> Result<(), E>) -> Result<bool, E> {
+    let before = sum_of(show);
+    let (mut sum, mut from, mut room) = (Crc::new(), 0, [0; 128]);
+    room[..MARK.len()].copy_from_slice(&MARK);
+    room[MARK.len()] = VERSION;
+    let mut count = HEAD;
+    while count > 0 {
+        sum.add(&room[..count]);
+        put(&room[..count])?;
+        count = part_of(show, from, &mut room);
+        from += count;
     }
-    let new = Path::of(&[OWN, ".new"]).ok_or(Error::BadName)?;
-    loop {
-        match files.delete(&new).await {
-            Ok(()) | Err(Error::NotFound) => {}
-            Err(error) => return Err(error),
-        }
-        let mut file = files.create(&new).await?;
-        let (mut at, before) = (0, sum_of(show));
-        let mut sum = Crc::new();
-        for part in [&MARK[..], &[VERSION]] {
-            sum.add(part);
-            put(files, &mut file, &mut at, part).await?;
-        }
-        let mut from = 0;
-        loop {
-            let count = part_of(show, from, room);
-            if count == 0 {
-                break;
-            }
-            sum.add(&room[..count]);
-            put(files, &mut file, &mut at, &room[..count]).await?;
-            from += count;
-        }
-        // Others have their turn while the card writes, and could have set something in between.
-        if sum_of(show) == before {
-            put(files, &mut file, &mut at, &sum.sum().to_le_bytes()).await?;
-            return files.replace(&new, OWN).await;
-        }
-    }
-}
-
-async fn put<F: Files>(files: &mut F, file: &mut File, at: &mut u64, mut bytes: &[u8]) -> Result<(), Error> {
-    while !bytes.is_empty() {
-        let count = files.write(file, *at, bytes).await?;
-        if count == 0 {
-            return Err(Error::Full);
-        }
-        *at += count as u64;
-        bytes = &bytes[count..];
-    }
-    Ok(())
+    put(&sum.sum().to_le_bytes())?;
+    Ok(sum_of(show) == before)
 }
 
 fn sum_of(show: &Show<'_>) -> u32 {

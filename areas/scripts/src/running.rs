@@ -84,113 +84,139 @@ impl Door<Scripts> for Running {
 
     fn show(&self, area: &Scripts, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let name = name_of(area.run.path.as_str());
-        let title = Name(name);
-        match (&area.screen, &area.body) {
+        let (facts, wanted);
+        // Each screen changes what it has of these two.
+        let mut view = Picturing::new(Name(name), Content::Loading(sight.say(words::ENDING)));
+        let mut message = message(Icon::Program, "", "");
+        let id = match (&area.screen, &area.body) {
             (Screen::Running, _) if let Some(percent) = area.read => {
-                let message = Message {
-                    progress: Some(Progress::Known(percent)),
-                    ..message(Icon::Program, sight.say(common::OPENING), "")
-                };
-                let back = Some(sight.say(words::PAUSE));
-                to.view("run", &Picturing { back, ..Picturing::new(title, Content::Message(message)) });
+                message.heading = sight.say(common::OPENING);
+                message.progress = Some(Progress::Known(percent));
+                view.back = Some(sight.say(words::PAUSE));
+                "run"
             }
-            (Screen::Running, Body::View(view)) => view.show(name, to, sight),
-            (Screen::Paused { is_ending: true, .. }, _) => area.show_ending(to, sight),
-            (Screen::Paused { selected, .. }, _) => area.show_paused(*selected, to, sight),
+            (Screen::Running, Body::View(made)) => return made.show(name, to, sight),
+            (Screen::Paused { is_ending: true, .. }, _) => return to.view("ending", &view),
+            (Screen::Paused { selected, .. }, _) => {
+                let go_on = area.runs(sight.say(words::GO_ON));
+                let end = Action::press(sight.say(words::END)).commits();
+                if area.hears_back {
+                    let before = Action { label: sight.say(words::CHOOSE), ..go_on };
+                    let rows =
+                        [(sight.say(words::BEFORE), before), (go_on.label, before), (sight.say(words::END), end)];
+                    let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
+                        let (words, action) = rows[within(at, rows.len())];
+                        show(Row::new(words, action));
+                    };
+                    view.content =
+                        Content::Menu(List { count: rows.len(), selected: *selected, row: &row, empty: None });
+                    return to.view("paused", &view);
+                }
+                message.picture = Picture::Icon(Icon::Stop);
+                (message.heading, message.body) = (sight.say(words::PAUSED), sight.say(words::PLACE_KEPT));
+                (view.action, view.right) = (Some(end), Some(go_on));
+                "paused"
+            }
             (Screen::DoesNotFit(fits), _) => {
-                let lacks;
-                let heading = match fits {
+                message.picture = Picture::Icon(Icon::Warning);
+                message.heading = match fits {
                     Fits::Newer(..) => sight.say(words::FOR_A_NEWER),
                     Fits::Older(..) => sight.say(words::FOR_AN_OLDER),
                     Fits::Lacks(what) => {
                         let needs = sight.say(Both("It needs", "Precisa de"));
-                        lacks = Line::from_format(format_args!("{needs} {}", what.as_str()));
-                        lacks.as_str()
+                        wanted = Line::from_format(format_args!("{needs} {}", what.as_str()));
+                        wanted.as_str()
                     }
                 };
-                let message = message(Icon::Warning, heading, sight.say(words::MAY_NOT_WORK));
-                let action = Some(area.runs(sight.say(words::RUN_ANYWAY)));
-                let more = Some(sight.say(common::DETAILS));
-                to.view("fit", &Picturing { action, more, ..Picturing::new(title, Content::Message(message)) });
+                message.body = sight.say(words::MAY_NOT_WORK);
+                view.action = Some(area.runs(sight.say(words::RUN_ANYWAY)));
+                view.more = Some(sight.say(common::DETAILS));
+                "fit"
             }
             (Screen::FitDetails(fits, scroll), _) => {
-                let (first, wanted) = match fits {
+                let (first, count) = match fits {
                     Fits::Newer(major, minor) | Fits::Older(major, minor) => {
-                        (words::WANTS, Line::from_format(format_args!("{major}.{minor}")))
+                        wanted = Line::from_format(format_args!("{major}.{minor}"));
+                        (words::WANTS, 2)
                     }
-                    Fits::Lacks(what) => (words::LACKS, Line::of(what.as_str())),
+                    Fits::Lacks(what) => {
+                        wanted = Line::of(what.as_str());
+                        (words::LACKS, 1)
+                    }
                 };
-                let facts = [Fact::new(sight.say(first), wanted.as_str()), Fact::new(sight.say(words::HERE), "1.0")];
-                let count = if matches!(fits, Fits::Lacks(_)) { 1 } else { 2 };
-                let details = Details { facts: &facts[..count], scroll };
-                to.view("fit.details", &Picturing::new(title, Content::Details(details)));
+                facts = [Fact::new(sight.say(first), wanted.as_str()), Fact::new(sight.say(words::HERE), "1.0")];
+                view.content = Content::Details(Details { facts: &facts[..count], scroll });
+                return to.view("fit.details", &view);
             }
             (Screen::Picks { .. }, _) => {
-                let message = message(Icon::File, sight.say(words::CHOOSE_A_FILE), "");
-                let action = Some(Action::press(sight.say(common::OPEN)));
-                to.view("file", &Picturing { action, ..Picturing::new(title, Content::Message(message)) });
+                message.picture = Picture::Icon(Icon::File);
+                message.heading = sight.say(words::CHOOSE_A_FILE);
+                view.action = Some(Action::press(sight.say(common::OPEN)));
+                "file"
             }
             (Screen::Tried { .. }, _) => {
-                let message = message(Icon::Program, sight.say(words::RUNNING), "");
-                let view = Picturing::new(sight.say(words::TRY), Content::Message(message));
-                to.view("trying", &Picturing { back: Some(sight.say(common::STOP)), ..view });
+                message.heading = sight.say(words::RUNNING);
+                view.title = sight.say(words::TRY).into();
+                view.back = Some(sight.say(common::STOP));
+                "trying"
             }
-            _ => {}
-        }
+            _ => return,
+        };
+        view.content = Content::Message(message);
+        to.view(id, &view);
     }
 
     fn touch(&self, area: &mut Scripts, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
         let is_back = touch == Touch::Press(Key::Back);
-        match &mut area.screen {
+        let change = match &mut area.screen {
             Screen::Running => area.touch_running(touch, is_ok, around),
             Screen::DoesNotFit(_) if is_ok => {
-                area.screen = Screen::Running;
                 area.say(Act::Anyway);
-                Change::Opened.into()
+                Change::Opened
             }
             Screen::DoesNotFit(fits) if touch == Touch::Press(Key::Down) => {
                 area.screen = Screen::FitDetails(fits.clone(), Scroll::default());
-                Change::Opened.into()
+                Change::Opened
             }
             Screen::FitDetails(_, scroll) if !is_back && !is_ok => {
                 scroll.touch(touch);
-                Change::Moved.into()
+                Change::Moved
             }
             Screen::Picks { folder, files } if is_ok => {
                 let title = Title::ours(words::CHOOSE_A_FILE);
                 let (files, folder) = (Kinds::new(&[files.as_str()]).unwrap_or_default(), folder.clone());
-                Step::Go(Route::Errand(Errand::Pick(Pick::new(title, files, folder))))
+                return Step::Go(Route::Errand(Errand::Pick(Pick::new(title, files, folder))));
             }
             Screen::Picks { .. } if is_back => {
-                area.screen = Screen::Running;
                 area.say(Act::Picked(false));
-                Change::Returned.into()
+                Change::Returned
             }
-            Screen::Paused { is_ending: true, .. } if !is_back => Change::Stay.into(),
-            Screen::Paused { selected, is_ending } if area.hears_back && !is_back => match (is_ok, *selected) {
-                (true, 0) => {
-                    area.waiting.push(Act::Before);
-                    area.run(false)
+            Screen::Paused { selected, is_ending } if !is_back => {
+                // With nothing to choose from, OK ends it and Right goes on.
+                let picked = match *selected {
+                    _ if *is_ending => return Change::Stay.into(),
+                    at if area.hears_back => at,
+                    _ if is_ok => 2,
+                    _ if touch == Touch::Press(Key::Right) => return area.run(false).into(),
+                    _ => return Change::Stay.into(),
+                };
+                match picked {
+                    _ if !is_ok => *selected = step(picked, 3, touch),
+                    0 | 1 => {
+                        if picked == 0 {
+                            area.waiting.push(Act::Before);
+                        }
+                        return area.run(false).into();
+                    }
+                    _ => *is_ending = true,
                 }
-                (true, 1) => area.run(false),
-                (true, _) => {
-                    *is_ending = true;
-                    Change::Moved.into()
-                }
-                (false, _) => {
-                    *selected = step(*selected, 3, touch);
-                    Change::Moved.into()
-                }
-            },
-            Screen::Paused { is_ending, .. } if is_ok => {
-                *is_ending = true;
-                Change::Moved.into()
+                Change::Moved
             }
-            Screen::Paused { .. } if touch == Touch::Press(Key::Right) => area.run(false),
-            Screen::Tried { .. } if is_back => area.open_lines(),
-            _ if is_back => area.leave(),
-            _ => Change::Stay.into(),
-        }
+            Screen::Tried { .. } if is_back => return area.open_lines(),
+            _ if is_back => return area.leave(),
+            _ => Change::Stay,
+        };
+        change.into()
     }
 
     fn stop(&self, area: &mut Scripts, _: &mut Around<'_, '_, Options>) -> Step {
@@ -230,7 +256,7 @@ impl Door<Scripts> for Running {
     fn heard(&self, area: &mut Scripts, work: &Work, told: Told<Found>, _: &mut Around<'_, '_, Options>) -> Step {
         match (work, told) {
             (Work::Run(_), Told::Progress { done, total }) => {
-                area.read = (total > 0).then(|| (u64::from(done) * 100 / u64::from(total)) as u8);
+                area.read = done.saturating_mul(100).checked_div(total).map(|percent| percent as u8);
                 Change::Stay.into()
             }
             (Work::Run(_), Told::Found(found)) => area.hear_running(found),

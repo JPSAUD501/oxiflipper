@@ -496,6 +496,10 @@ def radio(device: Device) -> None:
         is_found()
 
 
+# Until the commands that left for a work are there again, in milliseconds.
+COMES_BACK = 300
+
+
 def goes_on(cable: Port, line: str, says: bytes = b"to abort\r\n") -> None:
     """A command that listens or acts until Ctrl+C. The first time brings its code, which stays while nobody needs the
     memory, and the second one shows that all else is given back."""
@@ -508,8 +512,10 @@ def goes_on(cable: Port, line: str, says: bytes = b"to abort\r\n") -> None:
         device.until(lambda report: (says or report.acting) and (not rests or report.free < rests))
         cable.write(b"\x03")
         cable.until(PROMPT)
-        device.until(lambda report: not rests or report.free == rests)
-        rests = device.report().free
+        if not rests:
+            device.rests(COMES_BACK)
+            rests = device.report().free
+        device.until(lambda report: report.free == rests)
 
 
 def infrared(device: Device) -> None:

@@ -19,7 +19,7 @@ What is always there only waits for somebody who needs one of them:
 - **The settings of a card:** reading and writing those of both firmwares.
 - **[The answers about the settings](../../firmware/src/platform/answers.rs):** this one lends a function for as long as it is there, because whoever has the shell calls it and waits for nothing.
 
-**There is one way to build.** All that makes a firmware calls `cargo firmware`: the package, the budget, the trials and a release. A program that has no piece is linked once, as it would be without this.
+**There is one way to build.** All that makes a firmware calls `cargo firmware`: the package, the budget, the trials and a release. A program that has no piece is linked once, as it would be without this. With `--quick` it makes [one for the emulator](emulator.md#how-to-use-it) and its pieces, and does not look whether the program has code of a piece.
 
 ## To make one
 
@@ -72,11 +72,11 @@ It prints, for each piece, its size, how many functions of the flash it calls, a
 
 `cargo` compiles the program once, into one object, and calls [`tools/cut`](../../tools/cut/src/main.rs) as the linker. So cargo knows when nothing changed, and then nothing is linked again. The head of a piece is a `static` that nobody leads to, so the linker leaves out all that only the piece needs, by its own rules. No list says what is in a piece.
 
-Then each piece is linked from the same object, in which everything that the firmware has is an address. What is left to link is what the firmware does not have. So a piece never has something twice that is in the flash, and a function that two pieces need and the firmware does not is in both files.
+Then each piece is linked from the same object, in which everything that the firmware has is an address, four beside each other. Whose file each line is of is read once from that object, before anything is linked. What is left to link is what the firmware does not have. So a piece never has something twice that is in the flash, and a function that two pieces need and the firmware does not is in both files.
 
 The pieces are in a folder with the name of the program and `.pieces`. With them is the object that they were linked from, and the libraries of the compiler: about as much as the program itself, and enough to [link one again](#when-one-crashes). Whoever takes a program somewhere takes its folder along, and is refused when the two are not of one build.
 
-The files are as those of the [parts](modules.md), and the same loader reads them. Their build is the SHA-256 of the firmware and of all pieces together. The flash has for each its name, its size and its SHA-256, 60 bytes, and the build once. So a piece of another build is refused before it is read to its end. One that is damaged or cut is refused after that, and does not run.
+The files are as those of the [parts](modules.md), and the same loader reads them. Their build is the SHA-256 of the firmware and of all pieces together. The flash has for each its name, its lengths and the first half of its SHA-256, 36 bytes, and the build once. So a piece of another build is refused before it is read to its end. One that is damaged or cut is refused after that, and does not run.
 
 ## On the card
 

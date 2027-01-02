@@ -7,12 +7,16 @@
 //! ```sh
 //! cargo firmware                         # what comes here is for `cargo rustc`
 //! cargo firmware --example theme_test
+//! cargo firmware --quick --example theme_test    # for a trial in the emulator: seconds after a change
 //! ```
 //!
 //! The program is where cargo always puts it, and its pieces are beside it, in a folder with its name and `.pieces`. It fails
 //! when the firmware has code of a piece, when a piece writes to a `static`, and when one has code of another.
 //!
 //! Cargo calls this program as the linker, so what is linked already is not linked again.
+//!
+//! What `--quick` makes has the profile `any-size`. It is larger and slower than what people get, and nobody looks whether the
+//! firmware has code of a piece. So it says whether something works, and never how large it is or how long it takes.
 
 mod base;
 mod cut;
@@ -22,6 +26,7 @@ mod whole;
 
 use std::env;
 use std::error::Error;
+use std::ffi::OsString;
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -38,6 +43,11 @@ const LINKER: &str = "OXIFLIPPER_CUT_LINKER";
 /// Where cargo finds this program when it links. Its name counts for the names in the firmware, so it is the same on every
 /// computer: seen from the workspace, where the compiler runs.
 const STAND_IN: &str = "target/cut/linker";
+/// Asks for one that is made quickly, here and then for the linker.
+const QUICK: &str = "--quick";
+const IS_QUICK: &str = "OXIFLIPPER_CUT_QUICK";
+/// Asks firmware/build.rs for more memory than the chip has.
+const LARGE: &str = "OXIFLIPPER_LARGE_EXAMPLE";
 /// A file for each program that has pieces, with where those are. It is named after the program itself, because cargo puts
 /// that elsewhere once it is linked, and does not say where it was.
 const INDEX: &str = "target/cut/index";
@@ -47,15 +57,20 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
     let args = env::args_os().skip(1);
     match env::var_os(LINKER) {
         // For the compiler, which says more than that.
-        Some(linker) => Ok(cut::link(&workspace, linker.into(), args).unwrap_or_else(|why| {
-            eprintln!("{why}");
-            ExitCode::FAILURE
-        })),
+        Some(linker) => {
+            Ok(cut::link(&workspace, linker.into(), env::var_os(IS_QUICK).is_some(), args).unwrap_or_else(|why| {
+                eprintln!("{why}");
+                ExitCode::FAILURE
+            }))
+        }
         None => build(&workspace, args.collect()),
     }
 }
 
-fn build(workspace: &Workspace, args: Vec<std::ffi::OsString>) -> Result<ExitCode, Box<dyn Error>> {
+fn build(workspace: &Workspace, mut args: Vec<OsString>) -> Result<ExitCode, Box<dyn Error>> {
+    let all = args.len();
+    args.retain(|arg| arg != QUICK);
+    let is_quick = args.len() < all;
     let root = &workspace.root;
     fs::create_dir_all(root.join(INDEX))?;
     let (own, stand_in) = (env::current_exe()?, root.join(STAND_IN));
@@ -68,7 +83,14 @@ fn build(workspace: &Workspace, args: Vec<std::ffi::OsString>) -> Result<ExitCod
     let mut cargo = workspace.cargo();
     for_chip(&mut cargo, root, "rustc");
     cargo.env(LINKER, Linker::program(workspace)?);
-    cargo.args(["--release", "--package", PACKAGE]).args(args);
+    if is_quick {
+        cargo.env(IS_QUICK, "1");
+        // It is larger and takes more of the stack than the chip has. Some ask for even more themselves.
+        if env::var_os(LARGE).is_none() {
+            cargo.env(LARGE, "quick");
+        }
+    }
+    cargo.args(["--profile", if is_quick { "any-size" } else { "release" }, "--package", PACKAGE]).args(args);
     cargo.args(["--message-format", "json-render-diagnostics", "--", "-C", &format!("linker={STAND_IN}")]);
     let mut cargo = cargo.stdout(Stdio::piped()).spawn()?;
     let mut program = None;
@@ -91,6 +113,9 @@ fn build(workspace: &Workspace, args: Vec<std::ffi::OsString>) -> Result<ExitCod
     }
     // An error when it has some, and nobody knows where.
     beside.files(&fs::read(&program)?)?;
+    if is_quick {
+        eprintln!("{}", program.display());
+    }
     Ok(ExitCode::SUCCESS)
 }
 

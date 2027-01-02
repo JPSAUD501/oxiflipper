@@ -33,9 +33,11 @@ use oxiflipper_whole::Kind;
 use crate::{
     arena::{Arena, Block},
     card::Keeper,
+    errand::errand,
+    from_card::{OnCard, gone},
     kept::Kept,
     loader::{Doing, Loaded},
-    platform::{ending, rooms::OnCard},
+    platform::{ending, sets::find_room},
     ports::{
         app_air::Choices,
         clock::Ticking,
@@ -50,6 +52,7 @@ use crate::{
     },
     rooms::Shelves,
     shared::Shared,
+    stand,
     wait_room::{self, WaitRoom},
 };
 
@@ -63,15 +66,15 @@ struct With<T>(T);
 /// Waits for this in memory of the arena that is as large as it. Most of the time no command runs, so nobody keeps what the
 /// drivers and the wait for the card take.
 macro_rules! in_room {
-    ($arena:expr, $does:path, $with:expr) => {
-        in_room!($arena, $does, $with, Asked<'_>)
+    ($code:expr, $does:path, $with:expr) => {
+        in_room!($code, $does, $with, Asked<'_>)
     };
-    ($arena:expr, $does:path, $with:expr, $With:ty) => {{
+    ($code:expr, $does:path, $with:expr, $With:ty) => {{
         async fn wait(With(with): With<$With>, (): ()) -> Absent {
             $does(with).await
         }
         const ROOM: usize = wait_room::size(wait);
-        match WaitRoom::<ROOM>::new($arena) {
+        match find_room($code.shelves, || WaitRoom::<ROOM>::new($code.arena)) {
             Some(mut room) => room.begin(|| wait(With($with), ())).await,
             None => Absent::NoRoom,
         }
@@ -110,21 +113,21 @@ pub type Asked<'a> = (Code, &'a mut Drivers, Wanted);
 #[embassy_executor::task(name = "commands")]
 pub async fn run(code: Code, drivers: Drivers) {
     let brings = async |asked: Asked<'_>| match asked.2.family {
-        Family::Updates => in_room!(code.arena, install, asked),
-        Family::Files | Family::Device => in_room!(code.arena, own, asked),
+        Family::Updates => in_room!(code, install, asked),
+        Family::Files | Family::Device => in_room!(code, own, asked),
         Family::Infrared | Family::InfraredUniversal | Family::InfraredFiles => {
-            in_room!(code.arena, in_parts::infrared::bring, asked)
+            in_room!(code, in_parts::infrared::bring, asked)
         }
         Family::Rfid | Family::RfidWrites | Family::RfidActs | Family::RfidRaw => {
-            in_room!(code.arena, in_parts::rfid::bring, asked)
+            in_room!(code, in_parts::rfid::bring, asked)
         }
-        Family::Ibutton => in_room!(code.arena, in_parts::ibutton::bring, asked),
-        Family::Nfc | Family::NfcPages | Family::NfcFiles => in_room!(code.arena, in_parts::nfc::bring, asked),
+        Family::Ibutton => in_room!(code, in_parts::ibutton::bring, asked),
+        Family::Nfc | Family::NfcPages | Family::NfcFiles => in_room!(code, in_parts::nfc::bring, asked),
         Family::Subghz | Family::SubghzSends | Family::SubghzFiles | Family::SubghzChat | Family::SubghzKeys => {
-            in_room!(code.arena, in_parts::subghz::bring, asked)
+            in_room!(code, in_parts::subghz::bring, asked)
         }
         Family::Bluetooth | Family::Buzzer | Family::Pins | Family::Copies => {
-            in_room!(code.arena, in_parts::others::bring, asked)
+            in_room!(code, in_parts::others::bring, asked)
         }
     };
     keep(code, drivers, brings).await
@@ -168,9 +171,7 @@ async fn until_the_end(is_critical: bool, serves: Serving<'_>) -> Absent {
 /// Takes archives apart for the command line and for programs. It is no command, so it goes on beside one.
 #[embassy_executor::task(name = "archives")]
 pub async fn take_apart(code: Code, unpacking: &'static Unpacking, mut desk: OwnDesk) {
-    unpacking
-        .keep(async || in_room!(code.arena, unpack, (code, unpacking, desk.card()), (Code, &Unpacking, &dyn Card)))
-        .await
+    unpacking.keep(async || in_room!(code, unpack, (code, unpacking, desk.card()), (Code, &Unpacking, &dyn Card))).await
 }
 
 async fn unpack((code, unpacking, card): (Code, &Unpacking, &dyn Card)) -> Absent {
@@ -212,13 +213,19 @@ impl Code {
     async fn ready(self, file: &str) -> Result<Ready, Absent> {
         let shelves = &self.shelves.0;
         let part = shelves.find(file).ok_or(Absent::NoFile)?;
-        let loaded = shelves.code_beside(part, async || Ok(OnCard(files::turn(self.keeper).await?))).await;
-        let loaded: Loaded = loaded.map_err(why)?;
+        let loaded: Loaded = errand(|here| {
+            shelves.code_beside(part, || {
+                let files = here.wait(files::turn(self.keeper)).map_err(gone)??;
+                Ok(OnCard::new(files, here))
+            })
+        })
+        .await
+        .map_err(why)?;
         let place = loaded.room_to_visit().and_then(|room| shelves.block_now(room)).ok_or(Absent::NoRoom)?;
         Ok(Ready { code: self, loaded, place })
     }
 
-    /// The 37 KB to read an archive.
+    /// The 34 KB to read an archive.
     fn workspace(self) -> Result<Kept<Workspace>, Absent> {
         let block = self.shelves.0.block_now(Layout::new::<Workspace>());
         block.and_then(|block| Kept::inside(block, || const { Workspace::new() })).ok_or(Absent::NoRoom)
@@ -259,12 +266,13 @@ pub async fn beside(serves: Serving<'_>) -> Absent {
     until_the_end(false, serves).await
 }
 
-/// This one is in the program and not on the card: its code and the 37 KB for an archive are more than the arena has free
-/// while a cable is in use.
 async fn install(asked: Asked<'_>) -> Absent {
     let calls = asked.0.calls;
-    updates(asked, async |drivers| serve_updates(calls, drivers).await).await
+    updates(asked, async |drivers| serve_updates(calls, drivers, &INSTALLS_ON).await).await
 }
+
+/// The stack of that command.
+pub const INSTALLS_ON: stand::Own<{ 7168 / 4 }> = stand::Own;
 
 pub async fn updates(
     (code, drivers, wanted): Asked<'_>,

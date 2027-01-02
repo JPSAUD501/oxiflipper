@@ -114,6 +114,8 @@ mod sleep;
 mod slips;
 #[path = "../src/speaker.rs"]
 mod speaker;
+#[path = "../src/stand.rs"]
+mod stand;
 #[path = "../src/strip.rs"]
 mod strip;
 #[path = "../src/time.rs"]
@@ -422,7 +424,7 @@ async fn walk(shared: &'static Shared, lent: parts::Lent, wires: keys::Wires, sc
     let random: &Pool = defmt::unwrap!(cortex_m::singleton!(: Pool = Pool::new()));
     tasks.spawn(defmt::unwrap!(ports::random::run(random, &shared.random)));
     let parts = near::Parts { chip: chip!(bench), wires: wires!(bench, rings), urgent: &mut bench.urgent, random };
-    let antenna = defmt::unwrap!(Antenna::new(parts, lent.arena), "there is no memory for the antenna");
+    let antenna = Antenna::new(parts, defmt::unwrap!(Antenna::place(lent.arena), "there is no memory for the antenna"));
     parts::works(lent, antenna, random, &mut findings, &mut keys).await;
     findings.end();
 }

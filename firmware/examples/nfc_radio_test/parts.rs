@@ -16,7 +16,7 @@ use embassy_time::Timer;
 use oxiflipper_app::{Job as AppJob, Needs, News, Runner, Why};
 use oxiflipper_area_nfc::{As, Copied, Found, Held, InHand, Nfc, Source, Uid, Where, Work};
 use oxiflipper_firmware_modules::{Errand, Listed, Marked, NfcPorts};
-use oxiflipper_modules::{Bytes, Ground, read};
+use oxiflipper_modules::{self as modules, Beside, Ground, read};
 use oxiflipper_ports::{Ask, Card, Files, Pool};
 use oxiflipper_storage::{Error, File};
 use oxiflipper_ui::{Cases as _, Ending, Language, Memory as _, Permit, Settings, Shell, Work as _, oxi::Effect, sort};
@@ -68,10 +68,11 @@ const fn file(name: &'static str) -> (&'static str, &'static [u8]) {
 /// A file that is there at once.
 struct Stored(&'static [u8]);
 
-impl Bytes for Stored {
+impl modules::Source for Stored {
     type Error = ();
 
-    async fn read(&mut self, into: &mut [u8]) -> Result<usize, ()> {
+    fn read(&mut self, into: &mut [u8], beside: Beside<'_>) -> Result<usize, ()> {
+        while beside() {}
         let (now, later) = self.0.split_at(into.len().min(self.0.len()));
         into[..now.len()].copy_from_slice(now);
         self.0 = later;
@@ -138,13 +139,13 @@ struct Desk<'a> {
 
 impl Desk<'_> {
     async fn bring(&self, part: u8) -> Loaded {
-        let what = defmt::unwrap!(Listed::of("nfc", part));
-        let file = FILES.iter().find(|(name, _)| *name == what.file).map_or(&[][..], |(_, file)| file);
-        let part = defmt::unwrap!(made::MANIFEST.find(what.file));
+        let what = defmt::unwrap!(Listed::file_of("nfc", part));
+        let file = FILES.iter().find(|(name, _)| *name == what).map_or(&[][..], |(_, file)| file);
+        let part = defmt::unwrap!(made::MANIFEST.find(what));
         let mut block = defmt::unwrap!(self.arena.block_for(part));
         let (bytes, base) = <&Arena as Ground>::bytes(&mut block);
-        let read = read(&made::MANIFEST, part, &mut Stored(file), bytes, base).await;
-        defmt::assert!(read.is_ok(), "{} is refused", what.file);
+        let read = read(&made::MANIFEST, part, &mut Stored(file), bytes, base);
+        defmt::assert!(read.is_ok(), "{} is refused", what);
         self.arena.begin(part, block)
     }
 

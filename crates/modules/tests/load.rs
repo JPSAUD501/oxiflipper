@@ -4,9 +4,8 @@
 
 #![allow(clippy::unwrap_used, reason = "a test that cannot go on has failed")]
 
-use embassy_futures::block_on;
 use oxiflipper_hash::sha256;
-use oxiflipper_modules::{Build, Bytes, HEADER, Listed, Manifest, Moves, Refusal, header, read};
+use oxiflipper_modules::{Beside, Build, HEADER, Lengths, Listed, Manifest, Moves, Refusal, Source, header, read};
 
 const BASE: u32 = 0x2001_E008;
 const BUILD: Build = Build([7; 16]);
@@ -23,10 +22,11 @@ struct Card<'a> {
 #[derive(Clone, Copy, PartialEq, Debug)]
 struct Gone;
 
-impl Bytes for Card<'_> {
+impl Source for Card<'_> {
     type Error = Gone;
 
-    async fn read(&mut self, into: &mut [u8]) -> Result<usize, Gone> {
+    fn read(&mut self, into: &mut [u8], beside: Beside<'_>) -> Result<usize, Gone> {
+        while beside() {}
         if self.gone.is_some_and(|gone| self.left.len() <= gone) {
             return Err(Gone);
         }
@@ -51,15 +51,14 @@ fn module() -> (Listed, Vec<u8>) {
     Moves::Whole.write(39_992, |word| moves.extend(word.to_le_bytes()));
     let file = [&header(BUILD, [1, 2, 3])[..], &image, &moves].concat();
     let hash = sha256(&[&file]);
-    let listed =
-        Listed { name: "test", hash, image: image.len() as u32, cold: 0, zeros: 24, moves: moves.len() as u32 };
-    (listed, file)
+    let lengths = Lengths::new(image.len(), 0, 24, moves.len()).expect("it is short");
+    (Listed::new("test", &hash, lengths), file)
 }
 
 fn load(listed: &Listed, card: Card<'_>) -> Result<Vec<u8>, Refusal<Gone>> {
     let mut memory = vec![0xFF; listed.room()];
     let mut card = card;
-    block_on(read(&FIRMWARE, listed, &mut card, &mut memory, BASE)).map(|()| memory)
+    read(&FIRMWARE, listed, &mut card, &mut memory, BASE).map(|()| memory)
 }
 
 fn whole(file: &[u8]) -> Card<'_> {

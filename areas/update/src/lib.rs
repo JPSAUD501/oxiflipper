@@ -35,7 +35,7 @@ mod words;
 mod work;
 
 use doing::MOST_CHANGED;
-pub use doing::{install, keep, look, recover, repair, restore, wait_for_cable, work};
+pub use doing::{Doing, install, keep, look, recover, repair, restore, wait_for_cable, work};
 pub use guests::INSTALLS;
 use heard::Hears;
 pub use work::{Found, Recovery, Work};

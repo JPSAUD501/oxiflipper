@@ -7,8 +7,9 @@ use core::cell::RefCell;
 use core::fmt::Write as _;
 use core::iter;
 
-use oxiflipper_design::{Line, Text};
+use oxiflipper_design::Text;
 use oxiflipper_protocol::oxi::ProblemCode;
+use oxiflipper_script::Fault;
 use oxiflipper_ui::{Ending, Language};
 
 use super::texts::{Long, Printed};
@@ -35,9 +36,11 @@ struct State {
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the reason in")]
 enum End {
     Done,
-    Wrong(Line, Text<200>),
+    Wrong(Wrong),
     /// The reason was read.
-    Trace(Text<200>),
+    Trace(Wrong),
+    /// It did not run, or not to its end.
+    Not(&'static str),
 }
 
 /// The next of what a script said. The numbers say how much of the room has something.
@@ -92,11 +95,17 @@ impl Console {
         };
         let say = match end {
             End::Done => Say::Done,
-            End::Wrong(why, trace) => {
-                state.end = Some(End::Trace(trace));
-                return Some(Say::Error(put(why.as_str())));
+            // The sentences are made for whoever reads them, so a script has nothing to do with them.
+            End::Wrong(wrong) => {
+                let count = put(reason(wrong.why, wrong.about.as_str(), Language::English).as_str());
+                state.end = Some(End::Trace(wrong));
+                return Some(Say::Error(count));
             }
-            End::Trace(trace) => Say::Trace(put(trace.as_str())),
+            End::Trace(wrong) => Say::Trace(put(trace(&wrong).as_str())),
+            End::Not(why) => {
+                state.end = Some(End::Trace(Wrong::of(Fault::Busy)));
+                return Some(Say::Error(put(why)));
+            }
         };
         *here = None;
         Some(say)
@@ -120,19 +129,7 @@ impl Console {
     }
 
     pub(super) fn is_wrong(&self, wrong: &Wrong) {
-        self.ends(|| {
-            let mut trace = Text::default();
-            for spot in iter::once(&wrong.at).chain(&wrong.callers).take_while(|spot| spot.line > 0) {
-                let between = if trace.as_str().is_empty() { "" } else { "\r\n" };
-                let mut with = trace.clone();
-                // What does not fit is only who called.
-                if write!(with, "{between}at {}:{}", spot.file.as_str(), spot.line).is_err() {
-                    break;
-                }
-                trace = with;
-            }
-            End::Wrong(reason(wrong.why, wrong.about.as_str(), Language::English), trace)
-        });
+        self.ends(|| End::Wrong(wrong.clone()));
     }
 
     /// The work is over, and nothing of the above came.
@@ -143,7 +140,7 @@ impl Console {
             Ending::Failed(ProblemCode::NotFound) => "The file is not there",
             Ending::Failed(_) => "It could not be read",
         };
-        self.ends(|| End::Wrong(Line::of(why), Text::default()));
+        self.ends(|| End::Not(why));
     }
 
     fn ends(&self, end: impl FnOnce() -> End) {
@@ -151,4 +148,19 @@ impl Console {
             state.end = Some(end());
         }
     }
+}
+
+/// The places that were on their way to where it went wrong, one to a line.
+fn trace(wrong: &Wrong) -> Text<200> {
+    let mut trace = Text::default();
+    for spot in iter::once(&wrong.at).chain(&wrong.callers).take_while(|spot| spot.line > 0) {
+        let between = if trace.as_str().is_empty() { "" } else { "\r\n" };
+        let mut with = trace.clone();
+        // What does not fit is only who called.
+        if write!(with, "{between}at {}:{}", spot.file.as_str(), spot.line).is_err() {
+            break;
+        }
+        trace = with;
+    }
+    trace
 }

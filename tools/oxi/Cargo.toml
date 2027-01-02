@@ -43,7 +43,7 @@ oxiflipper-kit.workspace = true
 oxiflipper-link.workspace = true
 oxiflipper-packs = { path = "../../crates/packs" }
 oxiflipper-modules.workspace = true
-oxiflipper-pack = { path = "../modules" }
+oxiflipper-pack = { path = "../modules", features = ["apps"] }
 oxiflipper-ports.workspace = true
 oxiflipper-pretend.workspace = true
 oxiflipper-protocol.workspace = true

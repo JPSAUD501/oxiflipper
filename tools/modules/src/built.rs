@@ -7,9 +7,9 @@ use std::error::Error;
 use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 
-use gimli::{AttributeValue, DwAt, EndianSlice, LittleEndian};
+use gimli::{AttributeValue, DwAt, EndianSlice, LittleEndian, SectionId};
 use object::elf::SHF_ALLOC;
-use object::{Object, ObjectSection, ObjectSymbol, SectionFlags, SymbolKind};
+use object::{Object, ObjectSection, ObjectSymbol, RelocationTarget, SectionFlags, SectionIndex, SymbolKind};
 
 type Slice<'a> = EndianSlice<'a, LittleEndian>;
 
@@ -229,16 +229,18 @@ fn sources(entries: &HashMap<usize, Entry>) -> HashMap<u64, String> {
     sources
 }
 
-fn dwarf<'a>(file: &object::File<'a>) -> Result<gimli::Dwarf<Slice<'a>>, object::Error> {
+/// `lines` takes the place of the section that has the lines, when there is one.
+fn dwarf<'a>(file: &object::File<'a>, lines: Option<&'a [u8]>) -> Result<gimli::Dwarf<Slice<'a>>, object::Error> {
     gimli::Dwarf::load(|id| {
-        let data = file.section_by_name(id.name()).map_or(Ok(&[][..]), |section| section.data())?;
+        let own = lines.filter(|_| id == SectionId::DebugLine).map(Ok);
+        let data = own.or_else(|| Some(file.section_by_name(id.name())?.data())).unwrap_or(Ok(&[]))?;
         Ok(EndianSlice::new(data, LittleEndian))
     })
 }
 
 /// Reads what the compiler wrote for a debugger: the functions, and how large the largest future is.
 fn describe(file: &object::File<'_>, root: &Path) -> Result<(HashMap<usize, Entry>, u64), Box<dyn Error>> {
-    let dwarf = dwarf(file)?;
+    let dwarf = dwarf(file, None)?;
     let (mut found, mut largest) = (HashMap::new(), 0);
     let mut units = dwarf.units();
     while let Some(header) = units.next()? {
@@ -283,15 +285,39 @@ fn describe(file: &object::File<'_>, root: &Path) -> Result<(HashMap<usize, Entr
     Ok((found, largest))
 }
 
-/// Where the code of these source files is: each address that one of their lines has, also where a function of them was
-/// written into another one. What the linker left out has the addresses that it gave that.
-pub fn lines(
-    program: &[u8],
-    root: &Path,
-    is_wanted: impl Fn(&str) -> bool,
-) -> Result<Vec<(u64, String)>, Box<dyn Error>> {
-    let file = object::File::parse(program)?;
-    let dwarf = dwarf(&file)?;
+/// A section of an object that has code of this source file.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+pub struct Line {
+    /// The number of the section in the object.
+    pub section: usize,
+    pub file: String,
+    /// The first place of it in the section.
+    pub at: u64,
+}
+
+/// Where the code of these source files is in an object that nobody linked yet, also where a function of them was written
+/// into another one.
+pub fn lines(object: &[u8], root: &Path, is_wanted: impl Fn(&str) -> bool) -> Result<Vec<Line>, Box<dyn Error>> {
+    let file = object::File::parse(object)?;
+    // All sections start at 0, so each gets a place of its own behind the one before.
+    let (mut starts, mut end) = (Vec::new(), 0);
+    for section in file.sections().filter(is_in_memory) {
+        starts.push((end, section.index()));
+        end += section.size() + 1;
+    }
+    let of_sections: HashMap<_, _> = starts.iter().map(|(start, index)| (*index, *start)).collect();
+    let lines = file.section_by_name(SectionId::DebugLine.name()).ok_or("the object does not say where it is from")?;
+    let mut bytes = lines.data()?.to_vec();
+    for (place, relocation) in lines.relocations() {
+        let RelocationTarget::Symbol(symbol) = relocation.target() else { continue };
+        let symbol = file.symbol_by_index(symbol)?;
+        let start = symbol.section_index().and_then(|index| of_sections.get(&index)).ok_or("a line is nowhere")?;
+        let word = bytes.get_mut(place as usize..).and_then(<[u8]>::first_chunk_mut).ok_or("a line is cut")?;
+        let at = u64::from(u32::from_le_bytes(*word)) + start + (symbol.address() & !1);
+        *word = u32::try_from(at)?.to_le_bytes();
+    }
+
+    let dwarf = dwarf(&file, Some(&bytes))?;
     let (mut found, mut units) = (Vec::new(), dwarf.units());
     while let Some(header) = units.next()? {
         let unit = dwarf.unit(header)?;
@@ -299,10 +325,17 @@ pub fn lines(
         let Some(program) = unit.line_program.clone() else { continue };
         let mut rows = program.rows();
         while let Some((_, row)) = rows.next_row()? {
-            let file = files.get(&row.file_index()).filter(|file| !row.end_sequence() && is_wanted(file));
-            found.extend(file.map(|file| (row.address(), file.clone())));
+            let Some(file) = files.get(&row.file_index()).filter(|file| !row.end_sequence() && is_wanted(file)) else {
+                continue;
+            };
+            let after = starts.partition_point(|(start, _)| *start <= row.address());
+            if let Some((start, SectionIndex(section))) = after.checked_sub(1).map(|index| starts[index]) {
+                found.push(Line { section, at: row.address() - start, file: file.clone() });
+            }
         }
     }
+    found.sort_unstable();
+    found.dedup_by(|next, one| (next.section, &next.file) == (one.section, &one.file));
     Ok(found)
 }
 
