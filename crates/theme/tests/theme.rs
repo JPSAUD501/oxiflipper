@@ -102,7 +102,7 @@ fn the_letters_and_icons_of_the_card_are_there_without_it() {
     assert_eq!(canvas.icon(Icon::Star).bits(), Icon::Star.drawing().bits());
 
     assert!(worn(&Wardrobe::new(flash.clone(), name("Other"))).is_none());
-    flash.damage(900);
+    flash.damage(500);
     assert!(worn(&Wardrobe::new(flash, name("Boxes"))).is_none(), "one bit is wrong");
 }
 
@@ -162,7 +162,7 @@ fn a_file_that_makes_no_sense_is_never_written() {
 fn a_theme_with_too_many_letters_goes_without_the_last_of_them() {
     let device = Device::new();
     let flash = device.theme_pages.clone();
-    // They are 14 dots wide, so three of these fonts take nearly all there is.
+    // They are 14 dots wide, so two of these fonts take nearly all there is, and the keys have to do with those of lists.
     let all = (b' '..=u8::MAX).map(|code| Boxed { code, width: 13, height: 7, below: 0 }).collect::<Vec<_>>();
     let fonts = ["Keyboard", "Primary", "BigNumbers", "Secondary"].map(|file| (file, font(&all)));
     put(&device, "Large", &prepared(1, &fonts, &[]));
@@ -289,7 +289,7 @@ fn a_theme_is_tried_on_and_the_one_before_stays_when_that_fails() {
 
 #[test]
 fn a_theme_that_nobody_wants_any_more_gives_its_place_back() {
-    let stops = (0..).step_by(41).take_while(|stop| {
+    let stops = (0..).step_by(13).take_while(|stop| {
         let (device, wardrobe) = with_two_themes();
         let before = device.theme_pages.changes();
         lives(&device, &wardrobe, async |width| {

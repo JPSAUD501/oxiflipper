@@ -2,7 +2,7 @@
 
 //! How a letter of a font comes to stand in a line of ours.
 
-use oxiflipper_design::theme::{Alphabet, Face};
+use oxiflipper_design::theme::{Alphabet, Face, Form};
 use oxiflipper_packs::{FontStart, Glyph, Letters};
 
 /// What stands where, in a font whose letters come one after the other.
@@ -22,6 +22,20 @@ pub(crate) struct Columns {
 impl Columns {
     pub fn dots(&self) -> &[u16] {
         &self.dots[..self.count]
+    }
+
+    /// Those that it has dots in.
+    pub fn rows(&self) -> u16 {
+        self.dots().iter().fold(0, |rows, dots| rows | dots)
+    }
+
+    pub fn form(&self) -> Form {
+        Form::of(self.rows())
+    }
+
+    /// How many it takes in an [`Alphabet`].
+    pub fn bytes(&self) -> u16 {
+        (self.count * self.form().bytes()) as u16
     }
 }
 
@@ -84,7 +98,7 @@ impl Search {
 impl Fit {
     /// None for a letter that we never write there, or that has no room: then ours stands there, with all of its text.
     pub fn columns(&self, code: u8, glyph: &Glyph<'_>) -> Option<Columns> {
-        if code < Alphabet::FIRST || matches!(self.face, Face::Percent) && !matches!(code, b'0'..=b'9' | b'%') {
+        if code < Alphabet::FIRST || !self.face.writes(char::from(code)) {
             return None;
         }
         let (width, height) = (usize::from(glyph.width), i32::from(glyph.height));
