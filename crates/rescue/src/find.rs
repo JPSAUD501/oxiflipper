@@ -38,7 +38,7 @@ pub fn find_updater<B: Blocks>(disk: &mut Disk<B>, state: &State, into: &mut [u8
         return Ok(length);
     }
     let mut packages = some(disk.find(PACKAGES))?.and_then(|node| node.open()).ok_or(Trouble::NotFound)?;
-    while let Some(node) = disk.next(&mut packages, None)? {
+    while let Some(node) = disk.next(&mut packages)? {
         if let Some(folder) = node.open()
             && let Some(length) = in_folder(disk, folder, DESCRIPTION, into)?
         {
@@ -49,8 +49,9 @@ pub fn find_updater<B: Blocks>(disk: &mut Disk<B>, state: &State, into: &mut [u8
 }
 
 fn of_package<B: Blocks>(disk: &mut Disk<B>, path: &str, into: &mut [u8]) -> Result<Option<usize>, Trouble> {
-    let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
-    let folder = if folder.is_empty() {
+    let name = path.bytes().rposition(|byte| byte == b'/').map_or(0, |slash| slash + 1);
+    let Some((folder, name)) = path.split_at_checked(name) else { return Ok(None) };
+    let folder = if matches!(folder, "" | "/") {
         disk.root()
     } else {
         match some(disk.find(folder))?.and_then(|node| node.open()) {
@@ -78,17 +79,18 @@ fn in_folder<B: Blocks>(
 /// The name and the sum of the updater of a package. That is all that is needed here, and [`crate::Package`] for the rest
 /// takes 10 KB of the flash.
 fn loader(description: &[u8]) -> Option<(Path, u32)> {
-    let text = str::from_utf8(description).ok()?;
-    let value = |key: &str| {
-        text.lines().find_map(|line| line.strip_prefix(key)?.strip_prefix(':')).map(|value| value.trim_ascii())
+    let value = |key: &[u8]| {
+        let mut lines = description.split(|byte| *byte == b'\n');
+        lines.find_map(|line| line.strip_prefix(key)?.strip_prefix(b":")).map(<[u8]>::trim_ascii)
     };
-    let mut sum = [0; 4];
-    let mut digits = value("Loader CRC")?.bytes().filter(|byte| *byte != b' ');
-    for byte in &mut sum {
-        let mut digit = || char::from(digits.next()?).to_digit(16);
-        *byte = (digit()? << 4 | digit()?) as u8;
+    let (mut sum, mut digits) = (0, 0);
+    for letter in value(b"Loader CRC")?.iter().filter(|letter| **letter != b' ').take(8) {
+        sum = sum << 4 | char::from(*letter).to_digit(16)?;
+        digits += 1;
     }
-    Some((Path::of(&[value("Loader")?])?, u32::from_le_bytes(sum)))
+    let name = Path::of(&[str::from_utf8(value(b"Loader")?).ok()?])?;
+    // Its first byte is the lowest one.
+    (digits == 8).then_some((name, sum.swap_bytes()))
 }
 
 /// A file that is larger than the room for it is none of those that are looked for.
