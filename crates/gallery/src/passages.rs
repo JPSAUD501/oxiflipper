@@ -118,15 +118,16 @@ fn almost_held(mut gallery: Gallery) -> Gallery {
 impl Passage {
     pub fn film(&self, gallery: Gallery) -> [Frame; PICTURES] {
         let mut gallery = (self.before)(gallery);
-        let mut shown = gallery.draw();
+        let first = gallery.draw();
+        gallery.shell.show_on(&mut gallery.display);
         core::array::from_fn(|at| {
             match at {
-                0 => return shown.clone(),
+                0 => return first.clone(),
                 1 => (self.then)(&mut gallery),
                 _ => gallery.pass(FRAME),
             }
-            gallery.shell.show_on(&mut shown);
-            shown.clone()
+            gallery.shell.show_on(&mut gallery.display);
+            gallery.display.clone()
         })
     }
 }

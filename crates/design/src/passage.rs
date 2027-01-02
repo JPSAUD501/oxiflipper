@@ -2,7 +2,8 @@
 
 //! How one whole picture becomes the next. The language is in docs/design/interface.md, under Motion.
 //!
-//! There is no picture beside the new one. Each step turns more of what is on the display into it, in place. So a passage that is cut goes on from what the person sees, and never jumps.
+//! There is no picture beside the new one. Each step turns more of what is on the display into it, in place. So a passage
+//! that is cut goes on from what the person sees, and never jumps.
 
 use crate::{
     canvas::{Area, Canvas},
