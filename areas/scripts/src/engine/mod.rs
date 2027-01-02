@@ -696,7 +696,11 @@ impl Turn<'_, '_, '_> {
             tell_part(self.says, self.printed, part(self.printed, END), self.printed.count())?;
         }
         self.waits_for_reader();
-        let Some(why) = why else { return Ok(()) };
+        why.map_or(Ok(()), |why| self.tells_wrong(script, why))
+    }
+
+    #[inline(never)]
+    fn tells_wrong(&mut self, script: &mut dyn ScriptDoor, why: Fault) -> Result<(), Stopped> {
         let found = &mut Some(Found::Wrong(self.life.wrong(script, why, self.printed.count() > 0)));
         if let Some(Found::Wrong(wrong)) = found {
             self.ports.console.is_wrong(wrong);
@@ -764,7 +768,7 @@ impl Turn<'_, '_, '_> {
                 seen.tells_screen(*says, screen.as_deref(), values)?;
             }
             if let Some(screen) = screen {
-                text = screen.tells(values, seen.look, is_other, LENDS, &mut |found| says.fact(found))?;
+                text = screen.tells(values, seen.look, is_other, LENDS, &mut |found| says.told(found))?;
             }
         }
         seen.told = Some(seen.look);

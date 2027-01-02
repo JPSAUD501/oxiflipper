@@ -151,7 +151,7 @@ impl Device for Seen {
         look: u32,
         _: bool,
         lends: &Lends,
-        says: &mut dyn FnMut(Found) -> Result<(), Stopped>,
+        says: &mut dyn FnMut(&mut Option<Found>) -> Result<(), Stopped>,
     ) -> Result<Option<&'v [u8]>, Stopped> {
         let Some((at, view)) = self.seen() else { return Ok(None) };
         match view.sort {
@@ -161,7 +161,7 @@ impl Device for Seen {
             Sort::Submenu | Sort::Menu | Sort::Buttons | Sort::Values => {
                 let first = look as usize;
                 for row in first..self.count(values, at).min(first.saturating_add(ROWS)) {
-                    says(Found::Row(row as u32, self.row(values, at, view.sort, row, lends)))?;
+                    says(&mut Some(Found::Row(row as u32, self.row(values, at, view.sort, row, lends))))?;
                 }
             }
             _ => {}

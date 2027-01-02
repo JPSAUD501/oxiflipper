@@ -217,7 +217,7 @@ pub trait Device {
         _look: u32,
         _has_changed: bool,
         _lends: &Lends,
-        _says: &mut dyn FnMut(Found) -> Result<(), Stopped>,
+        _says: &mut dyn FnMut(&mut Option<Found>) -> Result<(), Stopped>,
     ) -> Result<Option<&'v [u8]>, Stopped> {
         Ok(None)
     }

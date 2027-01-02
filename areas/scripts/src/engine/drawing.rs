@@ -218,6 +218,7 @@ impl Screens {
     }
 
     /// Draws the picture of the screen that is there.
+    #[inline(never)]
     fn draw(&mut self, values: &dyn Values, canvas: &mut Canvas<'_>, lends: &Lends) {
         match self.seen() {
             Some((at, view)) if view.sort == Sort::Panel => self.draw_panel(canvas, lends, values, at, view.at),
@@ -350,18 +351,26 @@ impl Device for Drawn {
         _: u32,
         has_changed: bool,
         lends: &Lends,
-        says: &mut dyn FnMut(Found) -> Result<(), Stopped>,
+        says: &mut dyn FnMut(&mut Option<Found>) -> Result<(), Stopped>,
     ) -> Result<Option<&'v [u8]>, Stopped> {
         let Some((_, view)) = self.seen().filter(|_| has_changed) else { return Ok(None) };
         let is_upright = view.sort == Sort::Panel;
         let mut frame = Frame::new();
         let turn = if is_upright { Turn::Portrait } else { Turn::Landscape };
         self.draw(values, &mut (lends.canvas)(&mut frame, turn), lends);
-        for from in (0..1024).step_by(DOTS) {
-            says(Found::Dots(from as u16, dots(&frame, is_upright, from)))?;
-        }
+        tell_dots(&frame, is_upright, says)?;
         Ok(None)
     }
+}
+
+/// In a call of its own, because what it tells is large and nothing of it is there while the picture is drawn.
+#[inline(never)]
+fn tell_dots(
+    frame: &Frame,
+    is_upright: bool,
+    says: &mut dyn FnMut(&mut Option<Found>) -> Result<(), Stopped>,
+) -> Result<(), Stopped> {
+    (0..1024).step_by(DOTS).try_for_each(|from| says(&mut Some(Found::Dots(from as u16, dots(frame, is_upright, from)))))
 }
 
 /// The dots from this byte on, eight in each, from the picture as it is seen. An upright one is half as wide.
