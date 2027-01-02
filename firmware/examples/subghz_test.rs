@@ -251,7 +251,7 @@ async fn try_all(shared: &'static Shared, factory: Option<identity::Region>, wir
         found.is("it can be tuned", radio.tune(&at(REMOTE, am650())).is_ok());
         found.is(
             "the log has the settings of the chip",
-            is_told("inside: ") && is_told(" 08=32") && is_told("power [00, C0"),
+            is_told("inside: ") && is_told(" 08=32") && is_told("power 00 C0"),
         );
     }
 
