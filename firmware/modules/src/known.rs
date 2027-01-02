@@ -52,7 +52,7 @@ fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
 }
 
 /// A stack of so many words for plain code of a part. It lies in the memory of the work, so it is for what the one stack of
-/// the firmware is not: what takes long, or waits for somebody. About 1,200 bytes of it are for interrupts.
+/// the firmware is not: what takes long, or waits for somebody. About 1,300 bytes of it are for interrupts.
 pub struct OwnStack<const WORDS: usize>;
 
 impl<const WORDS: usize> Errands for OwnStack<WORDS> {

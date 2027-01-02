@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::{cell::Cell, ops::ControlFlow};
+use core::{cell::Cell, fmt::Write as _, ops::ControlFlow};
 
 use oxiflipper_design::Text;
 use oxiflipper_ports::{Folder, Missed, Path, PlainFiles};
@@ -35,7 +35,7 @@ pub fn beside(place: &Place, name: &str) -> Text<200> {
 /// These after each other, as far as there is room for them.
 pub(crate) fn joined<const BYTES: usize>(parts: &[&str]) -> Text<BYTES> {
     let mut text = Text::default();
-    let _ = parts.iter().flat_map(|part| part.chars()).all(|letter| text.push(letter));
+    let _ = parts.iter().all(|part| text.write_str(part).is_ok());
     text
 }
 

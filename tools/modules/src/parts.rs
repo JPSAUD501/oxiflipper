@@ -24,7 +24,7 @@ use oxiflipper_hash::sha256;
 use oxiflipper_modules::{Build, HEADER, Lengths, Version, header};
 
 use crate::{
-    Program, TARGET, Workspace, hex,
+    Program, TARGET, Workspace, engine, hex,
     linker::{Linker, names},
     pieces::NOWHERE,
     run, write,
@@ -77,8 +77,8 @@ pub struct Part {
     pub sizes: [u64; 3],
     /// What it was made of. A library for scripts has no program.
     pub program: Option<PathBuf>,
-    /// What that was linked from, for the part of an area.
-    pub(crate) library: Option<PathBuf>,
+    /// What that was linked from, for what is no piece of the firmware.
+    pub(crate) library: Option<Library>,
 }
 
 impl Part {
@@ -99,12 +99,19 @@ impl Part {
     }
 }
 
+/// What a part is linked from, and how.
+#[derive(Clone)]
+pub struct Library {
+    pub(crate) file: PathBuf,
+    pub(crate) script: &'static str,
+}
+
 /// The program of a part, from the linker.
 pub struct Linked {
     pub name: String,
     pub path: PathBuf,
-    /// Only the part of an area has one.
-    pub library: Option<PathBuf>,
+    /// A piece of the firmware has none.
+    pub library: Option<Library>,
     pub program: Program,
     /// The same one somewhere else.
     pub other: Program,
@@ -232,20 +239,20 @@ impl Workspace {
     /// only whoever asks for it gets it.
     pub fn described(&self, part: &Part) -> Result<PathBuf, Box<dyn Error>> {
         match &part.library {
-            Some(library) => self.link_described(part.stem(), library),
+            Some(Library { file, script }) => self.link_described(part.stem(), file, script),
             None => Ok(part.program.clone().ok_or("it has no program")?),
         }
     }
 
-    fn link_described(&self, name: &str, library: &Path) -> Result<PathBuf, Box<dyn Error>> {
+    fn link_described(&self, name: &str, library: &Path, script: &'static str) -> Result<PathBuf, Box<dyn Error>> {
         let into = self.parts_folder().join("described").join(name);
-        Linker::find(self, SCRIPT)?.link(name, library, &[(START, 0)], &into, &NOWHERE)?;
+        Linker::find(self, script)?.link(name, library, &[(START, 0)], &into, &NOWHERE)?;
         Ok(into)
     }
 
     /// What the parts of the last build came from.
     pub fn last_parts(&self) -> Result<Origin, Box<dyn Error>> {
-        let engine = self.engine_folder().join("at-0").join(TARGET).join("release");
+        let engine = self.engine_libraries();
         Ok(Origin { files: self.parts_folder(), libraries: self.library_files(&self.areas()?), engine })
     }
 
@@ -261,25 +268,30 @@ impl Workspace {
 
     /// Compiles these areas and links all their parts, by their names.
     fn linked(&self, areas: &[String]) -> Result<Vec<Linked>, Box<dyn Error>> {
-        let folder = self.parts_folder();
         let mut parts = Vec::new();
         for library in self.libraries(areas)? {
             let names = names(&fs::read(&library)?, END)?;
             if names.is_empty() {
                 return Err(format!("{} has none of the parts in {}", library.display(), LISTS.join(" and ")).into());
             }
-            parts.extend(names.into_iter().map(|name| (name, library.clone())));
+            parts.extend(names.into_iter().map(|name| (name, Library { file: library.clone(), script: SCRIPT })));
         }
-        parts.sort();
+        parts.sort_by(|(one, _), (other, _)| one.cmp(other));
         if let Some([(name, _), _]) = parts.array_windows().find(|[one, next]| one.0 == next.0) {
             return Err(format!("two areas have a {name}{END}").into());
         }
-        let linker = Linker::find(self, SCRIPT)?;
+        self.link_all(&parts)
+    }
+
+    /// Links each of these by its name, all at a time.
+    pub(crate) fn link_all(&self, parts: &[(String, Library)]) -> Result<Vec<Linked>, Box<dyn Error>> {
+        let (folder, program) = (self.parts_folder(), Linker::program(self)?);
+        let link = |name: &str, library: &Library| {
+            let linker = Linker::new(program.clone(), library.script);
+            linker.part(name, library, &folder).map_err(|why| format!("{name}: {why}"))
+        };
         Ok(thread::scope(|scope| {
-            let link =
-                |name: &str, library| linker.part(name, library, &folder).map_err(|why| format!("{name}: {why}"));
-            let threads: Vec<_> =
-                parts.iter().map(|(name, library)| scope.spawn(move || link(name, library))).collect();
+            let threads: Vec<_> = parts.iter().map(|(name, library)| scope.spawn(|| link(name, library))).collect();
             let ends =
                 threads.into_iter().map(|thread| thread.join().map_err(|_| "a part was not linked to its end")?);
             ends.collect::<Result<_, String>>()
@@ -308,14 +320,13 @@ fn package(area: &str) -> String {
 }
 
 /// What it takes to say where in its source an address of a part is. Each part with what the compiler wrote for a debugger
-/// is nearly as large as the library of its area, so only the libraries are kept. The script engine is a program for each
-/// of its pieces.
+/// is nearly as large as the library of its area, so only the libraries are kept.
 pub struct Origin {
     /// Has the file of each part, as it is on the card.
     pub files: PathBuf,
-    /// One for each area. All but the script engine are linked from these.
+    /// One for each area.
     pub libraries: Vec<PathBuf>,
-    /// Has the programs of that.
+    /// Has one for each part of the script engine.
     pub engine: PathBuf,
 }
 
@@ -344,9 +355,9 @@ impl Origin {
         fs::copy(self.files.join(MANIFEST), files.join(MANIFEST))?;
         for part in &parts.all {
             fs::write(files.join(&part.name), &part.file)?;
-            let program = self.engine.join(part.stem());
-            if program.is_file() {
-                fs::copy(program, engine.join(part.stem()))?;
+            let library = engine::library(part.stem());
+            if self.engine.join(&library).is_file() {
+                fs::copy(self.engine.join(&library), engine.join(&library))?;
             }
         }
         Ok(())
@@ -362,10 +373,11 @@ impl Origin {
         if !firmware.windows(hash.len()).any(|bytes| bytes == hash) {
             return Err(format!("{} is not of the same build as this firmware", path.display()).into());
         }
-        let of_engine = Some(self.engine.join(name)).filter(|program| program.is_file());
-        let into = match of_engine {
-            Some(program) => program,
-            None => workspace.link_described(name, self.library_of(name)?)?,
+        let of_engine = self.engine.join(engine::library(name));
+        let into = if of_engine.is_file() {
+            workspace.link_described(name, &of_engine, engine::SCRIPT)?
+        } else {
+            workspace.link_described(name, self.library_of(name)?, SCRIPT)?
         };
         let mut program = Program::read(&fs::read(&into)?, &[0])?;
         program.number(&self.lent()?)?;
@@ -394,15 +406,15 @@ impl Origin {
 
 impl Linker {
     /// The program of one part.
-    fn part(&self, name: &str, library: &Path, folder: &Path) -> Result<Linked, String> {
+    fn part(&self, name: &str, library: &Library, folder: &Path) -> Result<Linked, String> {
         let read = |base: u32| -> Result<Program, Box<dyn Error>> {
             let into = folder.join(format!("at-{base:x}")).join(name);
-            self.link(name, library, &[(START, base)], &into, &["--strip-debug"])?;
+            self.link(name, &library.file, &[(START, base)], &into, &["--strip-debug"])?;
             Ok(Program::read(&fs::read(into)?, &[base])?)
         };
         let both = read(0).and_then(|program| Ok((program, read(ELSEWHERE)?)));
         let (program, other) = both.map_err(|why| why.to_string())?;
-        let (path, library) = (folder.join("at-0").join(name), Some(library.to_owned()));
+        let (path, library) = (folder.join("at-0").join(name), Some(library.clone()));
         Ok(Linked { name: name.to_owned(), path, library, program, other })
     }
 }

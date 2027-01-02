@@ -3,19 +3,17 @@
 //! The screens that a script makes. They are our pieces with its words: it says what is on them and hears what the person
 //! did, and it does not say how they look.
 
-use core::fmt::Write as _;
-
 use oxiflipper_design::{
     About, Action, Alphabet, Canvas, Commands, Content, Detail, Dial, Dialing, Drawing, Fixture, Icon, Ink, Key,
-    Keyboard, Launch, Launcher, Line, List, Message, Name, Page, Panel, Picture, Reading, Row, Scroll, Style, Text,
-    Touch, Turn, Typing, View as Picturing, Weight, leap, within, wrap,
+    Keyboard, Launch, Launcher, Line, List, Message, Name, Page, Panel, Picture, Reading, Row, Scroll, Style, Takes,
+    Text, Touch, Turn, Typing, View as Picturing, Weight, leap, within, wrap,
 };
 use oxiflipper_ui::{Both, MenuFacts, Shown, Sight, Stays, settings::Menu, words::common};
 
 use crate::Options;
 use crate::bodies::{Rows, Window};
 use crate::words::{self, CHOOSE, IT_WORKS, NEW_BELOW, NO_CHOICES, NONE_HERE, RUNNING, SAVE, SAYS_NOTHING};
-use crate::work::{Act, BYTES, DOTS, Found, ListOf, Press, ROWS, Screen, Shows, Side};
+use crate::work::{Act, BYTES, DOTS, Found, ListOf, ListRow, Press, ROWS, Screen, Shows, Side};
 
 #[derive(Stays)]
 pub struct View {
@@ -37,63 +35,35 @@ enum Body {
 }
 
 /// What came of a touch.
-#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the text in")]
 pub enum Done {
     Nothing,
     Moved,
-    /// The script hears of it.
+    /// The script hears of it. Of a text it is [`View::typed`].
     Act(Act),
-    Typed(Line),
     Leaves,
 }
-
-/// 0 to 64, of which a keyboard takes the one that the bytes have.
-const LENGTHS: [usize; 65] = {
-    let mut all = [0; 65];
-    let mut at = 0;
-    while at < all.len() {
-        all[at] = at;
-        at += 1;
-    }
-    all
-};
 
 impl View {
     pub fn new(shows: Shows) -> Self {
         let body = match &shows.what {
-            Screen::Printed => Body::Text(Window::end()),
-            Screen::Page { at_end: true, .. } => Body::Text(Window::end()),
+            Screen::Printed | Screen::Page { at_end: true, .. } => Body::Text(Window::end()),
             Screen::Page { .. } | Screen::Message | Screen::Question(_) => Body::Text(Window::new()),
             Screen::List(..) => Body::Rows(Rows::new()),
             Screen::Text { starts, least, most, clears, is_free } => {
-                let [least, most] = [*least, *most].map(usize::from);
-                let empty = |alphabet| Keyboard::new(alphabet, most).with_least(least);
                 // What it starts with may have a letter that no name of a file has.
-                let kinds = [Alphabet::File, Alphabet::Exact].into_iter().skip(usize::from(*is_free));
-                let keyboard = { kinds }.find_map(|alphabet| empty(alphabet).with_text(starts.as_str()));
-                let keyboard = keyboard.unwrap_or_else(|| empty(Alphabet::Exact));
+                let kinds: &[_] = if *is_free { &[Alphabet::Exact] } else { &[Alphabet::File, Alphabet::Exact] };
+                let keyboard = keyboard(kinds, starts.as_str(), usize::from(*least), usize::from(*most));
                 Body::Keyboard(if *clears { keyboard.replaced() } else { keyboard })
             }
             Screen::Bytes { starts, count } => {
                 let count = usize::from(*count).clamp(1, BYTES);
                 let mut text = Line::default();
-                starts[..count].iter().for_each(|byte| _ = write!(text, "{byte:02X}"));
-                let empty = Keyboard::new(Alphabet::Hex, 2 * count).with_lengths(&LENGTHS[2 * count..=2 * count]);
-                Body::Keyboard(empty.clone().with_text(text.as_str()).unwrap_or(empty))
+                for digit in starts[..count].iter().flat_map(|byte| [byte >> 4, byte & 15]) {
+                    text.push(char::from(b"0123456789ABCDEF"[usize::from(digit)]));
+                }
+                Body::Keyboard(keyboard(&[Alphabet::Hex], text.as_str(), 2 * count, 2 * count))
             }
-            Screen::Number { starts, least, most } => {
-                let digits = [*starts, *least, *most].map(|number| number.unsigned_abs().max(1).ilog10() as usize + 1);
-                let digits = digits.into_iter().max().unwrap_or(1);
-                let number = starts.unsigned_abs();
-                Body::Dial(Dial::new(
-                    match (*least < 0, *starts < 0) {
-                        (false, _) => Line::from_format(format_args!("{number:0digits$}")),
-                        (true, false) => Line::from_format(format_args!("+{number:0digits$}")),
-                        (true, true) => Line::from_format(format_args!("-{number:0digits$}")),
-                    }
-                    .as_str(),
-                ))
-            }
+            Screen::Number { starts, least, most } => Body::Dial(Dial::new(digits(*starts, *least, *most).as_str())),
             Screen::Drawing | Screen::Panel => Body::Dots([0; 1024]),
             Screen::Wait | Screen::Empty => Body::Nothing,
         };
@@ -163,89 +133,84 @@ impl View {
         }
     }
 
+    /// What the person typed.
+    pub fn typed(&self) -> &str {
+        if let Body::Keyboard(keyboard) = &self.body { keyboard.text() } else { "" }
+    }
+
     pub fn show(&self, script: &str, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
-        let title = self.shows.title.as_str();
-        let title = Name(if title.is_empty() { script } else { title });
-        let message = |body| Message { picture: Picture::Icon(Icon::Program), heading: "", body, progress: None };
-        match (&self.shows.what, &self.body) {
-            (Screen::Printed, Body::Text(window)) if window.is_empty() => {
-                let message = Message { heading: sight.say(RUNNING), body: sight.say(SAYS_NOTHING), ..message("") };
-                let action = Some(Action::press(sight.say(words::END)));
-                let back = Some(sight.say(words::PAUSE));
-                to.view("run", &Picturing { action, back, ..Picturing::new(Name(script), Content::Message(message)) });
-            }
+        let own = self.shows.title.as_str();
+        let (range, top);
+        let draw = |canvas: &mut Canvas<'_>| self.draw(canvas, sight.say(CHOOSE));
+        // Each screen changes what it has of this one.
+        let mut view =
+            Picturing::new(Name(if own.is_empty() { script } else { own }), Content::Loading(sight.say(IT_WORKS)));
+        let message = |heading, body| {
+            Content::Message(Message { picture: Picture::Icon(Icon::Program), heading, body, progress: None })
+        };
+        let name = match (&self.shows.what, &self.body) {
             (Screen::Printed, Body::Text(window)) => {
+                view.title = Name(script).into();
+                view.action = Some(Action::press(sight.say(words::END)));
+                view.back = Some(sight.say(words::PAUSE));
                 let state = if window.has_news() { sight.say(NEW_BELOW) } else { "" };
-                let page = Page { state, ..window.page(Reading::Columns) };
-                let action = Some(Action::press(sight.say(words::END)));
-                let back = Some(sight.say(words::PAUSE));
-                to.view("run", &Picturing { action, back, ..Picturing::new(Name(script), Content::Page(page)) });
+                view.content = if window.is_empty() {
+                    message(sight.say(RUNNING), sight.say(SAYS_NOTHING))
+                } else {
+                    Content::Page(Page { state, ..window.page(Reading::Columns) })
+                };
+                "run"
             }
             (Screen::Page { is_even, .. }, Body::Text(window)) => {
-                let reading = if *is_even { Reading::Columns } else { Reading::Words };
-                to.view("view.page", &Picturing::new(title, Content::Page(window.page(reading))));
+                view.content = Content::Page(window.page(if *is_even { Reading::Columns } else { Reading::Words }));
+                "view.page"
             }
             (Screen::Message, Body::Text(window)) => {
-                let message = message(self.lines(window.text()));
-                to.view("view.message", &Picturing::new(title, Content::Message(message)));
+                view.content = message("", self.lines(window.text()));
+                "view.message"
             }
             (Screen::Question(answers), Body::Text(window)) => {
-                let [left, action, right] =
-                    answers.each_ref().map(|answer| Some(answer.as_str()).filter(|words| !words.is_empty()));
-                let [left, action, right] = [left, action, right].map(|words| words.map(Action::press));
-                let content = Content::Message(message(self.lines(window.text())));
-                to.view("view.question", &Picturing { left, action, right, ..Picturing::new(title, content) });
+                for (place, answer) in [&mut view.left, &mut view.action, &mut view.right].into_iter().zip(answers) {
+                    *place = Some(Action::press(answer.as_str())).filter(|action| !action.label.is_empty());
+                }
+                view.content = message("", self.lines(window.text()));
+                "view.question"
             }
-            (Screen::List(_, count), Body::Rows(rows)) if let Some(style) = self.style(sight.settings.look.menu) => {
-                self.show_menu(style, *count, rows, to, sight);
+            (Screen::List(of, count), Body::Rows(rows)) => {
+                return match self.style(sight.settings.look.menu) {
+                    Some(style) => self.show_menu(style, *count, rows, to, sight),
+                    None => self.show_list(*of, *count, rows, view, to, sight),
+                };
             }
-            (Screen::List(of, count), Body::Rows(rows)) => self.show_list(*of, *count, rows, title, to, sight),
-            (Screen::Text { .. } | Screen::Bytes { .. }, Body::Keyboard(keyboard)) => {
-                let name = if matches!(self.shows.what, Screen::Text { .. }) { "view.text" } else { "view.bytes" };
-                to.view(name, &Picturing::new(title, Content::Keyboard { keyboard, words: commands(sight, SAVE) }));
+            (what @ (Screen::Text { .. } | Screen::Bytes { .. }), Body::Keyboard(keyboard)) => {
+                view.content = Content::Keyboard { keyboard, words: commands(sight, SAVE) };
+                if matches!(what, Screen::Text { .. }) { "view.text" } else { "view.bytes" }
             }
             (Screen::Number { least, most, .. }, Body::Dial(dial)) => {
-                let note = match sight.say(Both("", "De ")) {
-                    "" => Line::from_format(format_args!("{least} to {most}")),
-                    from => Line::from_format(format_args!("{from}{least} a {most}")),
-                };
-                let number = number(dial, *least, *most);
-                let note = if number.is_some() { "" } else { note.as_str() };
-                let action = number.map(|_| Action::press(sight.say(SAVE)));
-                let content = Content::Dial(Dialing { dial, unit: "", note });
-                to.view("view.number", &Picturing { action, ..Picturing::new(title, content) });
+                let (from, up_to) = (sight.say(Both("", "De ")), sight.say(Both("to", "a")));
+                range = Line::from_format(format_args!("{from}{least} {up_to} {most}"));
+                let is_in = number(dial, *least, *most).is_some();
+                view.action = is_in.then(|| Action::press(sight.say(SAVE)));
+                view.content = Content::Dial(Dialing { dial, unit: "", note: if is_in { "" } else { range.as_str() } });
+                "view.number"
             }
             (Screen::Wait, _) => {
-                to.view("view.wait", &Picturing::new(Name(script), Content::Loading(sight.say(IT_WORKS))));
+                view.title = Name(script).into();
+                "view.wait"
             }
-            (Screen::Drawing, Body::Dots(dots)) => {
-                let draw = |canvas: &mut Canvas<'_>| {
-                    let Some(drawing) = Drawing::of(128, 64, dots) else { return };
-                    if !canvas.is_portrait() {
-                        return canvas.draw(&drawing, 0, 0);
-                    }
-                    // It lies as the script made it, however the device is held.
-                    drawing.dots().for_each(|(x, y)| canvas.dot(63 - y, x, Ink::Dark));
-                };
-                to.view("view.drawing", &Picturing::new(title, Content::Drawing(&draw)));
-            }
-            (Screen::Panel, Body::Dots(dots)) => {
-                let action = Action::at_once(sight.say(CHOOSE));
-                let draw = |canvas: &mut Canvas<'_>| {
-                    let Some(picture) = Drawing::of(64, 128, dots) else { return };
-                    let fixtures = [Fixture::Picture { x: 0, y: 0, picture: &picture }];
-                    let panel = Panel { fixtures: &fixtures, buttons: &[], selected: 0, is_pressed: false, action };
-                    panel.draw(canvas);
-                };
-                let view = Picturing::new(title, Content::Drawing(&draw));
-                to.view("view.panel", &Picturing { action: Some(action), ..view });
+            (what @ (Screen::Drawing | Screen::Panel), _) => {
+                view.content = Content::Drawing(&draw);
+                let is_panel = *what == Screen::Panel;
+                view.action = is_panel.then(|| Action::at_once(sight.say(CHOOSE)));
+                if is_panel { "view.panel" } else { "view.drawing" }
             }
             _ => {
-                let scroll = Scroll::default();
-                let page = Page::new("", &scroll);
-                to.view("view.empty", &Picturing::new(title, Content::Page(page)));
+                top = Scroll::default();
+                view.content = Content::Page(Page::new("", &top));
+                "view.empty"
             }
-        }
+        };
+        to.view(name, &view);
     }
 
     /// The text from the line that the person went to on.
@@ -261,12 +226,28 @@ impl View {
         menu.style().filter(|style| *style != Style::Compact || count as usize <= ROWS)
     }
 
+    /// The dots of a drawing or a panel. They lie as the script made them, however the device is held.
+    fn draw(&self, canvas: &mut Canvas<'_>, choose: &str) {
+        let Body::Dots(dots) = &self.body else { return };
+        if self.shows.what == Screen::Panel {
+            let Some(picture) = Drawing::of(64, 128, dots) else { return };
+            let fixtures = &[Fixture::Picture { x: 0, y: 0, picture: &picture }];
+            let action = Action::at_once(choose);
+            return Panel { fixtures, buttons: &[], selected: 0, is_pressed: false, action }.draw(canvas);
+        }
+        let Some(drawing) = Drawing::of(128, 64, dots) else { return };
+        if canvas.is_portrait() {
+            drawing.dots().for_each(|(x, y)| canvas.dot(63 - y, x, Ink::Dark));
+        } else {
+            canvas.draw(&drawing, 0, 0);
+        }
+    }
+
     fn show_menu(&self, style: Style, count: u32, rows: &Rows, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let launch = |at: usize, show: &mut dyn FnMut(Launch<'_>)| {
             let Some(row) = rows.get(at as u32) else { return show(Launch::new(COMES, Icon::Program).unknown()) };
             let launch = Launch::new(Name(row.name.as_str()), Icon::Program);
-            let icon = row.icon.as_ref();
-            match icon.and_then(|icon| Drawing::of(icon.width.into(), icon.height.into(), &icon.bits)) {
+            match picture(row) {
                 Some(icon) => show(launch.picture(&icon)),
                 None => show(launch),
             }
@@ -289,22 +270,25 @@ impl View {
         of: ListOf,
         count: u32,
         rows: &Rows,
-        title: Name<'_>,
+        view: Picturing<'_>,
         to: &mut Shown<'_>,
         sight: &Sight<'_, Options>,
     ) {
-        let choose = sight.say(CHOOSE);
-        let action = if of == ListOf::Buttons { Action::at_once(choose) } else { Action::press(choose) };
+        let mut action = Action::press(sight.say(CHOOSE));
+        if of == ListOf::Buttons {
+            action.takes = Takes::Down;
+        }
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let Some(row) = rows.get(at as u32) else { return show(Row::new(COMES, action)) };
-            let icon = row.icon.as_ref();
-            let icon = icon.and_then(|icon| Drawing::of(icon.width.into(), icon.height.into(), &icon.bits));
-            let line = Row::new(Name(row.name.as_str()), action);
-            let value = row.value.as_str();
-            let value = if value == COMES { COMES.into() } else { Name(value).into() };
-            let line = if of == ListOf::Values { line.detail(Detail::Choice(value)) } else { line };
-            let line = if row.is_apart { line.apart() } else { line };
-            match &icon {
+            let mut line = Row::new(Name(row.name.as_str()), action);
+            if of == ListOf::Values {
+                let value = row.value.as_str();
+                line = line.detail(Detail::Choice(if value == COMES { COMES.into() } else { Name(value).into() }));
+            }
+            if row.is_apart {
+                line = line.apart();
+            }
+            match &picture(row) {
                 Some(icon) => show(line.picture(icon)),
                 None => show(line),
             }
@@ -317,79 +301,90 @@ impl View {
         };
         let count = count as usize;
         let list = List { count, selected: within(self.selected, count), row: &row, empty: Some(empty) };
-        let (name, content) = match of {
-            ListOf::Rows => ("view.list", Content::List(list)),
-            ListOf::Menu => ("view.menu", Content::List(list)),
-            ListOf::Buttons => ("view.buttons", Content::Menu(list)),
-            ListOf::Values => ("view.settings", Content::List(list)),
+        let content = if of == ListOf::Buttons { Content::Menu(list) } else { Content::List(list) };
+        let name = match of {
+            ListOf::Rows => "view.list",
+            ListOf::Menu => "view.menu",
+            ListOf::Buttons => "view.buttons",
+            ListOf::Values => "view.settings",
         };
-        to.view(name, &Picturing::new(title, content));
+        to.view(name, &Picturing { content, ..view });
     }
 
     pub fn touch(&mut self, touch: Touch, is_ok: bool, turn: Turn, menu: Menu, now: u32) -> Done {
-        let style = self.style(menu);
-        let is_back = touch == Touch::Press(Key::Back);
-        match (&self.shows.what, &mut self.body) {
-            (_, Body::Keyboard(keyboard)) => match keyboard.touch(touch, is_ok, turn, now) {
+        if let Body::Keyboard(keyboard) = &mut self.body {
+            return match keyboard.touch(touch, is_ok, turn, now) {
                 Typing::Going => Done::Moved,
-                Typing::Saved => Done::Typed(Line::of(keyboard.text())),
+                Typing::Saved => Done::Act(Act::Typed),
                 Typing::Left => Done::Leaves,
-            },
-            _ if is_back => Done::Leaves,
+            };
+        }
+        let (key, press) = match touch {
+            Touch::Press(key) => (key, Press::Down),
+            Touch::Hold(key) => (key, Press::Hold),
+            Touch::Repeat(key) => (key, Press::Repeat),
+            Touch::Release(key) => (key, Press::Up),
+            Touch::Letter(_) | Touch::Edit(_) => return Done::Nothing,
+        };
+        let (is_press, style) = (press == Press::Down, self.style(menu));
+        let goes = is_press || press == Press::Repeat;
+        match (&self.shows.what, &mut self.body) {
+            _ if is_press && key == Key::Back => Done::Leaves,
             (Screen::Number { least, most, .. }, Body::Dial(dial)) => {
                 if is_ok {
                     return number(dial, *least, *most).map_or(Done::Nothing, |number| Done::Act(Act::Number(number)));
                 }
-                let (Touch::Press(key) | Touch::Repeat(key)) = touch else { return Done::Nothing };
+                if !goes {
+                    return Done::Nothing;
+                }
                 dial.press(key);
                 Done::Moved
             }
             (Screen::List(of, count), Body::Rows(rows)) => {
                 let count = *count as usize;
-                let at = within(self.selected, count) as u32;
-                match (of, touch) {
-                    _ if count == 0 => Done::Nothing,
-                    (ListOf::Buttons, _) if is_ok => Done::Act(Act::Row(at, Press::Down)),
-                    (ListOf::Buttons, Touch::Hold(Key::Ok)) => Done::Act(Act::Row(at, Press::Hold)),
-                    (ListOf::Buttons, Touch::Release(Key::Ok)) => Done::Act(Act::Row(at, Press::Up)),
-                    (ListOf::Values, Touch::Press(Key::Left | Key::Right) | Touch::Repeat(Key::Left | Key::Right))
-                    | (ListOf::Values, Touch::Press(Key::Ok)) => {
+                let selected = within(self.selected, count);
+                let at = selected as u32;
+                let is_aside = goes && matches!(key, Key::Left | Key::Right);
+                Done::Act(match of {
+                    _ if count == 0 => return Done::Nothing,
+                    ListOf::Buttons if is_ok => Act::Row(at, Press::Down),
+                    ListOf::Buttons if key == Key::Ok && !goes => Act::Row(at, press),
+                    ListOf::Values if is_aside || is_press && key == Key::Ok => {
                         let Some(row) = rows.get_mut(at).filter(|row| row.values > 0) else { return Done::Nothing };
-                        let is_left = matches!(touch, Touch::Press(Key::Left) | Touch::Repeat(Key::Left));
-                        let step = if is_left { row.values - 1 } else { 1 };
-                        row.at = (row.at + step) % row.values;
+                        row.at = (row.at + if key == Key::Left { row.values - 1 } else { 1 }) % row.values;
                         // Its words come from the script.
                         row.value = Text::of(COMES);
-                        Done::Act(Act::Value(at, row.at))
+                        Act::Value(at, row.at)
                     }
-                    _ if is_ok => Done::Act(Act::Row(at, Press::Tap)),
-                    (_, Touch::Press(_) | Touch::Repeat(_)) => {
-                        let selected = at as usize;
-                        self.selected = style.map_or_else(
-                            || leap(selected, count, touch),
-                            |style| {
+                    _ if is_ok => Act::Row(at, Press::Tap),
+                    _ if goes => {
+                        self.selected = match style {
+                            Some(style) => {
                                 let (launch, about) = (&|_: usize, _: &mut dyn FnMut(Launch<'_>)| {}, About::default());
                                 Launcher { style, count, selected, launch, open: "", empty: "", about }
                                     .step(touch, turn)
-                            },
-                        );
-                        Done::Moved
+                            }
+                            None => leap(selected, count, touch),
+                        };
+                        return Done::Moved;
                     }
-                    _ => Done::Nothing,
-                }
+                    _ => return Done::Nothing,
+                })
             }
-            (Screen::Question(_), _) if is_ok => Done::Act(Act::Answer(Side::Center)),
-            (Screen::Question([left, _, _]), _) if touch == Touch::Press(Key::Left) && !left.as_str().is_empty() => {
-                Done::Act(Act::Answer(Side::Left))
-            }
-            (Screen::Question([_, _, right]), _) if touch == Touch::Press(Key::Right) && !right.as_str().is_empty() => {
-                Done::Act(Act::Answer(Side::Right))
+            (Screen::Question(answers), _) if is_ok || is_press && matches!(key, Key::Left | Key::Right) => {
+                let side = match key {
+                    _ if is_ok => Side::Center,
+                    Key::Left => Side::Left,
+                    _ => Side::Right,
+                };
+                let is_there = is_ok || !answers[side as usize].as_str().is_empty();
+                if is_there { Done::Act(Act::Answer(side)) } else { Done::Nothing }
             }
             (Screen::Question(_) | Screen::Message, Body::Text(window)) => {
                 let last = wrap(window.text(), WIDTH, Weight::Regular).count().saturating_sub(2);
-                self.selected = match touch {
-                    Touch::Press(Key::Up) | Touch::Repeat(Key::Up) => self.selected.saturating_sub(1),
-                    Touch::Press(Key::Down) | Touch::Repeat(Key::Down) => (self.selected + 1).min(last),
+                self.selected = match key {
+                    Key::Up if goes => self.selected.saturating_sub(1),
+                    Key::Down if goes => (self.selected + 1).min(last),
                     _ => return Done::Nothing,
                 };
                 Done::Moved
@@ -398,17 +393,11 @@ impl View {
                 window.touch(touch);
                 Done::Moved
             }
-            (what @ (Screen::Drawing | Screen::Panel), _) => {
-                let place = |key| if *what == Screen::Panel { turn.upright(key) } else { turn.pressed(key) };
-                Done::Act(match touch {
-                    _ if is_ok => Act::Key(Key::Ok, Press::Down),
-                    Touch::Press(key) => Act::Key(place(key), Press::Down),
-                    Touch::Hold(key) => Act::Key(place(key), Press::Hold),
-                    Touch::Repeat(key) => Act::Key(place(key), Press::Repeat),
-                    Touch::Release(key) => Act::Key(place(key), Press::Up),
-                    Touch::Letter(_) | Touch::Edit(_) => return Done::Nothing,
-                })
-            }
+            (what, Body::Dots(_)) => Done::Act(match *what {
+                _ if is_ok => Act::Key(Key::Ok, Press::Down),
+                Screen::Panel => Act::Key(turn.upright(key), press),
+                _ => Act::Key(turn.pressed(key), press),
+            }),
             _ => Done::Nothing,
         }
     }
@@ -420,8 +409,43 @@ const COMES: &str = "…";
 /// About what a line of a message has, in the way that is narrower.
 const WIDTH: i32 = 60;
 
+/// The first of these that takes this text, or the last one with nothing in it.
+fn keyboard(kinds: &[Alphabet], text: &str, least: usize, most: usize) -> Keyboard {
+    let mut empty = Keyboard::new(Alphabet::Exact, most);
+    for kind in kinds {
+        empty = Keyboard::new(*kind, most).with_least(least);
+        if let Some(keyboard) = empty.clone().with_text(text) {
+            return keyboard;
+        }
+    }
+    empty
+}
+
+/// A number with as many digits as the longest of these, and a sign when one of them can have it.
+fn digits(number: i32, least: i32, most: i32) -> Line {
+    let mut text = Line::default();
+    if least < 0 {
+        text.push(if number < 0 { '-' } else { '+' });
+    }
+    let [number, least, most] = [number, least, most].map(i32::unsigned_abs);
+    let (longest, mut place) = (number.max(least).max(most), 1);
+    while longest / place > 9 {
+        place *= 10;
+    }
+    while place > 0 {
+        text.push(char::from(b'0' + (number / place % 10) as u8));
+        place /= 10;
+    }
+    text
+}
+
 fn number(dial: &Dial, least: i32, most: i32) -> Option<i32> {
     dial.text().parse().ok().filter(|number| (least..=most).contains(number))
+}
+
+/// The one beside a row.
+fn picture(row: &ListRow) -> Option<Drawing<'_>> {
+    row.icon.as_ref().and_then(|icon| Drawing::of(icon.width.into(), icon.height.into(), &icon.bits))
 }
 
 pub fn commands<'a>(sight: &Sight<'_, Options>, save: Both) -> Commands<'a> {

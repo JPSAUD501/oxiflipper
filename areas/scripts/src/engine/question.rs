@@ -9,7 +9,7 @@ use oxiflipper_design::Line;
 use oxiflipper_script::{Fault, Text, Value, Values};
 
 use super::life::refuse;
-use super::texts::utf8;
+use super::texts::letters;
 use crate::work::{Refusal, Screen};
 
 /// What a question has that says nothing about it.
@@ -19,21 +19,12 @@ const LEAST: u16 = 1;
 /// The bytes that the keyboard has room for.
 const ROOM: usize = 4 * oxiflipper_design::LONGEST;
 
-fn count(text: &[u8]) -> usize {
-    utf8(text).chars().count()
-}
-
 /// Whether the question can have this, when it is about its lengths. `starts` is the text that it starts with by now.
 pub fn check(values: &mut dyn Values, name: &str, value: Value, starts: Value) -> Result<(), Fault> {
-    let bytes = |values: &dyn Values, text| {
-        values.read_as::<Text>(text).map_or((0, 0), |text| {
-            let text = values.text(text);
-            (text.len(), count(text))
-        })
-    };
+    let of = |text| values.read_as::<Text>(text).map_or(b"".as_slice(), |text| values.text(text));
     let refusal = match name {
-        "defaultText" if bytes(values, value).0 > ROOM => Refusal::TooLong,
-        "maxLength" if (values.number(value).unwrap_or(0.0) as usize) < bytes(values, starts).1 => {
+        "defaultText" if of(value).len() > ROOM => Refusal::TooLong,
+        "maxLength" if (values.number(value).unwrap_or(0.0) as usize) < letters(of(starts)).count() => {
             Refusal::ShorterThanText
         }
         _ => return Ok(()),

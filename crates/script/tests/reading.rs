@@ -65,7 +65,7 @@ fn too_little_room_for_the_reader_is_an_error() {
 fn a_file_that_changes_between_the_reads_is_not_run() {
     let read_both = |first: &str, second: &str| {
         let mut memory = vec![0; 8192];
-        let classes = Classes::new(shell::CLASSES);
+        let classes = Classes::new(&[shell::CLASSES]);
         let mut script = Script::new(&mut memory, &classes).expect("there is memory");
         while !script.ready_to_read() {
             script.run(97);

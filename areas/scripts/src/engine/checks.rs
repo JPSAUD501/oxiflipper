@@ -34,18 +34,18 @@ pub struct Checks;
 impl State for Checks {}
 
 impl Device for Checks {
-    fn module(&mut self, _: &mut dyn Values) -> Result<Value, Fault> {
+    fn module(&mut self, _: &str, _: &mut dyn Values) -> Result<Value, Fault> {
         Ok(Thing::Tests.id().into())
     }
 
     fn call(
         &mut self,
         values: &mut dyn Values,
-        called: Called,
+        called: &Called<'_>,
         _: &mut Option<Job>,
         _: &mut Ports<'_>,
     ) -> Result<Reply, Fault> {
-        call(values, find(called.class, called.item).ok_or(Refusal::Later.fault())?).map(Reply::Value)
+        call(values, called.does(find)?).map(Reply::Value)
     }
 }
 

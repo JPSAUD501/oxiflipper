@@ -308,7 +308,7 @@ impl State for Storage {
 }
 
 impl Device for Storage {
-    fn module(&mut self, values: &mut dyn Values) -> Result<Value, Fault> {
+    fn module(&mut self, _: &str, values: &mut dyn Values) -> Result<Value, Fault> {
         // It has a field that changes.
         let module = values.new_handle(Thing::Storage.id(), 0)?;
         self.module = Some(values.keep(module.into())?);
@@ -318,14 +318,14 @@ impl Device for Storage {
     fn call(
         &mut self,
         values: &mut dyn Values,
-        called: Called,
+        called: &Called<'_>,
         job: &mut Option<Any>,
         ports: &mut Ports<'_>,
     ) -> Result<Reply, Fault> {
-        let does = find(called.class, called.item).ok_or(Refusal::Later.fault())?;
+        let does = called.does(find)?;
         let Any::Storage(errand) = job.insert(Any::Storage(Errand::new(does))) else { return Ok(Reply::Later) };
         let begun = if called.class == 0 {
-            self.begin(values, errand, ports.paths, called.is_tidy)
+            self.begin(values, errand, ports.paths, called.done > 0)
         } else {
             self.begin_with_file(values, errand)
         };
@@ -433,7 +433,7 @@ impl Storage {
         let mut wrong = None;
         for (at, place) in (0..).zip(errand.places.iter_mut().take(does.paths())) {
             let path: Text = values.argument(at)?;
-            if let Err(why) = paths.set(place, values.text(path)) {
+            if let Err(why) = place.set(values.text(path)) {
                 wrong = wrong.or(Some(why));
             }
         }
@@ -456,7 +456,7 @@ impl Storage {
             let Some(rule) = does.rule(at, errand).filter(|_| at < does.paths()) else { continue };
             // All of a disk image can be copied.
             let is_root = place.is_root() && does != Does::Copy;
-            if if rule.is_whole { is_root || paths.has_secrets(place) } else { paths.is_secret(place) } {
+            if if rule.is_whole { is_root || place.has_secrets() } else { place.is_secret() } {
                 return Err(Why::Secret.into());
             }
             is_in_use |= rule.in_use.is_some_and(|changes| self.store.is_in_use(place, changes, paths));

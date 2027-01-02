@@ -224,10 +224,10 @@ fn read(
     let mut card = OnCard::take(keeper, here).map_err(Refusal::Unread)?;
     let mut file = card.open(FOLDER, listed.name).map_err(Refusal::Unread)?;
     let mut block = arena.block_beside(whole).ok_or(Refusal::NoRoom)?;
-    let start = block.start();
+    let start = block.start().addr().get() as u32;
     let manifest = Manifest { build: *as_it_is(&BUILD), lent: &[], modules: &[] };
     read_code(&manifest, listed, &mut file, block.bytes(), start)?;
-    let noted = Noted::new(listed, start.addr().get() as u32);
+    let noted = Noted::new(listed, start);
     Ok(Code { _noted: noted, block, place })
 }
 

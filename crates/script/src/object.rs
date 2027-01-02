@@ -959,18 +959,17 @@ impl Machine<'_> {
 
     /// A member of a class, and its place there. The names of a class are gone through once for a key that is used often.
     fn find_member(&mut self, class: u8, key: Value) -> Option<(u8, Member)> {
-        let members = self.classes.get(class)?.members;
+        let members = self.classes.get(class)?;
         let slot = key.to_bits() as usize / 8 % self.met.len();
         if let Some(&(met, of, item)) = self.met.get(slot)
             && (met, of) == (key, class)
         {
-            return Some((item, members.get(item as usize)?.1));
+            return Some((item, members.get(item)?));
         }
-        self.memory.add_work(members.len() / 4);
-        let name = self.text(key)?;
-        let item = members.iter().position(|member| member.0.as_bytes() == name)?;
-        self.met[slot] = (key, class, item as u8);
-        Some((item as u8, members.get(item)?.1))
+        self.memory.add_work(members.count() / 4);
+        let item = members.place_of(self.text(key)?)?;
+        self.met[slot] = (key, class, item);
+        Some((item, members.get(item)?))
     }
 
     /// The number that the host gave to an object of one of its classes, or to one that has such an object for a parent.

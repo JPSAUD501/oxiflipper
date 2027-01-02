@@ -149,10 +149,14 @@ pub struct SubGhz {
     station: Option<Station>,
 }
 
-impl State for SubGhz {}
+impl State for SubGhz {
+    fn is_idle(&self) -> bool {
+        self.station.is_none()
+    }
+}
 
 impl Device for SubGhz {
-    fn module(&mut self, values: &mut dyn Values) -> Result<Value, Fault> {
+    fn module(&mut self, _: &str, values: &mut dyn Values) -> Result<Value, Fault> {
         Ok(values.new_handle(Thing::SubGhz.id(), 0)?.into())
     }
 
@@ -168,11 +172,11 @@ impl Device for SubGhz {
     fn call(
         &mut self,
         values: &mut dyn Values,
-        called: Called,
+        called: &Called<'_>,
         job: &mut Option<Job>,
         ports: &mut Ports<'_>,
     ) -> Result<Reply, Fault> {
-        let does = find(called.class, called.item).ok_or(Refusal::Later.fault())?;
+        let does = called.does(find)?;
         let station = match (does, &mut self.station) {
             (Does::SetUp, Some(_)) => return Err(Refusal::SetUp.fault()),
             (Does::SetUp, none) => {
@@ -240,7 +244,7 @@ impl Device for SubGhz {
                 let times = values.argument::<Option<f64>>(1)?.map(|times| times as u32).filter(|times| *times > 0);
                 let errand = Errand { place: Where::NOWHERE, times, has_begun: Cell::new(false), end: None };
                 if let Job::SubGhz(errand) = job.insert(Job::SubGhz(errand))
-                    && ports.paths.is_file(&mut errand.place, values.text(given))
+                    && errand.place.is_file(values.text(given))
                 {
                     return Ok(Reply::Later);
                 }

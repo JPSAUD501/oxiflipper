@@ -812,8 +812,7 @@ impl Machine<'_> {
         let code = match function.tag() {
             Tag::Native(word) => return Ok(Value::known(word)),
             Tag::Host(class, item) => {
-                let member = self.classes.get(class).and_then(|class| class.members.get(item as usize));
-                return Err(member.map_or("", |member| member.0));
+                return Err(self.classes.get(class).and_then(|class| class.name_of(item)).unwrap_or_default());
             }
             Tag::Block(block) => match self.bound(function) {
                 Some(_) => return Ok(self.element(self.memory.get(block, 1), 0)),

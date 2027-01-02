@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
-use oxiflipper_area_scripts::engine::{AtHand, Console, Drivers, Engine, PATHS, Ports};
+use oxiflipper_area_scripts::engine::{AtHand, Console, Drivers, Engine, PATHS, Ports, Standing};
 use oxiflipper_area_scripts::{END, Found, Refusal, Run, Said, Uses, Work, Wrong};
 use oxiflipper_design::Line;
 use oxiflipper_ports::{Desk, Files, Here, ImageSlot, Slot, Stand};
@@ -59,7 +59,7 @@ static CHIP: oxiflipper_script::Device =
 
 /// The task of the device that has the scripts.
 async fn works(room: &'static Room) {
-    let machine = AtHand::<{ 48 * 1024 }, { 16 * 1024 }>::new(|part| code(part.file()));
+    let machine = AtHand::<{ 48 * 1024 }, { 16 * 1024 }>::new(|part| code(part.file()), |_| 10 * 1024);
     let engine = Rc::new(RefCell::new(Engine::new(machine, &CHIP, vec![0; 8 * 1024].leak())));
     let Device { clock, battery, random, person, .. } = &room.device;
     loop {
@@ -79,6 +79,7 @@ async fn works(room: &'static Room) {
                 name: "Oxi",
                 language: Language::English,
                 console: &room.console,
+                standing: &mut Standing::default(),
                 here,
                 drivers: Drivers::default(),
             };

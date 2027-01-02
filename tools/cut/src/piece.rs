@@ -11,10 +11,11 @@ use std::path::Path;
 use object::elf::SHF_ALLOC;
 use object::{Object, ObjectSection, ObjectSymbol, SectionFlags};
 use oxiflipper_modules::{ALIGN, Record};
-use oxiflipper_pack::{ELSEWHERE, Linked, NOWHERE, PIECE, Part, Pieces, Program, Workspace, built};
+use oxiflipper_pack::built::{self, Line};
+use oxiflipper_pack::{ELSEWHERE, Linked, PIECE, Part, Pieces, Program, Workspace};
 use rustc_demangle::demangle;
 
-use crate::base::{Base, Function, regions};
+use crate::base::Base;
 use crate::whole::Whole;
 
 /// How the names of what belongs to a piece end, after its own. `firmware/src/piece.rs` makes them.
@@ -36,9 +37,12 @@ pub struct Piece {
 #[derive(Clone, Copy)]
 pub struct From<'f> {
     pub workspace: &'f Workspace,
+    pub linker: &'f Path,
     pub whole: &'f Whole,
     pub base: &'f Base,
     pub beside: &'f Pieces,
+    /// Of the files that a piece owns, unless nobody knows them.
+    pub lines: Option<&'f [Line]>,
 }
 
 /// A piece as the linker made it.
@@ -69,13 +73,7 @@ impl Piece {
             let owns = whole.bytes_of(&format!("{name}{OWNS}")).unwrap_or_default();
             let owns = str::from_utf8(owns)?.lines().map(str::to_owned).collect();
             let gates = whole.callers(record, &base.places).map(|section| section.label.clone()).collect();
-            let (mut inside, mut next) = (BTreeSet::new(), vec![head]);
-            while let Some(index) = next.pop() {
-                let section = whole.sections.get(&index).filter(|_| !base.places.contains_key(&index));
-                if let Some(section) = section.filter(|_| inside.insert(index)) {
-                    next.extend(&section.leads_to);
-                }
-            }
+            let inside = whole.led_to([head], |index| !base.places.contains_key(&index));
             pieces.push(Self { name, owns, gates, inside });
         }
         // What it does with that is worse than never to find it: a role of the cable that only a piece knows leads into it.
@@ -96,28 +94,25 @@ impl Piece {
         self.inside.intersection(&other.inside).filter_map(|index| whole.sections.get(index)).map(|one| one.size).sum()
     }
 
-    /// Links it. Whatever is wrong with it goes to `wrong`.
+    /// Links it, or says what is wrong with it.
     pub fn make(
         &self,
         from: &From<'_>,
         others: &[Self],
         folder: &Path,
-        wrong: &mut Vec<String>,
-    ) -> Result<Made, Box<dyn Error>> {
-        let From { workspace, whole, base, beside } = *from;
-        let read = |at: u32, more: &[&str]| -> Result<_, Box<dyn Error>> {
+    ) -> Result<Result<Made, Vec<String>>, Box<dyn Error>> {
+        let From { linker, whole, base, beside, .. } = *from;
+        let read = |at: u32| -> Result<_, Box<dyn Error>> {
             let into = folder.join(format!("at-{at:x}")).join(&self.name);
-            beside.link(workspace, &self.name, at, &into, more)?;
+            beside.link(linker.to_owned(), &self.name, at, &into, &["--strip-debug"])?;
             Ok((fs::read(&into)?, into))
         };
-        let (program, path) = read(0, &NOWHERE)?;
-        let before = wrong.len();
-        self.look_at_memory(&program, wrong)?;
-        self.look_at_files(&program, workspace, others, wrong)?;
-        if wrong.len() > before {
-            return Err(format!("{} is not made", self.name).into());
+        let (program, path) = read(0)?;
+        let wrong = [self.look_at_memory(&program)?, self.look_at_files(from, others)].concat();
+        if !wrong.is_empty() {
+            return Ok(Err(wrong));
         }
-        let (other, _) = read(ELSEWHERE, &["--strip-debug"])?;
+        let (other, _) = read(ELSEWHERE)?;
         let linked = Linked {
             name: self.name.clone(),
             path,
@@ -138,12 +133,13 @@ impl Piece {
         let called: BTreeSet<_> = sections.flat_map(|section| &section.leads_to).collect();
         let is_function = |index: &&&usize| whole.sections.get(index).is_some_and(|section| section.is_code);
         let calls = called.iter().filter(|index| base.places.contains_key(index)).filter(is_function).count();
-        Ok(Made { part, body, calls })
+        Ok(Ok(Made { part, body, calls }))
     }
 
     /// A piece has code and constants, and nothing else.
-    fn look_at_memory(&self, program: &[u8], wrong: &mut Vec<String>) -> Result<(), Box<dyn Error>> {
+    fn look_at_memory(&self, program: &[u8]) -> Result<Vec<String>, Box<dyn Error>> {
         let file = object::File::parse(program)?;
+        let mut wrong = Vec::new();
         for section in file.sections() {
             let is_there =
                 matches!(section.flags(), SectionFlags::Elf { sh_flags, .. } if sh_flags.contains(SHF_ALLOC));
@@ -162,45 +158,46 @@ impl Piece {
                 if names.is_empty() { "something without a name".to_owned() } else { names.join(" and ") }
             ));
         }
-        Ok(())
+        Ok(wrong)
     }
 
     /// It has something of each file that it owns, and nothing of one that another piece owns.
-    fn look_at_files(
-        &self,
-        program: &[u8],
-        workspace: &Workspace,
-        others: &[Self],
-        wrong: &mut Vec<String>,
-    ) -> Result<(), Box<dyn Error>> {
-        let of = |file: &str| others.iter().find(|other| other.owns.iter().any(|own| own == file));
-        let lines = built::lines(program, &workspace.root, |file| of(file).is_some())?;
-        let end = end_of(program)?;
+    fn look_at_files(&self, from: &From<'_>, others: &[Self]) -> Vec<String> {
+        let From { workspace, whole, lines, .. } = *from;
+        let Some(lines) = lines else { return Vec::new() };
         let (mut there, mut of_others) = (BTreeSet::new(), BTreeMap::new());
-        for (at, file) in lines.into_iter().filter(|(at, _)| *at < end) {
-            if let Some(other) = of(&file).filter(|other| other.name != self.name) {
-                let function = function_at(program, at)?;
-                let name =
-                    function.as_ref().map_or_else(|| format!("{at:#x}"), |one| format!("{:#}", demangle(&one.name)));
-                if !function.is_some_and(|one| one.is_anyones()) && !is_made_for(&name, &file, &workspace.root) {
-                    of_others.insert(file, (&other.name, name));
+        for Line { section, file, .. } in lines.iter().filter(|line| self.inside.contains(&line.section)) {
+            let Some(section) = whole.sections.get(section) else { continue };
+            match owner(others, file).filter(|other| other.name != self.name) {
+                Some(other) => {
+                    if !section.is_anyones && !is_made_for(&section.label, file, &workspace.root) {
+                        of_others.insert(file, (&other.name, &section.label));
+                    }
                 }
-            } else {
-                there.insert(file);
+                None => _ = there.insert(file),
             }
         }
-        for file in self.owns.iter().filter(|file| !there.contains(*file)) {
-            wrong.push(format!("{} says that it owns {file}, and has nothing of it.", self.name));
-        }
-        for (file, (other, function)) in of_others {
-            wrong.push(format!(
+        let missing = self.owns.iter().filter(|file| !there.contains(file));
+        let missing = missing.map(|file| format!("{} says that it owns {file}, and has nothing of it.", self.name));
+        let of_others = of_others.into_iter().map(|(file, (other, function))| {
+            format!(
                 "{} has code of {file}, which {other} owns, in {function}. A piece never runs another one: whoever asks \
                  for both asks for one after the other, or what both need is in a file that none of them owns.",
                 self.name
-            ));
-        }
-        Ok(())
+            )
+        });
+        missing.chain(of_others).collect()
     }
+}
+
+/// The piece that says this source file is its own.
+fn owner<'p>(pieces: &'p [Piece], file: &str) -> Option<&'p Piece> {
+    pieces.iter().find(|piece| piece.owns.iter().any(|own| own == file))
+}
+
+/// Where the code of the files is that a piece owns.
+pub fn lines(pieces: &[Piece], whole: &Whole, workspace: &Workspace) -> Result<Vec<Line>, Box<dyn Error>> {
+    built::lines(whole.bytes(), &workspace.root, |file| owner(pieces, file).is_some())
 }
 
 /// One of another file that was made for something in this one, such as what drops it. Who has that here has the same for
@@ -211,30 +208,22 @@ fn is_made_for(function: &str, file: &str, root: &Path) -> bool {
 }
 
 /// Where the firmware has code of a piece, by the function that it is in, with who called that.
-pub fn past_the_gate(pieces: &[Piece], from: &From<'_>) -> Result<Vec<String>, Box<dyn Error>> {
-    let From { workspace, whole, base, .. } = *from;
-    let of = |file: &str| pieces.iter().find(|piece| piece.owns.iter().any(|own| own == file));
-    let mut found: BTreeMap<(String, String), u32> = BTreeMap::new();
-    for (at, file) in built::lines(&base.bytes, &workspace.root, |file| of(file).is_some())? {
-        if let Some((start, function)) = base.function(at as u32).filter(|(_, function)| !function.is_anyones()) {
-            // The line is that of whoever had these steps first, so only the name says whose function it is.
-            let is_of = |module: String| format!("{:#}", demangle(&function.name)).contains(&module);
-            if function.is_also_steps && !module(&workspace.root, &file).is_some_and(is_of) {
-                continue;
-            }
-            let first = found.entry((file, function.name.clone())).or_insert(u32::MAX);
+pub fn past_the_gate(pieces: &[Piece], from: &From<'_>) -> Vec<String> {
+    let From { workspace, whole, base, lines, .. } = *from;
+    let mut found = BTreeMap::new();
+    for Line { section, at, file } in lines.into_iter().flatten().filter(|line| base.inside.contains(&line.section)) {
+        if let Some(function) = whole.sections.get(section).filter(|function| !function.is_anyones) {
             // What is at its start says where the function itself was written.
-            *first = (*first).min(at as u32 - start);
+            let (_, first) = found.entry((file, &function.label)).or_insert((*section, u64::MAX));
+            *first = (*first).min(*at);
         }
     }
-    let calls = found.into_iter().filter_map(|((file, function), first)| {
-        let piece = of(&file)?;
-        let name = format!("{:#}", demangle(&function));
-        if is_made_for(&name, &file, &workspace.root) {
+    let calls = found.into_iter().filter_map(|((file, name), (section, first))| {
+        if is_made_for(name, file, &workspace.root) {
             return None;
         }
-        let who: BTreeSet<_> = match whole.with(&function) {
-            Some(section) if first == 0 => whole.callers(section, &base.places).map(|one| one.label.clone()).collect(),
+        let who: BTreeSet<_> = match first {
+            0 => whole.callers(section, &base.places).map(|one| one.label.clone()).collect(),
             _ => BTreeSet::new(),
         };
         let who = if who.is_empty() {
@@ -242,9 +231,9 @@ pub fn past_the_gate(pieces: &[Piece], from: &From<'_>) -> Result<Vec<String>, B
         } else {
             format!("{name}, called by {}", who.into_iter().collect::<Vec<_>>().join(" and "))
         };
-        Some(format!("The firmware has code of {file}, which {} owns: {who}.", piece.name))
+        Some(format!("The firmware has code of {file}, which {} owns: {who}.", owner(pieces, file)?.name))
     });
-    Ok(calls.collect())
+    calls.collect()
 }
 
 /// What the names of all that is in this file have, such as `oxiflipper_theme::old::`. What is no library is in programs of
@@ -259,20 +248,6 @@ fn module(root: &Path, file: &str) -> Option<String> {
     let manifest = fs::read_to_string(folder.join("Cargo.toml")).ok()?;
     let name = manifest.lines().find_map(|line| line.strip_prefix("name = \"")?.strip_suffix('"'))?;
     Some(format!("{}::{path}::", name.replace('-', "_")))
-}
-
-fn end_of(program: &[u8]) -> Result<u64, Box<dyn Error>> {
-    let ends = regions(program)?.into_iter().map(|region| u64::from(region.at) + region.bytes.len() as u64);
-    Ok(ends.max().unwrap_or(0))
-}
-
-fn function_at(program: &[u8], at: u64) -> Result<Option<Function>, Box<dyn Error>> {
-    let file = object::File::parse(program)?;
-    let has_it = |symbol: &object::Symbol<'_, '_>| {
-        let start = symbol.address() & !1;
-        symbol.kind() == object::SymbolKind::Text && (start..start + symbol.size()).contains(&at)
-    };
-    file.symbols().find(has_it).map(|symbol| Function::new(&file, &symbol)).transpose()
 }
 
 /// What is in more than one of them, which the card has twice. By the pair.

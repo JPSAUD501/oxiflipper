@@ -69,8 +69,8 @@ fn random() -> u32 {
 }
 
 /// The classes of a script that has this device, and what else it asks its host for.
-pub fn classes(first: &'static [Class]) -> Classes {
-    let classes = Classes::new(first);
+pub fn classes(tables: &'static [&'static [Class]]) -> Classes {
+    let classes = Classes::new(tables);
     classes.use_device(&DEVICE);
     classes
 }
@@ -146,5 +146,5 @@ pub type Name = (&'static str, &'static str);
 pub fn name_of(classes: &'static [Class], class: ClassId, item: u8) -> Name {
     let place = Classes::FIRST.places_to(class).expect("the first class is the first one");
     let class = &classes[place as usize];
-    (class.name, class.members[item as usize].0)
+    (class.name(), class.name_of(item).expect("a member"))
 }

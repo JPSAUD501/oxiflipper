@@ -12,18 +12,69 @@ use crate::fault::{Fault, Raised};
 use crate::machine::Machine;
 use crate::memory::{Root, Shape, WORD};
 use crate::number;
-use crate::object::Walked;
+use crate::object::{ARRAY_HEAD, Walked};
 use crate::text::Letters;
 use crate::value::{Kind, Tag, Value};
 use crate::word::Word;
 
 /// The members of a module or of an object. They are part of the program, so a script pays no memory for them.
 pub struct Class {
-    /// For whoever shows it. A script never sees it.
-    pub name: &'static str,
-    pub members: &'static [(&'static str, Member)],
-    /// Whether the host wants to hear of an object of this class that no script reaches any more.
-    pub is_owned: bool,
+    /// Its own name and those of its functions, in one text, because a firmware has hundreds of them.
+    names: &'static str,
+    /// What comes after the functions.
+    values: &'static [(&'static str, Member)],
+    functions: u8,
+    pub(crate) is_owned: bool,
+}
+
+impl Class {
+    /// `names` has the name of the class for whoever shows it, which no script sees, and then its functions, with a space
+    /// before each. `is_owned` says whether the host wants to hear of an object of it that no script reaches any more.
+    pub const fn new(names: &'static str, values: &'static [(&'static str, Member)], is_owned: bool) -> Self {
+        let (bytes, mut functions, mut at) = (names.as_bytes(), 0, 0);
+        while at < bytes.len() {
+            functions += (bytes[at] == b' ') as u8;
+            at += 1;
+        }
+        Self { names, values, functions, is_owned }
+    }
+
+    pub fn name(&self) -> &'static str {
+        self.named(0).unwrap_or_default()
+    }
+
+    /// The name at this place, of which the first one is its own.
+    fn named(&self, place: usize) -> Option<&'static str> {
+        let mut rest = self.names;
+        let mut ends = self.names.bytes().enumerate().filter(|one| one.1 == b' ').map(|one| one.0);
+        if let Some(before) = place.checked_sub(1) {
+            rest = rest.get(ends.nth(before)? + 1..)?;
+        }
+        rest.get(..rest.bytes().position(|byte| byte == b' ').unwrap_or(rest.len()))
+    }
+
+    /// The name of the member at this place.
+    pub fn name_of(&self, item: u8) -> Option<&'static str> {
+        match item.checked_sub(self.functions) {
+            None => self.named(usize::from(item) + 1),
+            Some(value) => self.values.get(usize::from(value)).map(|value| value.0),
+        }
+    }
+
+    pub(crate) fn place_of(&self, name: &[u8]) -> Option<u8> {
+        let values = self.values.iter().map(|value| value.0.as_bytes());
+        let mut names = self.names.as_bytes().split(|byte| *byte == b' ').skip(1).chain(values);
+        names.position(|one| one == name).map(|place| place as u8)
+    }
+
+    pub(crate) fn get(&self, item: u8) -> Option<Member> {
+        let Some(value) = item.checked_sub(self.functions) else { return Some(Member::Function) };
+        self.values.get(usize::from(value)).map(|value| value.1)
+    }
+
+    pub(crate) const fn count(&self) -> usize {
+        self.functions as usize + self.values.len()
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -34,7 +85,7 @@ pub enum Member {
     Text(&'static str),
 }
 
-/// The number of a class, which it gets when it is registered.
+/// The number of a class: see [`Classes::new`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ClassId(pub(crate) u8);
 
@@ -57,39 +108,22 @@ impl From<ClassId> for Value {
     }
 }
 
-/// How many modules can have classes at a time.
-const TABLES: usize = 16;
-
-/// The classes of the host and of its modules. They stay for as long as a script runs that can reach them.
+/// The classes of the host and of its modules, and what of the engine is here.
 pub struct Classes {
-    /// Each with the number of its first class.
-    tables: [Cell<(u8, &'static [Class])>; TABLES],
+    tables: &'static [&'static [Class]],
     device: Cell<Option<&'static Device>>,
     loaded: Cell<Loaded>,
 }
 
 impl Classes {
-    /// The first of these classes has the names that a script finds without a module, such as `print`.
-    pub const fn new(first: &'static [Class]) -> Self {
-        let tables = [const { Cell::new((0, [].as_slice())) }; TABLES];
-        let loaded = Loaded::NONE;
-        let classes = Self { tables, device: Cell::new(None), loaded: Cell::new(loaded) };
-        classes.tables[0].replace((0, first));
-        classes
+    /// One table of each module, of 255 classes at most together. They are numbered as they stand here, one table after the
+    /// other. The first class of all has the names that a script finds without a module, such as `print`.
+    pub const fn new(tables: &'static [&'static [Class]]) -> Self {
+        Self { tables, device: Cell::new(None), loaded: Cell::new(Loaded::NONE) }
     }
 
-    /// The number of the first of the ones that every script has.
+    /// The number of the first class of the first table.
     pub const FIRST: ClassId = ClassId(0);
-
-    /// Puts the classes of a module in, which have these numbers from then on. A script only knows the numbers, so the same
-    /// table can come back at another address while none runs. There is room for 16 tables and 255 classes, and this says
-    /// whether there was.
-    pub fn register(&self, first: ClassId, classes: &'static [Class]) -> bool {
-        let is_its = |table: &(u8, &[Class])| table.0 == first.0 || table.1.is_empty();
-        let place = self.tables.iter().find(|table| is_its(&table.get()));
-        let fits = usize::from(first.0) + classes.len() <= usize::from(u8::MAX);
-        place.filter(|_| fits).map(|place| place.set((first.0, classes))).is_some()
-    }
 
     /// What the engine asks the device for by itself. Without it there is no chance and no time.
     pub fn use_device(&self, device: &'static Device) {
@@ -120,10 +154,14 @@ impl Classes {
     }
 
     pub(crate) fn get(&self, class: u8) -> Option<&'static Class> {
-        self.tables.iter().find_map(|table| {
-            let (first, classes) = table.get();
-            classes.get(usize::from(class.checked_sub(first)?))
-        })
+        let mut place = usize::from(class);
+        for table in self.tables {
+            if let Some(class) = table.get(place) {
+                return Some(class);
+            }
+            place -= table.len();
+        }
+        None
     }
 }
 
@@ -175,6 +213,8 @@ pub trait Values {
     fn new_object(&mut self) -> Result<Object, Fault>;
     fn new_list(&mut self) -> Result<List, Fault>;
     fn append(&mut self, list: List, value: Value) -> Result<(), Fault>;
+    /// Puts another value at a place that the list has.
+    fn replace(&mut self, list: List, index: usize, value: Value);
     /// An object with the members of a class, and a number by which the module knows it, of 25 bits.
     fn new_handle(&mut self, class: ClassId, handle: u32) -> Result<Object, Fault>;
 
@@ -189,6 +229,8 @@ pub trait Values {
     fn show(&self, value: Value, write: &mut dyn FnMut(&[u8])) -> Result<(), Fault>;
     /// Says what the error is about with which the module ends the script: its [subject](crate::Script::subject).
     fn blame(&mut self, name: &str);
+    /// The same of a text that the script has.
+    fn blame_text(&mut self, text: Text);
     /// The bytes that are free.
     fn room(&self) -> usize;
 }
@@ -528,6 +570,12 @@ impl Values for Machine<'_> {
         self.attempt(|machine| machine.append(list.0, value))
     }
 
+    fn replace(&mut self, list: List, index: usize, value: Value) {
+        if let Some(array) = list.0.as_block().filter(|_| index < self.length(list)) {
+            self.memory.set(array, ARRAY_HEAD + index, value);
+        }
+    }
+
     fn new_handle(&mut self, class: ClassId, handle: u32) -> Result<Object, Fault> {
         let object = self.make(|machine| {
             let object = machine.new_object(class.into())?;
@@ -575,6 +623,10 @@ impl Values for Machine<'_> {
         // Without the memory for it, the error is about nothing.
         let name = self.attempt(|machine| machine.new_text(name.as_bytes())).unwrap_or(Value::UNDEFINED);
         self.memory.set_root(Root::Subject, name);
+    }
+
+    fn blame_text(&mut self, text: Text) {
+        self.memory.set_root(Root::Subject, text.into());
     }
 
     fn room(&self) -> usize {

@@ -37,6 +37,9 @@ pub enum Event {
     /// The script uses code for the chip that is a file of its own. The host loads it, [gives](Classes::bring) it to the
     /// classes for as long as the script lives, and runs on. Without it the host [ends](Script::end) the script.
     NeedsCode(Code),
+    /// There is no memory for what the script does next. The host gives it [a larger block](crate::resize) and runs on, or
+    /// [ends](Script::end) it with [`Fault::Memory`].
+    NeedsRoom,
     /// The script is over. [`Script::place`] and [`Script::subject`] say where and what.
     Failed(Fault),
     /// There is nothing to run until the host answers, or calls a function. If the script waits for neither an answer nor a
@@ -92,7 +95,7 @@ impl<'m> Script<'m> {
 
     /// Whether a [`File`](crate::File) can be read now: no code of the script runs, and what it does not reach any more was
     /// thrown away, because the reader cannot do that. If it is not so, a [run](Self::run) gets nearer to it. With
-    /// [`Event::NeedsCode`] it says the same about [cutting](crate::shrink) the block.
+    /// [`Event::NeedsCode`] it says the same about [another size](crate::resize) of the block.
     pub fn ready_to_read(&mut self) -> bool {
         (self.machine.needs_code.is_some() || self.machine.is_still()) && self.is_tidy()
     }
@@ -159,6 +162,7 @@ impl<'m> Script<'m> {
             Ok(Stop::Left(id)) => Event::Left(CallId(id)),
             Ok(Stop::Needs(part)) => Event::Needs(part),
             Ok(Stop::NeedsCode(code)) => Event::NeedsCode(code),
+            Ok(Stop::NeedsRoom) => Event::NeedsRoom,
             Ok(Stop::Idle) => Event::Idle,
             Err(fault) => {
                 // What the last step was at is given up.
