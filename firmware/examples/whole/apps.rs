@@ -8,6 +8,7 @@ use embassy_executor::Spawner;
 use oxiflipper_app_cable::NEWS;
 
 use crate::{
+    arena::lasting,
     cage::Seat,
     handed,
     header::{one_wire, spy},
@@ -25,12 +26,6 @@ use crate::{
     },
 };
 
-macro_rules! once {
-    ($what:ty, $made:expr) => {
-        &*defmt::unwrap!(cortex_m::singleton!(: $what = $made))
-    };
-}
-
 /// Starts what an app needs.
 #[inline(never)]
 pub fn start(tasks: Spawner, world: &'static World) {
@@ -38,7 +33,7 @@ pub fn start(tasks: Spawner, world: &'static World) {
     spy::stays();
     pins::stays();
     let World { arena, shared, store, random, keys, at_cable, .. } = *world;
-    let secrets = once!(AppSecrets, AppSecrets::new(store, random));
+    let secrets = lasting!(AppSecrets, AppSecrets::new(store, random));
     tasks.spawn(defmt::unwrap!(app_secrets::run(secrets)));
     // Each is made a `dyn` here and not in a piece, because its table stays with who made it.
     let roles = Roles {
@@ -48,11 +43,11 @@ pub fn start(tasks: Spawner, world: &'static World) {
         card: &at_cable.app_card.role,
         disk: &at_cable.disk.role,
     };
-    let desks = once!(Desks, Desks::new(arena));
+    let desks = lasting!(Desks, Desks::new(arena));
     let seldom = Seldom { world, roles, desks };
     let around = Around { likes: handed(), battery: handed(), did: handed(), serial: handed(), seldom };
     let locks = Locks { secrets, slots: oxiflipper_ports::Keys::new(keys) };
-    let host = once!(Host, Host::new(arena, shared, handed::<Seat>(), around, locks));
+    let host = lasting!(Host, Host::new(arena, shared, handed::<Seat>(), around, locks));
     let secret = defmt::unwrap!(secrets.list_key().ok());
     black_box(platform::app::start(tasks, host, handed(), &Ticking, store, secret));
     tasks.spawn(defmt::unwrap!(others(desks)));

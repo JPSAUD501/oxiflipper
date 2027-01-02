@@ -236,3 +236,35 @@ impl Drop for Block<'_> {
         self.arena.note();
     }
 }
+
+/// The place of something that is there until the end, in the memory that the program has. Only the first who comes here gets
+/// it: anyone after that stops the device.
+#[allow(unused_macros, reason = "a trial can have nothing that stays")]
+macro_rules! place {
+    ($(in $section:literal,)? $what:ty) => {{
+        $(#[unsafe(link_section = $section)])?
+        static mut PLACE: ::core::mem::MaybeUninit<$what> = ::core::mem::MaybeUninit::uninit();
+        static IS_TAKEN: ::core::sync::atomic::AtomicBool = ::core::sync::atomic::AtomicBool::new(false);
+        $crate::arena::only_once(&IS_TAKEN);
+        // SAFETY: nobody gets past that a second time, so there is one reference to it.
+        unsafe { &mut *&raw mut PLACE }
+    }};
+}
+#[allow(unused_imports, reason = "a trial can have nothing that stays")]
+pub(crate) use place;
+
+/// Something that is there until the end, as everybody sees it.
+#[allow(unused_macros, reason = "a trial can have nothing that stays")]
+macro_rules! lasting {
+    ($what:ty, $made:expr) => {
+        &*$crate::arena::place!($what).write($made)
+    };
+}
+#[allow(unused_imports, reason = "a trial can have nothing that stays")]
+pub(crate) use lasting;
+
+/// For [`place`], which has it once in the flash.
+#[allow(dead_code, reason = "a trial can have nothing that stays")]
+pub fn only_once(is_taken: &AtomicBool) {
+    defmt::assert!(!is_taken.swap(true, Ordering::Relaxed));
+}

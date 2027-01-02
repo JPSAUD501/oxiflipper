@@ -8,7 +8,10 @@ use oxiflipper_ports::{Card, Clock, Desk};
 use oxiflipper_storage::Error;
 
 use super::clock::Ticking;
-use crate::card::{Keeper, Socket};
+use crate::{
+    arena::place,
+    card::{Keeper, Socket},
+};
 
 /// Who may ask for files at the same time. Whatever else wants some asks at the desk of one of these, when that is free.
 #[expect(dead_code, reason = "no area that is open has work")]
@@ -52,9 +55,7 @@ impl OwnDesk {
 /// There is one set of them, and only the first call gets it. They take 1.5 KB, so each is made where it stays.
 #[inline(never)]
 pub fn desks() -> (Desks, All) {
-    let places = defmt::unwrap!(cortex_m::singleton!(
-        : [MaybeUninit<Desk>; COUNT] = [const { MaybeUninit::uninit() }; COUNT]
-    ));
+    let places = place!([MaybeUninit<Desk>; COUNT]).write([const { MaybeUninit::uninit() }; COUNT]);
     let all: All = places.each_mut().map(|place| &*place.write(Desk::new()));
     let [front, listening, asked, beacon, typed, settings, guest, pairings, device] = all.map(OwnDesk);
     (Desks { front, listening, asked, beacon, typed, settings, guest, pairings, device }, all)

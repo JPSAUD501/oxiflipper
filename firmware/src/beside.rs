@@ -4,15 +4,15 @@
 //! messages of both cores, and `beyond`, in the second half. It leaves that with the radio stack that comes on the Flipper.
 //! With another one, the same things live in the arena, and a part from the card can take that much less.
 
-use core::{alloc::Layout, mem::MaybeUninit};
+use core::{alloc::Layout, mem::MaybeUninit, ptr::NonNull};
 
 use crate::{arena::Arena, second_core};
 
-/// The place for something that stays until the end, once. None when somebody has it already.
+/// The place of something that is there until the end, as [`crate::arena::place`].
 #[allow(unused_macros, reason = "a trial can have nothing there")]
 macro_rules! beside {
     ($what:ty, $arena:expr) => {
-        $crate::beside::place!(".beside", $what, $arena)
+        $crate::beside::or_in($crate::arena::place!(in ".beside", $what), $arena)
     };
 }
 #[allow(unused_imports, reason = "a trial can have nothing there")]
@@ -22,30 +22,23 @@ pub(crate) use beside;
 #[allow(unused_macros, reason = "a trial can have nothing there")]
 macro_rules! beyond {
     ($what:ty, $arena:expr) => {
-        $crate::beside::place!(".beyond", $what, $arena)
+        $crate::beside::or_in($crate::arena::place!(in ".beyond", $what), $arena)
     };
 }
 #[allow(unused_imports, reason = "a trial can have nothing there")]
 pub(crate) use beyond;
 
-macro_rules! place {
-    ($section:literal, $what:ty, $arena:expr) => {{
-        #[unsafe(link_section = $section)]
-        static mut PLACE: ::core::mem::MaybeUninit<$what> = ::core::mem::MaybeUninit::uninit();
-        static IS_TAKEN: ::core::sync::atomic::AtomicBool = ::core::sync::atomic::AtomicBool::new(false);
-        let is_first = !IS_TAKEN.swap(true, ::core::sync::atomic::Ordering::Relaxed);
-        // SAFETY: only the first who comes here gets this far, so there is one reference to it.
-        is_first.then(|| unsafe { &mut *&raw mut PLACE }).and_then(|place| $crate::beside::or_in(place, $arena))
-    }};
+pub fn or_in<T>(place: &'static mut MaybeUninit<T>, arena: &'static Arena) -> &'static mut MaybeUninit<T> {
+    let place = or_block_in(NonNull::from(place).cast(), Layout::new::<T>(), arena);
+    // SAFETY: it is this place or a block for one like it, and nobody else has either.
+    unsafe { place.cast().as_mut() }
 }
-pub(crate) use place;
 
-pub fn or_in<T>(place: &'static mut MaybeUninit<T>, arena: &'static Arena) -> Option<&'static mut MaybeUninit<T>> {
-    let end = (&raw const *place).addr() + size_of::<T>();
+/// The same for everything, so the flash has it once.
+fn or_block_in(place: NonNull<u8>, layout: Layout, arena: &'static Arena) -> NonNull<u8> {
+    let end = place.addr().get() + layout.size();
     if second_core::leaves(end as u32) {
-        return Some(place);
+        return place;
     }
-    let start = arena.block_beside(Layout::new::<T>())?.keep().cast();
-    // SAFETY: the block is as large as this and lies as it has to, and nobody else gets it any more.
-    Some(unsafe { &mut *start.as_ptr() })
+    defmt::unwrap!(arena.block_beside(layout)).keep()
 }

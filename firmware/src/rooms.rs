@@ -21,7 +21,7 @@ use oxiflipper_ui::{
 };
 
 use crate::{
-    arena::{Arena, Block},
+    arena::{Arena, Block, lasting},
     loader::{Doing, Loaded, why_not},
     slips::{Found, Slip, Work},
 };
@@ -74,7 +74,7 @@ impl Shelves {
     /// There is one of them. Apart from who asks, which would keep the room for it on the stack.
     #[inline(never)]
     pub fn start(arena: &'static Arena, manifest: &'static Manifest) -> &'static Self {
-        defmt::unwrap!(cortex_m::singleton!(: Shelves = Shelves(Store::new(arena, manifest))))
+        lasting!(Shelves, Shelves(Store::new(arena, manifest)))
     }
 
     /// For the shell: something came, or does not come, and why.

@@ -264,13 +264,13 @@ fn take_apart() -> Parts {
 /// Apart from the first task, as in the firmware.
 #[inline(never)]
 fn card_keeper(card: board::Card, shared: &'static Shared, arena: &'static Arena) -> &'static card::Keeper {
-    defmt::unwrap!(beyond!(card::Keeper, arena)).write(card::keeper(card.detect, shared))
+    beyond!(card::Keeper, arena).write(card::keeper(card.detect, shared))
 }
 
 /// Apart from the first task, as in the firmware.
 #[inline(never)]
 fn store(shared: &'static Shared, arena: &'static Arena) -> &'static Store {
-    defmt::unwrap!(beyond!(Store, arena)).write(Store::new(&shared.flash, &shared.second_core))
+    beyond!(Store, arena).write(Store::new(&shared.flash, &shared.second_core))
 }
 
 /// The first task, which starts the others: what they share is only made for one executor.

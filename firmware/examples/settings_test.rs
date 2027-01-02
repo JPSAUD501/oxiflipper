@@ -316,7 +316,7 @@ fn card_keeper(card: board::Card, shared: &'static Shared) -> &'static card::Kee
 
 #[inline(never)]
 fn store(shared: &'static Shared, arena: &'static Arena) -> &'static Store {
-    defmt::unwrap!(beyond!(Store, arena)).write(Store::new(&shared.flash, &shared.second_core))
+    beyond!(Store, arena).write(Store::new(&shared.flash, &shared.second_core))
 }
 
 /// The first task, which starts the others: what they share is only made for one executor.
@@ -347,7 +347,7 @@ async fn begin(parts: Parts) {
 #[inline(never)]
 #[expect(clippy::mut_from_ref, reason = "it is in a place of its own")]
 fn shell(store: &Store, arena: &'static Arena) -> &'static mut Shell<Areas> {
-    let shell = Shell::new_in(defmt::unwrap!(beside!(Shell<Areas>, arena)), Areas::default, Settings::default());
+    let shell = Shell::new_in(beside!(Shell<Areas>, arena), Areas::default, Settings::default());
     Choices::bring_back(shell, store);
     shell.start_up(0);
     shell

@@ -324,7 +324,7 @@ fn start() {
 /// Apart from the first task, as in the firmware.
 #[inline(never)]
 fn keeper(card: board::Card, shared: &'static Shared, arena: &'static Arena) -> &'static card::Keeper {
-    defmt::unwrap!(beyond!(card::Keeper, arena)).write(card::keeper(card.detect, shared))
+    beyond!(card::Keeper, arena).write(card::keeper(card.detect, shared))
 }
 
 /// What only tasks share is made here, as in the firmware.

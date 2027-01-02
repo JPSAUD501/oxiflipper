@@ -13,6 +13,7 @@ use embassy_stm32::{
 use oxiflipper_parts::identity::{self, Identity};
 
 use crate::{
+    arena::lasting,
     bench::{Bench, Rise, Silent},
     bluetooth::Bluetooth,
     bus::{self, Bus},
@@ -158,9 +159,7 @@ impl Board {
                 secrets: Secrets::new(p.AES1),
                 flash: Flash::new(p.FLASH),
                 random: Random::new(p.RNG),
-                bluetooth: defmt::unwrap!(
-                    cortex_m::singleton!(: OfTheTasks<Bluetooth> = OfTheTasks::new(Bluetooth::new()))
-                ),
+                bluetooth: lasting!(OfTheTasks<Bluetooth>, OfTheTasks::new(Bluetooth::new())),
                 bus: Bus::new(bus::Wires { i2c: p.I2C1, clock: p.PA9, data: p.PA10 }, bus_speed(&identity)),
                 has_open_app: AtomicBool::new(false),
             },

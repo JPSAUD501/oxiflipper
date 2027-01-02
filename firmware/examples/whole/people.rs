@@ -16,7 +16,7 @@ use oxiflipper_programs::Answers;
 use oxiflipper_usb::Serial;
 
 use crate::{
-    arena::Arena,
+    arena::{Arena, lasting, place},
     at_cable::AtCables,
     card::Keeper,
     handed, pieces,
@@ -59,12 +59,6 @@ use crate::{
     rooms::Shelves,
     shared::Shared,
 };
-
-macro_rules! lasting {
-    ($what:ty, $made:expr) => {
-        &*defmt::unwrap!(cortex_m::singleton!(: $what = $made))
-    };
-}
 
 /// The command line, on the first of the two ports that the adapter has.
 pub struct Terminal(pub &'static Console);
@@ -139,7 +133,7 @@ impl World {
         let links = lasting!(Everybody<'static>, Everybody::new(roles, sessions));
 
         let me = platform::guise::put_on(&handed(), identity);
-        let place = defmt::unwrap!(cortex_m::singleton!(: Option<Keyboard> = None));
+        let place = place!(Option<Keyboard>).write(None);
         let keyboard = keyboard::new(place, users, roles, &me);
         let disk = lasting!(DiskRole, DiskRole::new(keeper, handed()));
         let reader = lasting!(CardRole, CardRole::new(handed()));
@@ -220,7 +214,7 @@ fn programs(
     let parts = platform::link::Parts { own: doors.own, files: doors.files, random: &shared.random, store };
     let boot = Instant::now().as_ticks() as u32;
     let sessions: &Sessions = lasting!(Sessions, defmt::unwrap!(Sessions::new(arena, parts, boot)));
-    let memory = defmt::unwrap!(cortex_m::singleton!(: Memory = Memory::new()));
+    let memory = place!(Memory).write(Memory::new());
     (sessions, lasting!(Console, Console::new(memory, doors, sessions)))
 }
 
@@ -268,10 +262,9 @@ pub fn start(tasks: Spawner, lent: &crate::works::Lent) {
     let home = platform::home::start(tasks, keeper, handed(), Keys::new(world.keys), world.identity, guests, arena);
     let counter = lasting!(Counter, Counter::new());
     tasks.spawn(defmt::unwrap!(answers::run(counter, world.sessions.news(), arena, keeper)));
-    let host = defmt::unwrap!(cortex_m::singleton!(
-        : Host<crate::areas::App> =
-            Host::new(world.sessions, world.console, world.links, &home::ALARM, Answers::FromCard(counter))
-    ));
+    let host = place!(Host<crate::areas::App>);
+    let host =
+        host.write(Host::new(world.sessions, world.console, world.links, &home::ALARM, Answers::FromCard(counter)));
     let notices =
         platform::notices::Guests { low: &home::BATTERY_LOW, empty: &home::BATTERY_EMPTY, alarm: &home::ALARM };
     // `src/start.rs` gives nothing of this to the interface yet.

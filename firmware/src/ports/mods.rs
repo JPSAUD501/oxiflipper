@@ -5,7 +5,10 @@ use core::cell::{Ref, RefCell, RefMut};
 use oxiflipper_ports::mods::Shelf;
 use oxiflipper_sandbox::{Asked, Counters, Table};
 
-use crate::{arena::Arena, kept::Kept};
+use crate::{
+    arena::{Arena, lasting},
+    kept::Kept,
+};
 
 /// Who may ask for the mods on the card at the same time. `platform::app` answers them, one after the other.
 pub struct Shelves {
@@ -45,8 +48,7 @@ impl Table for InArena {
 /// There is one set of them, and only the first call gets it.
 #[inline(never)]
 pub fn shelves(arena: &'static Arena) -> (Shelves, &'static Counters) {
-    let [front, asked] =
-        &*defmt::unwrap!(cortex_m::singleton!(: [InArena; 2] = [InArena::new(arena), InArena::new(arena)]));
-    let counters: &'static Counters = defmt::unwrap!(cortex_m::singleton!(: Counters = Counters::new(front, asked)));
+    let [front, asked] = lasting!([InArena; 2], [InArena::new(arena), InArena::new(arena)]);
+    let counters: &'static Counters = lasting!(Counters, Counters::new(front, asked));
     (Shelves { front: &counters.front, asked: &counters.asked }, counters)
 }

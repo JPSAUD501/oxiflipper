@@ -359,12 +359,12 @@ async fn begin(parts: Parts, first: First) {
 /// Each is made apart from the first task and where the firmware has it, or the stack has less than there.
 #[inline(never)]
 fn keeper(card: board::Card, shared: &'static Shared, arena: &'static Arena) -> &'static card::Keeper {
-    defmt::unwrap!(beyond!(card::Keeper, arena)).write(card::keeper(card.detect, shared))
+    beyond!(card::Keeper, arena).write(card::keeper(card.detect, shared))
 }
 
 #[inline(never)]
 fn the_store(shared: &'static Shared, arena: &'static Arena) -> &'static Store {
-    defmt::unwrap!(beyond!(Store, arena)).write(Store::new(&shared.flash, &shared.second_core))
+    beyond!(Store, arena).write(Store::new(&shared.flash, &shared.second_core))
 }
 
 #[inline(never)]
@@ -632,7 +632,7 @@ fn shell(arena: &'static Arena, was_locked: bool) -> &'static mut Shell<System> 
     settings.home.start = Number::near(i32::MAX);
     // On a busy computer, the script can be slower than any person.
     (settings.display.stays_lit, settings.lock.after) = (StaysLit::Minutes10, LockAfter::Never);
-    let shell = Shell::new_in(defmt::unwrap!(beside!(Shell<System>, arena)), || System::new(in_flash(arena)), settings);
+    let shell = Shell::new_in(beside!(Shell<System>, arena), || System::new(in_flash(arena)), settings);
     shell.sd_card(SdCard::Reading);
     shell
 }

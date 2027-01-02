@@ -9,6 +9,7 @@ use oxiflipper_card::State;
 use oxiflipper_ports::{Clock, Sheet, refuse_late, serve};
 
 use crate::{
+    arena::lasting,
     card::Keeper,
     ports::files::{All, Desks, desks},
 };
@@ -16,7 +17,7 @@ use crate::{
 /// Gives the desks to whoever makes the jobs, and answers them from here on. The clock can be of the task alone.
 pub fn start(tasks: Spawner, keeper: &'static Keeper, clock: &'static dyn Clock) -> Desks {
     let (desks, all) = desks();
-    let sheet = defmt::unwrap!(cortex_m::singleton!(: Sheet = Sheet::new()));
+    let sheet = lasting!(Sheet, Sheet::new());
     tasks.spawn(defmt::unwrap!(answer(keeper, all, sheet, clock)));
     desks
 }

@@ -16,7 +16,7 @@ use oxiflipper_ui::Shell;
 
 use crate::{
     areas::App,
-    arena::Arena,
+    arena::{Arena, lasting},
     beside::{beside, beyond},
     bluetooth,
     board::{self, Board},
@@ -105,7 +105,7 @@ fn take_apart() -> (Parts, SCB) {
     let seat = cage::start(&mut core, memory_protection);
     calendar::start(services.clock, services.saved);
     obey_the_other_firmware();
-    let shared = defmt::unwrap!(cortex_m::singleton!(: Shared = shared));
+    let shared = lasting!(Shared, shared);
     (Parts { shared, identity, display, keys, card, mailbox, watchdog: services.watchdog, seat }, core)
 }
 
@@ -117,14 +117,14 @@ fn make_first(shared: &'static Shared) -> First {
     let store = store(shared, arena);
     let shelves = Shelves::start(arena, &crate::made::MANIFEST);
     let begun = App::begin(Rooms(shelves));
-    let place = defmt::unwrap!(beside!(Shell<App>, arena));
+    let place = beside!(Shell<App>, arena);
     First { arena, store, shelves, shell: interface::shell(place, begun, store) }
 }
 
 /// Apart from what is made with it, which would need the room for a second one on the stack.
 #[inline(never)]
 fn arena() -> &'static Arena {
-    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    let arena: &Arena = lasting!(Arena, defmt::unwrap!(Arena::take()));
     arena.share();
     arena
 }
@@ -201,7 +201,7 @@ async fn begin(parts: Parts, first: First) {
 /// Who has the cable.
 #[inline(never)]
 fn cable() -> &'static Users {
-    let cable = defmt::unwrap!(cortex_m::singleton!(: Users = Users::new()));
+    let cable = lasting!(Users, Users::new());
     // Until there is a command line, a computer sees something only when a job asked for that.
     cable.close(true);
     cable
@@ -217,42 +217,42 @@ struct Owners {
 #[inline(never)]
 fn owners(arena: &'static Arena) -> Owners {
     Owners {
-        pool: defmt::unwrap!(beyond!(Pool, arena)).write(Pool::new()),
-        cipher: defmt::unwrap!(beyond!(KeyDesk, arena)).write(KeyDesk::new()),
-        foreman: defmt::unwrap!(beyond!(jobs::Foreman, arena)).write(jobs::Foreman::new()),
+        pool: beyond!(Pool, arena).write(Pool::new()),
+        cipher: beyond!(KeyDesk, arena).write(KeyDesk::new()),
+        foreman: beyond!(jobs::Foreman, arena).write(jobs::Foreman::new()),
     }
 }
 
 /// As the owners.
 #[inline(never)]
 fn store(shared: &'static Shared, arena: &'static Arena) -> &'static Store {
-    defmt::unwrap!(beyond!(Store, arena)).write(Store::new(&shared.flash, &shared.second_core))
+    beyond!(Store, arena).write(Store::new(&shared.flash, &shared.second_core))
 }
 
 /// As the owners.
 #[inline(never)]
 fn card_keeper(card: board::Card, shared: &'static Shared, arena: &'static Arena) -> &'static card::Keeper {
-    defmt::unwrap!(beyond!(card::Keeper, arena)).write(card::keeper(card.detect, shared))
+    beyond!(card::Keeper, arena).write(card::keeper(card.detect, shared))
 }
 
 /// As the owners.
 #[inline(never)]
 fn choices(store: &'static Store, arena: &'static Arena) -> &'static Choices {
-    defmt::unwrap!(beyond!(Choices, arena)).write(Choices::new(store))
+    beyond!(Choices, arena).write(Choices::new(store))
 }
 
 /// As the owners.
 #[inline(never)]
 fn country(factory: Option<Region>, arena: &'static Arena) -> &'static Country {
-    defmt::unwrap!(beyond!(Country, arena)).write(Country::new(factory))
+    beyond!(Country, arena).write(Country::new(factory))
 }
 
 /// As the owners. The theme that is in the flash counts once the shell knows its settings, which is before its first picture.
 #[inline(never)]
 fn wardrobe(desk: OwnDesk, arena: &'static Arena) -> (&'static Wardrobe, &'static Mutex<NoopRawMutex, OwnDesk>) {
     // The shell with every area leaves too little beside the second core for it.
-    let wardrobe = defmt::unwrap!(cortex_m::singleton!(: Wardrobe = theme::wardrobe(Text::default())));
-    (wardrobe, defmt::unwrap!(beyond!(Mutex<NoopRawMutex, OwnDesk>, arena)).write(Mutex::new(desk)))
+    let wardrobe = lasting!(Wardrobe, theme::wardrobe(Text::default()));
+    (wardrobe, beyond!(Mutex<NoopRawMutex, OwnDesk>, arena).write(Mutex::new(desk)))
 }
 
 /// What goes on by itself in the second core's radio, and who is there. The beacon that the person left on goes out from
@@ -263,8 +263,8 @@ fn air(
     store: &'static Store,
     arena: &'static Arena,
 ) -> (&'static Finder<'static>, &'static Everybody<'static>) {
-    let finder = defmt::unwrap!(beyond!(Finder<'static>, arena)).write(Finder::new(roles, store));
-    let links = defmt::unwrap!(beyond!(Everybody<'static>, arena)).write(Everybody::new(roles, &Absent));
+    let finder = beyond!(Finder<'static>, arena).write(Finder::new(roles, store));
+    let links = beyond!(Everybody<'static>, arena).write(Everybody::new(roles, &Absent));
     (finder, links)
 }
 

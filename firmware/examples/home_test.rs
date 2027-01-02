@@ -504,7 +504,7 @@ async fn begin(parts: Parts) {
 /// Apart from the first task, as in the firmware.
 #[inline(never)]
 fn card_keeper(card: board::Card, shared: &'static Shared, arena: &'static Arena) -> &'static card::Keeper {
-    defmt::unwrap!(beyond!(card::Keeper, arena)).write(card::keeper(card.detect, shared))
+    beyond!(card::Keeper, arena).write(card::keeper(card.detect, shared))
 }
 
 fn made(why: Why, is_kept: bool) -> Arrival {

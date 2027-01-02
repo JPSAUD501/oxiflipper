@@ -30,7 +30,7 @@ use oxiflipper_ui::{App, Arrival, AtHome, Ending, Favorites, Guest, Shell, card_
 
 use super::factory_keys;
 use crate::{
-    arena::Arena,
+    arena::{Arena, lasting},
     card::Keeper,
     crash, log,
     piece::{Loaded, Piece, load, piece},
@@ -186,9 +186,8 @@ pub fn start(
     guests: Guests,
     arena: &'static Arena,
 ) -> Home {
-    let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(
-        : Shared = Shared { table: Table::default(), is_reported: Cell::new(None), has_keys: Cell::new(true) }
-    ));
+    let shared: &Shared =
+        lasting!(Shared, Shared { table: Table::default(), is_reported: Cell::new(None), has_keys: Cell::new(true) });
     tasks.spawn(defmt::unwrap!(run(shared, Tools { arena, keeper, desk }, keys)));
     let hang = matches!(crash::waiting(), Some((record, _)) if record.cause() == Cause::Hang);
     let crash = match crash::last() {

@@ -219,13 +219,13 @@ static DEEDS: AtomicU32 = AtomicU32::new(0);
 /// Apart from the first task, as in the firmware.
 #[inline(never)]
 fn card_keeper(card: board::Card, shared: &'static Shared, arena: &'static Arena) -> &'static card::Keeper {
-    defmt::unwrap!(beyond!(card::Keeper, arena)).write(card::keeper(card.detect, shared))
+    beyond!(card::Keeper, arena).write(card::keeper(card.detect, shared))
 }
 
 /// Apart from the first task, as in the firmware.
 #[inline(never)]
 fn store(shared: &'static Shared, arena: &'static Arena) -> &'static Store {
-    defmt::unwrap!(beyond!(Store, arena)).write(Store::new(&shared.flash, &shared.second_core))
+    beyond!(Store, arena).write(Store::new(&shared.flash, &shared.second_core))
 }
 
 /// As `skeleton` will: the first task starts the others, and what they share is only made for one executor.
@@ -283,7 +283,7 @@ async fn begin(parts: Parts) {
 fn shell(host: &'static Host, arena: &'static Arena) -> &'static mut Shell<Beside<System<Rooms>, &'static Host>> {
     let mut settings = Settings { sound: Some(true), ..Settings::default() };
     settings.lock.after = LockAfter::Never;
-    let place = defmt::unwrap!(beside!(Shell<Beside<System<Rooms>, &'static Host>>, arena));
+    let place = beside!(Shell<Beside<System<Rooms>, &'static Host>>, arena);
     Shell::new_in(place, || Beside::new(System::new(Rooms(Shelves::start(arena, &made::MANIFEST))), host), settings)
 }
 

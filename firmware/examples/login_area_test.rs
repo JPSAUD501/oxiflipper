@@ -307,7 +307,7 @@ async fn begin(parts: Parts) {
 /// Apart from the first task, as in the firmware.
 #[inline(never)]
 fn card_keeper(card: board::Card, shared: &'static Shared, arena: &'static Arena) -> &'static card::Keeper {
-    defmt::unwrap!(beyond!(card::Keeper, arena)).write(card::keeper(card.detect, shared))
+    beyond!(card::Keeper, arena).write(card::keeper(card.detect, shared))
 }
 
 #[inline(never)]
@@ -578,7 +578,7 @@ fn go_on(bench: &Bench, shell: &mut Shell<System>, last: &mut u32) {
 #[inline(never)]
 #[expect(clippy::mut_from_ref, reason = "it is in a place of its own")]
 fn shell(arena: &'static Arena) -> &'static mut Shell<System> {
-    let place = defmt::unwrap!(beside!(Shell<System>, arena));
+    let place = beside!(Shell<System>, arena);
     let mut settings = Settings::default();
     // The first start is over.
     settings.home.start = Number::near(i32::MAX);

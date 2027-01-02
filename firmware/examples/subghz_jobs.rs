@@ -281,7 +281,7 @@ fn start() {
 /// Made in the first task, because only what shares its executor may share this.
 #[inline(never)]
 fn keeper(card: board::Card, shared: &'static Shared, arena: &'static Arena) -> &'static card::Keeper {
-    defmt::unwrap!(beyond!(card::Keeper, arena)).write(card::keeper(card.detect, shared))
+    beyond!(card::Keeper, arena).write(card::keeper(card.detect, shared))
 }
 
 /// The first task, which starts the others: what they share is only made for one executor.

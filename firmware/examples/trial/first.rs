@@ -49,7 +49,7 @@ pub fn make(card: board::Card, shared: &'static Shared) -> First {
     let store = store(shared, arena);
     let shelves = Shelves::start(arena, &made::MANIFEST);
     let begun = App::begin(Rooms(shelves));
-    let place = defmt::unwrap!(beside!(Shell<App>, arena));
+    let place = beside!(Shell<App>, arena);
     let shell = cortex_m::interrupt::free(|_| interface::shell(place, begun, store));
     First { keeper, arena, store, shelves, shell }
 }
@@ -72,12 +72,12 @@ pub fn around(first: First, shared: &'static Shared, identity: &Identity) -> Aro
 
 #[inline(never)]
 fn keeper(card: board::Card, shared: &'static Shared, arena: &'static Arena) -> &'static Keeper {
-    defmt::unwrap!(beyond!(Keeper, arena)).write(card::keeper(card.detect, shared))
+    beyond!(Keeper, arena).write(card::keeper(card.detect, shared))
 }
 
 #[inline(never)]
 fn store(shared: &'static Shared, arena: &'static Arena) -> &'static Store {
-    defmt::unwrap!(beyond!(Store, arena)).write(Store::new(&shared.flash, &shared.second_core))
+    beyond!(Store, arena).write(Store::new(&shared.flash, &shared.second_core))
 }
 
 #[inline(never)]
