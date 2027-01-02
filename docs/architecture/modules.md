@@ -151,6 +151,8 @@ A module is linked as if it started at 0. The linker leaves a note for each addr
 
 Nobody has to trust that this finds every address: the tool links each module a second time somewhere else, and the first one, moved there, has to be the same byte for byte. A kind of note or of section that it does not know, or a name that is not in the module, ends the build.
 
+The chip can also take an address in two halves, with a `MOVW` and a `MOVT`. To move the upper one the loader has to know the lower one, for the carry, and nothing in the file says which two belong together. The second link would only notice a wrong pair when the carry is another one at that place. So the tool takes two for one address only when the first always leads to the second, and refuses the module otherwise.
+
 ## What crosses
 
 **Calls only go through pointers, and never to a name.** A module that uses a function of the firmware by its name does not get that function, but a copy of it. For plain code that only costs memory. For a `static` it is wrong: the waker of an interrupt, the count of who uses a clock, the queue of `embassy-time` or the logger would be there twice. So a module has no driver, no `embassy-time` and no `defmt`, and gets time, files and radios lent, as ports. A critical section it may have: on one core that is a register of the processor and no `static`, so two copies of the code keep out the same interrupts.

@@ -63,6 +63,14 @@ pub struct Piece {
     pub sizes: [u64; 3],
 }
 
+impl Piece {
+    fn between(&self, from: u32, to: u32) -> Result<&[u8], String> {
+        let at = |place: u32| place.checked_sub(self.room).map(|at| at as usize);
+        let bytes = at(from).zip(at(to)).and_then(|(from, to)| self.bytes.get(from..to));
+        bytes.ok_or_else(|| "two halves of an address are over each other".to_owned())
+    }
+}
+
 /// An address of the program itself.
 #[derive(Clone, Copy, PartialEq)]
 struct Address {
@@ -186,18 +194,21 @@ impl Program {
                 R_ARM_ABS32 => (Form::Whole, u32::from_le_bytes(*self.word(*place)?)),
                 R_ARM_THM_MOVW_ABS_NC => (Form::Low, half(self.word(*place)?).1.into()),
                 _ => {
-                    // The compiler writes both halves together, the lower one first, and nothing between them changes that
-                    // register. So the one that belongs to this is the last one before it that has the same.
+                    // The file does not say which two halves are one address. When the chip always comes from the last one
+                    // with the same register to this one, that is the one. Anything else is a way to write code that
+                    // nobody has seen yet, and a wrong carry would only show on a device.
                     let (register, high) = half(self.word(*place)?);
                     let mut low = None;
                     for (at, (kind, _, other)) in places.range(..place).rev() {
                         let (other_register, value) = half(self.word(*at)?);
                         if *kind == R_ARM_THM_MOVW_ABS_NC && at.0 == place.0 && other_register == register {
-                            low = (other == symbol).then_some(value);
+                            let between = self.pieces[at.0].between(at.1 + 4, place.1)?;
+                            low = (other == symbol && goes_on(between)).then_some(value);
                             break;
                         }
                     }
-                    let low = low.ok_or_else(|| format!("the lower half of the address at {place:x?} is not there"))?;
+                    let low = low
+                        .ok_or_else(|| format!("nothing says which is the lower half of the address at {place:x?}"))?;
                     (Form::High, u32::from(high) << 16 | u32::from(low))
                 }
             };
@@ -300,6 +311,35 @@ fn half(bytes: &[u8; 4]) -> (u16, u16) {
     let (first, second) = (u16::from_le_bytes([bytes[0], bytes[1]]), u16::from_le_bytes([bytes[2], bytes[3]]));
     let half = (first & 0xF) << 12 | (first >> 10 & 1) << 11 | (second >> 12 & 7) << 8 | second & 0xFF;
     (second >> 8 & 0xF, half)
+}
+
+/// Whether the chip comes to the end of this code when it begins it and no condition leads it out. Not every call comes
+/// back, so one counts as a way out.
+fn goes_on(code: &[u8]) -> bool {
+    let mut halves = code.as_chunks().0.iter().map(|half| u16::from_le_bytes(*half));
+    while let Some(first) = halves.next() {
+        // These start an instruction of 32 bits.
+        let leaves = if first >= 0xe800 {
+            let Some(second) = halves.next() else { return false };
+            match first {
+                // b and bl
+                0xf000..=0xf7ff => second & 0x9000 == 0x9000,
+                // pop {.., pc}
+                0xe8bd => second & 0x8000 != 0,
+                // tbb and tbh
+                0xe8d0..=0xe8df => second & 0xffe0 == 0xf000,
+                // ldr pc, [..]
+                _ => first & 0xff70 == 0xf850 && second & 0xf000 == 0xf000,
+            }
+        } else {
+            // b, pop {.., pc}, bx and blx register, and mov pc, register
+            matches!(first, 0xe000..=0xe7ff | 0xbd00..=0xbdff) || matches!(first & 0xff87, 0x4700 | 0x4780 | 0x4687)
+        };
+        if leaves {
+            return false;
+        }
+    }
+    true
 }
 
 /// The programs of a package that cargo builds.
@@ -415,4 +455,34 @@ pub fn number(number: u64) -> String {
         text.push(digit);
     }
     text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn goes(code: &[u16]) -> bool {
+        goes_on(&code.iter().flat_map(|half| half.to_le_bytes()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn two_halves_are_one_address_only_when_the_first_leads_to_the_second() {
+        // What the compiler puts between them: ldr r1, [r0, #4]; cbz r1; bne.w; ldr.w r3, [r7, #16]
+        assert!(goes(&[0x6841, 0xb109, 0xf040, 0x8001, 0xf8d7, 0x3010]));
+        assert!(goes(&[]));
+        let ends: [&[u16]; 9] = [
+            &[0x4770],         // bx lr
+            &[0x4798],         // blx r3
+            &[0xbd10],         // pop {r4, pc}
+            &[0xe001],         // b
+            &[0xf000, 0xb801], // b.w
+            &[0xf000, 0xf801], // bl
+            &[0xe8bd, 0x8100], // pop.w {r8, pc}
+            &[0xf85d, 0xfb08], // ldr pc, [sp], #8
+            &[0xe8df, 0xf000], // tbb [pc, r0]
+        ];
+        for end in ends {
+            assert!(!goes(&[&[0x6841], end, &[0x6841]].concat()), "{end:x?}");
+        }
+    }
 }
