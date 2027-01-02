@@ -613,9 +613,9 @@ fn a_chip_is_found_read_and_saved() {
     assert_eq!((lines[2], lines.len()), ("00: 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F", 18));
 
     stage.device.shell.sd_card(SdCard::Ready { serial: 1, has_trash: false });
-    room.device.card.pull_out();
     stage.press(&[Key::Ok]);
     stage.wait(1000);
+    room.device.card.pull_out();
     stage.press(&[Key::Ok]);
     stage.wait(500);
     stage.device.shell.sd_card(SdCard::Missing);
