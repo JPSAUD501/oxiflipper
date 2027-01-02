@@ -24,7 +24,7 @@ use oxiflipper_services::{
 };
 
 use crate::{
-    bus::{Bus, Error},
+    bus::{Bus, Error, Step},
     calendar, log,
     shared::Motor,
     strip,
@@ -183,18 +183,6 @@ pub fn alarm(is_lit: Option<bool>) {
     change(|state| state.layers.alarm = is_lit);
 }
 
-/// Both blink until then, in milliseconds since the start.
-pub async fn blink(until: u64) {
-    const HALF: Duration = Duration::from_millis(250);
-    for is_lit in [true, false].into_iter().cycle() {
-        alarm(Some(is_lit));
-        if Instant::now() + HALF >= Instant::from_millis(until) {
-            return Timer::at(Instant::from_millis(until)).await;
-        }
-        Timer::after(HALF).await;
-    }
-}
-
 /// The device is about to turn off, and nothing lights any more.
 pub fn turn_off() {
     change(|state| state.layers.is_dark = true);
@@ -302,10 +290,10 @@ impl Lamp {
         }
     }
 
-    /// After this the part goes on by itself.
-    async fn show(&mut self, bus: &Bus, glow: Glow, strength: u8) -> Result<(), Error> {
+    /// What to tell the part for this, after which it goes on by itself. None is that it does so already.
+    fn show(&mut self, glow: Glow, strength: u8) -> Option<Tells> {
         if (self.glow, self.strength) == (glow, strength) {
-            return Ok(());
+            return None;
         }
         let from = self.level(Instant::now());
         let peaks = |color: [u8; 3]| color.map(|part| (u16::from(part) * u16::from(strength.min(100)) / 100) as u8);
@@ -322,46 +310,47 @@ impl Lamp {
         let still = if programs.is_some() { from } else { self.level(Instant::now()) };
         let [_, map] = if programs.is_some() { engine::BY_ENGINE } else { engine::BY_REGISTER };
         self.told = (still, map);
-        // An engine without a program is dark, so the registers have the light meanwhile.
-        bus.set(ADDRESS, &light::mixed(still, 100)).await?;
-        bus.set(ADDRESS, &[engine::BY_REGISTER, engine::HOLD, engine::IDLE]).await?;
-        let Some(programs) = programs else { return Ok(()) };
-        Timer::after_millis(engine::SETTLES).await;
-        bus.write(ADDRESS, &engine::LOAD).await?;
-        Timer::after_millis(engine::SETTLES).await;
-        for (engine, program) in (0..).zip(&programs) {
-            let (bytes, length) = program.bytes(engine);
-            bus.write(ADDRESS, bytes.get(..length).unwrap_or_default()).await?;
-        }
-        bus.write(ADDRESS, &engine::READY).await?;
-        Timer::after_millis(engine::SETTLES).await;
-        self.since = Instant::now();
-        bus.set(ADDRESS, &[engine::RUN, engine::BY_ENGINE]).await
+        Some(Tells { still: light::mixed(still, 100), programs })
     }
+}
+
+/// An engine without a program is dark, so the registers have the light meanwhile.
+struct Tells {
+    still: [light::Write; 3],
+    programs: Option<[Program; 3]>,
 }
 
 /// What the part has, when that is not what it was told.
 async fn differs(bus: &Bus, lamp: &Lamp, white: u8) -> Result<Option<Wrong>, Error> {
+    let mut has = [0; 5];
+    let asks = [Step::Read(light::COLOR, 3), Step::Read(light::DISPLAY, 1), Step::Read(light::MAP, 1)];
+    bus.run(ADDRESS, &asks, &mut has).await?;
     let ([red, green, blue], wanted) = lamp.told;
-    let is = |what, measured: u8, expected: u8| {
-        let wrong = || Wrong { what: Text::of(what), measured: measured.into(), expected: expected.into() };
-        (measured != expected).then(wrong)
-    };
-    let has: [u8; 3] = bus.read(ADDRESS, light::COLOR).await?;
-    let [display] = bus.read(ADDRESS, light::DISPLAY).await?;
-    let [map] = bus.read(ADDRESS, light::MAP).await?;
     // By their names in its data sheet.
-    Ok(is("LP5562 R_PWM", has[2], red)
-        .or(is("LP5562 G_PWM", has[1], green))
-        .or(is("LP5562 B_PWM", has[0], blue))
-        .or(is("LP5562 W_PWM", display, white))
-        .or(is("LP5562 LED_MAP", map, wanted)))
+    let wanted = [
+        ("LP5562 B_PWM", blue),
+        ("LP5562 G_PWM", green),
+        ("LP5562 R_PWM", red),
+        ("LP5562 W_PWM", white),
+        ("LP5562 LED_MAP", wanted),
+    ];
+    let wrong = wanted.into_iter().zip(has).find(|((_, expected), measured)| measured != expected);
+    Ok(wrong.map(|((what, expected), measured)| Wrong {
+        what: Text::of(what),
+        measured: measured.into(),
+        expected: expected.into(),
+    }))
 }
 
 async fn shine(bus: &Bus, motor: &Turns<Motor>, told: &mut Told) -> Result<Infallible, Error> {
-    let _ = bus.write(ADDRESS, &light::RESET).await;
-    bus.set(ADDRESS, &light::START).await?;
-    Timer::after_millis(light::READY_AFTER).await;
+    const SETTLES: Step<'static> = Step::Wait(engine::SETTLES as u16);
+    let mut ended = Ok(());
+    // It may not say that it heard the first.
+    for steps in [&[Step::Write(&light::RESET)][..], &[Step::Set(&light::START), Step::Wait(light::READY_AFTER as u16)]]
+    {
+        ended = bus.run(ADDRESS, steps, &mut []).await;
+    }
+    ended?;
 
     const STEP: Duration = Duration::from_millis(Way::STEP);
     const MINUTE: Duration = Duration::from_secs(60);
@@ -378,16 +367,43 @@ async fn shine(bus: &Bus, motor: &Turns<Motor>, told: &mut Told) -> Result<Infal
             let comfort = if shown.is_forced { Comfort::MOST } else { state.comfort };
             (shown, stays, comfort, look, state.layers.is_dark)
         });
-        lamp.show(bus, shown.glow, comfort.status).await?;
-
+        let tells = lamp.show(shown.glow, comfort.status);
         let has_night = comfort.night.is_some() && shown.display != 0;
         let minute = has_night.then(calendar::now).map(|now| u16::from(now.hour) * 60 + u16::from(now.minute));
         let end = (u16::from(comfort.display(minute)) * u16::from(shown.display) / 255) as u8;
         level = shown.way.towards(level, end);
         let newer = if look.is_some() { 0 } else { level };
-        if white != newer {
-            bus.write(ADDRESS, &light::display(newer)).await?;
-            white = newer;
+        {
+            let display = light::display(newer);
+            let programs = tells.as_ref().and_then(|tells| tells.programs.as_ref());
+            let bytes: [_; 3] = core::array::from_fn(|at| {
+                programs.and_then(|programs| programs.get(at)).map_or(([0; _], 0), |program| program.bytes(at as u8))
+            });
+            let [red, green, blue] = bytes.each_ref().map(|(bytes, length)| Step::Write(&bytes[..*length]));
+            let all = tells.as_ref().map(|tells| {
+                [
+                    Step::Set(&tells.still),
+                    Step::Set(&[engine::BY_REGISTER, engine::HOLD, engine::IDLE]),
+                    SETTLES,
+                    Step::Write(&engine::LOAD),
+                    SETTLES,
+                    red,
+                    green,
+                    blue,
+                    Step::Write(&engine::READY),
+                    SETTLES,
+                    Step::Set(&[engine::RUN, engine::BY_ENGINE]),
+                ]
+            });
+            let lamp = all.as_ref().map_or(&[][..], |all| if programs.is_some() { all } else { &all[..2] });
+            let display = [Step::Write(&display)];
+            for steps in [lamp, if white == newer { &[] } else { &display }] {
+                bus.run(ADDRESS, steps, &mut []).await?;
+            }
+        }
+        white = newer;
+        if tells.is_some_and(|tells| tells.programs.is_some()) {
+            lamp.since = Instant::now();
         }
 
         let now = Instant::now();
@@ -429,9 +445,7 @@ async fn shine(bus: &Bus, motor: &Turns<Motor>, told: &mut Told) -> Result<Infal
         // The night may begin or end meanwhile.
         let look_again =
             [(!is_done).then_some(now + STEP), has_night.then_some(now + MINUTE), next, is_said_until, stays];
-        match look_again.into_iter().flatten().min() {
-            Some(moment) => _ = select(CHANGED.wait(), Timer::at(moment)).await,
-            None => CHANGED.wait().await,
-        }
+        let moment = look_again.into_iter().flatten().min().unwrap_or(Instant::MAX);
+        select(CHANGED.wait(), Timer::at(moment)).await;
     }
 }

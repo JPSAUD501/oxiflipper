@@ -25,7 +25,7 @@ use oxiflipper_services::{
 };
 
 use crate::{
-    bus::{Bus, Error},
+    bus::{Bus, Error, Step},
     calendar, feedback,
     gauge::{self, Fault},
     header::five_volts,
@@ -127,11 +127,10 @@ pub fn look_now() {
     ASKED.signal(());
 }
 
-fn learn(change: impl FnOnce(&mut Known)) {
+fn tell(known: &Known) {
     KNOWN.lock(|state| {
-        let (had_cable, had_plug) = (state.known.has_cable, state.known.may_have_cable());
-        change(&mut state.known);
-        if (state.known.has_cable, state.known.may_have_cable()) != (had_cable, had_plug) {
+        let cable = |known: &Known| (known.has_cable, known.may_have_cable());
+        if cable(&core::mem::replace(&mut state.known, *known)) != cable(known) {
             state.waiting.wake();
         }
     });
@@ -218,7 +217,7 @@ const TRIES: usize = 2;
 #[embassy_executor::task(name = "power")]
 pub async fn run(bus: &'static Bus) {
     for _ in 0..TRIES {
-        let Err(error) = start_charger(bus).await else { break };
+        let Err(error) = bus.run(ADDRESS, &START, &mut []).await else { break };
         log::say!(Level::Error, "power", "the charger does not answer: {error:?}");
         Timer::after_secs(2).await;
     }
@@ -244,10 +243,17 @@ pub async fn run(bus: &'static Bus) {
     }
 }
 
-async fn start_charger(bus: &Bus) -> Result<(), Error> {
-    bus.write(ADDRESS, &charger::RESET).await?;
-    change(bus, &charger::START).await
-}
+const START: [Step<'static>; 4] = {
+    let [first, second, third] = charger::START;
+    [Step::Write(&charger::RESET), Step::Change(first), Step::Change(second), Step::Change(third)]
+};
+const STOP: [Step<'static>; 1] = [Step::Change(Change::five_volts(false))];
+/// The higher limit is not for longer, so it goes back whatever came of the rest.
+const FEED: [Step<'static>; 3] = [
+    Step::Change(Change::five_volts_limit(true)),
+    Step::Change(Change::five_volts(true)),
+    Step::Undo(STARTS_WITHIN as u16, Change::five_volts_limit(false)),
+];
 
 /// A gauge that does not know the battery says any number, so then the person sees none.
 async fn start_gauge(bus: &Bus) -> Result<(), Trouble> {
@@ -266,18 +272,6 @@ async fn start_gauge(bus: &Bus) -> Result<(), Trouble> {
         }
     }
     Err(trouble)
-}
-
-/// One after another, and none after one that failed.
-async fn change(bus: &Bus, changes: &[Change]) -> Result<(), Error> {
-    for change in changes {
-        let [old] = bus.read(ADDRESS, change.register).await?;
-        let new = change.over(old);
-        if new != old {
-            bus.write(ADDRESS, &[change.register, new]).await?;
-        }
-    }
-    Ok(())
 }
 
 /// Up to which voltage the cable fills the battery, in millivolts.
@@ -308,107 +302,99 @@ struct Keeper {
 
 impl Keeper {
     async fn look(&mut self, bus: &Bus) {
-        let (battery, trouble) = match self.read(bus).await {
-            Ok(battery) => (battery, self.gauge.and_then(Result::err)),
-            Err(error) => {
-                log::say!(Level::Warning, "power", "the battery could not be read: {error:?}");
-                (None, Some(Trouble::NoAnswer))
-            }
-        };
-        light::battery(battery.map(|(_, does)| does));
-        learn(|known| (known.battery, known.trouble) = (battery, trouble));
-    }
-
-    async fn read(&mut self, bus: &Bus) -> Result<Option<(Reading, Use)>, Error> {
         // Until it says something else, nobody knows how the 5 V are.
         self.is_unsure = !five_volts::is_done();
         let state = charger(bus).await;
-        learn(|known| known.is_heard = state.is_ok());
-        let state = state.inspect_err(|_| {
+        let words = match self.gauge {
+            Some(Ok(())) if state.is_ok() => Some(gauge::words(bus, gauge::WHAT).await),
+            _ => None,
+        };
+        let mut known = known();
+        let mut may_charge = None;
+        let five_volts = self.think(&mut known, state.as_ref().ok(), words.and_then(Result::ok), &mut may_charge);
+        let charge_up_to = CHOICE.lock(|choice| choice.charge_up_to);
+        let charge = may_charge.map(|may| [Change::charge_up_to(charge_up_to), Change::charge(may)].map(Step::Change));
+        // First the 5 V, and the rest only when they did as they were told.
+        let mut ended = state.map(|_| ());
+        for steps in [five_volts, charge.as_ref().map_or(&[], |steps| &steps[..])] {
+            if ended.is_ok() {
+                ended = bus.run(ADDRESS, steps, &mut []).await;
+            }
+        }
+        if ended.is_ok() {
+            self.is_unsure = !five_volts.is_empty();
+        }
+        if let Err(error) = ended.and(words.map_or(Ok(()), |words| words.map(|_| ()))) {
+            log::say!(Level::Warning, "power", "the battery could not be read: {error:?}");
+            (known.battery, known.trouble) = (None, Some(Trouble::NoAnswer));
+        }
+        light::battery(known.battery.map(|(_, does)| does));
+        tell(&known);
+    }
+
+    /// What all that means. It gives what to tell the charger about the 5 V, a step at a look, so whoever wants to know how
+    /// that went looks again soon.
+    fn think(
+        &mut self,
+        known: &mut Known,
+        state: Option<&State>,
+        words: Option<[u16; gauge::WHAT.len()]>,
+        may_charge: &mut Option<bool>,
+    ) -> &'static [Step<'static>] {
+        known.is_heard = state.is_some();
+        (known.battery, known.trouble) = (None, self.gauge.and_then(Result::err));
+        let Some(&state) = state else {
             if self.is_unsure {
                 five_volts::look(None, None);
             }
-        })?;
+            return &[];
+        };
         if self.faults != Some(state.faults) {
             self.tell_faults(state.faults);
         }
         let (has_cable, choice) = (state.has_cable(), CHOICE.lock(|choice| *choice));
-        learn(|known| {
-            known.faults = Some(state.faults);
-            known.has_cable = has_cable;
-            known.is_limited = choice.limit != Limit::NONE || choice.charge_up_to < MOST_CHARGE;
-            if has_cable {
-                // Also when the gauge does not answer any more.
-                (known.is_low, known.empty) = (false, Notice::None);
-            }
-        });
-        self.is_unsure = self.supply(bus, &state).await?;
-        let reading = if self.gauge == Some(Ok(())) { Some(gauge::read(bus, state).await?) } else { None };
+        known.faults = Some(state.faults);
+        known.has_cable = has_cable;
+        known.is_limited = choice.limit != Limit::NONE || choice.charge_up_to < MOST_CHARGE;
+        if has_cable {
+            // Also when the gauge does not answer any more.
+            (known.is_low, known.empty) = (false, Notice::None);
+        }
+        let told = if five_volts::is_done() { &[][..] } else { supply(&state) };
+        if self.gauge == Some(Ok(())) && words.is_none() {
+            return told;
+        }
 
+        let reading = words.map(|words| gauge::read(words, state));
         let level = reading.map_or(0, |reading| reading.level);
-        let may_charge = self.cap.may_charge(level, choice.limit, NO_CHARGING.is_held());
-        change(bus, &[Change::charge_up_to(choice.charge_up_to), Change::charge(may_charge)]).await?;
-
+        let may = self.cap.may_charge(level, choice.limit, NO_CHARGING.is_held());
+        *may_charge = Some(may);
         let now = Instant::now().as_millis();
         let used = u64::from(USED.load(Relaxed)) * 1000;
         if self.alone.look(now, used, has_cable || sleep::has_work(), choice.off_after) {
             log::say!(Level::Info, "power", "nobody used it for a while");
             turn_off();
         }
-        let Some(reading) = reading else { return Ok(None) };
+        let Some(reading) = reading else { return told };
+        known.battery = Some((reading, reading.in_use(may)));
         if self.low.look(reading.level, has_cable) {
             log::say!(Level::Warning, "power", "{} % are left", reading.level);
-            learn(|known| known.is_low = true);
+            known.is_low = true;
         }
         if let Some(answer) = ANSWER.try_take() {
             self.empty.answer(answer, now);
         }
-        let notice = self.empty.look(now, reading.is_empty, has_cable);
-        match notice {
-            Notice::None => {}
+        known.empty = self.empty.look(now, reading.is_empty, has_cable);
+        match known.empty {
             Notice::Show(seconds) if !self.is_counting => {
                 let voltage = reading.millivolts;
                 log::say!(Level::Warning, "power", "empty at {voltage} mV, so it turns off in {seconds} s");
             }
-            Notice::Show(_) => {}
+            Notice::None | Notice::Show(_) => {}
             Notice::TurnOff => turn_off(),
         }
-        learn(|known| known.empty = notice);
-        self.is_counting = notice != Notice::None;
-        Ok(Some((reading, reading.in_use(may_charge))))
-    }
-
-    /// Turns the 5 V on or off, a step at a look. It says whether it did something, so whoever wants to know how that
-    /// went looks again soon.
-    async fn supply(&mut self, bus: &Bus, state: &State) -> Result<bool, Error> {
-        if five_volts::is_done() {
-            return Ok(false);
-        }
-        let before = five_volts::state();
-        let seen = Seen {
-            feeds: state.has_five_volts,
-            has_cable: state.has_cable(),
-            has_fault: state.faults.five_volts(),
-            millivolts: state.battery,
-        };
-        let told = five_volts::look(Some(seen), state.cable);
-        match told {
-            None => {}
-            Some(Do::Stop) => change(bus, &[Change::five_volts(false)]).await?,
-            Some(Do::Feed) => {
-                let fed = change(bus, &[Change::five_volts_limit(true), Change::five_volts(true)]).await;
-                Timer::after_millis(STARTS_WITHIN).await;
-                // Also when the other one failed: the higher limit is not for longer.
-                change(bus, &[Change::five_volts_limit(false)]).await.and(fed)?;
-            }
-        }
-        let now = five_volts::state();
-        if let Supply::Failed(why) = now
-            && now != before
-        {
-            log::say!(Level::Error, "power", "no 5 V on the header: {why:?}");
-        }
-        Ok(told.is_some())
+        self.is_counting = known.empty != Notice::None;
+        told
     }
 
     fn tell_faults(&mut self, faults: charger::Faults) {
@@ -425,6 +411,29 @@ impl Keeper {
     }
 }
 
+/// Turns the 5 V on or off.
+fn supply(state: &State) -> &'static [Step<'static>] {
+    let before = five_volts::state();
+    let seen = Seen {
+        feeds: state.has_five_volts,
+        has_cable: state.has_cable(),
+        has_fault: state.faults.five_volts(),
+        millivolts: state.battery,
+    };
+    let told = five_volts::look(Some(seen), state.cable);
+    let now = five_volts::state();
+    if let Supply::Failed(why) = now
+        && now != before
+    {
+        log::say!(Level::Error, "power", "no 5 V on the header: {why:?}");
+    }
+    match told {
+        None => &[],
+        Some(Do::Stop) => &STOP,
+        Some(Do::Feed) => &FEED,
+    }
+}
+
 /// Cuts the battery off. Only a cable keeps the device going after this, until the interface sees a key and starts it
 /// again. It does not wait for [`run`], which may be teaching the gauge for seconds.
 pub async fn cut(bus: &Bus) {
@@ -436,7 +445,7 @@ pub async fn cut(bus: &Bus) {
     GPIOA.bsrr().write(|w| w.set_bs(3, true));
     // The lights fade meanwhile.
     Timer::after_millis(150).await;
-    while let Err(error) = change(bus, &[Change::cut_off(true)]).await {
+    while let Err(error) = bus.run(ADDRESS, &[Step::Change(Change::cut_off(true))], &mut []).await {
         log::say!(Level::Error, "power", "the charger does not turn off: {error:?}");
         Timer::after_secs(1).await;
     }

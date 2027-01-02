@@ -6,7 +6,7 @@
 //! The driver is our own, because all that they need is to write a few bytes and to read a few back. Its interrupt does a
 //! whole transfer, byte by byte, and whoever asked for it only hears how it ended.
 
-use core::{future::poll_fn, task::Poll};
+use core::{future::poll_fn, slice, task::Poll};
 
 use cortex_m::asm;
 use embassy_stm32::{
@@ -24,7 +24,8 @@ use embassy_stm32::{
     rcc,
 };
 use embassy_sync::{blocking_mutex::CriticalSectionMutex, waitqueue::WakerRegistration};
-use embassy_time::{Duration, with_timeout};
+use embassy_time::{Duration, Timer, with_timeout};
+use oxiflipper_parts::charger::Change;
 
 use crate::turns::{Rest, Turns};
 
@@ -100,44 +101,84 @@ impl Bus {
         Self(Turns::new(lines))
     }
 
-    /// A register, and what goes there and into the ones after it.
+    /// Does one after another with the part at this address. What it reads goes into `answer`, in that order.
+    ///
+    /// All that a part needs in one go belongs in one list, because each place that waits has its own way in and out.
+    pub async fn run(&self, address: u8, steps: &[Step<'_>], answer: &mut [u8]) -> Result<(), Error> {
+        let mut ended = Ok(());
+        let mut room = answer.iter_mut();
+        for step in steps {
+            if ended.is_err() && !matches!(step, Step::Undo(..)) {
+                continue;
+            }
+            if let Step::Wait(time) | Step::Undo(time, _) = *step {
+                Timer::after_millis(time.into()).await;
+            }
+            let _turn = self.0.take().await;
+            let mut round = 0;
+            let done = loop {
+                match TRANSFER.lock(|transfer| transfer.begin(address, step, round)) {
+                    Ok(true) => round += 1,
+                    Ok(false) => break Ok(()),
+                    Err(error) => break Err(error),
+                }
+                let over = poll_fn(|context| {
+                    TRANSFER.lock(|transfer| match transfer.ended {
+                        Some(ended) => Poll::Ready(ended),
+                        None => {
+                            transfer.waiting.register(context.waker());
+                            Poll::Pending
+                        }
+                    })
+                });
+                if let Err(error) = with_timeout(LONGEST, over).await.unwrap_or(Err(Error::Stuck)) {
+                    break Err(error);
+                }
+                if matches!(step, Step::Read(..) | Step::Words(_)) {
+                    TRANSFER.lock(|transfer| {
+                        let came = transfer.bytes.iter().take(transfer.back.into());
+                        came.zip(&mut room).for_each(|(byte, to)| *to = *byte);
+                    });
+                }
+            };
+            ended = ended.and(done);
+        }
+        ended
+    }
+
+    #[allow(dead_code, reason = "most give it a list")]
     pub async fn write(&self, address: u8, bytes: &[u8]) -> Result<(), Error> {
-        self.talk(address, bytes, bytes.len(), &mut []).await
+        self.run(address, &[Step::Write(bytes)], &mut []).await
     }
 
-    /// Several registers, each with its value, one after another. What comes after one that failed is not written.
-    #[allow(dead_code, reason = "a trial may write no table")]
-    pub async fn set(&self, address: u8, registers: &[[u8; 2]]) -> Result<(), Error> {
-        self.talk(address, registers.as_flattened(), 2, &mut []).await
-    }
-
+    #[allow(dead_code, reason = "most give it a list")]
     pub async fn read<const LENGTH: usize>(&self, address: u8, register: u8) -> Result<[u8; LENGTH], Error> {
         const { assert!(LENGTH <= MOST) };
         let mut bytes = [0; LENGTH];
-        self.talk(address, &[register], 1, &mut bytes).await?;
+        self.run(address, &[Step::Read(register, LENGTH as u8)], &mut bytes).await?;
         Ok(bytes)
     }
+}
 
-    /// Sends the bytes in transfers of this many, in one turn. After each one the chip gives as many as `answer` has room
-    /// for. It is there once, because each place that waits has the state of all that is below it.
-    async fn talk(&self, address: u8, bytes: &[u8], each: usize, answer: &mut [u8]) -> Result<(), Error> {
-        let _turn = self.0.take().await;
-        for bytes in bytes.chunks(each.max(1)) {
-            TRANSFER.lock(|transfer| transfer.begin(address, bytes, answer.len()))?;
-            let ended = poll_fn(|context| {
-                TRANSFER.lock(|transfer| match transfer.ended {
-                    Some(ended) => Poll::Ready(ended),
-                    None => {
-                        transfer.waiting.register(context.waker());
-                        Poll::Pending
-                    }
-                })
-            });
-            with_timeout(LONGEST, ended).await.unwrap_or(Err(Error::Stuck))?;
-        }
-        TRANSFER.lock(|transfer| answer.iter_mut().zip(transfer.bytes).for_each(|(to, byte)| *to = byte));
-        Ok(())
-    }
+/// What to do with a part. Each has the wires for itself, and the other parts have their turns in between. What comes after
+/// one that failed is left out.
+#[derive(Clone, Copy)]
+#[allow(dead_code, reason = "a trial may have only one of the parts")]
+pub enum Step<'s> {
+    /// A register, and what goes there and into the ones after it.
+    Write(&'s [u8]),
+    /// Several registers, each with its value.
+    Set(&'s [[u8; 2]]),
+    /// So many bytes, from this register and the ones after it.
+    Read(u8, u8),
+    /// Two bytes from each of these.
+    Words(&'s [u8]),
+    /// Some bits of a register. It is only written when they are others.
+    Change(Change),
+    /// The same after so many milliseconds, for what may not stay. So it is done whatever failed before.
+    Undo(u16, Change),
+    /// So many milliseconds.
+    Wait(u16),
 }
 
 /// What goes over the wires now. The bytes are in here and not lent, so whoever asked can go away at any moment.
@@ -167,12 +208,29 @@ static TRANSFER: CriticalSectionMutex<Transfer> = CriticalSectionMutex::new(Tran
 });
 
 impl Transfer {
-    fn begin(&mut self, address: u8, bytes: &[u8], back: usize) -> Result<(), Error> {
-        if bytes.len().max(back) > MOST {
+    /// Goes on with a step, and says whether there was more to do for it. The bytes of the round before are still here.
+    fn begin(&mut self, address: u8, step: &Step<'_>, round: usize) -> Result<bool, Error> {
+        let is_first = round == 0;
+        let own;
+        let (bytes, back): (&[u8], u8) = match step {
+            Step::Write(bytes) if is_first => (bytes, 0),
+            Step::Set(table) if round < table.len() => (&table[round], 0),
+            Step::Words(registers) if round < registers.len() => (&registers[round..][..1], 2),
+            Step::Read(register, count) if is_first => (slice::from_ref(register), *count),
+            Step::Change(change) | Step::Undo(_, change) if is_first => (slice::from_ref(&change.register), 1),
+            Step::Change(change) | Step::Undo(_, change)
+                if round == 1 && change.over(self.bytes[0]) != self.bytes[0] =>
+            {
+                own = [change.register, change.over(self.bytes[0])];
+                (&own, 0)
+            }
+            _ => return Ok(false),
+        };
+        if bytes.len().max(back.into()) > MOST {
             return Err(Error::TooLong);
         }
         self.bytes.iter_mut().zip(bytes).for_each(|(to, byte)| *to = *byte);
-        (self.address, self.out, self.back) = (address, bytes.len() as u8, back as u8);
+        (self.address, self.out, self.back) = (address, bytes.len() as u8, back);
         (self.is_refused, self.ended) = (false, None);
         LINES.cr1().write(|w| {
             w.set_pe(true);
@@ -184,7 +242,7 @@ impl Transfer {
             w.set_errie(true);
         });
         self.start(Dir::Write);
-        Ok(())
+        Ok(true)
     }
 
     /// The start and the address. The part sends the stop by itself, unless the bus stays ours for the answer.

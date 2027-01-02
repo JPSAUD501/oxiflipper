@@ -7,7 +7,7 @@ use core::{
     sync::atomic::{AtomicBool, Ordering::Relaxed},
 };
 
-use embassy_futures::select::select;
+use embassy_futures::select::{Either, select};
 use embassy_stm32::{
     Peri, interrupt,
     interrupt::InterruptExt,
@@ -337,7 +337,12 @@ fn millis() -> u64 {
 
 #[embassy_executor::task(name = "date")]
 pub async fn run() {
-    let mut was_ringing = false;
+    /// The lights of an alarm are on for so long, and off for as long. The last time of a round goes on to its end.
+    const BLINK: u64 = 250;
+
+    // When the melody begins again, while it rings.
+    let (mut round, mut is_lit) = (None, false);
+    let mut is_told = true;
     loop {
         let now = moment();
         let (bell, order) = STATE.lock(|state| {
@@ -356,22 +361,31 @@ pub async fn run() {
         if let Some(next) = order {
             arm(now, next);
         }
-        if bell.is_ringing() {
-            if !was_ringing {
+        let now = millis();
+        let wait = bell.wait(now);
+        let look_again = if bell.is_ringing() {
+            if round.is_none() {
                 log::say!(Level::Info, "alarm", "rings");
             }
-            feedback::ring();
-            select(RANG_OR_CHANGED.wait(), light::blink(bell.wait(millis()).unwrap_or_default())).await;
+            let end = match round.filter(|end| now < *end && !is_told) {
+                Some(end) => end,
+                None => {
+                    feedback::ring();
+                    is_lit = false;
+                    wait.unwrap_or(now)
+                }
+            };
+            (round, is_lit) = (Some(end), !is_lit);
+            light::alarm(Some(is_lit));
+            Some(if now + BLINK >= end { end } else { now + BLINK })
         } else {
-            if was_ringing {
+            if round.take().is_some() {
                 feedback::hush();
             }
             light::alarm(None);
-            match bell.wait(millis()) {
-                Some(until) => _ = select(RANG_OR_CHANGED.wait(), Timer::at(Instant::from_millis(until))).await,
-                None => RANG_OR_CHANGED.wait().await,
-            }
-        }
-        was_ringing = bell.is_ringing();
+            wait
+        };
+        let moment = look_again.map_or(Instant::MAX, Instant::from_millis);
+        is_told = matches!(select(RANG_OR_CHANGED.wait(), Timer::at(moment)).await, Either::First(()));
     }
 }
