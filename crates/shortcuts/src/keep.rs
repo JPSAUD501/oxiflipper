@@ -4,16 +4,15 @@
 
 use core::ops::ControlFlow;
 
-use oxiflipper_design::Text;
 use oxiflipper_files::{SAVED_HEADER, Saved, saved_header};
 use oxiflipper_ports::{Files, Folder, Path};
 use oxiflipper_storage::{Error, File};
 use oxiflipper_ui::{Arrow, Arrows, Dolphin, Target};
 
 use crate::{
-    List, MENU,
+    List,
     errands::move_old,
-    momentum,
+    first_menu, momentum,
     rows::{At, Row, Rows},
 };
 
@@ -105,7 +104,7 @@ impl List {
 }
 
 fn first(at: u8) -> Option<Target> {
-    MENU.get(usize::from(at)).map(|place| Target::Place(Text::of(place.name)))
+    first_menu().nth(at.into())
 }
 
 pub(crate) fn section(line: &str) -> Option<Section> {

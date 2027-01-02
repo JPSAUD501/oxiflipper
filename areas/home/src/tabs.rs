@@ -8,7 +8,9 @@ use oxiflipper_design::{
     Act, Action, Content, Detail, Icon, Key, Line, List as Rows, Row, Tabs, Text, Touch, Turn, View, step, within,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_shortcuts::{Action as Does, AtOnce, Kind, List, Ours, Place, TABS, TOOLS, Waiting, find};
+use oxiflipper_shortcuts::{
+    Action as Does, AtOnce, CARD_TOOL, Kind, List, Ours, Place, REMOTE_TOOL, Waiting, find, tab, tabs,
+};
 use oxiflipper_ui::{
     Around, Change, Favorites, NoOptions, Remark, Route, SdCard, Shown, Sight, Sign, Spot, Stays, Step, Target,
 };
@@ -34,7 +36,7 @@ pub enum Tab {
 
 impl Tab {
     pub const ALL: [Self; 5] = [Self::Read, Self::Favorites, Self::Remotes, Self::Cards, Self::More];
-    const ICONS: [Icon; 5] = [TABS[0].icon, TABS[1].icon, TABS[2].icon, TABS[3].icon, TABS[4].icon];
+    const ICONS: [Icon; 5] = [tab(0).icon, tab(1).icon, tab(2).icon, tab(3).icon, tab(4).icon];
 
     /// The name of its screen.
     pub const fn name(self) -> &'static str {
@@ -47,9 +49,19 @@ impl Tab {
         }
     }
 
+    pub const fn words(self) -> Word {
+        match self {
+            Self::Read => READ,
+            Self::Favorites => FAVORITES,
+            Self::Remotes => REMOTES,
+            Self::Cards => CARDS,
+            Self::More => MORE,
+        }
+    }
+
     /// The tab that is this place.
     pub fn find(place: &str) -> Option<Self> {
-        TABS.iter().position(|tab| tab.name == place).map(|at| Self::ALL[at])
+        tabs().position(|tab| tab.name == place).map(|at| Self::ALL[at])
     }
 
     pub const fn source(self) -> Option<Source> {
@@ -148,8 +160,8 @@ impl Kept {
         const { assert!(Favorites::MOST <= u8::MAX as usize, "a row has no room") };
         const { assert!(Ours::COUNT <= u8::MAX as usize, "a number has no room") };
         let mut kept = Self { rows: [(0, 0); Ours::COUNT], count: 0 };
-        for number in 0..Ours::COUNT {
-            if let Some(row) = Ours::at(number).and_then(|ours| favorites.row(&ours.target())) {
+        for (number, ours) in Ours::of(0..Ours::COUNT).enumerate() {
+            if let Some(row) = favorites.row(&ours.target()) {
                 kept.add((row as u8, number as u8));
             }
         }
@@ -202,7 +214,7 @@ struct Plan {
     /// How many are of the person, as far as anyone knows.
     own: usize,
     /// It ends the tab, and needs no card.
-    tool: Option<&'static Place>,
+    tool: Option<Place>,
     /// What is on the tab without the card, when the card is in the way of the rest.
     kept: Option<Kept>,
     instead: Instead,
@@ -280,8 +292,8 @@ impl Home {
     fn plan(&self, card: Option<SdCard>, kept: Option<Kept>, has: &dyn Fn(&str) -> bool) -> Plan {
         let trouble = self.trouble(card);
         let (fills, tool) = match self.tab {
-            Tab::Remotes => (Some(FILLS_REMOTES), Some(&TOOLS[0])),
-            Tab::Cards => (Some(FILLS_CARDS), Some(&TOOLS[1])),
+            Tab::Remotes => (Some(FILLS_REMOTES), find(REMOTE_TOOL)),
+            Tab::Cards => (Some(FILLS_CARDS), find(CARD_TOOL)),
             Tab::Read | Tab::Favorites | Tab::More => (None, None),
         };
         let is_known = !matches!(trouble, Instead::Loading | Instead::Failed);
@@ -364,7 +376,7 @@ impl Home {
         let marks = sight.marks();
         let status = sight.status(&marks);
         let tabs = Some(Tabs { icons: &Tab::ICONS, selected: self.tab as usize });
-        let title = sight.say(TABS[self.tab as usize].words);
+        let title = sight.say(self.tab.words());
         let action = does.map(|words| Action::press(sight.say(words)));
         to.view(self.tab.name(), &View { tabs, status, action, ..View::new(title, content) });
     }
@@ -476,7 +488,7 @@ impl Home {
             None | Some(Leads::Fixed(_, None)) => return Change::Stay.into(),
             Some(Leads::To(Entry { target, is_there, .. })) => (target, is_there),
             Some(Leads::Fixed(fixed, Some(screen))) => {
-                self.about = find(if fixed >= NO_CARD { CARD_PAGE } else { TABS[0].name }).map(Place::target);
+                self.about = find(if fixed >= NO_CARD { CARD_PAGE } else { tab(0).name }).map(Place::target);
                 let spot = Spot::new(screen);
                 return Step::Go(Route::Spot(
                     match fixed.checked_sub(WAITS.start).and_then(|one| Waiting::ALL.get(one)) {
@@ -526,7 +538,7 @@ impl Fixed {
 }
 
 /// What OK does, beside the name of an action that has no room twice.
-const fn verb(does: Does) -> oxiflipper_ui::Both {
+fn verb(does: Does) -> oxiflipper_ui::Both {
     match does {
         Does::Lock | Does::LockKeys => Does::Lock.words(),
         Does::TurnOff | Does::LockAndTurnOff => Does::TurnOff.words(),

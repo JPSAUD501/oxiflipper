@@ -22,9 +22,10 @@ mod momentum;
 mod rows;
 mod waiting;
 
-use core::ops::Range;
+use core::{iter, ops::Range};
 
 use oxiflipper_design::{Icon, Label, Name, Text, cut};
+use oxiflipper_packed::{Pack, Rows, packed};
 use oxiflipper_ui::{Both, Language, Target};
 
 pub use errands::{OLD_MENU, edit, keep_arrows};
@@ -44,8 +45,21 @@ pub struct Place {
 }
 
 impl Place {
-    pub fn target(&self) -> Target {
+    pub fn target(self) -> Target {
         Target::Place(Text::of(self.name))
+    }
+
+    const fn write<const ROOM: usize>(&self, to: &mut Pack<ROOM>) {
+        to.text(self.name);
+        self.words.write(to);
+        to.count(self.icon as u32);
+        to.text(if self.name.len() == self.screen.len() { "" } else { self.screen });
+    }
+
+    const fn read(rows: &mut Rows) -> Self {
+        let (name, words, icon) = (rows.text(), Both::read(rows), Icon::at(rows.count()));
+        let screen = rows.text();
+        Self { name, words, icon, screen: if screen.is_empty() { name } else { screen } }
     }
 }
 
@@ -55,7 +69,7 @@ const fn place(name: &'static str, words: Both, icon: Icon) -> Place {
 }
 
 /// The tabs of home.
-pub const TABS: [Place; 5] = [
+const TABS: [Place; 5] = [
     place("home.read", Both("Read", "Ler"), Icon::Read),
     place("home.favorites", Both("Favorites", "Favoritos"), Icon::Star),
     place("home.remotes", Both("Remotes", "Controles"), Icon::Remote),
@@ -64,7 +78,7 @@ pub const TABS: [Place; 5] = [
 ];
 
 /// The main menu as it comes.
-pub const MENU: [Place; 9] = [
+const MENU: [Place; 9] = [
     place("mods", Both("Mods", "Mods"), Icon::Mod),
     place("mods.games", Both("Games", "Jogos"), Icon::Game),
     place("files", Both("Files", "Arquivos"), Icon::Folder),
@@ -77,7 +91,7 @@ pub const MENU: [Place; 9] = [
 ];
 
 /// The areas by the names that people know from elsewhere.
-pub const TECHNICAL: [Place; 7] = [
+const TECHNICAL: [Place; 7] = [
     place("nfc", Both("NFC", "NFC"), Icon::Card),
     place("rfid", Both("RFID 125 kHz", "RFID 125 kHz"), Icon::Badge),
     place("ibutton", Both("iButton", "iButton"), Icon::Contact),
@@ -88,7 +102,7 @@ pub const TECHNICAL: [Place; 7] = [
 ];
 
 /// The pages of Settings. Each has its icon wherever it is put, so that "Sub-GHz" the page is not taken for the radio.
-pub const PAGES: [Place; 20] = [
+const PAGES: [Place; 20] = [
     place("settings.display", Both("Display", "Tela"), Icon::Settings),
     place("settings.sound", Both("Sound", "Som"), Icon::Settings),
     place("settings.lock", Both("Lock", "Bloqueio"), Icon::Settings),
@@ -112,7 +126,7 @@ pub const PAGES: [Place; 20] = [
 ];
 
 /// The remotes of a computer or a phone.
-pub const REMOTES: [Place; 11] = [
+const REMOTES: [Place; 11] = [
     place("computer.slides", Both("Slides", "Slides"), Icon::Computer),
     place("computer.music", Both("Music", "Música"), Icon::Computer),
     place("computer.keyboard", Both("Keyboard", "Teclado"), Icon::Keyboard),
@@ -127,7 +141,7 @@ pub const REMOTES: [Place; 11] = [
 ];
 
 /// What ends the lists of remotes and of cards: more to do with them, without one that is saved.
-pub const TOOLS: [Place; 2] = [
+const TOOLS: [Place; 2] = [
     place("infrared.universal", Both("Universal remote", "Controle universal"), Icon::Remote),
     place("rfid.tools", Both("Card tools", "Ferramentas"), Icon::Tools),
 ];
@@ -136,7 +150,7 @@ pub const TOOLS: [Place; 2] = [
 const BEFORE_PAGES: usize = TABS.len() + MENU.len() + TECHNICAL.len() + TOOLS.len() + REMOTES.len();
 
 /// All of them, in the order in which a person looks for them.
-static PLACES: [Place; BEFORE_PAGES + PAGES.len()] = {
+const PLACES: Rows = packed!(Place::write, {
     let lists: [&[Place]; 6] = [&TABS, &MENU, &TECHNICAL, &TOOLS, &REMOTES, &PAGES];
     let mut all = [TABS[0]; BEFORE_PAGES + PAGES.len()];
     let (mut list, mut count) = (0, 0);
@@ -149,21 +163,47 @@ static PLACES: [Place; BEFORE_PAGES + PAGES.len()] = {
         list += 1;
     }
     all
-};
+});
 
 /// Every place, in that order.
-pub fn places() -> impl Iterator<Item = &'static Place> {
-    PLACES.iter()
+pub fn places() -> impl Iterator<Item = Place> {
+    let mut rows = PLACES;
+    iter::from_fn(move || (!rows.is_over()).then(|| Place::read(&mut rows)))
 }
 
 /// Every place, by its name.
-pub fn find(name: &str) -> Option<&'static Place> {
+pub fn find(name: &str) -> Option<Place> {
     places().find(|place| place.name == name)
+}
+
+/// The tab of home with this number, for a constant too.
+pub const fn tab(number: usize) -> Place {
+    let (mut rows, mut at) = (PLACES, 0);
+    while at < number {
+        Place::read(&mut rows);
+        at += 1;
+    }
+    Place::read(&mut rows)
+}
+
+/// The tabs of home, in their order.
+pub fn tabs() -> impl Iterator<Item = Place> {
+    places().take(TABS.len())
+}
+
+/// What ends the list of remotes: more to do with them, without one that is saved.
+pub const REMOTE_TOOL: &str = TOOLS[0].name;
+/// The same for the cards.
+pub const CARD_TOOL: &str = TOOLS[1].name;
+
+/// The main menu as it comes.
+pub fn menu() -> impl Iterator<Item = Place> {
+    places().skip(TABS.len()).take(MENU.len())
 }
 
 /// The rows that the main menu comes with.
 pub fn first_menu() -> impl Iterator<Item = Target> {
-    MENU.iter().map(Place::target)
+    menu().map(Place::target)
 }
 
 /// What the device does at once, from wherever the person put it.
@@ -196,56 +236,63 @@ impl Action {
         Self::DeleteAll,
     ];
 
-    /// The same in every language, for the files and for a program.
-    pub const fn name(self) -> &'static str {
+    /// Its name, what it is called and its icon. Only the compiler asks for it, and the program has [`ACTIONS`].
+    const fn said(self) -> (&'static str, Both, Icon) {
         match self {
-            Self::Shortcuts => "shortcuts",
-            Self::Lock => "lock",
-            Self::LockKeys => "lock_keys",
-            Self::LockAndTurnOff => "lock_and_turn_off",
-            Self::Clock => "clock",
-            Self::Dolphin => "dolphin",
-            Self::DarkDisplay => "dark_display",
-            Self::ThisFlipper => "this_flipper",
-            Self::TurnOff => "turn_off",
-            Self::DeleteAll => "delete_all",
+            Self::Shortcuts => ("shortcuts", Both("Shortcuts", "Atalhos"), Icon::Tools),
+            Self::Lock => ("lock", Both("Lock", "Bloquear"), Icon::Lock),
+            Self::LockKeys => ("lock_keys", Both("Lock the keys only", "Bloquear só as teclas"), Icon::Lock),
+            Self::LockAndTurnOff => {
+                ("lock_and_turn_off", Both("Lock and turn off", "Bloquear e desligar"), Icon::Power)
+            }
+            Self::Clock => ("clock", Both("Clock", "Relógio"), Icon::Clock),
+            Self::Dolphin => ("dolphin", Both("Dolphin", "Golfinho"), Icon::Dolphin),
+            Self::DarkDisplay => ("dark_display", Both("Dark display", "Tela escura"), Icon::Dark),
+            Self::ThisFlipper => ("this_flipper", Both("This Flipper", "Este Flipper"), Icon::Info),
+            Self::TurnOff => ("turn_off", Both("Turn off", "Desligar"), Icon::Power),
+            Self::DeleteAll => ("delete_all", Both("Delete all", "Apagar tudo"), Icon::Trash),
         }
     }
 
+    const fn write<const ROOM: usize>(&self, to: &mut Pack<ROOM>) {
+        let (name, words, icon) = self.said();
+        to.text(name);
+        words.write(to);
+        to.count(icon as u32);
+    }
+
+    const fn read(rows: &mut Rows) -> (&'static str, Both, Icon) {
+        (rows.text(), Both::read(rows), Icon::at(rows.count()))
+    }
+
+    fn row(self) -> (&'static str, Both, Icon) {
+        let mut rows = ACTIONS;
+        for _ in Self::ALL.into_iter().take_while(|action| *action != self) {
+            Self::read(&mut rows);
+        }
+        Self::read(&mut rows)
+    }
+
+    /// The same in every language, for the files and for a program.
+    pub fn name(self) -> &'static str {
+        self.row().0
+    }
+
     pub fn find(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|action| action.name() == name)
+        let mut rows = ACTIONS;
+        Self::ALL.into_iter().find(|_| Self::read(&mut rows).0 == name)
     }
 
     pub fn target(self) -> Target {
         Target::Action(Text::of(self.name()))
     }
 
-    pub const fn words(self) -> Both {
-        match self {
-            Self::Shortcuts => Both("Shortcuts", "Atalhos"),
-            Self::Lock => Both("Lock", "Bloquear"),
-            Self::LockKeys => Both("Lock the keys only", "Bloquear só as teclas"),
-            Self::LockAndTurnOff => Both("Lock and turn off", "Bloquear e desligar"),
-            Self::Clock => Both("Clock", "Relógio"),
-            Self::Dolphin => Both("Dolphin", "Golfinho"),
-            Self::DarkDisplay => Both("Dark display", "Tela escura"),
-            Self::ThisFlipper => Both("This Flipper", "Este Flipper"),
-            Self::TurnOff => Both("Turn off", "Desligar"),
-            Self::DeleteAll => Both("Delete all", "Apagar tudo"),
-        }
+    pub fn words(self) -> Both {
+        self.row().1
     }
 
-    pub const fn icon(self) -> Icon {
-        match self {
-            Self::Shortcuts => Icon::Tools,
-            Self::Lock | Self::LockKeys => Icon::Lock,
-            Self::LockAndTurnOff | Self::TurnOff => Icon::Power,
-            Self::Clock => Icon::Clock,
-            Self::Dolphin => Icon::Dolphin,
-            Self::DarkDisplay => Icon::Dark,
-            Self::ThisFlipper => Icon::Info,
-            Self::DeleteAll => Icon::Trash,
-        }
+    pub fn icon(self) -> Icon {
+        self.row().2
     }
 
     /// It cannot be taken back, so it takes a held key.
@@ -254,11 +301,14 @@ impl Action {
     }
 }
 
+/// Each of [`Action::ALL`], in that order.
+const ACTIONS: Rows = packed!(Action::write, Action::ALL);
+
 /// What the firmware itself has to put at hand. Each has a number: the places come first, in their order, and then the
 /// actions.
 #[derive(Clone, Copy)]
 pub enum Ours {
-    Place(&'static Place),
+    Place(Place),
     Action(Action),
 }
 
@@ -270,11 +320,14 @@ impl Ours {
     pub const ACTIONS: Range<usize> = Self::PAGES.end..Self::PAGES.end + Action::ALL.len();
     pub const COUNT: usize = Self::ACTIONS.end;
 
+    /// Those with these numbers.
+    pub fn of(numbers: Range<usize>) -> impl Iterator<Item = Self> {
+        let all = places().map(Self::Place).chain(Action::ALL.map(Self::Action));
+        all.skip(numbers.start).take(numbers.len())
+    }
+
     pub fn at(number: usize) -> Option<Self> {
-        match PLACES.get(number) {
-            Some(place) => Some(Self::Place(place)),
-            None => Action::ALL.get(number - PLACES.len()).copied().map(Self::Action),
-        }
+        Self::of(number..Self::COUNT).next()
     }
 
     pub fn target(self) -> Target {

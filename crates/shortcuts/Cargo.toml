@@ -11,6 +11,7 @@ publish.workspace = true
 embassy-futures.workspace = true
 oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true
+oxiflipper-packed.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-services.workspace = true
 oxiflipper-stays.workspace = true

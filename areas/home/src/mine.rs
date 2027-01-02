@@ -21,7 +21,7 @@ use oxiflipper_design::{
     Style, Text, Touch, Turn, View,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_shortcuts::{List, TABS, label};
+use oxiflipper_shortcuts::{List, label, tab as tab_at};
 use oxiflipper_ui::{
     Area, Around, At, Card, Change, Dolphin, Door, End, Entry, Language, Lead, Mood, Nature, NoOptions, Now, Returned,
     Route, Says, SdCard, Shown, Sight, Spot, Stays, Step, Target, To, Told, Whole, say_level, settings::HomeRows,
@@ -294,7 +294,7 @@ impl Mine {
     fn lead(&mut self, target: &Target, around: &mut Around<'_, '_, NoOptions>) -> Step {
         self.keeps_place(around);
         let route = match leads(target, around) {
-            Leads::Tab(tab) => from_menu(TABS[tab as usize].screen),
+            Leads::Tab(tab) => from_menu(tab_at(tab as usize).screen),
             Leads::Clock => from_menu("home.clock"),
             Leads::Passport => return self.goes(Screen::Passport),
             Leads::Out(route) => route,
