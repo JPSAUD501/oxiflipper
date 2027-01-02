@@ -12,9 +12,21 @@
 //!   its callers in the stack. The tables themselves are not linked.
 //!
 //! `core` comes compiled only for the targets of Rust, so it is compiled here too. In the firmware it is made to be quick, for
-//! 1 KB of the whole: a picture of triangles sorts and compares with it, and would be slower than with the one of Rust. Its
-//! own `optimize_for_size` is off for the same reason. What is loaded into memory has it small. Cargo.toml cannot say that, as
-//! every other command would then ask where `core` is.
+//! 1 KB of the whole: a picture of triangles counts with it, and would be slower than with the one of Rust. What is loaded
+//! into memory has it small. Its own `optimize_for_size` is on everywhere, which is 3 KB of the whole: it sorts and writes
+//! numbers in fewer bytes, and no picture sorts with it. Cargo.toml cannot say any of that, as every other command would then
+//! ask where `core` is.
+//!
+//! LLVM has switches that no option of rustc turns on. [`SMALLER`] are the ones that make the firmware smaller and nothing
+//! slower. What was tried and is not there, measured in January 2027 with LLVM 23 and the whole firmware:
+//!
+//! - `-disable-machine-licm`, 8 KB, and `-split-spill-mode=size`, 4 KB: each makes the longest text beside a drawing 10 %
+//!   slower, because its loop has more to remember than there are registers. What is loaded runs with both.
+//! - `-machine-outliner-reruns=1`, 2 KB: **it makes wrong code.** LLVM moves what several functions have in common to one of
+//!   its own, and with this it does so again with those. One that ends by going on to another function still needs the
+//!   address in LR, LLVM does not know that, and puts a call in the middle of it. So it never comes back to who called it.
+//! - `-enable-global-merge-func`, 13 KB: functions that differ in whom they call become one that is told whom. The count of
+//!   the stack cannot follow that, and a crash names another function.
 //!
 //! All of this is unstable in cargo and in rustc, and `RUSTC_BOOTSTRAP` is what lets a stable release take it. That holds
 //! because `rust-toolchain.toml` names one release. Whoever changes it compares our target with what the new one says of its
@@ -36,12 +48,18 @@ use std::process::Command;
 /// Also the name of the folder that cargo has for it.
 pub const TARGET: &str = "thumbv7em-none-eabihf";
 
+/// What LLVM does besides.
+const SMALLER: [&str; 1] = ["-apply-ext-tsp-for-size"];
+
 /// Has this cargo do a `command` that compiles, such as `build`, for the chip. `root` is where our repository is.
 pub fn for_chip(cargo: &mut Command, root: &Path, command: &str) {
     cargo.env("RUSTC_BOOTSTRAP", "1").arg(command);
-    cargo.args(["-Zjson-target-spec", "-Zbuild-std=core"]);
+    cargo.args(["-Zjson-target-spec", "-Zbuild-std=core", "-Zbuild-std-features=optimize_for_size"]);
     for (profile, level) in [("release", "2"), ("parts", "'z'"), ("apps", "'z'"), ("rescue", "'z'")] {
         cargo.arg("--config").arg(format!("profile.{profile}.package.core.opt-level={level}"));
     }
+    // Not in RUSTFLAGS, which whoever links a part has for the linker. All other profiles have those of this one.
+    let switches = SMALLER.map(|switch| format!("'-Cllvm-args={switch}'")).join(",");
+    cargo.arg("-Zprofile-rustflags").arg("--config").arg(format!("profile.release.rustflags=[{switches}]"));
     cargo.arg("--target").arg(root.join("firmware").join(TARGET).with_extension("json"));
 }
