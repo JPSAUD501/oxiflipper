@@ -32,23 +32,30 @@ pub type Line = Text<{ 4 * LONGEST }>;
 pub(crate) type Number = Text<24>;
 
 /// A text that is made while the device runs, in at most this many bytes. What does not fit is left out.
-#[derive(Eq, Stays)]
-pub struct Text<const BYTES: usize> {
-    bytes: [u8; BYTES],
+#[derive(Stays)]
+pub struct Text<const BYTES: usize>(Letters<[u8; BYTES]>);
+
+/// The same, and behind a reference it may be of any size: `Letters<[u8]>`. What is done with a text is written for that, so
+/// that it is there once, and not again for each size.
+#[derive(Stays)]
+struct Letters<B: ?Sized> {
     length: usize,
+    bytes: B,
 }
 
 /// What was taken out of one is still behind its end, and nobody can read it.
 impl<const BYTES: usize> PartialEq for Text<BYTES> {
     fn eq(&self, other: &Self) -> bool {
-        self.as_bytes() == other.as_bytes()
+        self.any().is(other.any())
     }
 }
+
+impl<const BYTES: usize> Eq for Text<BYTES> {}
 
 impl<const BYTES: usize> Clone for Text<BYTES> {
     #[inline(never)]
     fn clone(&self) -> Self {
-        Self { ..*self }
+        Self(Letters { ..self.0 })
     }
 }
 
@@ -81,7 +88,7 @@ pub fn free_name(wanted: &str, is_taken: impl Fn(&str) -> bool) -> Option<Line> 
     (2u32..).find_map(|number| {
         let end = Text::<24>::from_format(format_args!(" {number}{kind}"));
         let ends = stem.char_indices().map(|(at, letter)| at + letter.len_utf8()).take(longest - end.count());
-        let length = ends.take_while(|length| *length <= 4 * LONGEST - end.length).last().unwrap_or(0);
+        let length = ends.take_while(|length| *length <= 4 * LONGEST - end.as_bytes().len()).last().unwrap_or(0);
         let name = Line::from_format(format_args!("{}{}", cut(stem, ..length).trim_ascii_end(), end.as_str()));
         (!is_taken(name.as_str())).then_some(name)
     })
@@ -99,48 +106,52 @@ impl<const BYTES: usize> Default for Text<BYTES> {
 }
 
 impl<const BYTES: usize> Text<BYTES> {
-    pub const EMPTY: Self = Self { bytes: [0; BYTES], length: 0 };
+    pub const EMPTY: Self = Self(Letters { length: 0, bytes: [0; BYTES] });
 
     /// For numbers and names together: `Line::from_format(format_args!("{at}/{of}"))`.
     pub fn from_format(text: fmt::Arguments<'_>) -> Self {
         let mut line = Self::default();
         // The only error is that it is full, and then it keeps the beginning.
-        let _ = line.any().write_fmt(text);
+        let _ = line.any_mut().write_fmt(text);
         line
     }
 
     /// As much of a text as there is room for.
     pub fn of(text: &str) -> Self {
         let mut line = Self::default();
-        line.any().push(text);
+        line.any_mut().push(text);
         line
     }
 
     /// All of a text, or none of it when there is no room. Half of the name of a file is another file.
     pub fn whole(text: &str) -> Option<Self> {
         let mut line = Self::default();
-        line.any().push(text).then_some(line)
+        line.any_mut().push(text).then_some(line)
     }
 
     /// These one after the other, as long as there is room.
     pub(crate) fn joined(parts: &[&str]) -> Self {
         let mut line = Self::default();
-        let _ = parts.iter().all(|part| line.any().push(part));
+        let _ = parts.iter().all(|part| line.any_mut().push(part));
         line
     }
 
     /// As much of it as there is room for, and whether that was all.
     pub(crate) fn push_some(&mut self, text: &str) -> bool {
-        self.any().push(text)
+        self.any_mut().push(text)
     }
 
     /// Whether there was room for it.
     pub fn push(&mut self, character: char) -> bool {
-        self.any().push_one(character)
+        self.any_mut().push_one(character)
     }
 
-    fn any(&mut self) -> Any<'_> {
-        Any { bytes: &mut self.bytes, length: &mut self.length }
+    fn any(&self) -> &Letters<[u8]> {
+        &self.0
+    }
+
+    fn any_mut(&mut self) -> &mut Letters<[u8]> {
+        &mut self.0
     }
 
     /// All of a text, or none of it when there is no room.
@@ -150,22 +161,23 @@ impl<const BYTES: usize> Text<BYTES> {
 
     /// The same for some of its letters.
     pub(crate) fn put(&mut self, letters: &[u8]) -> bool {
-        self.any().put(letters)
+        self.any_mut().put(letters)
     }
 
     /// So many of the last hexadecimal digits of a number.
     pub(crate) fn put_hex(&mut self, number: u32, digits: u8) -> bool {
-        (0..digits).rev().all(|at| self.put(&[quick::digit(number, at.into()).to_ascii_uppercase()]))
+        let any = self.any_mut();
+        (0..digits).rev().all(|at| any.put(&[quick::digit(number, at.into()).to_ascii_uppercase()]))
     }
 
     pub(crate) fn put_decimal(&mut self, number: u32) -> bool {
-        self.any().put_decimal(number)
+        self.any_mut().put_decimal(number)
     }
 
     /// Which one of so many: "3/12".
     pub(crate) fn of_all(at: usize, all: usize) -> Self {
         let mut line = Self::default();
-        let mut any = line.any();
+        let any = line.any_mut();
         let _ = any.put_decimal(at as u32) && any.put(b"/") && any.put_decimal(all as u32);
         line
     }
@@ -184,49 +196,29 @@ impl<const BYTES: usize> Text<BYTES> {
 
     /// Puts a character before the one at this place, counted in characters. Says whether there was room for it.
     pub fn insert(&mut self, at: usize, character: char) -> bool {
-        let (mut bytes, start) = ([0; 4], self.byte_of(at));
-        let letter = character.encode_utf8(&mut bytes).as_bytes();
-        if self.room() < letter.len() {
-            return false;
-        }
-        self.bytes.copy_within(start..self.length, start + letter.len());
-        self.bytes[start..start + letter.len()].copy_from_slice(letter);
-        self.length += letter.len();
-        true
+        self.any_mut().insert(at, character)
     }
 
     /// Takes away the character at this place.
     pub fn remove(&mut self, at: usize) {
-        let (start, end) = (self.byte_of(at), self.byte_of(at + 1));
-        self.bytes.copy_within(end..self.length, start);
-        self.length -= end - start;
+        self.any_mut().remove(at);
     }
 
     /// Empties it, and leaves nothing of it in the memory.
     pub fn wipe(&mut self) {
-        (self.bytes, self.length) = ([0; BYTES], 0);
+        *self = Self::EMPTY;
         // Nobody reads the bytes any more, and the compiler may not say that so there was no need to write them.
-        core::hint::black_box(&mut self.bytes);
-    }
-
-    /// Where the character at this place starts, or the end.
-    fn byte_of(&self, at: usize) -> usize {
-        let mut left = at + 1;
-        let is_there = |byte: &u8| {
-            left -= usize::from(byte & 0xc0 != 0x80);
-            left == 0
-        };
-        self.as_bytes().iter().position(is_there).unwrap_or(self.length)
+        core::hint::black_box(&mut self.0.bytes);
     }
 
     /// The character at this place, counted in characters.
     pub(crate) fn letter(&self, at: usize) -> Option<char> {
-        quick::code(self.as_bytes(), self.byte_of(at)).and_then(|(code, _)| char::from_u32(code))
+        self.any().letter(at)
     }
 
     /// In bytes.
     pub fn room(&self) -> usize {
-        BYTES - self.length
+        BYTES - self.0.length
     }
 
     pub fn count(&self) -> usize {
@@ -234,41 +226,49 @@ impl<const BYTES: usize> Text<BYTES> {
     }
 
     pub fn as_str(&self) -> &str {
-        letters(self.as_bytes())
+        self.any().as_str()
     }
 
     pub(crate) fn as_bytes(&self) -> &[u8] {
-        &self.bytes[..self.length]
+        self.any().as_bytes()
     }
 
     /// Puts another character of one byte in the place of one. Used for digits.
     pub(crate) fn replace_ascii(&mut self, at: usize, with: u8) {
-        if let Some(byte) = self.bytes[..self.length].get_mut(at).filter(|byte| byte.is_ascii() && with.is_ascii()) {
-            *byte = with;
-        }
+        self.any_mut().replace_ascii(at, with);
     }
 }
 
-/// A text of any size, so that what fills one is there once, and not again for each size.
-struct Any<'t> {
-    bytes: &'t mut [u8],
-    length: &'t mut usize,
-}
+impl Letters<[u8]> {
+    fn as_bytes(&self) -> &[u8] {
+        &self.bytes[..self.length]
+    }
 
-impl Any<'_> {
+    fn as_str(&self) -> &str {
+        letters(self.as_bytes())
+    }
+
+    fn is(&self, other: &Self) -> bool {
+        self.as_bytes() == other.as_bytes()
+    }
+
+    fn room(&self) -> usize {
+        self.bytes.len() - self.length
+    }
+
     /// As many characters as there is room for. Says whether that was all of them.
     fn push(&mut self, text: &str) -> bool {
-        let fits = text.floor_char_boundary(self.bytes.len() - *self.length);
+        let fits = text.floor_char_boundary(self.room());
         self.put(&text.as_bytes()[..fits]);
         fits == text.len()
     }
 
     /// All of these, or none.
     fn put(&mut self, letters: &[u8]) -> bool {
-        let end = *self.length + letters.len();
-        let Some(room) = self.bytes.get_mut(*self.length..end) else { return false };
+        let end = self.length + letters.len();
+        let Some(room) = self.bytes.get_mut(self.length..end) else { return false };
         room.copy_from_slice(letters);
-        *self.length = end;
+        self.length = end;
         true
     }
 
@@ -289,15 +289,53 @@ impl Any<'_> {
     fn push_one(&mut self, character: char) -> bool {
         // Nearly all of them are one byte.
         if character.is_ascii() {
-            let Some(byte) = self.bytes.get_mut(*self.length) else { return false };
-            (*byte, *self.length) = (character as u8, *self.length + 1);
+            let Some(byte) = self.bytes.get_mut(self.length) else { return false };
+            (*byte, self.length) = (character as u8, self.length + 1);
             return true;
         }
         self.put(character.encode_utf8(&mut [0; 4]).as_bytes())
     }
+
+    fn insert(&mut self, at: usize, character: char) -> bool {
+        let (mut bytes, start) = ([0; 4], self.byte_of(at));
+        let letter = character.encode_utf8(&mut bytes).as_bytes();
+        if self.room() < letter.len() {
+            return false;
+        }
+        self.bytes.copy_within(start..self.length, start + letter.len());
+        self.bytes[start..start + letter.len()].copy_from_slice(letter);
+        self.length += letter.len();
+        true
+    }
+
+    fn remove(&mut self, at: usize) {
+        let (start, end) = (self.byte_of(at), self.byte_of(at + 1));
+        self.bytes.copy_within(end..self.length, start);
+        self.length -= end - start;
+    }
+
+    /// Where the character at this place starts, or the end.
+    fn byte_of(&self, at: usize) -> usize {
+        let mut left = at + 1;
+        let is_there = |byte: &u8| {
+            left -= usize::from(byte & 0xc0 != 0x80);
+            left == 0
+        };
+        self.as_bytes().iter().position(is_there).unwrap_or(self.length)
+    }
+
+    fn letter(&self, at: usize) -> Option<char> {
+        quick::code(self.as_bytes(), self.byte_of(at)).and_then(|(code, _)| char::from_u32(code))
+    }
+
+    fn replace_ascii(&mut self, at: usize, with: u8) {
+        if let Some(byte) = self.bytes[..self.length].get_mut(at).filter(|byte| byte.is_ascii() && with.is_ascii()) {
+            *byte = with;
+        }
+    }
 }
 
-impl fmt::Write for Any<'_> {
+impl fmt::Write for Letters<[u8]> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
         if self.push(text) { Ok(()) } else { Err(fmt::Error) }
     }
@@ -316,11 +354,11 @@ impl<const BYTES: usize> fmt::Debug for Text<BYTES> {
 
 impl<const BYTES: usize> fmt::Write for Text<BYTES> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
-        self.any().write_str(text)
+        self.any_mut().write_str(text)
     }
 
     fn write_fmt(&mut self, text: fmt::Arguments<'_>) -> fmt::Result {
-        self.any().write_fmt(text)
+        self.any_mut().write_fmt(text)
     }
 }
 
