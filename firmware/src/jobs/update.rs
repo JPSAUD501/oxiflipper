@@ -40,8 +40,8 @@ pub async fn work(
     ending
 }
 
-/// In words, for all of them. `update_test` says what it needs.
-const STACK: usize = 7168 / 4;
+/// In words, for all of them. `cargo budget` says what the deepest needs.
+const STACK: usize = 9216 / 4;
 
 async fn go(
     work: &Work,

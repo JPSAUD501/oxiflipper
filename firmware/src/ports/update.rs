@@ -50,8 +50,7 @@ impl Updates {
         let read = |page: Page, from: usize, into: &mut [u8]| flash::look(page, from, into).map_err(|_| Torn);
         let settings = if store.has_lost() { Settings::Lost } else { Settings::Kept };
         let journal = Journal::read_with(read);
-        let chip = self.ports(card).machine.chip();
-        errand(|here| untold(PlainFiles::new(card, here), chip, journal.state(), settings)).await
+        errand(|here| untold(PlainFiles::new(card, here), journal.state(), settings)).await
     }
 
     /// The person knows it now.

@@ -50,6 +50,7 @@ fn begin(from: &Place, doing: &Doing<'_>, space: &mut Workspace) -> Until<()> {
     doing.says(Found::Restored(restored))
 }
 
+#[inline(never)]
 fn backups(doing: &Doing<'_>) -> Until<()> {
     let files = doing.files();
     let mut next = Some(InFolder::START);
@@ -74,6 +75,7 @@ fn backups(doing: &Doing<'_>) -> Until<()> {
 }
 
 /// Saves the settings, never over a file that is there, and gives where they are.
+#[inline(never)]
 fn save(doing: &Doing<'_>, to: Option<&Place>) -> Until<(Place, u32)> {
     let files = doing.files();
     let is_taken = |place: &Place| is_file(files, place.as_str()).map_err(missed);
@@ -93,11 +95,12 @@ fn save(doing: &Doing<'_>, to: Option<&Place>) -> Until<(Place, u32)> {
     };
     doing.ports.own.leave(files).map_err(missed)?;
     let card = &mut OnCard::new(files, None);
-    let bytes = save_settings(card, place.as_str(), is_private, &mut [0; 512]).map_err(because_of)?;
+    let bytes = save_settings(card, place.as_str(), &is_private, &mut [0; 512]).map_err(because_of)?;
     Ok((place, u32::try_from(bytes).unwrap_or(u32::MAX)))
 }
 
 /// For a computer that sorts them by name, the date is always in this order. A clock that nobody set gives none.
+#[inline(never)]
 fn named(today: Stamp, number: u64) -> Place {
     let mut name = Place::of("backup/settings");
     if today.is_known() {

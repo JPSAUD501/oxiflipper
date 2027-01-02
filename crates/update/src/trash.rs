@@ -27,6 +27,7 @@ impl<'a> Trash<'a> {
         Self { who, when, last: None }
     }
 
+    #[inline(never)]
     pub(crate) fn take(&mut self, files: &mut dyn Files, name: &str) -> Result<(), Reason> {
         let bytes = files.stat(name).map_err(Reason::reading)?.size;
         let last = match self.last {

@@ -80,7 +80,8 @@ proptest! {
     ) {
         let (path, start) = kind;
         let file = [start, &noise, &END].concat();
-        let (mut archive, mut window) = (Archive::new(path), vec![0xAA; WINDOW]);
+        let (mut archive, mut window) = (Archive::new(), vec![0xAA; WINDOW]);
+        archive.begin(path);
         'all: for mut bytes in file.chunks(piece) {
             loop {
                 match archive.next(&mut bytes, &mut window) {

@@ -20,7 +20,8 @@ const HALF: &str = ".unpacking";
 /// A piece that was dropped where it waits is only done again. A file is there once it is whole, and takes the place of the
 /// one with its name.
 pub struct Extraction {
-    archive: File,
+    /// None when none is open.
+    archive: Option<File>,
     /// How much of it was read.
     at: u64,
     unpacker: Unpacker,
@@ -59,29 +60,53 @@ pub enum Found<'a> {
     End,
 }
 
+impl Default for Extraction {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Extraction {
-    /// Reads how it begins, which says whether it is an archive. Both paths are from the root of the card, and the name
-    /// of the archive says how it is packed.
-    pub fn new(files: &mut dyn Files, archive: &str, folder: &str, work: &mut Workspace) -> Result<Self, Reason> {
-        let archive = archive.trim_start_matches('/');
-        let mut new = Self {
-            archive: files.open(archive).map_err(Reason::reading)?,
+    /// With no archive yet. It has two kilobytes, so it is made where it stays, and [`open`](Self::open) begins with one.
+    pub fn new() -> Self {
+        Self {
+            archive: None,
             at: 0,
-            unpacker: Unpacker::new(archive),
+            unpacker: Unpacker::new(""),
             tar: Tar::new(),
             packed: 0..0,
             plain: 0..0,
-            folder: Path::of(&[folder.trim_start_matches('/')]).ok_or(Reason::CardWrite)?,
+            folder: Path::EMPTY,
             path: Path::EMPTY,
             half: None,
             next: Next::Look,
-        };
-        while new.plain.is_empty() {
-            if !new.read(files, work)? {
+        }
+    }
+
+    /// Reads how it begins, which says whether it is an archive. Both paths are from the root of the card, and the name
+    /// of the archive says how it is packed. What was open before is not any more.
+    #[inline(never)]
+    pub fn open(
+        &mut self,
+        files: &mut dyn Files,
+        archive: &str,
+        folder: &str,
+        work: &mut Workspace,
+    ) -> Result<(), Reason> {
+        let archive = archive.trim_start_matches('/');
+        (self.archive, self.half, self.next, self.at) = (None, None, Next::Look, 0);
+        (self.packed, self.plain) = (0..0, 0..0);
+        self.unpacker.begin(archive);
+        self.tar = Tar::new();
+        self.folder = Path::of(&[folder.trim_start_matches('/')]).ok_or(Reason::CardWrite)?;
+        self.archive = Some(files.open(archive).map_err(Reason::reading)?);
+        while self.plain.is_empty() {
+            if !self.read(files, work).inspect_err(|_| self.archive = None)? {
+                self.archive = None;
                 return Err(Reason::Damaged);
             }
         }
-        Ok(new)
+        Ok(())
     }
 
     /// Does the next piece.
@@ -92,13 +117,7 @@ impl Extraction {
                 make_folders(files, &self.path)?;
                 make_folder(files, &self.path)?;
             }
-            Next::Create => {
-                let half = inside(&self.folder, HALF)?;
-                make_folders(files, &half)?;
-                make_folders(files, &self.path)?;
-                remove(files, &half)?;
-                self.half = Some((files.create(&half).map_err(Reason::writing)?, 0));
-            }
+            Next::Create => self.create(files)?,
             Next::Write(left) => {
                 let mut count = left;
                 if let Some((file, at)) = &mut self.half {
@@ -115,20 +134,35 @@ impl Extraction {
                     return Ok(Found::Nothing);
                 }
             }
-            Next::PutInPlace => {
-                match files.replace(&inside(&self.folder, HALF)?, &self.path) {
-                    // It was dropped right after it was done.
-                    Err(Error::NotFound) if files.stat(&self.path).is_ok() => {}
-                    result => result.map_err(Reason::writing)?,
-                }
-                self.half = None;
-            }
+            Next::PutInPlace => self.put_in_place(files)?,
         }
         self.next = Next::Look;
         Ok(Found::Nothing)
     }
 
+    #[inline(never)]
+    fn create(&mut self, files: &mut dyn Files) -> Result<(), Reason> {
+        let half = inside(&self.folder, HALF)?;
+        make_folders(files, &half)?;
+        make_folders(files, &self.path)?;
+        remove(files, &half)?;
+        self.half = Some((files.create(&half).map_err(Reason::writing)?, 0));
+        Ok(())
+    }
+
+    #[inline(never)]
+    fn put_in_place(&mut self, files: &mut dyn Files) -> Result<(), Reason> {
+        match files.replace(&inside(&self.folder, HALF)?, &self.path) {
+            // It was dropped right after it was done.
+            Err(Error::NotFound) if files.stat(&self.path).is_ok() => {}
+            result => result.map_err(Reason::writing)?,
+        }
+        self.half = None;
+        Ok(())
+    }
+
     /// Nothing more is wanted. What is out stays, and a file that is not whole goes.
+    #[inline(never)]
     pub fn stop(&mut self, files: &mut dyn Files) -> Result<(), Reason> {
         if self.half.is_some() {
             remove(files, &inside(&self.folder, HALF)?)?;
@@ -137,6 +171,7 @@ impl Extraction {
         Ok(())
     }
 
+    #[inline(never)]
     fn look(&mut self, files: &mut dyn Files, work: &mut Workspace) -> Result<Found<'_>, Reason> {
         if self.plain.is_empty() {
             if self.read(files, work)? {
@@ -185,7 +220,8 @@ impl Extraction {
             self.plain = plain;
             return Ok(true);
         }
-        let count = files.read(&mut self.archive, self.at, input).map_err(Reason::reading)?;
+        let archive = self.archive.as_mut().ok_or(Reason::CardRead)?;
+        let count = files.read(archive, self.at, input).map_err(Reason::reading)?;
         self.at += count as u64;
         self.packed = 0..count;
         Ok(count > 0)

@@ -80,10 +80,10 @@ fn extract(card: &Card, name: &str, dropped_after: Option<usize>) -> (Result<Vec
     let mut storage = Storage::new(card.clone());
     let mut work = Box::new(Workspace::new());
     run(storage.mount()).expect("a card");
-    let mut open = match Extraction::new(&mut storage, name, "/out", &mut work) {
-        Ok(open) => open,
-        Err(reason) => return (Err(reason), false),
-    };
+    let mut open = Extraction::new();
+    if let Err(reason) = open.open(&mut storage, name, "/out", &mut work) {
+        return (Err(reason), false);
+    }
     let (mut left, mut names) = (Left { storage: &mut storage, asks: dropped_after }, Vec::new());
     let mut was_dropped = false;
     let result = loop {

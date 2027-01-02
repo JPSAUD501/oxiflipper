@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::Text;
-use oxiflipper_ports::{Missed, PlainFiles, machine::Chip};
-use oxiflipper_rescue::DESCRIPTION;
+use oxiflipper_ports::{Missed, PlainFiles};
+use oxiflipper_rescue::{DESCRIPTION, PackageReader};
 use oxiflipper_storage::Error;
 use oxiflipper_ui::Stays;
 use oxiflipper_update::{LAST, Part, Problem, Reason, Step};
 use oxiflipper_updating::{ASKED, Speed};
 
-use crate::{Place, bare::fields, beside, called, card::joined, described, is_file, news_of};
+use crate::{Place, bare::fields, beside, called, card::joined, describe, is_file, news_of};
 
 /// How the last update ended.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Stays)]
@@ -73,7 +73,8 @@ impl Outcome {
 }
 
 /// How the last update ended, or nothing when there was none.
-pub fn last(files: PlainFiles<'_>, chip: Chip) -> Result<Option<Last>, Missed> {
+#[inline(never)]
+pub fn last(files: PlainFiles<'_>) -> Result<Option<Last>, Missed> {
     let mut last = Last::default();
     let (mut step, mut reason, mut part, mut percent) = (None, None, None, 0);
     let is_there = fields(files, LAST, &mut |key, value| match key {
@@ -103,7 +104,7 @@ pub fn last(files: PlainFiles<'_>, chip: Chip) -> Result<Option<Last>, Missed> {
     // The recovery can have installed another one since.
     last.asked = (is_there && folder == last.folder).then_some(asked);
     if let Some(place) = last.package()
-        && (news_of(files, &place)?.is_some() || pictures(files, &place, last.asked.is_none(), chip)?.is_some())
+        && (news_of(files, &place)?.is_some() || pictures(files, &place, last.asked.is_none())?.is_some())
     {
         last.story = Some(place);
     }
@@ -112,20 +113,30 @@ pub fn last(files: PlainFiles<'_>, chip: Chip) -> Result<Option<Last>, Missed> {
 
 /// The file with the pictures that a package brings, when it brings some. It can have others for whoever did not have
 /// Oxiflipper before, and that is when nobody asked for the update here.
-pub fn pictures(files: PlainFiles<'_>, place: &Place, is_first: bool, chip: Chip) -> Result<Option<Text<200>>, Missed> {
-    let name = match described(files, place, chip) {
-        Ok((_, Some(description))) if !description.pictures.is_empty() => description.pictures,
-        Ok(_) | Err(Missed::Card(Error::NotFound)) => return Ok(None),
-        Err(missed) => return Err(missed),
-    };
-    let first = is_first.then_some("firstboot.bin");
-    for name in [first, Some(&*name)].into_iter().flatten() {
-        let path = beside(place, name);
-        if is_file(files, path.as_str())? {
-            return Ok(Some(path));
+#[inline(never)]
+pub fn pictures(files: PlainFiles<'_>, place: &Place, is_first: bool) -> Result<Option<Text<200>>, Missed> {
+    let usual = named_pictures(files, place)?;
+    let Some(path) = &usual else { return Ok(None) };
+    if is_first {
+        let first = beside(place, "firstboot.bin");
+        if is_file(files, first.as_str())? {
+            return Ok(Some(first));
         }
     }
-    Ok(None)
+    Ok(if is_file(files, path.as_str())? { usual } else { None })
+}
+
+/// Those that the description names, whether they are there or not.
+#[inline(never)]
+fn named_pictures(files: PlainFiles<'_>, place: &Place) -> Result<Option<Text<200>>, Missed> {
+    let mut reader = PackageReader::new();
+    match describe(files, place, &mut reader) {
+        Ok(Ok(())) => {}
+        Ok(Err(_)) | Err(Missed::Card(Error::NotFound)) => return Ok(None),
+        Err(missed) => return Err(missed),
+    }
+    let name = &reader.package().pictures;
+    Ok((!name.is_empty()).then(|| beside(place, name)))
 }
 
 /// How fast this card was the last time that a package was checked on it.

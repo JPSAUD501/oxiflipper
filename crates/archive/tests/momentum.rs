@@ -13,7 +13,8 @@ const PIECES: [usize; 4] = [1, 7, 512, usize::MAX];
 type Entries = Vec<(String, Option<Vec<u8>>)>;
 
 fn read(path: &str, file: &[u8], piece: usize, window: &mut [u8]) -> Result<Entries, Damaged> {
-    let mut archive = Archive::new(path);
+    let mut archive = Archive::new();
+    archive.begin(path);
     let mut entries = Entries::new();
     for mut bytes in file.chunks(piece.min(file.len())) {
         while let Some(event) = archive.next(&mut bytes, window)? {

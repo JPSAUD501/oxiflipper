@@ -141,11 +141,12 @@ pub struct Repaired {
 /// that is no file of the person, and is put back without a question.
 ///
 /// It can be stopped anywhere, and what was put back until then stays.
+#[inline(never)]
 pub fn repair_files(
     files: &mut dyn Files,
     archive: &str,
     needed: Needed,
-    mut trash: Option<&mut Trash<'_>>,
+    trash: Option<&mut Trash<'_>>,
     work: &mut Workspace,
     changed: &mut dyn FnMut(&str),
 ) -> Result<Repaired, Problem> {
@@ -155,22 +156,9 @@ pub fn repair_files(
     let were_missing = missing_parts(files, needed, work.desk().input).map_err(failed)?;
     let mut back = PutBack { file: None, count: 0 };
     read_archive(files, archive, work, &mut back).map_err(failed)?;
-    let mut lines = Lines::open(files, LIST).map_err(failed)?;
-    while let Some(line) = lines.next(files).map_err(failed)? {
-        let Line::File { sum, name, .. } = line else { continue };
-        if is_part(name) {
-            continue;
-        }
-        if sum_of(files, name, work.desk().input).map_err(failed)?.is_none_or(|(there, _)| there == sum) {
-            continue;
-        }
-        changed(name);
-        done.changed += 1;
-        if let Some(trash) = &mut trash {
-            trash.take(files, name).map_err(failed)?;
-        }
-    }
-    if trash.is_some() && done.changed > 0 {
+    let replaces = trash.is_some();
+    done.changed = find_changed(files, trash, work.desk().input, changed).map_err(failed)?;
+    if replaces && done.changed > 0 {
         read_archive(files, archive, work, &mut back).map_err(failed)?;
     }
     delete_all(files, STAGING).map_err(failed)?;
@@ -180,6 +168,30 @@ pub fn repair_files(
     }
     done.back = back.count;
     Ok(done)
+}
+
+/// Goes through the files of ours that are not as they came, and throws them away when there is a trash for them. Gives
+/// how many there are.
+#[inline(never)]
+fn find_changed(
+    files: &mut dyn Files,
+    mut trash: Option<&mut Trash<'_>>,
+    room: &mut [u8],
+    changed: &mut dyn FnMut(&str),
+) -> Result<u32, Reason> {
+    let (mut lines, mut count) = (Lines::open(files, LIST)?, 0);
+    while let Some(line) = lines.next(files)? {
+        let Line::File { sum, name, .. } = line else { continue };
+        if is_part(name) || sum_of(files, name, room)?.is_none_or(|(there, _)| there == sum) {
+            continue;
+        }
+        changed(name);
+        count += 1;
+        if let Some(trash) = &mut trash {
+            trash.take(files, name)?;
+        }
+    }
+    Ok(count)
 }
 
 /// Unpacks what is missing. A file is only there once it is whole. The list always takes the place of the old one, as it
@@ -242,6 +254,7 @@ fn staged(name: &str) -> Result<Path, Reason> {
 
 /// Takes away a file of the version before. One that the new version has too stays until its turn, as it can be the same.
 /// Gives how many went to the trash.
+#[inline(never)]
 fn clean(
     files: &mut dyn Files,
     name: &str,
@@ -269,6 +282,7 @@ fn is_part(name: &str) -> bool {
 }
 
 /// How many parts of the firmware are not there as it knows them. One that is another goes, so that its place is free.
+#[inline(never)]
 fn missing_parts(files: &mut dyn Files, needed: Needed, room: &mut [u8]) -> Result<u32, Reason> {
     let mut missing = 0;
     for (_, part) in needed.files() {
@@ -287,6 +301,7 @@ fn missing_parts(files: &mut dyn Files, needed: Needed, room: &mut [u8]) -> Resu
 }
 
 /// The sum and the size of a file. None when there is none.
+#[inline(never)]
 fn sum_of(files: &mut dyn Files, path: &str, room: &mut [u8]) -> Result<Option<([u8; 16], u64)>, Reason> {
     let mut sum = Md5::new();
     let size = read_all(files, path, room, &mut |bytes| sum.add(bytes))?;
@@ -333,6 +348,7 @@ pub(crate) fn make_folders(files: &mut dyn Files, path: &str) -> Result<(), Reas
 
 /// Deletes a folder if nothing is in it, and then those that it was in. A list names a folder before what is in it, so
 /// the outer ones only become empty after their own turn.
+#[inline(never)]
 fn delete_empty(files: &mut dyn Files, path: &str) -> Result<(), Reason> {
     let mut path = path;
     loop {
@@ -355,6 +371,7 @@ fn delete_empty(files: &mut dyn Files, path: &str) -> Result<(), Reason> {
 
 /// Deletes a folder with all that is in it, without a list of it in memory: it goes down to the first thing that can be
 /// deleted, and begins again.
+#[inline(never)]
 fn delete_all(files: &mut dyn Files, folder: &str) -> Result<(), Reason> {
     let mut path = Path::of(&[folder]).ok_or(Reason::CardWrite)?;
     loop {
