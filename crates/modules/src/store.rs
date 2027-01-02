@@ -29,7 +29,7 @@ pub trait Ground: 'static {
     /// The code of a part. Its clones are the same one, and the memory is free again when the last one is dropped.
     type Code: Clone + 'static;
 
-    /// None when there is no gap for it.
+    /// None when there is no gap for it, also after [`Store::let_go`] had nothing more.
     fn block(&self, layout: Layout) -> Option<Self::Block>;
     /// The same for the code of a part, with whatever a [`Ground::Code`] has beside it.
     fn block_for(&self, part: &'static Listed) -> Option<Self::Block>;
@@ -207,24 +207,9 @@ impl<G: Ground, E> Inside<G, E> {
         }
     }
 
-    fn forget_codes(&mut self) {
-        for code in &mut self.codes {
-            code.take_if(|(_, code)| !G::is_used(code));
-        }
-    }
-
-    /// Code that nobody uses goes, that of the longest ago first, until there is a gap. When that is not enough, whoever
-    /// asks waits for what is about to go, and else for an area that made room, which goes to the card then.
-    fn take(&mut self, gap: &mut dyn FnMut() -> bool) -> Result<(), Lack> {
-        loop {
-            if gap() {
-                return Ok(());
-            }
-            let is_unused = |code: &Option<(_, G::Code)>| code.as_ref().is_some_and(|(_, code)| !G::is_used(code));
-            let Some(unused) = self.codes.iter().rposition(is_unused) else { break };
-            self.codes[unused..].rotate_left(1);
-            self.codes[CODES - 1] = None;
-        }
+    /// There is no gap for something. Whoever asks waits for what is about to go, and else for an area that made room, which
+    /// goes to the card then.
+    fn makes_room(&mut self) -> Lack {
         let mut goes = self.comes.is_some();
         for room in &mut self.rooms {
             if room.is == Is::Stays {
@@ -233,10 +218,10 @@ impl<G: Ground, E> Inside<G, E> {
             goes |= matches!(room.is, Is::Leaves | Is::Goes | Is::Forgotten);
         }
         if !goes {
-            let here = self.rooms.iter_mut().find(|room| room.is == Is::Here);
-            here.ok_or(Lack::NoRoom)?.is = Is::Leaves;
+            let Some(here) = self.rooms.iter_mut().find(|room| room.is == Is::Here) else { return Lack::NoRoom };
+            here.is = Is::Leaves;
         }
-        Err(self.waits())
+        self.waits()
     }
 
     fn next(&mut self) -> Option<Task<G>> {
@@ -301,22 +286,28 @@ impl<G: Ground, E> Store<G, E> {
 
     /// The code of a part. What came is kept at least until something else needs its memory.
     pub fn code(&self, part: &'static Listed) -> Result<G::Code, Lack> {
+        if let Some(there) = self.code_or_wait(part) {
+            return there;
+        }
+        let block = self.ground.block_for(part);
+        let inside = &mut *self.inside.borrow_mut();
+        if block.is_none() {
+            return Err(inside.makes_room());
+        }
+        (inside.wants, inside.place) = (Some(What::Code(part)), [block, None]);
+        Err(inside.waits())
+    }
+
+    /// None when nobody asked for it yet.
+    fn code_or_wait(&self, part: &'static Listed) -> Option<Result<G::Code, Lack>> {
         let inside = &mut *self.inside.borrow_mut();
         let is_it = |code: &Option<(&'static Listed, _)>| code.as_ref().is_some_and(|(other, _)| ptr::eq(*other, part));
         if let Some(at) = inside.codes.iter().position(is_it) {
             inside.asks(&self.wish);
             inside.codes[..=at].rotate_right(1);
-            return inside.codes[0].as_ref().map(|(_, code)| code.clone()).ok_or(Lack::NoRoom);
+            return inside.codes[0].as_ref().map(|(_, code)| Ok(code.clone()));
         }
-        if !inside.is_coming(What::Code(part), &self.wish) {
-            let mut block = None;
-            inside.take(&mut || {
-                block = self.ground.block_for(part);
-                block.is_some()
-            })?;
-            (inside.wants, inside.place) = (Some(What::Code(part)), [block, None]);
-        }
-        Err(inside.waits())
+        inside.is_coming(What::Code(part), &self.wish).then(|| Err(inside.waits()))
     }
 
     /// The code of a part that is there already, for a work that it does.
@@ -336,7 +327,7 @@ impl<G: Ground, E> Store<G, E> {
             return Ok(code);
         }
         let files = &mut card().map_err(Refusal::Unread)?;
-        let block = self.now(&|| self.ground.block_for(part)).ok_or(Refusal::NoRoom)?;
+        let block = self.ground.block_for(part).ok_or(Refusal::NoRoom)?;
         let code = self.load(part, block, files, &|| true)?;
         self.inside.borrow_mut().keep(part, code.clone());
         Ok(code)
@@ -344,27 +335,8 @@ impl<G: Ground, E> Store<G, E> {
 
     /// Memory for what an area knows. What is on its way from the card meanwhile is for nobody.
     pub fn block(&self, layout: Layout) -> Result<G::Block, Lack> {
-        let inside = &mut *self.inside.borrow_mut();
-        inside.asks(&self.wish);
-        let mut block = None;
-        inside.take(&mut || {
-            block = self.ground.block(layout);
-            block.is_some()
-        })?;
-        block.ok_or(Lack::NoRoom)
-    }
-
-    /// Memory for a work of an area that is open. It takes that of code that nobody uses, and of nothing else, because
-    /// nobody waits for a work.
-    pub fn block_now(&self, layout: Layout) -> Option<G::Block> {
-        self.now(&|| self.ground.block(layout))
-    }
-
-    fn now(&self, gap: &dyn Fn() -> Option<G::Block>) -> Option<G::Block> {
-        gap().or_else(|| {
-            self.forget_codes();
-            gap()
-        })
+        self.inside.borrow_mut().asks(&self.wish);
+        self.ground.block(layout).ok_or_else(|| self.inside.borrow_mut().makes_room())
     }
 
     /// Keeps what an area knows until it is asked for again. It only goes to the card when somebody needs its memory. When
@@ -378,34 +350,37 @@ impl<G: Ground, E> Store<G, E> {
 
     /// Both have the same layouts as when they were put away.
     pub fn bring_back(&self, away: Away, layouts: [Layout; 2]) -> Result<Both<G>, (Away, Lack)> {
-        let inside = &mut *self.inside.borrow_mut();
         let at = away.0;
+        match self.both_or_wait(at) {
+            Some(Ok(both)) => return Ok(both),
+            Some(Err(lack)) => return Err((away, lack)),
+            None => {}
+        }
+        let place = layouts.map(|layout| self.ground.block(layout));
+        let inside = &mut *self.inside.borrow_mut();
+        if place.iter().any(Option::is_none) {
+            return Err((away, inside.makes_room()));
+        }
+        (inside.wants, inside.place) = (Some(What::Room(at)), place);
+        Err((away, inside.waits()))
+    }
+
+    /// None when it is on the card, and nobody asked for it yet.
+    fn both_or_wait(&self, at: usize) -> Option<Result<Both<G>, Lack>> {
+        let inside = &mut *self.inside.borrow_mut();
         if inside.is_coming(What::Room(at), &self.wish) {
-            return Err((away, inside.waits()));
+            return Some(Err(inside.waits()));
         }
         let room = &mut inside.rooms[at];
         if let Some(both) = room.both.take() {
             room.is = Is::Nobodys;
-            return Ok(both);
+            return Some(Ok(both));
         }
-        if room.is != Is::OnCard {
-            room.is = Is::Stays;
-            return Err((away, inside.waits()));
+        if room.is == Is::OnCard {
+            return None;
         }
-        let mut place = [None, None];
-        let gaps = inside.take(&mut || {
-            place = layouts.map(|layout| self.ground.block(layout));
-            let is_whole = place.iter().all(Option::is_some);
-            if !is_whole {
-                place = [None, None];
-            }
-            is_whole
-        });
-        if let Err(lack) = gaps {
-            return Err((away, lack));
-        }
-        (inside.wants, inside.place) = (Some(What::Room(at)), place);
-        Err((away, inside.waits()))
+        room.is = Is::Stays;
+        Some(Err(inside.waits()))
     }
 
     /// Nobody wants it back.
@@ -421,9 +396,20 @@ impl<G: Ground, E> Store<G, E> {
         wake(&mut inside.worker);
     }
 
-    /// Lets go of the code that nobody uses.
+    /// Lets go of the code that was used the longest ago, of all that nobody uses. False when there is none. The
+    /// [`Ground`] asks for it before it says that it has no gap.
+    pub fn let_go(&self) -> bool {
+        let codes = &mut self.inside.borrow_mut().codes;
+        let is_unused = |code: &Option<(_, G::Code)>| code.as_ref().is_some_and(|(_, code)| !G::is_used(code));
+        let Some(unused) = codes.iter().rposition(is_unused) else { return false };
+        codes[unused..].rotate_left(1);
+        codes[CODES - 1] = None;
+        true
+    }
+
+    /// Lets go of all of it.
     pub fn forget_codes(&self) {
-        self.inside.borrow_mut().forget_codes();
+        while self.let_go() {}
     }
 
     /// For whoever was told to wait: the moment to ask again, or why that is of no use. It says so once.

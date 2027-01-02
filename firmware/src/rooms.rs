@@ -21,7 +21,7 @@ use oxiflipper_ui::{
 };
 
 use crate::{
-    arena::{Arena, Block},
+    arena::{Arena, Block, Spare},
     loader::{Doing, Loaded, why_not},
     slips::{Found, Slip, Work},
 };
@@ -74,7 +74,9 @@ impl Shelves {
     /// There is one of them. Apart from who asks, which would keep the room for it on the stack.
     #[inline(never)]
     pub fn start(arena: &'static Arena, manifest: &'static Manifest) -> &'static Self {
-        defmt::unwrap!(cortex_m::singleton!(: Shelves = Shelves(Store::new(arena, manifest))))
+        let shelves: &Self = defmt::unwrap!(cortex_m::singleton!(: Shelves = Shelves(Store::new(arena, manifest))));
+        arena.has_spare(shelves);
+        shelves
     }
 
     /// For the shell: something came, or does not come, and why.
@@ -88,8 +90,14 @@ impl Shelves {
     pub fn begin<'j, A: Works>(&self, part: u8, errand: Errand<'j>, ports: A::Ports<'j>) -> Option<Doing<'j>> {
         let part = self.0.find(Listed::file_of(A::CARD.name, part)?)?;
         let code = self.0.code_here(part)?;
-        let place = self.0.block_now(code.room()?)?;
+        let place = self.0.ground.block_beside(code.room()?)?;
         code.begin::<A>(place, errand, ports)
+    }
+}
+
+impl Spare for Shelves {
+    fn let_go(&self) -> bool {
+        self.0.let_go()
     }
 }
 

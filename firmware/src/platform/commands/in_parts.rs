@@ -36,8 +36,8 @@ async fn until_taken(wanted: Wanted, store: &Store, serves: Serving<'_>) -> Abse
 
 impl Drivers {
     fn sets(&self, code: Code) -> Sets {
-        let Code { shelves, arena, keeper, .. } = code;
-        Sets { shared: self.shared, shelves, arena, keeper, random: self.random }
+        let Code { arena, keeper, .. } = code;
+        Sets { shared: self.shared, arena, keeper, random: self.random }
     }
 }
 

@@ -37,7 +37,7 @@ use crate::{
     from_card::{OnCard, gone},
     kept::Kept,
     loader::{Doing, Loaded},
-    platform::{ending, sets::find_room},
+    platform::ending,
     ports::{
         app_air::Choices,
         clock::Ticking,
@@ -74,7 +74,7 @@ macro_rules! in_room {
             $does(with).await
         }
         const ROOM: usize = wait_room::size(wait);
-        match find_room($code.shelves, || WaitRoom::<ROOM>::new($code.arena)) {
+        match WaitRoom::<ROOM>::new($code.arena) {
             Some(mut room) => room.begin(|| wait(With($with), ())).await,
             None => Absent::NoRoom,
         }
@@ -221,13 +221,13 @@ impl Code {
         })
         .await
         .map_err(why)?;
-        let place = loaded.room_to_visit().and_then(|room| shelves.block_now(room)).ok_or(Absent::NoRoom)?;
+        let place = loaded.room_to_visit().and_then(|room| self.arena.block_beside(room)).ok_or(Absent::NoRoom)?;
         Ok(Ready { code: self, loaded, place })
     }
 
     /// The 34 KB to read an archive.
     fn workspace(self) -> Result<Kept<Workspace>, Absent> {
-        let block = self.shelves.0.block_now(Layout::new::<Workspace>());
+        let block = self.arena.block_beside(Layout::new::<Workspace>());
         block.and_then(|block| Kept::inside(block, || const { Workspace::new() })).ok_or(Absent::NoRoom)
     }
 

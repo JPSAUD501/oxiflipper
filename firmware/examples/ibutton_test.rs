@@ -344,7 +344,7 @@ async fn begin(parts: Parts) {
         defmt::unwrap!(cortex_m::singleton!(: Room = Room { runner: Runner::new(), ending: Cell::new(None) }));
     let rooms = in_flash(arena);
     let random: &Pool = defmt::unwrap!(cortex_m::singleton!(: Pool = Pool::new()));
-    tasks.spawn(defmt::unwrap!(work(Sets { shared, shelves: rooms.0, arena, keeper, random }, front, room)));
+    tasks.spawn(defmt::unwrap!(work(Sets { shared, arena, keeper, random }, front, room)));
     tasks.spawn(defmt::unwrap!(take_over(shared, room)));
     tasks.spawn(defmt::unwrap!(watch_5_volts()));
     let device = Device { bus: &shared.display_and_card, panel, keeper, desk: asked, room };

@@ -55,7 +55,7 @@ async fn serve(ready: Ready, drivers: &mut Drivers) -> Served {
 async fn serve_files(code: Code, drivers: &mut Drivers) -> Served {
     let sets = drivers.sets(code);
     let (card, random) = (drivers.desk.card(), drivers.random);
-    let place = code.shelves.0.block_now(Layout::new::<CardDesk>()).ok_or(Absent::NoRoom)?;
+    let place = code.arena.block_beside(Layout::new::<CardDesk>()).ok_or(Absent::NoRoom)?;
     let mut desk = Kept::inside(place, CardDesk::default).ok_or(Absent::NoRoom)?;
     loop {
         let commands = NfcFileDrivers { card, clock: &Ticking, desk: &mut desk };

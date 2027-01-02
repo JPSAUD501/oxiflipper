@@ -65,7 +65,7 @@ impl Slip {
     /// There is none when it has no room.
     pub fn new(store: &Store, shape: &'static Shape, part: PartId, work: Seen<'_>) -> Option<Self> {
         let (layout, at_work, _) = plan::<Inside>(shape)?;
-        let block = store.block_now(layout)?;
+        let block = store.ground.block_beside(layout)?;
         defmt::assert!(block.fits(layout));
         let start = block.start();
         // SAFETY: the layout has room for the work there, and nobody else has the block.

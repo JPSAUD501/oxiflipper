@@ -12,8 +12,8 @@ use oxiflipper_ports::Stop;
 use super::{said, until_taken};
 use crate::{
     platform::{
-        commands::{Asked, Code, Drivers, Ready, Served, updates},
-        sets::{self, find_room},
+        commands::{Asked, Drivers, Ready, Served, updates},
+        sets,
     },
     ports::{buzzer::Buzzer, clock::Ticking, tester::Testing},
     speaker::Tones,
@@ -39,8 +39,7 @@ pub async fn bring(asked: Asked<'_>) -> Absent {
 }
 
 async fn bluetooth(ready: Ready, drivers: &mut Drivers) -> Served {
-    let Code { shelves, arena, .. } = ready.code;
-    let room = find_room(shelves, || WaitRoom::new(arena)).ok_or(Absent::NoRoom)?;
+    let room = WaitRoom::new(ready.code.arena).ok_or(Absent::NoRoom)?;
     let mut testing = Testing::new(&mut drivers.tester, room);
     ready.serve::<modules::BluetoothKit>(LentTests(&mut testing)).await
 }

@@ -132,6 +132,7 @@ fn main() -> ! {
 async fn run() {
     let arena: &'static Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
     let store: &'static Store = defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(arena)));
+    arena.has_spare(&store.shelves);
     let mut found = Findings;
     let all = arena.free();
     // In the emulator it starts as zeros, and on the chip as anything.

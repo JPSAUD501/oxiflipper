@@ -430,7 +430,7 @@ async fn work(guest: &mut App<'_>, screen: &Screen, arena: &Arena, console: &mut
                 }
                 // Somebody has all of the memory but for so much, or nobody has it any more.
                 "leaves" => {
-                    let rest = arena.widest().saturating_sub(number(Some(rest)) as usize);
+                    let rest = arena.make_widest().saturating_sub(number(Some(rest)) as usize);
                     taken = Layout::from_size_align(rest, 32).ok().and_then(|layout| arena.block(layout));
                     _ = write!(said, "{}", if taken.is_some() { "ok" } else { "no" });
                 }

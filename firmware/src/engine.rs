@@ -147,7 +147,7 @@ impl Memory {
         for other in [Language::JavaScript, Language::TypeScript] {
             half = half.max(files.find(reader_for(other))?.room() + other.scratch(language));
         }
-        let whole = arena.widest() / ALIGN * ALIGN;
+        let whole = arena.make_widest() / ALIGN * ALIGN;
         let place =
             whole.checked_sub(half.next_multiple_of(ALIGN)).filter(|left| *left > 0).ok_or(ProblemCode::Full)?;
         let layout = Layout::from_size_align(whole, ALIGN).map_err(|_| ProblemCode::Full)?;

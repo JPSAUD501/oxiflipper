@@ -102,8 +102,8 @@ impl Shape {
     }
 }
 
-pub fn ask(what: impl Into<String>, layout: Layout, end: End, frees: bool) -> Ask {
-    Ask { what: what.into(), layout, end, frees }
+pub fn ask(what: impl Into<String>, layout: Layout, end: End) -> Ask {
+    Ask { what: what.into(), layout, end }
 }
 
 impl Facts {
@@ -163,7 +163,7 @@ impl Facts {
             return Err(format!("nobody puts {name} in the arena as {maker:?} any more").into());
         }
         self.asked.borrow_mut().extend(all.iter().map(|made| (maker, made.name.clone())));
-        all.into_iter().map(|made| Ok(ask(short(&made.name), layout(made)?, maker.end(), false))).collect()
+        all.into_iter().map(|made| Ok(ask(short(&made.name), layout(made)?, maker.end()))).collect()
     }
 
     /// The largest of these.
@@ -187,8 +187,8 @@ impl Facts {
     }
 
     /// What is asked for with this type in `firmware/src`.
-    pub fn raw(&self, name: &str, end: End, frees: bool) -> Found<Ask> {
-        Ok(ask(short(name), self.layout_of(name)?, end, frees))
+    pub fn raw(&self, name: &str, end: End) -> Found<Ask> {
+        Ok(ask(short(name), self.layout_of(name)?, end))
     }
 
     /// A piece with its errand: `read` in `firmware/src/piece.rs`.
@@ -196,7 +196,7 @@ impl Facts {
         let (code, work) = *self.pieces.get(name).ok_or_else(|| format!("the program has no {name}{PIECE}"))?;
         self.asked_pieces.borrow_mut().insert(name.to_owned());
         let (code, work) = (Layout::from_size_align(code, ALIGN)?, Layout::from_size_align(work, ALIGN)?);
-        Ok(ask(format!("{name}{PIECE}"), code.extend(work)?.0, End::High, true))
+        Ok(ask(format!("{name}{PIECE}"), code.extend(work)?.0, End::High))
     }
 
     /// What is in a block that only says so in its second field, as `Space` and `Samples` in `firmware/src/platform/sets.rs`.
@@ -204,7 +204,7 @@ impl Facts {
         let marker = self.types.field(name, "__1").ok_or_else(|| format!("{name} does not say what it has"))?.1;
         let inside = self.types.given(&marker.name, "T").pop_first();
         let inside = inside.ok_or_else(|| format!("{name} has nothing in it"))?;
-        Ok(ask(short(name), layout(&inside)?, End::High, true))
+        Ok(ask(short(name), layout(&inside)?, End::High))
     }
 
     /// The memory for a wait, whose size is in the name of its type: `firmware/src/wait_room.rs`.
@@ -212,7 +212,7 @@ impl Facts {
         let room = self.types.field(whose, field).ok_or_else(|| format!("{whose} has no {field}"))?.1;
         let size = room.name.rsplit_once('<').and_then(|(_, size)| size.strip_suffix('>')?.parse().ok());
         let size = size.ok_or_else(|| format!("{} does not say how large it is", room.name))?;
-        Ok(ask(short(&room.name), Layout::from_size_align(size, ALIGN)?, End::High, true))
+        Ok(ask(short(&room.name), Layout::from_size_align(size, ALIGN)?, End::High))
     }
 
     /// The same for one that is as large as the largest future that this function begins.
@@ -220,26 +220,25 @@ impl Facts {
         let all = self.types.given(function, "F");
         let largest = all.iter().max_by_key(|wait| wait.size).ok_or_else(|| format!("{function} begins nothing"))?;
         let align = all.iter().map(|wait| wait.align).max().unwrap_or(1);
-        Ok(ask(short(function), Layout::from_size_align(largest.size, align)?, End::High, true))
+        Ok(ask(short(function), Layout::from_size_align(largest.size, align)?, End::High))
     }
 
     /// What an area keeps while it is open.
     pub fn room(&self, area: &str) -> Found<Ask> {
         let front = self.layout_of("oxiflipper_ui::seat::Front")?;
-        Ok(ask(format!("room of {area}"), self.shapes(area)?.room.behind(front)?, End::High, true))
+        Ok(ask(format!("room of {area}"), self.shapes(area)?.room.behind(front)?, End::High))
     }
 
     /// What its works keep, when that is anything.
     pub fn held(&self, area: &str) -> Found<Option<Ask>> {
-        let held =
-            ask(format!("held of {area}"), self.shapes(area)?.held.behind(Layout::new::<()>())?, End::High, true);
+        let held = ask(format!("held of {area}"), self.shapes(area)?.held.behind(Layout::new::<()>())?, End::High);
         Ok(Some(held).filter(|held| held.layout.size() > 0))
     }
 
     /// What a job was asked for, and what it found.
     pub fn slip(&self, area: &str) -> Found<Ask> {
         let inside = self.layout_of("whole::slips::Inside")?;
-        Ok(ask(format!("slip of {area}"), self.shapes(area)?.job.behind(inside)?, End::High, true))
+        Ok(ask(format!("slip of {area}"), self.shapes(area)?.job.behind(inside)?, End::High))
     }
 
     fn shapes(&self, area: &str) -> Found<&Shapes> {
@@ -249,12 +248,12 @@ impl Facts {
     /// The code of a part and what is behind it: `layout` in `firmware/src/loader.rs`.
     pub fn code(&self, file: &str) -> Found<Ask> {
         let code = Layout::from_size_align(self.part(file)?.0, ALIGN)?;
-        Ok(ask(file, code.extend(self.layout_of("whole::loader::Kept")?)?.0, End::Low, true))
+        Ok(ask(file, code.extend(self.layout_of("whole::loader::Kept")?)?.0, End::Low))
     }
 
     pub fn work(&self, file: &str) -> Found<Ask> {
         let work = Layout::from_size_align(self.part(file)?.1, ALIGN)?;
-        Ok(ask(format!("work of {file}"), work, End::High, true))
+        Ok(ask(format!("work of {file}"), work, End::High))
     }
 
     pub fn part(&self, file: &str) -> Found<(usize, usize)> {

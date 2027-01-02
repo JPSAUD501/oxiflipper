@@ -31,9 +31,6 @@ pub struct Ask {
     pub what: String,
     pub layout: Layout,
     pub end: End,
-    /// Whether code that nobody uses goes when there is no room, as for all that asks `Store`. Who asks the arena itself
-    /// gets nothing then.
-    pub frees: bool,
 }
 
 /// What did not fit, and how much larger the largest place would have to be.
@@ -46,7 +43,7 @@ pub struct NoRoom {
 /// The memory at one moment.
 pub struct Stage {
     shelf: Shelf<MOST>,
-    /// Code that is still there from before, and that nobody uses.
+    /// Code that is still there from before, and that nobody uses. That of the longest ago comes first.
     unused: Vec<Range<usize>>,
 }
 
@@ -55,6 +52,7 @@ impl Stage {
         Self { shelf: Shelf::new(whole), unused: Vec::new() }
     }
 
+    /// As `Arena::find`.
     pub fn take(&mut self, ask: &Ask) -> Result<Range<usize>, NoRoom> {
         let (size, align) = (ask.layout.size(), ask.layout.align());
         let find = |shelf: &mut Shelf<MOST>| match ask.end {
@@ -62,8 +60,8 @@ impl Stage {
             End::High => shelf.take_last(size, align),
         };
         let mut place = find(&mut self.shelf);
-        if place.is_none() && ask.frees {
-            self.unused.drain(..).for_each(|code| self.shelf.give_back(&code));
+        while place.is_none() && !self.unused.is_empty() {
+            self.shelf.give_back(&self.unused.remove(0));
             place = find(&mut self.shelf);
         }
         // When there are as many blocks as there can be, something is missing even where there is room.
@@ -81,6 +79,11 @@ impl Stage {
     /// Nobody uses this code any more, and it stays until somebody needs its place.
     pub fn leave(&mut self, code: Range<usize>) {
         self.unused.push(code);
+    }
+
+    /// As `Arena::make_widest`: nothing that nobody uses is in the way any more.
+    pub fn forget(&mut self) {
+        self.unused.drain(..).for_each(|code| self.shelf.give_back(&code));
     }
 
     /// The largest block that could still come.
@@ -126,6 +129,7 @@ impl Outcome {
         let mut stage = Stage::new(whole);
         match play(&mut stage) {
             Ok(()) => {
+                stage.forget();
                 let widest = stage.widest(oxiflipper_modules::ALIGN);
                 Self::Left { widest, free: stage.free(), gaps: stage.gaps() }
             }
@@ -152,7 +156,7 @@ mod tests {
     use super::*;
 
     fn ask(what: &str, size: usize, end: End) -> Ask {
-        Ask { what: what.to_owned(), layout: Layout::from_size_align(size, 8).expect("it is small"), end, frees: false }
+        Ask { what: what.to_owned(), layout: Layout::from_size_align(size, 8).expect("it is small"), end }
     }
 
     #[test]
@@ -176,15 +180,15 @@ mod tests {
     }
 
     #[test]
-    fn code_that_nobody_uses_goes_only_for_who_asks_for_that() {
-        let with = |frees| {
+    fn code_that_nobody_uses_goes_when_its_place_is_needed() {
+        let with = |size| {
             Outcome::of(0..100 * 8, |stage| {
                 let code = stage.take(&ask("code", 70 * 8, End::Low))?;
                 stage.leave(code);
-                stage.take(&Ask { frees, ..ask("rings", 50 * 8, End::High) }).map(|_| ())
+                stage.take(&ask("rings", size, End::High)).map(|_| ())
             })
         };
-        assert_eq!(with(true).left(), 50 * 8);
-        assert_eq!(with(false).left(), -20 * 8);
+        assert_eq!(with(50 * 8).left(), 50 * 8);
+        assert_eq!(with(110 * 8).left(), -10 * 8);
     }
 }

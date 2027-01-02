@@ -115,8 +115,8 @@ pub struct World {
 impl World {
     /// Where the drivers of one area come from.
     pub fn sets(&self) -> Sets {
-        let Self { shared, shelves, arena, keeper, random, .. } = *self;
-        Sets { shared, shelves, arena, keeper, random }
+        let Self { shared, arena, keeper, random, .. } = *self;
+        Sets { shared, arena, keeper, random }
     }
 
     /// The first of these is of `src/start.rs`, which has all that is handed here. Apart from the task, which would keep the

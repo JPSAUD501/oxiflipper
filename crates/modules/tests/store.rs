@@ -6,11 +6,11 @@
 
 use std::{
     alloc::Layout,
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     future::Future,
     ops::Range,
     pin::pin,
-    rc::Rc,
+    rc::{Rc, Weak},
     task::{Context, Poll, Waker},
 };
 
@@ -30,7 +30,25 @@ const PART: usize = 60;
 const BUILD: Build = Build([7; 16]);
 
 #[derive(Clone)]
-struct Memory(Rc<RefCell<Shelf<32>>>);
+struct Memory {
+    shelf: Rc<RefCell<Shelf<32>>>,
+    store: Rc<OnceCell<Weak<Store<Self, Gone>>>>,
+}
+
+impl Memory {
+    /// As the arena of the device does.
+    fn find(&self, size: usize, take: impl Fn(&mut Shelf<32>) -> Option<Range<usize>>) -> Option<Block> {
+        loop {
+            let range = take(&mut self.shelf.borrow_mut());
+            if let Some(range) = range {
+                return Some(Block { memory: self.clone(), range, bytes: vec![0; size] });
+            }
+            if !self.store.get()?.upgrade()?.let_go() {
+                return None;
+            }
+        }
+    }
+}
 
 struct Block {
     memory: Memory,
@@ -40,7 +58,7 @@ struct Block {
 
 impl Drop for Block {
     fn drop(&mut self) {
-        self.memory.0.borrow_mut().give_back(&self.range);
+        self.memory.shelf.borrow_mut().give_back(&self.range);
     }
 }
 
@@ -49,13 +67,11 @@ impl Ground for Memory {
     type Code = Rc<Block>;
 
     fn block(&self, layout: Layout) -> Option<Block> {
-        let range = self.0.borrow_mut().take_last(layout.size(), layout.align())?;
-        Some(Block { memory: self.clone(), range, bytes: vec![0; layout.size()] })
+        self.find(layout.size(), |shelf| shelf.take_last(layout.size(), layout.align()))
     }
 
     fn block_for(&self, part: &'static Listed) -> Option<Block> {
-        let range = self.0.borrow_mut().take(part.room(), 1)?;
-        Some(Block { memory: self.clone(), range, bytes: vec![0; part.room()] })
+        self.find(part.room(), |shelf| shelf.take(part.room(), 1))
     }
 
     fn bytes(block: &mut Block) -> (&mut [u8], u32) {
@@ -163,8 +179,10 @@ struct Device {
 
 impl Device {
     fn new() -> Self {
-        let memory = Memory(Rc::new(RefCell::new(Shelf::new(0..ALL))));
-        Self { store: Rc::new(Store::new(memory, manifest())), card: Card::default() }
+        let memory = Memory { shelf: Rc::new(RefCell::new(Shelf::new(0..ALL))), store: Rc::default() };
+        let store = Rc::new(Store::new(memory, manifest()));
+        store.ground.store.set(Rc::downgrade(&store)).ok().unwrap();
+        Self { store, card: Card::default() }
     }
 
     /// Does what `person` does, with the card at work beside it.
@@ -393,7 +411,7 @@ proptest! {
             }
             drop(device.code("a").await.unwrap());
             device.store.forget_codes();
-            assert_eq!(device.store.ground.0.borrow().free(), ALL);
+            assert_eq!(device.store.ground.shelf.borrow().free(), ALL);
         });
     }
 }

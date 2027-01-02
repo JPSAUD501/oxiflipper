@@ -28,7 +28,6 @@ use crate::{
     card::Keeper,
     loader::Doing,
     piece::{Brought, Name, Performs, Piece, bring, piece},
-    rooms::Shelves,
     shared::Shared,
     signals::Rings,
     turns::Turn,
@@ -50,7 +49,6 @@ pub const PLACES: usize = 512;
 #[derive(Clone, Copy)]
 pub struct Sets {
     pub shared: &'static Shared,
-    pub shelves: &'static Shelves,
     pub arena: &'static Arena,
     pub keeper: &'static Keeper,
     pub random: &'static Pool,
@@ -255,14 +253,6 @@ unsafe impl Piece for DoorDriver {
     }
 }
 
-/// Takes memory beside what is open. Code that nobody uses goes when there is no room with it.
-pub fn find_room<T>(shelves: &Shelves, take: impl Fn() -> Option<T>) -> Option<T> {
-    take().or_else(|| {
-        shelves.0.forget_codes();
-        take()
-    })
-}
-
 impl Sets {
     /// Each of these gives its set to `does`. It is there until the end of what that begins.
     pub fn infrared<'j>(&'j self, stop: &'j Stop, does: WithInfrared<'j>) -> impl Future<Output = Done> + 'j {
@@ -313,36 +303,28 @@ impl Sets {
         self.bring(Name::of::<P>(), stop, &mut |code| Some(code.of::<P>()?.perform(job.take()?))).await
     }
 
-    /// The code comes beside what is open. What nobody uses of that goes first when there is no room. It is the same for all
-    /// of them, so the flash has it once.
+    /// The code comes beside what is open. It is the same for all of them, so the flash has it once.
     async fn bring<'j>(
         &self,
         name: Name,
         stop: &Stop,
         begin: &mut dyn FnMut(Brought) -> Option<Performs<'j, Done>>,
     ) -> Done {
-        let brings = async || match bring(name, self.arena, self.keeper).await {
-            Err(Refusal::NoRoom) => {
-                self.shelves.0.forget_codes();
-                bring(name, self.arena, self.keeper).await
-            }
-            brought => brought,
-        };
-        let code = stop.race(brings).await.map_err(|_| Lacks::Turn)?;
+        let code = stop.race(|| bring(name, self.arena, self.keeper)).await.map_err(|_| Lacks::Turn)?;
         let code = code.map_err(|why| if why == Refusal::NoRoom { Lacks::Room } else { Lacks::Code(why) })?;
         begin(code).ok_or(Lacks::Room)?.await
     }
 
     /// Memory that the DMA goes round in.
     pub fn rings<const PLACES: usize>(&self) -> Option<Space<PLACES>> {
-        let mut block = self.shelves.0.block_now(Layout::new::<Both<PLACES>>())?;
+        let mut block = self.arena.block_beside(Layout::new::<Both<PLACES>>())?;
         block.bytes().fill(0);
         Some(Space(block, PhantomData))
     }
 
     /// What the speaker plays from while a radio is heard.
     pub fn samples(&self) -> Option<Samples> {
-        let mut block = self.shelves.0.block_now(Layout::new::<Sound>())?;
+        let mut block = self.arena.block_beside(Layout::new::<Sound>())?;
         block.bytes().fill(0);
         Some(Samples(block, PhantomData))
     }

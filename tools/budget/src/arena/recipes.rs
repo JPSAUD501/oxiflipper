@@ -43,7 +43,7 @@ pub fn is_screen(file: &str) -> bool {
 pub fn always(facts: &Facts) -> Found<Vec<Ask>> {
     let mut always = vec![facts.room("home")?];
     always.extend(facts.held("home")?);
-    always.push(facts.raw("whole::platform::link::Memory", End::Low, false)?);
+    always.push(facts.raw("whole::platform::link::Memory", End::Low)?);
     Ok(always)
 }
 
@@ -71,7 +71,7 @@ pub fn open(facts: &Facts, file: &str) -> Found<Vec<Open>> {
     // Those of 512 places, and for who hears 125 kHz the ones that are longer.
     let rings = || facts.typed_block("whole::platform::sets::Space<512>");
     let long_rings = || facts.typed_block("whole::platform::sets::Space<1024>");
-    let buffers = || facts.raw("whole::header::serial::Buffers", End::High, false);
+    let buffers = || facts.raw("whole::header::serial::Buffers", End::High);
     let (mut ways, mut is_role) = (Vec::new(), false);
     match area {
         plain if PLAIN.contains(&plain) => ways.push(vec![]),
@@ -94,7 +94,7 @@ pub fn open(facts: &Facts, file: &str) -> Found<Vec<Open>> {
         "subghz" => ways.push(vec![future("subghz")?, rings()?, facts.typed_block("whole::platform::sets::Samples")?]),
         "files" => {
             let window = Layout::new::<[u8; WINDOW]>();
-            let window = ask("window of an archive", window, End::Low, false);
+            let window = ask("window of an archive", window, End::Low);
             let disk = future("disk_of")?;
             // The window is for an archive and the disk for what is in an image. Every work asks for the first, and goes on
             // without it when there is no room.
@@ -218,7 +218,7 @@ pub fn app(facts: &Facts, memory: usize) -> Found<Open> {
     open.work.extend([
         kept("oxiflipper_sandbox::shelf::{impl#1}::serve::")?,
         kept("whole::platform::app::{impl#5}::run::")?,
-        ask("the app", Layout::from_size_align(memory, oxiflipper_modules::ALIGN)?, End::Low, false),
+        ask("the app", Layout::from_size_align(memory, oxiflipper_modules::ALIGN)?, End::Low),
         kept("oxiflipper_sandbox::visit::Visit")?,
         kept("whole::voice::Voice")?,
         kept("oxiflipper_sandbox::guest::Guest<")?,
@@ -229,7 +229,7 @@ pub fn app(facts: &Facts, memory: usize) -> Found<Open> {
 /// What a program asks for by name, with its code in a piece of its own: `firmware/src/platform/commands.rs`.
 pub fn commands(facts: &Facts) -> Found<Vec<(&'static str, Vec<Ask>)>> {
     let bring = || facts.made(Maker::Kept, "whole::pieces::bring::");
-    let space = Ask { end: End::High, frees: true, ..facts.made(Maker::Kept, "oxiflipper_update::work::Workspace")? };
+    let space = Ask { end: End::High, ..facts.made(Maker::Kept, "oxiflipper_update::work::Workspace")? };
     Ok(vec![
         ("a command for files", vec![bring()?, facts.piece("storage-command")?]),
         ("a command for the device", vec![bring()?, facts.piece("device-commands")?]),
@@ -237,16 +237,28 @@ pub fn commands(facts: &Facts) -> Found<Vec<(&'static str, Vec<Ask>)>> {
     ])
 }
 
-/// What goes on beside any screen for as long as the person wants it, or comes for a moment.
+/// A role of Bluetooth, which is there from when the person turns it on, and how an app looks to who reads it.
+fn bluetooth(facts: &Facts) -> Found<Vec<Ask>> {
+    let boxed = |name: &str| facts.made(Maker::Boxed, name);
+    Ok(vec![
+        boxed("oxiflipper_second_core::host::Host")?,
+        boxed("whole::bluetooth::Pipes")?,
+        boxed("oxiflipper_second_core::layout::Layout")?,
+    ])
+}
+
+/// What goes on beside any screen for as long as the person wants it, or comes for a moment. What lasts has no slip: see
+/// `Work::Lasts` in `firmware/src/slips.rs`.
 pub fn beside(facts: &Facts) -> Found<Vec<(&'static str, Vec<Ask>)>> {
     let lasting = |name: &str| facts.made(Maker::Placed, &format!("whole::works::{name}"));
-    let mut disk = vec![facts.slip("files")?, lasting("lasting_work::{closure#1}")?];
+    let mut disk = vec![lasting("lasting_work::{closure#1}")?];
     disk.extend(role(facts, "disk-at-cable")?);
     let mut beside = vec![
-        ("5 V on the header", vec![facts.slip("pins")?, lasting("lasting_work::{closure#0}")?]),
-        ("the beacon", vec![facts.slip("find")?, lasting("beacon::")?]),
+        ("5 V on the header", vec![lasting("lasting_work::{closure#0}")?]),
+        ("the beacon", vec![lasting("beacon::")?]),
         ("the dolphin moves", vec![facts.piece("dolphin")?]),
         ("a disk lent to a computer", disk),
+        ("Bluetooth", bluetooth(facts)?),
     ];
     beside.extend(commands(facts)?);
     Ok(beside)

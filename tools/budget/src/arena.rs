@@ -104,6 +104,7 @@ impl Arena {
             }
         }
         stage.take_all(moment.more)?;
+        stage.forget();
         let lacks = stage.lacks("what has to be left", moment.needs, oxiflipper_modules::ALIGN);
         if lacks.lacks > 0 { Err(lacks) } else { Ok(()) }
     }
@@ -398,7 +399,8 @@ impl Arena {
         let parts: Vec<_> = self.parts.iter().filter(fits).collect();
         let title =
             format!("Beside one of the {} parts that fit", cases.iter().filter(|case| case.left() >= 0).count());
-        let mut lines = vec![row([&title, "Its screen", "Its largest work"]), "| --- | ---: | ---: |".to_owned()];
+        let mut lines =
+            vec![row([&title, "Bytes", "Its screen", "Its largest work"]), "| --- | ---: | ---: | ---: |".to_owned()];
         for (name, asks) in recipes::beside(&self.facts)? {
             let count = |much| {
                 let has_room = |open: &&&Open| {
@@ -414,7 +416,8 @@ impl Arena {
                 all.dedup();
                 (all.len() - without.len()).to_string()
             };
-            lines.push(row([name, &count(Much::Screen), &count(Much::Work)]));
+            let size = number(asks.iter().map(|ask| ask.layout.size() as u64).sum());
+            lines.push(row([name, &size, &count(Much::Screen), &count(Much::Work)]));
         }
         Ok(lines.join("\n") + "\n")
     }

@@ -77,12 +77,28 @@ fn change_codes(is_it: impl Fn(&Option<Code>) -> bool, to: Option<Code>) {
     });
 }
 
-pub struct Arena {
-    start: NonNull<u8>,
-    shelf: CriticalSectionMutex<RefCell<Shelf<MOST>>>,
+/// Who has something in the arena that is only there for the next time, such as the code of a part that was closed.
+pub trait Spare {
+    /// Lets go of the one that was used the longest ago. False when there is none.
+    fn let_go(&self) -> bool;
 }
 
-// SAFETY: the start is only an address, the shelf has its lock, and what is in a block is of whoever has the block.
+/// Where a block goes.
+#[derive(Clone, Copy)]
+enum End {
+    /// The lowest place where it fits.
+    Low,
+    /// The highest one.
+    High,
+}
+
+pub struct Arena {
+    shelf: CriticalSectionMutex<RefCell<Shelf<MOST>>>,
+    spare: Cell<Option<&'static dyn Spare>>,
+}
+
+// SAFETY: the shelf has its lock, and what is in a block is of whoever has the block. What is spare has none: whoever asks
+// for a block is a task, or runs before the first of them, and the tasks take turns.
 unsafe impl Sync for Arena {}
 
 /// For what is deep inside of a driver, and only now and then needs room.
@@ -100,12 +116,10 @@ impl Arena {
     pub fn take() -> Option<Self> {
         static IS_TAKEN: AtomicBool = AtomicBool::new(false);
         let (start, end) = ((&raw const _arena_start).addr(), (&raw const _arena_end).addr());
-        // It is no part of the program, so the compiler knows of nothing that is there.
-        let start = NonNull::new(ptr::with_exposed_provenance_mut(start))?;
         let is_first = !IS_TAKEN.swap(true, Ordering::Relaxed);
         is_first.then(|| {
-            let shelf = CriticalSectionMutex::new(RefCell::new(Shelf::new(start.addr().get()..end)));
-            let arena = Self { start, shelf };
+            let shelf = CriticalSectionMutex::new(RefCell::new(Shelf::new(start..end)));
+            let arena = Self { shelf, spare: Cell::new(None) };
             arena.note();
             arena
         })
@@ -123,20 +137,45 @@ impl Arena {
         SHARED.lock(|shared| shared.get())
     }
 
+    /// What this has goes from here on when somebody finds no gap. It is for whoever starts the device.
+    #[allow(dead_code, reason = "a trial can have all of its code in the flash")]
+    pub fn has_spare(&self, spare: &'static dyn Spare) {
+        self.spare.set(Some(spare));
+    }
+
+    /// Everybody asks here, so nobody is told that there is no room while something is in the way that nobody uses. An
+    /// interrupt never asks: it may come in the middle of what a task does with that.
+    fn find(&self, layout: Layout, end: End) -> Option<Block<'_>> {
+        let (size, align) = (layout.size(), layout.align());
+        loop {
+            let range = self.shelf.lock(|shelf| match end {
+                End::Low => shelf.borrow_mut().take(size, align),
+                End::High => shelf.borrow_mut().take_last(size, align),
+            });
+            if let Some(range) = range {
+                self.note();
+                return Some(Block { arena: self, range });
+            }
+            if !self.let_go() {
+                return None;
+            }
+        }
+    }
+
+    fn let_go(&self) -> bool {
+        self.spare.get().is_some_and(Spare::let_go)
+    }
+
     /// For what is open. None when there is no gap for it.
     #[allow(dead_code, reason = "no part is opened yet")]
     pub fn block(&self, layout: Layout) -> Option<Block<'_>> {
-        let range = self.shelf.lock(|shelf| shelf.borrow_mut().take(layout.size(), layout.align()))?;
-        self.note();
-        Some(Block { arena: self, range })
+        self.find(layout, End::Low)
     }
 
     /// For what works beside that. It is at the far end, where it leaves no hole when it goes.
     #[allow(dead_code, reason = "a trial can have no driver that needs room")]
     pub fn block_beside(&self, layout: Layout) -> Option<Block<'_>> {
-        let range = self.shelf.lock(|shelf| shelf.borrow_mut().take_last(layout.size(), layout.align()))?;
-        self.note();
-        Some(Block { arena: self, range })
+        self.find(layout, End::High)
     }
 
     /// Who has what, as it is now.
@@ -145,9 +184,10 @@ impl Arena {
         self.shelf.lock(|shelf| look(&shelf.borrow()))
     }
 
-    /// The most bytes that a block could have now.
+    /// The most bytes that a block could have, without all that nobody uses.
     #[allow(dead_code, reason = "only a script takes all that there is")]
-    pub fn widest(&self) -> usize {
+    pub fn make_widest(&self) -> usize {
+        while self.let_go() {}
         self.shelf.lock(|shelf| shelf.borrow().widest(ALIGN))
     }
 
@@ -192,9 +232,10 @@ impl<'a> Block<'a> {
     }
 
     pub fn start(&self) -> NonNull<u8> {
-        let start = self.arena.start;
-        // SAFETY: the shelf only gives out what is in the arena.
-        unsafe { start.add(self.range.start - start.addr().get()) }
+        // It is no part of the program, so the compiler knows of nothing that is there.
+        let start = ptr::with_exposed_provenance_mut(self.range.start);
+        // SAFETY: the shelf only gives out what is in the arena, and that does not begin at 0.
+        unsafe { NonNull::new_unchecked(start) }
     }
 
     /// For something that stays until the device is off.
