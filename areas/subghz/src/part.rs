@@ -6,18 +6,18 @@
 //! A part is said by the [`Group`]s that it has, and one that two parts need is in both. What asks for a screen or a work
 //! of a group is behind `has`, which is known when a part is built, so nothing of the other groups gets into it.
 
-use core::marker::PhantomData;
+use core::{marker::PhantomData, mem::discriminant};
 
 use oxiflipper_design::{Key, Line, Signal, Text, Touch, leap};
 use oxiflipper_ports::Region;
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 use oxiflipper_ui::{
-    Answer, Around, At, Change, Door, End, Lead, Nature, Returned, Says, Shown, Sight, Spot, Step, To, Told,
+    Answer, Around, At, Change, Door, End, Lead, Like, Nature, Returned, Says, Shown, Sight, Spot, Step, To, Told,
 };
 
 use crate::{
-    About, ENDING, Found, GoesOn, HearsFrom, How, Kind, Log, Of, Options, Place, Problem, Radio, Samples, Screen, Sent,
-    Sheet, Subghz, Waiting, Watching, Way, What, Which, Why, Work,
+    About, DRAFT, ENDING, Found, GoesOn, HearsFrom, How, Kind, Log, Of, Options, Place, Problem, Radio, Samples,
+    Screen, Sent, Sheet, Subghz, Waiting, Watching, Way, What, Which, Why, Work,
     asked::Asked,
     folder::Folder,
     gate,
@@ -152,6 +152,8 @@ pub(crate) const ASKED: &[Group] = &[
 pub(crate) const WAS_HEARD: &[Group] =
     &[Group::Start, Group::List, Group::NewList, Group::Found, Group::Inside, Group::Repeated];
 
+const SENDS: &[Group] = &[Group::SendsHeard, Group::SendsFile, Group::ToSend];
+
 /// What says where the device is.
 const SKY: &[Group] = &[Group::Listening, Group::Radio, Group::Position, Group::ToLook, Group::ToHear, Group::ToKeep];
 
@@ -163,6 +165,56 @@ pub(crate) const fn has<C: Cut>(group: Group) -> bool {
 /// Whether this part has one of them.
 pub(crate) const fn any<C: Cut>(groups: &[Group]) -> bool {
     C::HAS.0 & Groups::of(groups).0 != 0
+}
+
+/// Whether the work that goes on is the one that is wanted now. What the compiler makes for two works of any kind is two
+/// kilobytes in each part, so each kind is only here for the parts that want it.
+macro_rules! is_same {
+    ($before:expr, $now:expr; $($work:pat => $what:expr, $($group:ident)|+;)+) => {
+        match $now {
+            $($work if const { any::<C>(&[$(Group::$group),+]) } => {
+                let now = $what;
+                matches!($before, $work if $what == now)
+            })+
+            _ => false,
+        }
+    };
+}
+
+fn is_same<C: Cut>(before: &Work, now: &Work) -> bool {
+    if let Work::LookBack | Work::Recall | Work::StartOver | Work::ReadRegion | Work::ReadOwn | Work::ReadLists = now {
+        return discriminant(before) == discriminant(now);
+    }
+    is_same! { before, now;
+        Work::Listen(how) => how, Listening | ToHear;
+        Work::Settle { saves_all } => saves_all, Settles;
+        Work::Remove(at) => at, Removes;
+        Work::Find(how) => how, Finder | ToLook;
+        Work::Repeat(how) => how, Repeater | ToLook;
+        Work::Watch(how) => how, Radio | Position | ToLook;
+        Work::Record(how) => how, Recording;
+        Work::RecordTo { how, path, seconds } => (how, path, seconds), ToRecord;
+        Work::Decode { what, opens } => (what, opens), Decodes | ToDecode;
+        Work::Open { what: What::Heard(at) } => at, OpensHeard;
+        Work::Open { what: What::File(path) } => path, OpensFile | ToRead | ToTeach;
+        Work::Open { what: What::Draft } => DRAFT, OpensFile | ToRead | ToTeach;
+        Work::Send(how) => how, SendsHeard | SendsFile | ToSend;
+        Work::Learn(how) => how, Learns;
+        Work::Others { maker, path } => (maker, path), LooksForCopies;
+        Work::Roll { model, typed } => (model, typed), New;
+        Work::LookForNames { word, when } => (word, when), LooksForNames | SavesDraft | New;
+        Work::Save { what: What::Heard(at), name } => (at, name), SavesHeard;
+        Work::Save { what: What::Draft, name } => name, SavesDraft;
+        Work::Save { what: What::New { model, numbers }, name } => (model, numbers, name), New;
+        Work::Keep { path, from } => (path, from), ToKeep | ToTake;
+        Work::Make { path, radio, code } => (path, radio, code), ToSave;
+        Work::Create { path, model, given, is_numbered } => (path, model, given, is_numbered), ToMake;
+        Work::LookForKeys(brand) => brand, ToTeach;
+        Work::Encrypt { path, from, start, is_numbered } => (path, from, start, is_numbered), ToEncrypt;
+        Work::Change { path, to } => (path, to), Counter | ToEdit;
+        Work::List { folder } => folder, Saved;
+        Work::ChangeLists(edit) => edit, Lists | ToList;
+    }
 }
 
 /// The door of a part.
@@ -849,6 +901,16 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
         let work = work.or_else(look).or_else(goes_on).or_else(watch);
         debug_assert!(work.as_ref().is_none_or(|work| does(C::NUMBER, work)), "{} does not do {work:?}", C::NUMBER);
         work
+    }
+
+    fn like(&self, before: &Work, now: &Work) -> Like {
+        let like = match now {
+            _ if is_same::<C>(before, now) => Like::Same,
+            Work::Send(_) if const { any::<C>(SENDS) } && oxiflipper_ui::Work::becomes(before, now) => Like::Becomes,
+            _ => Like::Other,
+        };
+        debug_assert_eq!(like, Like::of(before, now), "{} has no row for {now:?}", C::NUMBER);
+        like
     }
 
     fn begins(&self, area: &mut Subghz, work: &Work) {
