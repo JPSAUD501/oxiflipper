@@ -4,11 +4,11 @@
 //! fits, and all of its dots count, so it is not made smaller: a camera looks at the half where something happens, and
 //! goes to see the rest from time to time. The picture stands on the lower edge, and its sky goes on up to the top.
 
-use oxiflipper_design::{Area, Canvas, Drawing, FRAME, Ink, LINE, Motion, Weight, wrap};
+use oxiflipper_design::{Area, Canvas, Drawing, FRAME, Ink, LINE, Line, Motion, Weight, wrap};
 use oxiflipper_packs::Tail;
 use oxiflipper_stays::Stays;
 
-use crate::act::{size_of, speak};
+use crate::{balloon, balloon_size};
 
 /// How long it looks at the half that counts, and at another one, and how long it takes from one to the other. In
 /// milliseconds.
@@ -113,7 +113,18 @@ impl Camera {
 /// In the sky over the picture. It was written for a wider display, so its lines are broken again.
 fn say(canvas: &mut Canvas<'_>, words: &str, top: i32) {
     let room = canvas.width() - 8;
-    let lines = words.lines().flat_map(|line| wrap(line.trim(), room, Weight::Regular));
-    let (width, height) = size_of(lines.clone());
-    speak(canvas, ((canvas.width() - width) / 2, (top - height - 6).max(LINE + 1)), lines, Some(Tail::CenterBottom));
+    let mut lines = Line::default();
+    for line in words.lines() {
+        for line in wrap(line.trim(), room, Weight::Regular) {
+            if !lines.as_str().is_empty() {
+                lines.push('\n');
+            }
+            for letter in line.chars() {
+                lines.push(letter);
+            }
+        }
+    }
+    let (width, height) = balloon_size(lines.as_str());
+    let (x, y) = ((canvas.width() - width) / 2, (top - height - 6).max(LINE + 1));
+    balloon(canvas, x, y, lines.as_str(), Some(Tail::CenterBottom));
 }
