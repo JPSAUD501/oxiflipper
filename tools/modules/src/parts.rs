@@ -96,8 +96,21 @@ impl Part {
 /// What a part is linked from, and how.
 #[derive(Clone)]
 pub struct Library {
-    pub(crate) file: PathBuf,
-    pub(crate) script: &'static str,
+    file: PathBuf,
+    script: &'static str,
+    more: &'static [&'static str],
+}
+
+impl Library {
+    fn of_area(file: PathBuf) -> Self {
+        Self { file, script: SCRIPT, more: &[] }
+    }
+
+    /// With functions of the same bytes there once, a script that reads and writes files gets it wrong in the emulator
+    /// (`script_test`). Why is not known.
+    pub(crate) fn of_engine(file: PathBuf) -> Self {
+        Self { file, script: engine::SCRIPT, more: &["--icf=none"] }
+    }
 }
 
 /// The program of a part, from the linker.
@@ -232,14 +245,15 @@ impl Workspace {
     /// only whoever asks for it gets it.
     pub fn described(&self, part: &Part) -> Result<PathBuf, Box<dyn Error>> {
         match &part.library {
-            Some(Library { file, script }) => self.link_described(part.stem(), file, script),
+            Some(library) => self.link_described(part.stem(), library),
             None => Ok(part.program.clone().ok_or("it has no program")?),
         }
     }
 
-    fn link_described(&self, name: &str, library: &Path, script: &'static str) -> Result<PathBuf, Box<dyn Error>> {
+    fn link_described(&self, name: &str, library: &Library) -> Result<PathBuf, Box<dyn Error>> {
         let into = self.parts_folder().join("described").join(name);
-        Linker::find(self, script)?.link(name, library, &[(START, 0)], &into, &NOWHERE)?;
+        let more = [library.more, &NOWHERE].concat();
+        Linker::find(self, library.script)?.link(name, &library.file, &[(START, 0)], &into, &more)?;
         Ok(into)
     }
 
@@ -267,7 +281,7 @@ impl Workspace {
             if names.is_empty() {
                 return Err(format!("{} has none of the parts in {}", library.display(), LISTS.join(" and ")).into());
             }
-            parts.extend(names.into_iter().map(|name| (name, Library { file: library.clone(), script: SCRIPT })));
+            parts.extend(names.into_iter().map(|name| (name, Library::of_area(library.clone()))));
         }
         parts.sort_by(|(one, _), (other, _)| one.cmp(other));
         if let Some([(name, _), _]) = parts.array_windows().find(|[one, next]| one.0 == next.0) {
@@ -367,11 +381,12 @@ impl Origin {
             return Err(format!("{} is not of the same build as this firmware", path.display()).into());
         }
         let of_engine = self.engine.join(engine::library(name));
-        let into = if of_engine.is_file() {
-            workspace.link_described(name, &of_engine, engine::SCRIPT)?
+        let library = if of_engine.is_file() {
+            Library::of_engine(of_engine)
         } else {
-            workspace.link_described(name, self.library_of(name)?, SCRIPT)?
+            Library::of_area(self.library_of(name)?.to_owned())
         };
+        let into = workspace.link_described(name, &library)?;
         let mut program = Program::read(&fs::read(&into)?, &[0])?;
         program.number(&self.lent()?)?;
         let image = program.place(&[0], 0)?.image;
@@ -402,7 +417,8 @@ impl Linker {
     fn part(&self, name: &str, library: &Library, folder: &Path) -> Result<Linked, String> {
         let read = |base: u32| -> Result<Program, Box<dyn Error>> {
             let into = folder.join(format!("at-{base:x}")).join(name);
-            self.link(name, &library.file, &[(START, base)], &into, &["--strip-debug"])?;
+            let more = [library.more, &["--strip-debug"]].concat();
+            self.link(name, &library.file, &[(START, base)], &into, &more)?;
             Ok(Program::read(&fs::read(into)?, &[base])?)
         };
         let both = read(0).and_then(|program| Ok((program, read(ELSEWHERE)?)));
