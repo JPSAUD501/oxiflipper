@@ -130,22 +130,48 @@ impl Writer<'_> {
     }
 }
 
+/// The one way for all numbers, so that each message does not have a copy of it for each of its numbers.
+impl Reader<'_> {
+    #[inline(never)]
+    fn number(&mut self, size: usize) -> Result<u32, Bad> {
+        Ok(self.raw(size)?.iter().rev().fold(0, |number, byte| number << 8 | u32::from(*byte)))
+    }
+}
+
+impl Writer<'_> {
+    #[inline(never)]
+    fn number(&mut self, number: u32, size: usize) {
+        self.raw(&number.to_le_bytes()[..size]);
+    }
+}
+
 macro_rules! numbers {
     ($($type:ty)+) => {$(
         impl Crosses<'_> for $type {
             fn write(&self, to: &mut Writer<'_>) {
-                to.raw(&self.to_le_bytes());
+                to.number(*self as u32, size_of::<Self>());
             }
 
             fn read(from: &mut Reader<'_>) -> Result<Self, Bad> {
-                let bytes = from.raw(size_of::<Self>())?;
-                Ok(Self::from_le_bytes(bytes.try_into().map_err(|_| Bad)?))
+                Ok(from.number(size_of::<Self>())? as Self)
             }
         }
     )+};
 }
 
-numbers!(u8 u16 u32 u64 i16 i32);
+numbers!(u8 u16 u32 i16 i32);
+
+impl Crosses<'_> for u64 {
+    fn write(&self, to: &mut Writer<'_>) {
+        to.put(*self as u32);
+        to.put((*self >> 32) as u32);
+    }
+
+    fn read(from: &mut Reader<'_>) -> Result<Self, Bad> {
+        let (low, high) = (from.take::<u32>()?, from.take::<u32>()?);
+        Ok(Self::from(high) << 32 | Self::from(low))
+    }
+}
 
 impl Crosses<'_> for bool {
     fn write(&self, to: &mut Writer<'_>) {

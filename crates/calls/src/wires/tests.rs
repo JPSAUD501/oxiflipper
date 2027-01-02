@@ -8,7 +8,7 @@ use super::*;
 use crate::{
     DESK, Request,
     hardware::{ROW, Rest},
-    put_news,
+    put_news, put_pin_news,
     tests::{as_bytes, news_as_bytes},
 };
 
@@ -116,7 +116,7 @@ pub fn each_news() -> Vec<Vec<u8>> {
 fn a_row_never_has_more_than_there_is_room_for() {
     let pulses = [Pulse::high(1); Pulse::MOST + 1];
     assert!(Row::new(&pulses).is_none());
-    let crosses = |news| put_news(&news, &mut Writer::new(&mut [0; DESK]));
+    let crosses = |news| put_news(&news, put_pin_news, &mut Writer::new(&mut [0; DESK]));
     assert!(!crosses(News::PinPulses(Pin::C3, &pulses)));
     assert!(!crosses(News::Bytes(Part::Serial, 0, &[0; ROW + 1])));
     let mut bytes = as_bytes(Row::new(&pulses[1..]).expect("so many fit"));

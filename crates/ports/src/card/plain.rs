@@ -114,6 +114,11 @@ impl<'p> PlainFiles<'p> {
         self.ask(Ask::of(Kind::Shorten, file, size))
     }
 
+    /// Does a part of it, as [`Files::lengthen`], and says how long the file is now.
+    pub fn lengthen(&self, file: &mut File, size: u64) -> Result<u64, Missed> {
+        self.ask(Ask::of(Kind::Lengthen, file, size))
+    }
+
     pub fn make_folder(&self, path: Path<'_>) -> Result<(), Missed> {
         self.ask(Ask::about(Kind::MakeFolder, path))
     }

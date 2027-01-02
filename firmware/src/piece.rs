@@ -168,6 +168,21 @@ impl Name {
     }
 }
 
+/// Any of several pieces that have the same job as `P`, so one future does for all of them.
+pub struct Like<P>(Name, PhantomData<fn() -> P>);
+
+#[allow(dead_code, reason = "only what has several of one kind asks for them so")]
+impl<P: Piece> Like<P> {
+    pub fn of<Q: for<'j> Piece<Job<'j> = P::Job<'j>, Done = P::Done>>() -> Self {
+        Self(Name::of::<Q>(), PhantomData)
+    }
+
+    /// The head of each of them is the same but for the numbers and the function in it, and those are of the same kind too.
+    pub async fn load(self, arena: &'static Arena, keeper: &'static Keeper) -> Result<Loaded<P>, Refusal<Error>> {
+        Ok(Loaded(bring(self.0, arena, keeper).await?, PhantomData))
+    }
+}
+
 /// A piece that is in memory, checked and ready to run once. It may be any.
 pub struct Brought {
     #[allow(dead_code, reason = "a program in which each piece is asked for by its type does not look")]

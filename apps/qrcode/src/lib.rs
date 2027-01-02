@@ -281,10 +281,8 @@ impl App for QrCode {
             }
             (Screen::Code, Some(shown)) => {
                 let name = shown.name.as_ref().map_or(words.new, Line::as_str);
-                show(&View::new(
-                    Name(name),
-                    Content::Drawing(&|canvas| shown.code.draw(name, shown.text.as_str(), canvas)),
-                ));
+                let note = Some(Name(shown.text.as_str()).into());
+                show(&View { note, ..View::new(Name(name), Content::Drawing(&|canvas| shown.code.draw(canvas))) });
             }
             (Screen::Details { selected }, Some(shown)) => self.details(shown, selected, words, show),
             (Screen::Sure { selected }, Some(shown)) => {

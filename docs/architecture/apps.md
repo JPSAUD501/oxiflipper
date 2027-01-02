@@ -90,7 +90,7 @@ The panel and the lock cover an app at any time, and its own questions do when i
 
 The light that goes off covers nothing. Nothing says that the person is back, because no app needed it so far: a game waits for a key, and what beats, such as a metronome, plays its next beat when it wakes.
 
-**The shell of the firmware lacks one thing for this.** It locks by itself after a time without a key, also over an app that works or keeps the light on, and Momentum does not lock while an app is open. `Ask::Type` is not there either: the app hears that no computer came.
+**The shell of the firmware lacks one thing for this.** It locks by itself after a time without a key, also over an app that works or keeps the light on, and Momentum does not lock while an app is open.
 
 ## Sound
 
@@ -154,7 +154,7 @@ What the speaker can do, and what that asks of whoever writes its driver:
 
 ## Typing on a computer
 
-**The firmware types, and the app gives the text in pieces.** `Ask::Type` opens a screen of the firmware that waits for the cable or for Bluetooth, and then says how far it is. `App::strokes` gives up to 32 strokes at a time: a letter, a key with others held, a media key, or a rest. So a whole source file goes out without being in memory at once. A letter goes through the layout that the person chose for their computer, as in BadUSB, and one that the layout does not have is left out and counted, so the app can say it.
+**The firmware types, and the app gives the text in pieces.** `Ask::Type` opens a screen of the firmware that waits for the cable or for Bluetooth, and then says how far it is. `App::strokes` gives up to 32 strokes at a time: a letter, a key with others held, a media key, or a rest. So a whole source file goes out without being in memory at once. A letter goes through the layout that the person chose for their computer, as in BadUSB, and one that the layout does not have is left out and counted, so the app can say it. What types comes from the card when the person begins it and goes after it, so it is not in the way of the app before.
 
 **It takes two yeses.** One is `Right::Keyboard`. The other is the key: it has to be one whose action `sends` on the picture, so that the person read that it types. From a timer, an answer or any other key nothing goes out, and the app hears `End::NotAllowed`.
 

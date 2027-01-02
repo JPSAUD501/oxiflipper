@@ -5,12 +5,13 @@
 
 use core::cmp::Ordering;
 
-use oxiflipper_design::{Align, Area, Canvas, Ink, LINE, Line, Name, Weight, wrap};
+use oxiflipper_design::{Align, Area, Canvas, Ink, LINE, Name, Weight, wrap};
 use oxiflipper_kit::{Language, Mark, draw_key};
 use oxiflipper_synth::VOICES;
 
 use crate::{
     effects::{self, digit},
+    list::Short,
     player::{Player, Plays},
     song::{Note, Song, Step},
     words::WORDS,
@@ -230,10 +231,10 @@ impl Grid<'_> {
         }
         let [position, positions, row] =
             [self.player.position + 1, self.song.positions(), self.player.row].map(u32::from);
-        let place = Line::from_format(format_args!("{position}/{positions} · {row}"));
+        let place = Short::from_format(format_args!("{position}/{positions} · {row}"));
         // The largest song leaves no room for all three.
         let place = if Weight::Regular.width(place.as_str()) > 38 {
-            Line::from_format(format_args!("{position}·{row}"))
+            Short::from_format(format_args!("{position}·{row}"))
         } else {
             place
         };
@@ -305,7 +306,7 @@ impl Grid<'_> {
         let x =
             |at: i32| area.x + 1 + at * SIGN + [3, 4, 5].iter().filter(|start| at >= **start).count() as i32 * APART;
         for (sign, at) in signs.iter().zip(0..) {
-            let mut letter = Line::default();
+            let mut letter = Short::EMPTY;
             letter.push(char::from(*sign));
             canvas.write(letter.as_str(), x(at) + 3, area.y + 1, Align::Center, Weight::Regular);
         }

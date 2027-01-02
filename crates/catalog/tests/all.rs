@@ -24,6 +24,7 @@ mod lent_disk;
 mod lock;
 mod login;
 mod look;
+mod mod_memory;
 mod mods;
 mod nfc;
 mod opening;

@@ -117,6 +117,10 @@ pub(crate) const fn without_code(why: ProblemCode) -> ProblemCode {
     }
 }
 
+fn opening(to: &mut Shown<'_>, title: &str, language: Language) {
+    to.plain("", title, &Content::Loading(OPENING.of(language)));
+}
+
 /// What OK does about it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Lead {
@@ -194,9 +198,7 @@ impl Loading {
     ) {
         let say = |words: Own| words.of(language);
         let to = &mut to.of("opening");
-        let Some(trouble) = self.trouble(card) else {
-            return to.plain("", title, &Content::Loading(say(OPENING)));
-        };
+        let Some(trouble) = self.trouble(card) else { return opening(to, title, language) };
         let (name, icon, heading, body) = match trouble {
             Trouble::Reading => return to.plain("reading", title, &Content::Loading(say(READING))),
             Trouble::NoCard => ("no-card", Icon::SdCard, NO_CARD, ONE_TO_OPEN_THIS),
@@ -214,6 +216,11 @@ impl Loading {
         let back = can_leave.then_some(say(LEAVE));
         let notice = Notice::new(title, Picture::Icon(icon), say(heading), say(body));
         to.notice(name, &Notice { action, back, ..notice });
+    }
+
+    /// What is there until a mod that opens has a picture of its own.
+    pub(crate) fn show_opening(to: &mut Shown<'_>, title: &str, language: Language) {
+        opening(&mut to.of("opening"), title, language);
     }
 
     /// Each of these screens, for an area that is opened by this name, with the card as it is then.

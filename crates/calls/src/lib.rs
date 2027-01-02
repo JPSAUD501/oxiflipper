@@ -15,6 +15,7 @@
 extern crate std;
 
 mod air;
+mod asked;
 mod bluetooth;
 mod card;
 mod cards;
@@ -38,6 +39,7 @@ mod wire;
 mod wires;
 
 pub use air::{AirNews, LONGEST_MADE, Lengths, OnAir, read_pulses};
+pub use asked::{Asked, What};
 pub use bluetooth::{LONGEST_ROLE, OnBluetooth, RoleBytes, answer_bluetooth};
 pub use card::{Card, CardCommand, LONGEST_CARD, Written};
 pub use cards::{KeyUse, Piece, RfidUse};
@@ -46,11 +48,13 @@ pub use device::{Beats, LONGEST_STROKES, read_strokes};
 pub use event::{Answer, Called, Event, LONGEST_NAME};
 pub use hardware::{Item, ROW, Rest, Row, put_answer, read_answer};
 pub use inside::{Firmware, Inside, LONGEST_TOLD, TooMuch};
-pub use news::{Told, put_news};
+pub use news::{
+    PutOwn, Told, put_air_news, put_computer_news, put_end, put_news, put_nfc_news, put_no_news, put_pin_news,
+};
 pub use nfc::{Families, LONGEST_FACTS, NfcNews, NfcRequest, Wave, read_facts};
 pub use one_wire::{Commands, WireUse};
 pub use request::{BLOCKS, NO_MORE, Reply, Request, entries, put_entry, put_reply, read_reply};
-pub use said::{Did, Ends, Said, Wish};
+pub use said::{Asks, Did, Ends, Said, Wish};
 pub use sound::{LONGEST_SAMPLES, Tune, read_samples};
 pub use view::show;
 pub use wire::{Bad, Crosses, Reader, Writer};

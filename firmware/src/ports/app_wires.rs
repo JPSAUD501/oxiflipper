@@ -18,7 +18,7 @@ use core::{
 use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_stm32::gpio::Level;
 use embassy_time::{Duration, Instant, with_timeout};
-use oxiflipper_calls::{Wired, Writer};
+use oxiflipper_calls::{REQUEST, Wired, Writer, put_pin_news};
 use oxiflipper_header::{Hearing, Moment, Pin as Wire, State as Supply, Why};
 use oxiflipper_kit::{By, Ending, Missing, News, OnBus, Part, Pin as KitPin, Refusal, SerialPort, signal};
 use oxiflipper_ports::{Holder, Taken};
@@ -155,12 +155,12 @@ impl AppWires {
         let news = async {
             loop {
                 if let Some(news) = window.idle(self.next(room)).await {
-                    window.tell(&news);
+                    window.tell(&news, put_pin_news);
                 }
             }
         };
-        let mut hand = self.hand();
-        match select3(window.watch(&mut person), serve(window, &mut hand), news).await {
+        let (mut hand, mut answer) = (self.hand(), [0; REQUEST]);
+        match select3(window.watch(&mut person), serve(window, &mut hand, &mut answer), news).await {
             Either3::First(never) | Either3::Second(never) | Either3::Third(never) => never,
         }
     }

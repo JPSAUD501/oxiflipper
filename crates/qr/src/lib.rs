@@ -109,14 +109,22 @@ impl Level {
 }
 
 impl Code {
+    pub const EMPTY: Self = Self { rows: [0; _], side: 0 };
+
     /// None when the text does not fit, when the mode does not have its letters, or for a version that is not made
     /// here.
     pub fn new(text: &[u8], mode: Mode, version: u8, level: Level) -> Option<Self> {
-        if !(1..=LAST).contains(&version) || !mode.takes(text) || !level.fits(mode, version, text.len()) {
-            return None;
+        let mut code = Self::EMPTY;
+        code.become_one(text, mode, version, level).then_some(code)
+    }
+
+    /// The same in the place of this one, for an app without the stack for another. False is the None there.
+    pub fn become_one(&mut self, text: &[u8], mode: Mode, version: u8, level: Level) -> bool {
+        let is_made_here = (1..=LAST).contains(&version) && mode.takes(text) && level.fits(mode, version, text.len());
+        if is_made_here {
+            Sheet::draw(self, version, level, &Words::new(text, mode, version, level));
         }
-        let words = Words::new(text, mode, version, level);
-        Some(Sheet::draw(version, level, &words))
+        is_made_here
     }
 
     /// How many dots there are on a side.

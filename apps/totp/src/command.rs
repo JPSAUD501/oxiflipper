@@ -11,7 +11,7 @@ use oxiflipper_kit::{Change, With};
 use zeroize::Zeroizing;
 
 use crate::codes::{Algorithm, Digits, Encoding, LONGEST_SECRET, Plain};
-use crate::config::{self, Account, Backup, Counts, Job, Secret, Settings, Zone};
+use crate::config::{self, Account, Backup, Counts, New, Plan, Secret, Settings, Zone};
 use crate::keys::Slot;
 use crate::lock::{Arrow, Pin};
 use crate::typing::{Ends, Layout};
@@ -639,20 +639,20 @@ impl Authenticator {
     fn keep(&mut self, account: Account, index: Option<usize>, with: &mut With<'_>) -> Result<bool, Wrong> {
         let Some(book) = &self.book else { return Ok(true) };
         let name = account.name.clone();
-        let (job, told) = match index {
-            Some(index) => (Job::replace(with.files, book, index, account)?, Told::Updated),
-            None => (Job::add(book, account), Told::Added),
+        let (plan, told) = match index {
+            Some(index) => (Plan::replace(with.files, book, index)?, Told::Updated),
+            None => (Plan::add(book), Told::Added),
         };
         // Upstream goes to a new one, and stays where it was after a change.
         let shown = if index.is_none() { book.count } else { self.index };
-        Ok(self.work_for(name, job, After::Show(shown), told))
+        Ok(self.work_for(name, plan, &New::Account(&account), After::Show(shown), told))
     }
 
-    fn work_for(&mut self, name: Line, job: Job, after: After, told: Told) -> bool {
+    fn work_for(&mut self, name: Line, plan: Plan, new: &New<'_>, after: After, told: Told) -> bool {
         if let Some(session) = &mut self.session {
             session.line = name;
         }
-        self.run(job, after, Way::Home);
+        self.run(plan, new, after, Way::Home);
         self.wait(Step::Work(told))
     }
 
@@ -694,9 +694,9 @@ impl Authenticator {
         with: &mut With<'_>,
     ) -> Result<bool, Wrong> {
         let Some(book) = &self.book else { return Ok(true) };
-        let job = Job::delete(with.files, book, index)?;
+        let plan = Plan::delete(with.files, book, index)?;
         out.put(PROCESSING);
-        Ok(self.work_for(name, job, After::Show(0), Told::Deleted))
+        Ok(self.work_for(name, plan, &New::Nothing, After::Show(0), Told::Deleted))
     }
 
     fn obey_move(&mut self, words: &mut Words<'_>, out: &mut Out<'_>, with: &mut With<'_>) -> Result<bool, Wrong> {
@@ -710,9 +710,9 @@ impl Authenticator {
             return Ok(true);
         }
         let name = book.account(with.files, from)?.name;
-        let job = Job::shift(with.files, book, from, to)?;
+        let plan = Plan::shift(with.files, book, from, to)?;
         out.put(PROCESSING);
-        Ok(self.work_for(name, job, After::Show(self.index), Told::Moved))
+        Ok(self.work_for(name, plan, &New::Nothing, After::Show(self.index), Told::Moved))
     }
 
     fn obey_pin(&mut self, words: &mut Words<'_>, out: &mut Out<'_>, with: &mut With<'_>) -> Result<bool, Wrong> {

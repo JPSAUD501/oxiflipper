@@ -131,16 +131,27 @@ impl SubGhz for Far<'_, '_> {
 /// Gives a signal of infrared light that no protocol knows to the app. None is that the news is something else. It is apart
 /// from the rest, because the lengths take four kilobytes of the stack.
 #[inline(never)]
-pub(super) fn raw<A: App>(app: &mut A, length: usize, with: &mut With<'_>, firmware: &Shared<'_>) -> Option<Change> {
+pub(super) fn raw<A: App>(
+    app: &mut A,
+    did: &mut Option<Change>,
+    length: usize,
+    with: &mut With<'_>,
+    firmware: &Shared<'_>,
+) -> bool {
     let mut lengths = [0; Raw::MOST];
     let mut lent = firmware.borrow_mut();
-    let called: Called<'_> = Reader::new(lent.desk().get(..length)?).take().ok()?;
+    let Some(raw) = raw_of(lent.desk().get(..length), &mut lengths) else { return false };
+    drop(lent);
+    *did = Some(app.news(News::Infrared(Signal::Raw(raw)), with));
+    true
+}
+
+fn raw_of<'l>(desk: Option<&[u8]>, lengths: &'l mut [u32; Raw::MOST]) -> Option<Raw<'l>> {
+    let called: Called<'_> = Reader::new(desk?).take().ok()?;
     let Event::News(told) = called.event else { return None };
     let Told::Air(news) = told.open().ok()? else { return None };
     let AirNews::Raw(carrier, given) = news.open().ok()? else { return None };
-    let raw = Raw::new(carrier, given.copy_to(&mut lengths))?;
-    drop(lent);
-    Some(app.news(News::Infrared(Signal::Raw(raw)), with))
+    Raw::new(carrier, given.copy_to(lengths))
 }
 
 #[inline(never)]

@@ -161,7 +161,7 @@ impl World {
             }
         );
         keyboard::is_played_by(keyboard, &at_cable.keyboard.role);
-        let (mods, _) = mods::shelves();
+        let (mods, _) = mods::shelves(arena);
         let world = lasting!(
             World,
             World {

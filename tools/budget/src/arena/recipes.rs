@@ -18,14 +18,15 @@ pub struct Open {
     /// What is on top of another area has the room of that under it, because that waits for what this finds.
     pub under: Vec<Ask>,
     pub room: Vec<Ask>,
-    pub code: Ask,
+    /// An app that is open has the memory of the screen that opened it.
+    pub code: Option<Ask>,
     pub work: Vec<Ask>,
     /// The work has the cable itself, so no program is there at the same time.
     pub has_cable: bool,
 }
 
 /// A part whose work is done by its own code, with ports that are always there.
-const PLAIN: [&str; 7] = ["mine", "mods", "find", "settings", "connection", "parts", "computer"];
+const PLAIN: [&str; 6] = ["mine", "find", "settings", "connection", "parts", "computer"];
 
 /// The name of the area that a part is of, which its file begins with.
 fn area_of(file: &str) -> &str {
@@ -156,6 +157,8 @@ pub fn open(facts: &Facts, file: &str) -> Found<Vec<Open>> {
             ways.push(way);
         }
         "look" => ways.push(vec![future("look")?]),
+        // The future is there for as long as an app, and its slip too.
+        "mods" => ways.push(vec![future("mods")?]),
         "update" => {
             ways.push(vec![future("update")?, facts.made(Maker::Kept, "oxiflipper_update::work::Workspace")?]);
         }
@@ -187,7 +190,7 @@ pub fn open(facts: &Facts, file: &str) -> Found<Vec<Open>> {
         work.extend(drivers);
         work.push(facts.work(file)?);
         let under = if errand { largest_room(facts)? } else { vec![] };
-        Ok(Open { file: file.to_owned(), under, room, code: facts.code(file)?, work, has_cable })
+        Ok(Open { file: file.to_owned(), under, room, code: Some(facts.code(file)?), work, has_cable })
     });
     open.collect()
 }
@@ -230,13 +233,18 @@ pub fn runs(facts: &Facts, language: Language) -> Found<(Open, usize)> {
     Ok((open, half.next_multiple_of(oxiflipper_modules::ALIGN)))
 }
 
-/// An app, in the order of `firmware/src/platform/app.rs`. The screen that opened it waits for its end.
+/// An app, in the order of `firmware/src/platform/app.rs`. The screen that opened it waits for its end, and neither its code
+/// nor its work is there meanwhile, nor any other code that nobody uses.
 pub fn app(facts: &Facts, memory: usize) -> Found<Open> {
     let mut open = open(facts, "mods.mod")?.swap_remove(0);
-    let kept = |name: &str| facts.made(Maker::Kept, name);
+    open.code = None;
+    open.work.pop();
+    // `Kept::beside`, all of them: the app has the start.
+    let kept = |name: &str| facts.made(Maker::Kept, name).map(|ask| Ask { end: End::High, ..ask });
     open.work.extend([
-        kept("oxiflipper_sandbox::shelf::{impl#1}::serve::")?,
-        kept("whole::platform::app::{impl#5}::run::")?,
+        kept("oxiflipper_sandbox::shelf::counter::Asked")?,
+        kept("oxiflipper_sandbox::shelf::{impl#0}::serve::")?,
+        kept("whole::platform::app::{impl#0}::open::")?,
         ask("the app", Layout::from_size_align(memory, oxiflipper_modules::ALIGN)?, End::Low, false),
         kept("oxiflipper_sandbox::visit::Visit")?,
         kept("whole::voice::Voice")?,
@@ -278,7 +286,9 @@ const ELSEWHERE: &[(Maker, &str, &str)] = &[
         "whole::works::in_flash::{closure#",
         "a restart, or a part that is brought back, over the first screen",
     ),
-    (Maker::Kept, "oxiflipper_app_air::state::Space", "beside app-air.piece"),
+    (Maker::Kept, "oxiflipper_app_air::state::Air", "beside the pieces of an app that uses the radio or the light"),
+    (Maker::Kept, "oxiflipper_app_air::desk::Long", "the same, while it sends pulses that it wrote itself"),
+    (Maker::Kept, "oxiflipper_app_nfc::desk::Desk", "beside the pieces of an app that uses NFC"),
     (Maker::Kept, "oxiflipper_sandbox::ask::folder::Folder", "while an app shows a folder"),
     (Maker::Kept, "oxiflipper_sandbox::shelf::make::Sorter", "while the list of the mods is made, with no app open"),
     (Maker::Kept, "oxiflipper_sandbox::guest::Screen", "an app that only says what went wrong"),

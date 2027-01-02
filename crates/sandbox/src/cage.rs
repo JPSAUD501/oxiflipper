@@ -2,8 +2,10 @@
 
 use core::{future::Future, ops::Range};
 
+use oxiflipper_stays::Stays;
+
 use crate::{
-    cover::{REGIONS, Region, cover},
+    cover::{Access, REGIONS, Region, cover},
     fault::Fault,
 };
 
@@ -15,11 +17,17 @@ pub trait Cage {
     /// anyone looks at it.
     fn desk(&mut self) -> &mut [u8];
 
-    /// The app gets something new to do, which has this length, and all the time that an event may take.
-    fn call(&mut self, length: usize) -> impl Future<Output = Left>;
+    /// The app goes on with this, which has this length.
+    fn run(&mut self, with: Gets, length: usize) -> impl Future<Output = Left>;
+}
 
-    /// The app gets what it asked for, and only the time that is left.
-    fn go_on(&mut self, length: usize) -> impl Future<Output = Left>;
+/// What an app gets.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Gets {
+    /// Something new to do, and all the time that an event may take.
+    Event,
+    /// What it asked for, and only the time that is left.
+    Answer,
 }
 
 /// How an app came out.
@@ -36,10 +44,11 @@ pub enum Left {
 }
 
 /// Where the parts of an app are, in bytes from its start.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Placed {
     /// Where it begins, with the lowest bit set, as an address of Thumb code has it.
     pub entry: u32,
+    /// The data lies over the end of it, and what both have is data.
     pub code: Range<u32>,
     /// All that it may write, with the next two in it.
     pub data: Range<u32>,
@@ -47,23 +56,17 @@ pub struct Placed {
     pub desk: Range<u32>,
 }
 
-/// What an app may do with a piece of its memory. Nothing is ever both.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Access {
-    /// It runs and reads it.
-    Code,
-    /// It reads and writes it.
-    Data,
-}
-
 impl Placed {
-    /// The memory protection for an app that starts at this address. None when it cannot be exact there.
-    pub fn regions(&self, base: u32) -> Option<[Option<(Region, Access)>; 2 * REGIONS]> {
-        let place = |piece: &Range<u32>| cover(base.checked_add(piece.start)?..base.checked_add(piece.end)?);
-        let (code, data) = (place(&self.code)?, place(&self.data)?);
-        let code = code.map(|region| region.map(|region| (region, Access::Code)));
-        let data = data.map(|region| region.map(|region| (region, Access::Data)));
-        let mut both = code.into_iter().chain(data);
-        Some(core::array::from_fn(|_| both.next().flatten()))
+    /// The memory protection for an app that starts at this address. Where two have the same byte, the later one counts.
+    /// None when it cannot be exact there.
+    pub fn regions(&self, base: u32) -> Option<[Region; 2 * REGIONS]> {
+        let mut regions = [Region::NOTHING; 2 * REGIONS];
+        let (code, data) = regions.split_first_chunk_mut()?;
+        for (piece, access, regions) in
+            [(&self.code, Access::Code, code), (&self.data, Access::Data, data.first_chunk_mut()?)]
+        {
+            cover(base.checked_add(piece.start)?..base.checked_add(piece.end)?, access, regions)?;
+        }
+        Some(regions)
     }
 }

@@ -10,8 +10,10 @@ use core::{
     cell::{Cell, RefCell, RefMut},
     convert::Infallible,
     future::Future,
+    pin::pin,
     ptr::NonNull,
     sync::atomic::Ordering::Relaxed,
+    task::{Context, Poll},
 };
 
 use embassy_executor::Spawner;
@@ -30,8 +32,8 @@ use oxiflipper_ports::{
     mods::{Next, Refusal, Trouble},
 };
 use oxiflipper_sandbox::{
-    Allowed, Bell, Counters, Done, Door, Drawer, Errand, Facts, Folder, Guest, Keeper, Listing, Machine, Numbers,
-    Opening, Screen, Slots, Sorter, Tally, Visit, Window, World, apart, run,
+    Allowed, Bell, Counters, Done, Door, Drawer, End, Folder, Guest, Job, Keeper, Machine, Numbers, Opening, Passage,
+    Slots, Sorter, Tally, Visit, World, run,
 };
 use oxiflipper_services::{battery::Reading, glow, log::Level};
 
@@ -39,7 +41,9 @@ use super::seldom::Seldom;
 use crate::{
     arena::Arena,
     cage::{Cage, Seat},
-    calendar, feedback,
+    calendar,
+    errand::Worker,
+    feedback,
     held::Held,
     kept::Kept,
     light::{self, NO_GUEST},
@@ -101,6 +105,7 @@ pub(crate) struct Host {
     visit: Cell<Option<NonNull<Visit<'static>>>>,
     folder: RefCell<Option<Kept<Folder>>>,
     bell: Bell,
+    passage: Passage,
 }
 
 impl Host {
@@ -114,15 +119,63 @@ impl Host {
             visit: Cell::new(None),
             folder: RefCell::new(None),
             bell: Bell::new(),
+            passage: Passage::new(),
         }
     }
 
-    /// The app in memory, with nothing of it run yet.
+    /// The app in memory, with nothing of it run yet. It has the start of the arena, and all that is there for it the end.
     async fn cage<'s>(&self, seat: &'s mut Seat, opening: &Opening<'_>) -> Result<Cage<'s>, Trouble> {
         let mut block = self.arena.block(opening.memory()).ok_or(TOO_BIG)?;
         let base = block.start().addr().get() as u32;
-        let placed = opening.load(block.bytes(), base).await?;
+        let placed = self.around.seldom.load(opening, block.bytes(), base).await.ok_or(TOO_BIG)??;
         Cage::new(seat, block, &placed).ok_or(Trouble::Refused(Refusal::Damaged))
+    }
+
+    async fn open(&'static self, opening: &Opening<'_>) -> Result<Option<Next>, Trouble> {
+        let mut seed = [0; 32];
+        // Without the noise of the chip a game goes on, with numbers that somebody could guess, and a key is not made.
+        let mut numbers = self.shared.random.fill(&mut seed).await.is_ok().then(|| Numbers::new(seed));
+        let mut start = time().to_le_bytes();
+        if let Some(numbers) = &mut numbers {
+            numbers.fill(&mut start);
+        }
+        let mut seat = self.seat.lock().await;
+        let cage = self.cage(&mut seat, opening).await?;
+        let Likes { language, turn, .. } = (self.around.likes)();
+        let (id, allowed) = (opening.id(), opening.allowed());
+        let visit = Kept::beside(self.arena, || Visit::new(&self.bell, self, language, turn, opening.rights()));
+        let visit = visit.ok_or(TOO_BIG)?;
+        let voice = Kept::beside(self.arena, || Voice::new(self.arena)).ok_or(TOO_BIG)?;
+        let body = Body::new(self);
+        let hands = Hands { around: &self.around, body: &body, numbers, id, locks: self.locks, allowed };
+        let home = opening.home()?;
+        let guest = || Guest::new(cage, home, &Worker, &*voice, hands, visit.screen(), visit.window());
+        let mut guest = Kept::beside(self.arena, guest).ok_or(TOO_BIG)?;
+        let world = Outside { around: &self.around, voice: &voice, body: &body };
+        let broke = |end: End| {
+            log::say!(Level::Warning, "mods", "{id} ended by itself: {end:?}");
+            Trouble::Refused(Refusal::Broke)
+        };
+        if let Some(file) = opening.explains() {
+            // Nobody plays, shines or shakes for it, because none of that is started here.
+            let facts = guest.explain(&world.now(language, turn), file).await.map_err(broke)?;
+            opening.tell(facts).await;
+            return Ok(None);
+        }
+        let _opened = Opened::new(self, &visit);
+        let app = run(&mut guest, &visit, &world, opening.file(), u32::from_le_bytes(start));
+        let app = select(app, calendar::when_set(|| visit.clock_set()));
+        // They are there before the app says its first word.
+        let drivers = select(self.around.seldom.serve(id, visit.window()), voice.run(&self.shared.speaker));
+        match select4(drivers, app, body.blink(), body.vibrate()).await {
+            Either4::Second(Either::First(end)) => {
+                Ok(end.map_err(broke)?.map(|next| Next { file: next.file, comes_back: next.comes_back }))
+            }
+            Either4::Second(Either::Second(never))
+            | Either4::First(Either::First(never) | Either::Second(never))
+            | Either4::Third(never)
+            | Either4::Fourth(never) => match never {},
+        }
     }
 
     /// Comes back when the app did something. [`catch_up`](oxiflipper_sandbox::catch_up) then takes it to the shell.
@@ -142,7 +195,7 @@ pub fn start(
     store: &'static dyn Store,
     secret: [u8; 32],
 ) -> Shelves {
-    let (shelves, counters) = shelves();
+    let (shelves, counters) = shelves(host.arena);
     tasks.spawn(defmt::unwrap!(keep(counters, host, desk, clock, store, secret)));
     shelves
 }
@@ -160,7 +213,7 @@ async fn keep(
     let mut keeper = Keeper::new(counters, desk.card(), clock, Tally::open(store, secret), host);
     loop {
         counters.wanted().await;
-        match Kept::new(host.arena, || keeper.serve()) {
+        match Kept::beside(host.arena, || keeper.serve()) {
             Some(mut work) => work.pinned().await,
             None => counters.refuse(),
         }
@@ -172,13 +225,17 @@ impl Door for &'static Host {
         // SAFETY: `Opened` takes it away before the visit ends, and that is in a task, which cannot go on during this.
         self.visit.get().map(|visit| act(unsafe { visit.as_ref() }))
     }
+
+    fn passage(&self) -> Option<&Passage> {
+        Some(&self.passage)
+    }
 }
 
 impl Drawer for Host {
     fn open(&self) -> Option<RefMut<'_, Folder>> {
         let mut folder = self.folder.borrow_mut();
         if folder.is_none() {
-            *folder = Kept::new(self.arena, Folder::empty);
+            *folder = Kept::beside(self.arena, Folder::empty);
         }
         RefMut::filter_map(folder, |folder| folder.as_deref_mut()).ok()
     }
@@ -220,20 +277,11 @@ impl Machine for &'static Host {
     type Room<'a> = Kept<Sorter>;
 
     fn room(&self) -> Option<Kept<Sorter>> {
-        Kept::new(self.arena, || Sorter::EMPTY)
+        Kept::beside(self.arena, || Sorter::EMPTY)
     }
 
-    async fn within<F: Future>(&self, make: impl FnOnce() -> F) -> Option<F::Output> {
-        let mut work = Kept::new(self.arena, make)?;
-        Some(work.pinned().await)
-    }
-
-    fn list(&self, listing: Listing<'_>) -> impl Future<Output = Option<Result<u16, Trouble>>> {
-        self.around.seldom.list(listing)
-    }
-
-    fn errand(&self, errand: Errand<'_>) -> impl Future<Output = Option<Result<Done, Trouble>>> {
-        self.around.seldom.errand(errand)
+    fn errand(&self, job: Job<'_>) -> impl Future<Output = Option<Result<Done, Trouble>>> {
+        self.around.seldom.errand(job)
     }
 
     fn language(&self) -> Language {
@@ -244,73 +292,21 @@ impl Machine for &'static Host {
         time()
     }
 
-    async fn run(&self, opening: Opening<'_>) -> Result<Option<Next>, Trouble> {
-        let host = *self;
-        let mut seat = host.seat.lock().await;
-        let cage = host.cage(&mut seat, &opening).await?;
-        let mut seed = [0; 32];
-        // Without the noise of the chip a game goes on, with numbers that somebody could guess, and a key is not made.
-        let mut numbers = host.shared.random.fill(&mut seed).await.is_ok().then(|| Numbers::new(seed));
-        let mut start = time().to_le_bytes();
-        if let Some(numbers) = &mut numbers {
-            numbers.fill(&mut start);
+    async fn run(&self, opening: &Opening<'_>) -> Result<Option<Next>, Trouble> {
+        // What only reads a file for the screen that is on leaves that its code.
+        let lent = match opening.explains() {
+            Some(_) => None,
+            None => Some(self.passage.lent(&self.bell).await),
+        };
+        // It is only there meanwhile, or nobody else would ever have its memory.
+        let end = match Kept::beside(self.arena, || self.open(opening)) {
+            Some(mut work) => work.pinned().await,
+            None => Err(TOO_BIG),
+        };
+        if let Some(lent) = lent {
+            lent.back().await;
         }
-        let Likes { language, turn, .. } = (host.around.likes)();
-        let (id, allowed, rights) = (opening.id(), opening.allowed(), opening.rights());
-        let visit = Kept::new(host.arena, || Visit::new(&host.bell, host, language, turn, rights)).ok_or(TOO_BIG)?;
-        let voice = Kept::new(host.arena, || Voice::new(host.arena)).ok_or(TOO_BIG)?;
-        let body = Body::new(host);
-        let hands = Hands { around: &host.around, body: &body, numbers, id, locks: host.locks, allowed };
-        let home = opening.home()?;
-        let mut guest =
-            Kept::new(host.arena, || Guest::new(cage, home, &*voice, hands, visit.screen(), visit.window()))
-                .ok_or(TOO_BIG)?;
-        let _opened = Opened::new(host, &visit);
-        let world = Outside { around: &host.around, voice: &voice, body: &body };
-        let app = apart(|| run(&mut guest, &visit, &world, opening.file(), u32::from_le_bytes(start)));
-        let app = select(app, calendar::when_set(|| visit.clock_set()));
-        // They are there before the app says its first word.
-        let drivers = select(host.around.seldom.serve(id, visit.window()), voice.run(&host.shared.speaker));
-        match select4(drivers, app, body.blink(), body.vibrate()).await {
-            Either4::Second(Either::First(Ok(next))) => {
-                Ok(next.map(|next| Next { file: next.file, comes_back: next.comes_back }))
-            }
-            Either4::Second(Either::First(Err(end))) => {
-                log::say!(Level::Warning, "mods", "{id} ended by itself: {end:?}");
-                Err(Trouble::Refused(Refusal::Broke))
-            }
-            Either4::Second(Either::Second(never))
-            | Either4::First(Either::First(never) | Either::Second(never))
-            | Either4::Third(never)
-            | Either4::Fourth(never) => match never {},
-        }
-    }
-
-    /// Nobody plays, shines or shakes for it, because none of that is started here.
-    async fn explain(&self, opening: Opening<'_>, facts: &mut Facts) -> Result<(), Trouble> {
-        let host = *self;
-        let Some(file) = opening.file() else { return Ok(()) };
-        let mut seat = host.seat.lock().await;
-        let cage = host.cage(&mut seat, &opening).await?;
-        let mut seed = [0; 32];
-        let numbers = host.shared.random.fill(&mut seed).await.is_ok().then(|| Numbers::new(seed));
-        let screen = Kept::new(host.arena, Screen::new).ok_or(TOO_BIG)?;
-        let window = Kept::new(host.arena, Window::shut).ok_or(TOO_BIG)?;
-        let (voice, body) = (Kept::new(host.arena, || Voice::new(host.arena)).ok_or(TOO_BIG)?, Body::new(host));
-        let (id, allowed) = (opening.id(), opening.allowed());
-        let hands = Hands { around: &host.around, body: &body, numbers, id, locks: host.locks, allowed };
-        let home = opening.home()?;
-        // Of the same type as the one that is open, or the flash has all of it twice.
-        let mut guest =
-            Kept::new(host.arena, || Guest::new(cage, home, &*voice, hands, &screen, &window)).ok_or(TOO_BIG)?;
-        let Likes { language, turn, .. } = (host.around.likes)();
-        let now = Outside { around: &host.around, voice: &voice, body: &body }.now(language, turn);
-        let mut hear = |fact: oxiflipper_design::Fact<'_>| facts.add(fact);
-        let end = apart(|| guest.explain(now, file, &mut hear)).await;
-        end.map_err(|end| {
-            log::say!(Level::Warning, "mods", "{id} explains nothing: {end:?}");
-            Trouble::Refused(Refusal::Broke)
-        })
+        end
     }
 }
 
@@ -354,13 +350,14 @@ impl World for Outside<'_> {
         (self.around.likes)().naming
     }
 
-    fn until(&self, moment: u32) -> impl Future<Output = ()> {
+    fn poll_until(&self, cx: &mut Context<'_>, moment: u32) -> Poll<()> {
         let left = moment.wrapping_sub(time()) as i32;
-        Timer::after_millis(left.max(0) as u64)
+        // A timer is never ready when it is asked the first time, and this one is new each time.
+        if left <= 0 { Poll::Ready(()) } else { pin!(Timer::after_millis(left as u64)).poll(cx) }
     }
 
-    fn hungry(&self) -> impl Future<Output = u32> {
-        self.voice.hungry()
+    fn poll_hungry(&self, cx: &mut Context<'_>) -> Poll<u32> {
+        self.voice.poll_hungry(cx)
     }
 
     fn feed(&self, stream: u32, samples: &[i16]) {

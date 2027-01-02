@@ -31,7 +31,7 @@ pub use making::{MADE, Making};
 pub use news::{Ending, News};
 pub use nfc::{Came, Family, Nfc};
 pub use none::NoHardware;
-pub use ntag::{LONGEST_NTAG, be_ntag};
+pub use ntag::Ntag;
 pub use oxiflipper_hid::DiskIdentity;
 pub use pins::{BitShape, Drive, PULSES, Pin, Pins, Pull, Shift};
 pub use refusal::{Ban, By, Missing, Refusal};
@@ -108,6 +108,25 @@ pub enum Part {
 }
 
 impl Part {
+    pub const ALL: [Self; 16] = [
+        Self::Infrared,
+        Self::SubGhz,
+        Self::Nfc,
+        Self::Rfid,
+        Self::ContactKey,
+        Self::Usb,
+        Self::Bluetooth,
+        Self::Pins,
+        Self::I2c,
+        Self::Spi,
+        Self::Serial,
+        Self::OneWire,
+        Self::Power,
+        Self::Terminal,
+        Self::Beacon,
+        Self::Session,
+    ];
+
     /// One of these lets an app use it. Which one, for the cable and Bluetooth, depends on what the device is there: a
     /// keyboard takes another than a disk.
     pub const fn rights(self) -> Rights {

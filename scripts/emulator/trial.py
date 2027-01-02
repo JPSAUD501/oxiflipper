@@ -272,6 +272,9 @@ def follow(
         if memory is None:
             continue
         is_over, count, pictures = STATE.unpack_from(memory)
+        if count < shown:
+            print("It started again.", trial.fault(), file=sys.stderr)
+            return 1, 0
         for at in range(shown, count):
             what, got, wanted = CHECK.unpack_from(memory, STATE.size + at * CHECK.size)
             name = what.rstrip(bytes(1)).decode()

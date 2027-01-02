@@ -13,9 +13,10 @@ use core::{
     alloc::Layout,
     convert::Infallible,
     fmt::Write,
-    future::{Future, pending},
+    future::{Future, pending, poll_fn},
     pin::{Pin, pin},
     sync::atomic::{AtomicU32, Ordering::Relaxed},
+    task::{Context, Poll},
 };
 
 use defmt_rtt as _;
@@ -30,11 +31,12 @@ use oxiflipper_calls::{Answer, Event, LONGEST_CARD};
 use oxiflipper_design::{Content, Key, Touch, Turn};
 use oxiflipper_header::{Line, Pin as Wire};
 use oxiflipper_kit::{
-    self as kit, Battery, Clock, DateTime, Deed, Entry, Glow, Hours, Language, LogLevel, Naming, NoRandom, Note, Order,
-    Over, Rgb, Rights, Sound, Space, Trouble, Units, bluetooth::Name,
+    self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, Language, LogLevel, Naming, NoRandom, Note, Order, Rgb,
+    Rights, Sound, Units, bluetooth::Name,
 };
-use oxiflipper_modules::Bytes;
-use oxiflipper_sandbox::{Can, Checked, End, Files, Guest, Now, Pieces, Screen, Slots, Window, load};
+use oxiflipper_ports::{Ask as Asks, Card};
+use oxiflipper_sandbox::{Can, Checked, End, Guest, Home, Now, Screen, Slots, Window, load};
+use oxiflipper_storage::{Error, File};
 
 #[path = "../src/arena.rs"]
 mod arena;
@@ -144,6 +146,8 @@ mod stand;
 #[path = "../src/strip.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod strip;
+#[path = "trial/app.rs"]
+mod talk;
 #[path = "../src/time.rs"]
 mod time;
 #[path = "../src/turns.rs"]
@@ -226,10 +230,26 @@ piece!(Wires, "app-wires.piece", owns "firmware/src/ports/app_wires.rs");
 // wakers of the executor.
 unsafe impl Piece for Wires {
     type Job<'j> = Open<'j>;
-    type Done = ();
+    type Done = drivers::Ended;
 
-    async fn perform(Open { window, shared, arena }: Self::Job<'_>) {
-        let Err(why) = drivers::wires("Wires", window, shared, arena).await;
+    async fn perform(Open { window, shared, arena }: Self::Job<'_>) -> drivers::Ended {
+        drivers::wires("Wires", window, shared, arena).await.into()
+    }
+}
+
+/// Brings the driver when the app asks for the first of the pins, and it is there until the app is gone.
+async fn bring(open: Open<'_>, keeper: &'static Keeper) -> Infallible {
+    let Open { window, arena, .. } = open;
+    loop {
+        poll_fn(|cx| window.poll_lacks(cx, Can::WIRED)).await;
+        let why = match piece::load::<Wires>(arena, keeper).await {
+            Ok(code) => {
+                let drivers::Ended(why) = code.perform(open).await;
+                window.close(Can::WIRED);
+                why
+            }
+            Err(why) => drivers::unread(why),
+        };
         window.cannot(why);
     }
 }
@@ -249,7 +269,7 @@ async fn others() {
 
 type Text = heapless::String<256>;
 type Said = heapless::String<2048>;
-type App<'a> = Guest<'a, Cage<'a>, Nothing, Nothing, Nothing>;
+type App<'a> = talk::App<'a, Nothing, Nothing>;
 
 struct Console<'a> {
     port: Port<'a>,
@@ -308,13 +328,14 @@ async fn front(shared: &'static Shared, card: board::Card, mut seat: Seat) {
             "free" => _ = write!(said, "{}", arena.free()),
             "wires" | "wires without" | "rows" | "greedy" => {
                 let name = line.split(' ').next().unwrap_or("");
-                let (cage, rights) = open(arena, &mut seat, name, line.ends_with("without")).await;
+                let (cage, rights) = open(arena, &mut seat, name, line.ends_with("without"));
                 let window = Window::new(rights, rights);
+                let home = defmt::unwrap!(Home::new(&NoCard, name, rights, None));
                 {
-                    let mut guest = Guest::new(cage, Nothing, Nothing, Nothing, screen, &window);
+                    let mut guest = Guest::new(cage, home, &errand::Worker, Nothing, Nothing, screen, &window);
                     let open = Open { window: &window, shared, arena };
                     // Each of these is some kilobytes, so it stays where it was made.
-                    let brings = pin!(drivers::bring::<Wires, _>(&window, Can::WIRED, (arena, keeper), open));
+                    let brings = pin!(bring(open, keeper));
                     let work = pin!(work(&mut guest, screen, arena, &mut console, &mut said));
                     select(brings, work).await;
                 }
@@ -327,14 +348,14 @@ async fn front(shared: &'static Shared, card: board::Card, mut seat: Seat) {
     }
 }
 
-async fn open<'a>(arena: &'a Arena, seat: &'a mut Seat, name: &str, has_no_rights: bool) -> (Cage<'a>, Rights) {
+fn open<'a>(arena: &'a Arena, seat: &'a mut Seat, name: &str, has_no_rights: bool) -> (Cage<'a>, Rights) {
     let mut room = [0; LONGEST_CARD];
-    let checked = defmt::unwrap!(Checked::new(&mut Stored::new(name), &mut room).await.ok());
+    let checked = defmt::unwrap!(Checked::new(&mut stored(name), &mut room).ok());
     let mut block = defmt::unwrap!(arena.block(checked.package().memory()));
     let base = block.start().addr().get() as u32;
     let rights = if has_no_rights { Rights::NONE } else { checked.package().card.rights };
     let allowed = checked.allow(rights, None);
-    let placed = defmt::unwrap!(load(&mut Stored::new(name), &allowed, block.bytes(), base).await.ok());
+    let placed = defmt::unwrap!(load(&mut stored(name), &allowed, block.bytes(), base).ok());
     (defmt::unwrap!(Cage::new(seat, block, &placed)), rights)
 }
 
@@ -391,7 +412,7 @@ async fn work(guest: &mut App<'_>, screen: &Screen, arena: &Arena, console: &mut
                 let mut end = Ok(());
                 for event in events {
                     let Some(event) = event else { continue };
-                    end = pin!(guest.tell(event, now(), |_| ())).await;
+                    end = pin!(talk::tell(guest, event, now(), |_| ())).await;
                 }
                 if stops.is_some() { pending().await } else { end }
             });
@@ -453,10 +474,11 @@ async fn work(guest: &mut App<'_>, screen: &Screen, arena: &Arena, console: &mut
         }
         console.say(said).await;
         line = loop {
-            match select(window.comes(), console.next()).await {
+            match select(talk::comes(window), console.next()).await {
                 Either::Second(line) => break line,
                 Either::First(()) => {
-                    let hear: Pin<&mut dyn Future<Output = Result<Option<()>, End>>> = pin!(guest.come(now(), |_| ()));
+                    let hear: Pin<&mut dyn Future<Output = Result<Option<()>, End>>> =
+                        pin!(talk::come(guest, now(), |_| ()));
                     _ = hear.await;
                 }
             }
@@ -489,26 +511,8 @@ fn now() -> Now {
 }
 
 /// A package that is there at once.
-struct Stored {
-    file: &'static [u8],
-}
-
-impl Stored {
-    fn new(name: &str) -> Self {
-        Self { file: made::FILES.iter().find(|(other, _)| *other == name).map_or(&[], |(_, file)| file) }
-    }
-}
-
-impl Bytes for Stored {
-    type Error = Infallible;
-
-    async fn read(&mut self, into: &mut [u8]) -> Result<usize, Infallible> {
-        let count = into.len().min(self.file.len());
-        let (now, rest) = self.file.split_at(count);
-        into[..count].copy_from_slice(now);
-        self.file = rest;
-        Ok(count)
-    }
+fn stored(name: &str) -> &'static [u8] {
+    made::FILES.iter().find(|(other, _)| *other == name).map_or(&[], |(_, file)| file)
 }
 
 /// The apps here have no files and no sound, and do nothing else with the device.
@@ -560,62 +564,13 @@ impl kit::Device for Nothing {
     }
 }
 
-const NONE: Trouble = Trouble::NoCard;
+/// There is no card.
+struct NoCard;
 
-impl Files for Nothing {
-    async fn list(&mut self, _: &str, _: u32, _: &mut dyn FnMut(Entry<'_>) -> bool) -> Result<(), Trouble> {
-        Err(NONE)
+impl Card for NoCard {
+    fn poll_ask(&self, _: &mut Context<'_>, _: &mut Asks<'_>, _: Option<&mut File>) -> Poll<Result<(), Error>> {
+        Poll::Ready(Err(Error::Gone))
     }
 
-    async fn read(&mut self, _: &str, _: u32, _: &mut [u8]) -> Result<usize, Trouble> {
-        Err(NONE)
-    }
-
-    async fn save(&mut self, _: &str, _: Over, _: &mut impl Pieces) -> Result<(), Trouble> {
-        Err(NONE)
-    }
-
-    async fn size(&mut self, _: &str) -> Result<u32, Trouble> {
-        Err(NONE)
-    }
-
-    async fn write(&mut self, _: &str, _: u32, _: &[u8]) -> Result<usize, Trouble> {
-        Err(NONE)
-    }
-
-    async fn add(&mut self, _: &str, _: &[u8]) -> Result<(), Trouble> {
-        Err(NONE)
-    }
-
-    async fn add_from(&mut self, _: &str, _: &str, _: u32, _: u16) -> Result<u16, Trouble> {
-        Err(NONE)
-    }
-
-    async fn shorten(&mut self, _: &str, _: u32) -> Result<(), Trouble> {
-        Err(NONE)
-    }
-
-    async fn lengthen(&mut self, _: &str, _: u32) -> Result<u32, Trouble> {
-        Err(NONE)
-    }
-
-    async fn make_folder(&mut self, _: &str) -> Result<(), Trouble> {
-        Err(NONE)
-    }
-
-    async fn space(&mut self) -> Result<Space, Trouble> {
-        Err(NONE)
-    }
-
-    async fn replace(&mut self, _: &str, _: &str) -> Result<(), Trouble> {
-        Err(NONE)
-    }
-
-    async fn rename(&mut self, _: &str, _: &str) -> Result<(), Trouble> {
-        Err(NONE)
-    }
-
-    async fn delete(&mut self, _: &str) -> Result<(), Trouble> {
-        Err(NONE)
-    }
+    fn give_up(&self) {}
 }

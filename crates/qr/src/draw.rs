@@ -5,17 +5,17 @@
 use crate::{Code, Level, WIDEST, side, words::Words};
 
 /// A code while it is drawn.
-pub struct Sheet {
-    rows: [u64; WIDEST],
+pub struct Sheet<'c> {
+    rows: &'c mut [u64; WIDEST],
     /// The dots that every code of this version has. The mask leaves them alone.
     fixed: [u64; WIDEST],
     side: usize,
 }
 
-impl Sheet {
-    pub fn draw(version: u8, level: Level, words: &Words) -> Code {
-        let side = side(version);
-        let mut sheet = Self { rows: [0; WIDEST], fixed: [0; WIDEST], side };
+impl<'c> Sheet<'c> {
+    pub fn draw(code: &'c mut Code, version: u8, level: Level, words: &Words) {
+        *code = Code { rows: [0; _], side: side(version) };
+        let mut sheet = Self { rows: &mut code.rows, fixed: [0; _], side: code.side };
         sheet.draw_patterns(version);
         sheet.draw_format(level, 0);
         sheet.draw_words(words);
@@ -28,7 +28,6 @@ impl Sheet {
         }
         sheet.draw_format(level, best.1);
         sheet.turn_over(best.1);
-        Code { rows: sheet.rows, side }
     }
 
     fn set(&mut self, x: usize, y: usize, is_dark: bool) {

@@ -603,12 +603,13 @@ pub(crate) const fn scroll_of<'a>(view: &View<'a>) -> Option<&'a Scroll> {
 }
 
 /// Writes a screen as it is now. The bar with the time and the keyboards are the firmware's, so a view with one of them does
-/// not cross. Nor does one with a note, which these bytes have no place for.
+/// not cross.
 pub(crate) fn put_view(to: &mut Writer<'_>, view: &View<'_>, turn: Turn, now: u32) {
-    if view.status.is_some() || view.note.is_some() {
+    if view.status.is_some() {
         to.refuse();
     }
     to.put(view.title);
+    to.put(view.note);
     to.put(view.tabs.is_some());
     if let Some(tabs) = view.tabs {
         to.many(tabs.icons, MOST_ICONS);
@@ -722,7 +723,7 @@ fn apart<T>(work: impl FnOnce() -> T) -> T {
 pub fn show(bytes: &[u8], scroll: &Scroll, show: &mut dyn FnMut(&View<'_>)) -> Result<(), Bad> {
     let mut from = Reader::new(bytes);
     let from = &mut from;
-    let title: Label<'_> = from.take()?;
+    let (title, note): (Label<'_>, _) = (from.take()?, from.take()?);
     let mut icons = [Icon::Star; MOST_ICONS];
     let tabs = if from.take()? {
         let icons = from.many(&mut icons)?;
@@ -734,7 +735,7 @@ pub fn show(bytes: &[u8], scroll: &Scroll, show: &mut dyn FnMut(&View<'_>)) -> R
     let (right, left, held) = (from.take()?, from.take()?, from.take()?);
     let mut show = |from: &Reader<'_>, content: Content<'_>| {
         from.clone().finish()?;
-        show(&View { tabs, action, back, more, right, left, held, ..View::new(title, content) });
+        show(&View { note, tabs, action, back, more, right, left, held, ..View::new(title, content) });
         Ok(())
     };
     match from.take::<u8>()? {

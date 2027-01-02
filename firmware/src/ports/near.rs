@@ -127,19 +127,29 @@ impl Near for Antenna<'_> {
     }
 }
 
-impl<'b> Reach for Antenna<'b> {
+/// The same radio for one that is never a card.
+pub struct Reads<'b>(Nfc<'b>);
+
+impl<'b> Reads<'b> {
+    /// For as long as somebody has the bench.
+    pub fn new(bench: &'b mut Bench) -> Self {
+        Self(nfc(chip!(bench), Clock::new()))
+    }
+}
+
+impl<'b> Reach for Reads<'b> {
     type Field<'a>
         = Lit<'a, 'b>
     where
         Self: 'a;
 
     fn field(&mut self) -> Lit<'_, 'b> {
-        Lit(self.nfc.reading())
+        Lit(self.0.reading())
     }
 
     async fn watch(&mut self, hear: &mut dyn FnMut(bool)) -> NearFault {
         let watch = async {
-            let mut watching = self.nfc.watch().await?;
+            let mut watching = self.0.watch().await?;
             loop {
                 hear(watching.change().await?);
             }

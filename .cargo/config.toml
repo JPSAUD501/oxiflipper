@@ -162,6 +162,9 @@ rustflags = [
     "-C", "link-arg=-Tlink.x", "-C", "link-arg=-Tdefmt.x",
     # SHA-512 in 0.9 kB of flash and not in 27. It takes 1.3 times as many instructions.
     "--cfg", "sha2_backend=\"soft\"", "--cfg", "sha2_backend_soft=\"compact\"",
+    # What is in the nightly features of rustc makes some of the crates for sums take this chip for one of 64 bits. The sums
+    # of FlipBIP alone are then 30 KB larger.
+    "--cfg", "cpubits=\"32\"",
 ]
 
 [env]

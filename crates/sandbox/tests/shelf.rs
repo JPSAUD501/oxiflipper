@@ -6,28 +6,31 @@
 mod puppet;
 
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, Ref, RefCell, RefMut},
+    future::Future,
     ops::{ControlFlow, DerefMut},
+    pin::pin,
     rc::Rc,
+    task::{Context, Poll, Waker},
 };
 
-use oxiflipper_calls::{Did, Event, Families, LONGEST_CARD, VERSION, Writer};
+use oxiflipper_calls::{Did, Event, Families, LONGEST_CARD, Reader, Request, VERSION, Writer, read_reply};
 use oxiflipper_design::{Fact, Text, Turn};
 use oxiflipper_hash::sha256;
-use oxiflipper_kit::{Family, Language, Right as KitRight, Rights};
+use oxiflipper_kit::{Family, Language, Over, Right as KitRight, Rights};
 use oxiflipper_nfc::Protocol;
 use oxiflipper_ports::{
-    Desk, Permit, Slot,
+    Desk, Here, Permit, Slot, Stand, Stop,
     mods::{About, Among, Delete, Installed, Key, Kin, Mods, Next, Refusal, Right, Trouble, Trust, Which},
     serve,
 };
-use oxiflipper_pretend::{Device, Tasks, run as wait};
+use oxiflipper_pretend::{Device, Served, Tasks, run as wait, standing};
 use oxiflipper_sandbox::{
-    Bell, Counters, Done, Door, Errand, Facts, Files as _, Guest, Head, Keeper, List, Listed, Listing, Machine,
-    Opening, Piece, Pieces, Sizes, Sorter, Tally, Visit, run,
+    Asked, Bell, Counters, Done, Door, Guest, Head, Job, Keeper, List, Listed, Machine, Opening, Sizes, Sorter, Table,
+    Tally, Visit, run,
 };
 use oxiflipper_storage::{Stamp, Storage};
-use puppet::{Does, Memory, Mute, Outside, Puppet};
+use puppet::{Does, Memory, Mute, Outside, Puppet, answers};
 
 const SIZES: Sizes = Sizes { code: 40, stack: 1024, data: 8, zeros: 16, moves: 0 };
 
@@ -88,28 +91,59 @@ fn package(made: Made<'_>) -> Vec<u8> {
 
 /// Opens an app that saves `it.txt` in its folder, and goes on until it is closed.
 #[derive(Clone)]
-struct Fake<'a> {
+struct Fake<'a, 'h> {
     device: &'a Device,
     shell: &'a Bell,
     visit: &'a RefCell<Option<Rc<Visit<'a>>>>,
     log: &'a RefCell<Vec<String>>,
     first: &'a Cell<[u8; 32]>,
     memory: &'a Memory,
+    served: &'a Served<'a>,
+    /// The keeper stands there too, and so do its errands.
+    here: &'h dyn Here,
 }
 
-struct Once(Option<&'static [u8]>);
-
-impl Pieces for Once {
-    async fn next(&mut self) -> Piece<'_> {
-        self.0.take().map_or(Piece::End, Piece::Bytes)
-    }
-}
-
-impl Door for Fake<'_> {
+impl Door for Fake<'_, '_> {
     fn with<T>(&self, act: impl FnOnce(&Visit<'_>) -> T) -> Option<T> {
         let visit = self.visit.borrow().clone();
         visit.map(|visit| act(&visit))
     }
+}
+
+#[derive(Default)]
+struct OnTable(RefCell<Option<Box<Asked>>>);
+
+impl Table for OnTable {
+    fn lay(&self) -> Option<RefMut<'_, Asked>> {
+        *self.0.borrow_mut() = Some(Box::new(Asked::empty()));
+        RefMut::filter_map(self.0.borrow_mut(), |asked| asked.as_deref_mut()).ok()
+    }
+    fn asked(&self) -> Option<Ref<'_, Asked>> {
+        Ref::filter_map(self.0.borrow(), |asked| asked.as_deref()).ok()
+    }
+    fn clear(&self) {
+        self.0.take();
+    }
+}
+
+struct Full;
+
+impl Table for Full {
+    fn lay(&self) -> Option<RefMut<'_, Asked>> {
+        None
+    }
+    fn asked(&self) -> Option<Ref<'_, Asked>> {
+        None
+    }
+    fn clear(&self) {}
+}
+
+#[test]
+fn whoever_asks_hears_that_there_is_no_memory_for_it() {
+    let counters = Counters::new(&Full, &Full);
+    let mut mods = Mods::new(&counters.asked);
+    let folders = pin!(mods.folders(&mut |_| {})).poll(&mut Context::from_waker(Waker::noop()));
+    assert_eq!(folders, Poll::Ready(Err(Trouble::NoRoom)));
 }
 
 struct Room(Box<Sorter>);
@@ -127,7 +161,7 @@ impl DerefMut for Room {
     }
 }
 
-impl Machine for Fake<'_> {
+impl Machine for Fake<'_, '_> {
     type Room<'a>
         = Room
     where
@@ -138,16 +172,8 @@ impl Machine for Fake<'_> {
         Some(Room(Box::new(Sorter::EMPTY)))
     }
 
-    async fn within<F: Future>(&self, make: impl FnOnce() -> F) -> Option<F::Output> {
-        Some(make().await)
-    }
-
-    async fn list(&self, listing: Listing<'_>) -> Option<Result<u16, Trouble>> {
-        Some(listing.make().await)
-    }
-
-    async fn errand(&self, errand: Errand<'_>) -> Option<Result<Done, Trouble>> {
-        Some(errand.perform().await)
+    async fn errand(&self, job: Job<'_>) -> Option<Result<Done, Trouble>> {
+        Some(job.perform(self.here))
     }
 
     fn language(&self) -> Language {
@@ -158,21 +184,30 @@ impl Machine for Fake<'_> {
         self.device.clock.time() as u32
     }
 
-    async fn run(&self, opening: Opening<'_>) -> Result<Option<Next>, Trouble> {
-        let mut memory = vec![0; opening.memory().size()];
-        opening.load(&mut memory, 0x2001_0000).await?;
-        let mut home = opening.home()?;
-        self.first.set(*opening.allowed().to_bytes()[32..].first_chunk().expect("it is there"));
-        let mut shipped = [0; SHIPPED.1.len()];
-        assert_eq!(home.read("/assets/bands.txt", 0, &mut shipped).await, Ok(shipped.len()));
-        assert_eq!(shipped, SHIPPED.1);
-        let may = home.list("/ext/nfc", 0, &mut |_| true).await.is_ok();
-        self.log.borrow_mut().push(format!("opens, and reads all: {may}"));
-        if let Some(file) = opening.file() {
-            let size = home.size(file).await.expect("the person chose it");
-            self.log.borrow_mut().push(format!("with {file}, of {size} bytes"));
+    async fn run(&self, opening: &Opening<'_>) -> Result<Option<Next>, Trouble> {
+        if let Some(name) = opening.explains() {
+            return self.explain(opening, name).await.map(|()| None);
         }
-        home.save("it.txt", oxiflipper_kit::Over::Itself, &mut Once(Some(b"it"))).await.expect("it has room");
+        let mut memory = vec![0; opening.memory().size()];
+        opening.load(self.served, &mut memory, 0x2001_0000).await?;
+        self.first.set(*opening.allowed().to_bytes()[32..].first_chunk().expect("it is there"));
+        let file = opening.file();
+        let requests = [
+            Request::List { folder: "/ext/nfc", from: 0 },
+            Request::Read { name: "/assets/bands.txt", from: 0, most: 16 },
+            Request::Save { name: "it.txt", over: Over::Itself },
+            Request::Piece(b"it"),
+            Request::Keep,
+            Request::Size { name: file.unwrap_or("it.txt") },
+        ];
+        let heard = answers(opening.home()?, self.served, &requests).await;
+        let may = heard[0][0] == 0;
+        self.log.borrow_mut().push(format!("opens, and reads all: {may}"));
+        assert_eq!(heard[1], [&[0], SHIPPED.1].concat());
+        assert_eq!(heard[2..5], [[0]; 3], "it saves");
+        if let Some(file) = file {
+            self.log.borrow_mut().push(format!("with {file}, of {} bytes", size(&heard[5])));
+        }
         let visit = Rc::new(Visit::new(self.shell, self.memory, Language::English, Turn::Landscape, opening.rights()));
         *self.visit.borrow_mut() = Some(visit.clone());
         let is_lent = Cell::new(false);
@@ -181,24 +216,39 @@ impl Machine for Fake<'_> {
             Event::Back => Does::Says(Did::Closed),
             _ => Does::Says(Did::Moved),
         });
-        let mut guest = Guest::new(puppet, home, Mute, Mute, visit.screen(), visit.window());
+        let mut guest = Guest::new(puppet, opening.home()?, self.served, Mute, Mute, visit.screen(), visit.window());
         let end = run(&mut guest, &visit, &world, opening.file(), 0).await;
         self.visit.borrow_mut().take();
         self.log.borrow_mut().push("closed".into());
         let end = end.map_err(|_| Trouble::Refused(Refusal::Broke))?;
         Ok(end.map(|next| Next { file: next.file, comes_back: next.comes_back }))
     }
+}
 
-    async fn explain(&self, opening: Opening<'_>, facts: &mut Facts) -> Result<(), Trouble> {
+impl Fake<'_, '_> {
+    async fn explain(&self, opening: &Opening<'_>, name: &str) -> Result<(), Trouble> {
         self.log.borrow_mut().push(format!("asks {}", opening.id()));
-        let size = opening.home()?.size(opening.file().expect("there is a card")).await.expect("it may read that");
+        let size = size(&answers(opening.home()?, self.served, &[Request::Size { name }]).await[0]);
         match opening.id() {
             "breaks" => return Err(Trouble::Refused(Refusal::Broke)),
-            "knows" => facts.add(Fact::new("Bytes", &size.to_string())),
+            "knows" => {
+                let mut facts = [0; 64];
+                let mut to = Writer::new(&mut facts);
+                to.put(Fact::new("Bytes", &size.to_string()));
+                let length = to.finish().expect("it is short");
+                opening.tell(&facts[..length]).await;
+            }
             _ => {}
         }
         Ok(())
     }
+}
+
+/// What the card says to an app that may know how large a file is.
+fn size(answer: &[u8]) -> u32 {
+    let mut from = Reader::new(answer);
+    assert_eq!(read_reply(&mut from), Ok(Ok(())));
+    from.take().expect("a size")
 }
 
 struct Allowed;
@@ -288,30 +338,45 @@ fn key(id: &str) -> Key {
     Key::Mod(Text::of(id))
 }
 
+/// It is there until the end of all tests, because whoever has a stack of its own may have nothing that goes before it.
+fn lasting<T>(one: T) -> &'static T {
+    Box::leak(Box::new(one))
+}
+
 fn with_card(fill: impl FnOnce(&Device), test: impl for<'a> FnOnce(&mut Rig<'a>, &'a Ended)) {
-    let device = Device::new();
+    let device = lasting(Device::new());
     device.card.put("nfc/Casa.nfc", b"card");
-    fill(&device);
-    let (desk, person) = (Desk::new(), Desk::new());
-    let desks = [&desk, &person];
-    let storage = RefCell::new(Storage::new(device.card.clone()));
-    let (counters, shell) = (Counters::new(), Bell::new());
-    let (visit, log, end) = (RefCell::new(None), RefCell::default(), Cell::new(None));
-    let memory = Memory::default();
-    let first = Cell::default();
+    fill(device);
+    let desks = lasting([Desk::new(), Desk::new()]);
+    let (desk, person) = (&desks[0], &desks[1]);
+    let storage = lasting(RefCell::new(Storage::new(device.card.clone())));
+    let (counters, shell, memory) = (
+        lasting(Counters::new(lasting(OnTable::default()), lasting(OnTable::default()))),
+        lasting(Bell::new()),
+        lasting(Memory::default()),
+    );
+    let (visit, log, first) = (lasting(RefCell::new(None)), lasting(RefCell::default()), lasting(Cell::default()));
+    let end = lasting(Cell::new(None));
+    let served = lasting(Served::new(async move {
+        serve(async || storage.borrow_mut(), &[desk, person], Box::leak(Box::default()), &device.clock).await
+    }));
     let mut tasks = Tasks::new();
-    tasks.add(serve(async || storage.borrow_mut(), &desks, Box::leak(Box::default()), &device.clock));
-    tasks.add(async { Slot::new(desks[1]).mount().await.expect("a card") });
+    tasks.add(served.task());
+    tasks.add(async { Slot::new(person).mount().await.expect("a card") });
     tasks.settle();
-    let machine = Fake { device: &device, shell: &shell, visit: &visit, log: &log, first: &first, memory: &memory };
-    let mut keeper = Keeper::new(&counters, &desk, &device.clock, Tally::open(&device.store, [7; 32]), machine);
-    tasks.add(async {
-        loop {
-            counters.wanted().await;
-            keeper.serve().await;
-        }
-    });
-    test(&mut Rig { tasks, device: &device, counters: &counters, visit: &visit, log: &log, first: &first }, &end);
+    tasks.add(standing(move |here| {
+        let machine = Fake { device, shell, visit, log, first, memory, served, here };
+        let mut keeper = Keeper::new(counters, desk, &device.clock, Tally::open(&device.store, [7; 32]), machine);
+        let keeps = async {
+            loop {
+                counters.wanted().await;
+                keeper.serve().await;
+            }
+        };
+        let stop = Stop::new();
+        Stand::new(here, &stop).wait(keeps)
+    }));
+    test(&mut Rig { tasks, device, counters, visit, log, first }, end);
 }
 
 #[test]

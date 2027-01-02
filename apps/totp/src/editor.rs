@@ -7,7 +7,7 @@ use oxiflipper_kit::{Answer, Ask, Change, With};
 use zeroize::Zeroizing;
 
 use crate::codes::{Algorithm, Digits, Encoding, Plain};
-use crate::config::{Account, Counts, Job, Secret};
+use crate::config::{Account, Counts, New, Plan, Secret};
 use crate::words::{WORDS, Words};
 use crate::{After, Authenticator, Screen, Way, Wrong, aside, count_rows, row_at};
 
@@ -282,10 +282,10 @@ impl Authenticator {
         } else if draft.index.is_none() {
             return Ok(self.ask(Field::Secret, words));
         }
-        let (job, index) = match draft.index {
-            Some(index) => (Job::replace(with.files, book, index, account)?, index),
-            None => (Job::add(book, account), book.count),
+        let (plan, index) = match draft.index {
+            Some(index) => (Plan::replace(with.files, book, index)?, index),
+            None => (Plan::add(book), book.count),
         };
-        Ok(self.run(job, After::Show(index), Way::Editor))
+        Ok(self.run(plan, &New::Account(&account), After::Show(index), Way::Editor))
     }
 }

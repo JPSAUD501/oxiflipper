@@ -10,11 +10,11 @@ use core::{
 
 use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_time::{Duration, Timer};
-use oxiflipper_app_air::{Air, Parts, Rules};
+use oxiflipper_app_air::{Parts, Rules};
 use oxiflipper_cc1101::Law;
 use oxiflipper_header::Pin;
 use oxiflipper_kit::{By, Missing, Refusal};
-use oxiflipper_ports::{Antenna, Barred, Ear, Emitter, Limits, Region};
+use oxiflipper_ports::{Air, Antenna, Barred, Ear, Emitter, Limits, Region};
 
 use super::{
     ear::InfraredEar,

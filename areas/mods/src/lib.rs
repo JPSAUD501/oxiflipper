@@ -260,6 +260,11 @@ impl Mods {
         if let Among::For(path) = &self.among { Some(path) } else { None }
     }
 
+    /// Whether this is the list of the games by itself, as the menu of the device has it.
+    fn is_games(&self) -> bool {
+        !self.has_groups && self.among == Among::games()
+    }
+
     /// How many rows the list has.
     fn rows(&self) -> usize {
         self.window.count().unwrap_or_default().into()
@@ -767,7 +772,11 @@ impl Area for Mods {
         title: MODS,
         icon: Icon::Mod,
         is_in_menu: true,
-        entries: &[Entry { name: "list", words: ALL_MODS }, Entry { name: "find", words: FIND_A_MOD }],
+        entries: &[
+            Entry { name: "games", words: GAMES },
+            Entry { name: "list", words: ALL_MODS },
+            Entry { name: "find", words: FIND_A_MOD },
+        ],
         // The second kind is for another firmware. It is known here to say so. A mod opens files of any kind.
         files: &[".oxi", ".fap", Kinds::ANY],
         operations: &[Operation::AppGet, Operation::AppInstall, Operation::AppDelete],
@@ -789,6 +798,10 @@ impl Area for Mods {
             }
             To::Screen(At { entry: "list", about, row }) => {
                 (self.among, self.row) = (Among::read(about)?, row.unwrap_or_default());
+                Screen::List
+            }
+            To::Screen(At { entry: "games", row, .. }) => {
+                (self.among, self.row) = (Among::games(), row.unwrap_or_default());
                 Screen::List
             }
             To::Screen(At { entry: "find", .. }) => Self::find(),
@@ -1042,6 +1055,7 @@ impl Area for Mods {
         }
         match (&self.screen, &self.key) {
             (Screen::Groups, _) => Some(Spot::new("mods").on_row(self.group)),
+            (Screen::List, _) if self.is_games() => Some(Spot::new("mods.games").on_row(self.row)),
             (Screen::List, _) => {
                 let mut about = Line::default();
                 // The longest is a path, and it fits.

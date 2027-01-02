@@ -45,7 +45,7 @@ mod window;
 pub mod words;
 mod work;
 
-pub use app::{App, Change, Device, End, Nature, Says, Wish};
+pub use app::{App, Change, Device, End, MemoryIs, Nature, Says, Wish};
 pub use area::{
     Answer, Area, Around, At, Backdrop, Card, Entry, Errand, Kinds, Pick, Planned, Returned, Route, Sight, Spot, Step,
     Thing, Title, To, Wrong,

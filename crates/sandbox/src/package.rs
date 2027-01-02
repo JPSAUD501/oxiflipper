@@ -5,7 +5,8 @@ use core::alloc::Layout;
 use oxiflipper_calls::{Card, DESK, LONGEST_CARD, OLDEST, VERSION};
 use oxiflipper_hash::Sha256;
 use oxiflipper_kit::Rights;
-use oxiflipper_modules::{Bytes, Mover, Unfilled, fill};
+use oxiflipper_modules::Mover;
+use oxiflipper_ports::Missed;
 use oxiflipper_stays::Stays;
 
 use crate::{
@@ -20,9 +21,66 @@ const MARK: [u8; 8] = *b"OXIAPP\0\x01";
 /// How the apps for other firmwares start.
 const ELF: [u8; 4] = *b"\x7FELF";
 /// The most of a file that is on the stack at once.
-const PIECE: usize = 128;
+const PIECE: usize = 256;
 /// What the core puts there as the app starts takes 104 bytes.
 const LEAST_STACK: u32 = 512;
+
+/// Where a package is read from, from its start on.
+pub trait Source {
+    /// Writes the bytes that come next at the start of `into`, and says how many. The file is over when it is none.
+    fn read(&mut self, into: &mut [u8]) -> Result<usize, Missed>;
+}
+
+impl Source for &[u8] {
+    fn read(&mut self, into: &mut [u8]) -> Result<usize, Missed> {
+        let (now, rest) = self.split_at(self.len().min(into.len()));
+        into[..now.len()].copy_from_slice(now);
+        *self = rest;
+        Ok(now.len())
+    }
+}
+
+/// A package while it is read, with the hash of what was read until now.
+struct Reading<'f> {
+    file: &'f mut dyn Source,
+    hash: &'f mut Sha256,
+}
+
+impl Reading<'_> {
+    /// Reads exactly as much as there is room for, and leaves it out of the hash.
+    fn take(&mut self, into: &mut [u8]) -> Result<(), Refusal> {
+        let mut at = 0;
+        while at < into.len() {
+            match self.file.read(&mut into[at..]).map_err(Refusal::Unread)? {
+                0 => return Err(Refusal::Cut),
+                count => at += count,
+            }
+        }
+        Ok(())
+    }
+
+    fn fill(&mut self, into: &mut [u8]) -> Result<(), Refusal> {
+        self.take(into)?;
+        self.hash.update(into);
+        Ok(())
+    }
+
+    fn skip(&mut self, bytes: u32) -> Result<(), Refusal> {
+        let (mut piece, mut left) = ([0; PIECE], bytes as usize);
+        while left > 0 {
+            let piece = &mut piece[..left.min(PIECE)];
+            self.fill(piece)?;
+            left -= piece.len();
+        }
+        Ok(())
+    }
+
+    /// Whether that was the hash of all since the last time.
+    fn ends_with(&mut self, hash: &[u8; 32]) -> Result<(), Refusal> {
+        let found = core::mem::take(self.hash).finish();
+        if found == *hash { Ok(()) } else { Err(Refusal::Changed) }
+    }
+}
 
 /// The start of a package. After it come the card, the code, the data, the [moves](oxiflipper_modules::Moves), and the
 /// [`List`] of the files that come with the app and those files, with nothing between them. What comes after those is not
@@ -56,7 +114,7 @@ pub struct Sizes {
 
 /// Why a package does not run.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Refusal<E> {
+pub enum Refusal {
     /// The file is something else.
     NotAnApp,
     /// It is an app for another firmware, a `.fap`.
@@ -74,16 +132,7 @@ pub enum Refusal<E> {
     /// There is not enough memory for it beside what is open, or on any Flipper.
     NoRoom,
     /// The file could not be read.
-    Unread(E),
-}
-
-impl<E> From<Unfilled<E>> for Refusal<E> {
-    fn from(unfilled: Unfilled<E>) -> Self {
-        match unfilled {
-            Unfilled::Cut => Self::Cut,
-            Unfilled::Unread(error) => Self::Unread(error),
-        }
-    }
+    Unread(Missed),
 }
 
 impl Sizes {
@@ -95,9 +144,10 @@ impl Sizes {
     pub fn place(&self) -> Option<(Placed, Layout)> {
         let all_data = [self.stack, DESK as u32, self.data, self.zeros].into_iter().try_fold(0, u32::checked_add)?;
         let (for_code, for_data) = (grain(self.code)?, grain(all_data)?);
-        let code = 0..self.code.next_multiple_of(for_code);
-        let start = code.end.next_multiple_of(for_data);
-        let data = start..start + all_data.next_multiple_of(for_data);
+        let (code, size) = (0..self.code.next_multiple_of(for_code), all_data.next_multiple_of(for_data));
+        // It begins where its own regions let it, in what those of the code have too much, as long as it ends after them.
+        let start = self.code.next_multiple_of(for_data).max(code.end.saturating_sub(size).next_multiple_of(for_data));
+        let data = start..start + size;
         let desk = data.end - self.zeros - self.data - DESK as u32;
         let layout = Layout::from_size_align(data.end as usize, for_code.max(for_data) as usize).ok()?;
         Some((Placed { entry: 1, code, stack: data.start..desk, desk: desk..desk + DESK as u32, data }, layout))
@@ -121,7 +171,7 @@ impl Head {
         head
     }
 
-    fn read<E>(head: &[u8; Self::LENGTH]) -> Result<Self, Refusal<E>> {
+    fn read(head: &[u8; Self::LENGTH]) -> Result<Self, Refusal> {
         let (mark, format) = (&head[..7], head[7]);
         if mark != &MARK[..7] {
             return Err(Refusal::NotAnApp);
@@ -153,12 +203,12 @@ impl Head {
     }
 
     /// Reads it from the start of a file.
-    async fn next<B: Bytes>(file: &mut B, hash: &mut Sha256) -> Result<Self, Refusal<B::Error>> {
+    fn next(from: &mut Reading<'_>) -> Result<Self, Refusal> {
         let mut head = [0; Self::LENGTH];
         // The first four bytes tell what it is, also of a file that has no more.
-        fill(file, &mut head[..4], hash).await.map_err(|unfilled| match unfilled {
-            Unfilled::Cut => Refusal::NotAnApp,
-            unfilled => unfilled.into(),
+        from.fill(&mut head[..4]).map_err(|refusal| match refusal {
+            Refusal::Cut => Refusal::NotAnApp,
+            refusal => refusal,
         })?;
         if head.starts_with(&ELF) {
             return Err(Refusal::OtherFirmware);
@@ -166,8 +216,8 @@ impl Head {
         if head[..4] != MARK[..4] {
             return Err(Refusal::NotAnApp);
         }
-        fill(file, &mut head[4..Self::HASHED], hash).await?;
-        fill(file, &mut head[Self::HASHED..], &mut Sha256::new()).await?;
+        from.fill(&mut head[4..Self::HASHED])?;
+        from.take(&mut head[Self::HASHED..])?;
         Self::read(&head)
     }
 }
@@ -182,18 +232,14 @@ pub struct Package<'a> {
 }
 
 impl<'a> Package<'a> {
-    pub async fn look<B: Bytes>(file: &mut B, room: &'a mut [u8; LONGEST_CARD]) -> Result<Self, Refusal<B::Error>> {
-        Self::next(file, room, &mut Sha256::new()).await
+    pub fn look(file: &mut dyn Source, room: &'a mut [u8; LONGEST_CARD]) -> Result<Self, Refusal> {
+        Self::next(&mut Reading { file, hash: &mut Sha256::new() }, room)
     }
 
-    async fn next<B: Bytes>(
-        file: &mut B,
-        room: &'a mut [u8; LONGEST_CARD],
-        hash: &mut Sha256,
-    ) -> Result<Self, Refusal<B::Error>> {
-        let head = Head::next(file, hash).await?;
-        let card = &mut room[..head.card.into()];
-        fill(file, card, hash).await?;
+    fn next(from: &mut Reading<'_>, room: &'a mut [u8; LONGEST_CARD]) -> Result<Self, Refusal> {
+        let head = Head::next(from)?;
+        let card = room.get_mut(..head.card.into()).ok_or(Refusal::Changed)?;
+        from.fill(card)?;
         let card = Card::read(card).map_err(|_| Refusal::Changed)?;
         let (_, layout) = head.sizes.place().ok_or(Refusal::NoRoom)?;
         Ok(Self { card, head, layout })
@@ -217,6 +263,30 @@ impl<'a> Package<'a> {
     }
 }
 
+impl Head {
+    /// Reads all that comes after the card, and whether it is as the package was made.
+    fn reads_rest(&self, from: &mut Reading<'_>) -> Result<(), Refusal> {
+        let Head { sizes: Sizes { code, data, moves, .. }, list, .. } = *self;
+        for bytes in [code, data, moves] {
+            from.skip(bytes)?;
+        }
+        let mut files = None;
+        if list > 0 {
+            let mut start = [0; List::LENGTH];
+            from.fill(&mut start)?;
+            from.skip(list - List::LENGTH as u32)?;
+            files = Some(List::read(&start));
+        }
+        // It is not read any further when this is wrong, because then nobody knows how much there is.
+        from.ends_with(&self.hash)?;
+        if let Some(List { bytes, hash }) = files {
+            from.skip(bytes)?;
+            from.ends_with(&hash)?;
+        }
+        Ok(())
+    }
+}
+
 /// A package that is as it was made, down to the last bit. That says nothing about who made it: anyone can make a whole one.
 /// Nobody signs packages yet, so the maker of each is unknown, and it is up to the person.
 #[derive(Clone, Copy)]
@@ -224,30 +294,14 @@ pub struct Checked<'a>(Package<'a>);
 
 impl<'a> Checked<'a> {
     /// Reads all of it, from its start on.
-    pub async fn new<B: Bytes>(file: &mut B, room: &'a mut [u8; LONGEST_CARD]) -> Result<Self, Refusal<B::Error>> {
+    pub fn new(file: &mut dyn Source, room: &'a mut [u8; LONGEST_CARD]) -> Result<Self, Refusal> {
         let mut hash = Sha256::new();
-        let package = Package::next(file, room, &mut hash).await?;
-        let Sizes { code, data, moves, .. } = package.head.sizes;
-        skip(file, u64::from(code) + u64::from(data) + u64::from(moves), &mut hash).await?;
-        let mut files = None;
-        if package.head.list > 0 {
-            let mut list = [0; List::LENGTH];
-            fill(file, &mut list, &mut hash).await?;
-            skip(file, u64::from(package.head.list) - List::LENGTH as u64, &mut hash).await?;
-            files = Some(List::read(&list));
+        let from = &mut Reading { file, hash: &mut hash };
+        let checked = Package::next(from, room).map(Self);
+        if let Ok(Self(package)) = &checked {
+            package.head.reads_rest(from)?;
         }
-        // It is not read any further when this is wrong, because then nobody knows how much there is.
-        if hash.finish() != package.head.hash {
-            return Err(Refusal::Changed);
-        }
-        if let Some(List { bytes, hash }) = files {
-            let mut found = Sha256::new();
-            skip(file, bytes.into(), &mut found).await?;
-            if found.finish() != hash {
-                return Err(Refusal::Changed);
-            }
-        }
-        Ok(Self(package))
+        checked
     }
 
     pub fn package(&self) -> &Package<'a> {
@@ -282,6 +336,8 @@ impl Stays for Allowed {}
 
 impl Allowed {
     pub const LENGTH: usize = 66;
+    /// Of no package, for a place where one comes.
+    pub(crate) const NOTHING: Self = Self { hash: [0; 32], first: [0; 32], rights: Rights::NONE };
 
     pub fn rights(&self) -> Rights {
         self.rights
@@ -312,55 +368,101 @@ impl Allowed {
     }
 }
 
-/// Goes on by this much, and adds it to the hash.
-async fn skip<B: Bytes>(file: &mut B, bytes: u64, hash: &mut Sha256) -> Result<(), Refusal<B::Error>> {
-    let (mut piece, mut left) = ([0; PIECE], bytes);
-    while left > 0 {
-        let piece = &mut piece[..left.min(PIECE as u64) as usize];
-        fill(file, piece, hash).await?;
-        left -= piece.len() as u64;
-    }
-    Ok(())
+/// An app on its way to memory. Every byte is one that the person allowed once [`go_on`](Self::go_on) says that it is there,
+/// and until then none of it may run. The files that come with the app are not read again: they are only for the app, as any
+/// file of its own.
+pub struct Loading {
+    hash: Sha256,
+    head: Head,
+    placed: Placed,
+    /// The firmware lends an app nothing of its own.
+    mover: Mover<'static>,
+    is_right: bool,
+    /// Which of the [parts](Self::parts) comes next, and how much of it is there.
+    part: usize,
+    at: u32,
 }
 
-/// Puts an app in memory. Every byte is one that the person allowed when this is `Ok`, and until then none of it may run.
-/// Everything else gets its turn while it reads, and it can be dropped there. The files that come with the app are not read
-/// again: they are only for the app, as any file of its own.
-///
-/// `into` is what [`Package::memory`] asks for, and `base` is the address of the first byte.
-pub async fn load<B: Bytes>(
-    file: &mut B,
-    allowed: &Allowed,
-    into: &mut [u8],
-    base: u32,
-) -> Result<Placed, Refusal<B::Error>> {
-    let mut hash = Sha256::new();
-    let head = Head::next(file, &mut hash).await?;
-    if head.hash != allowed.hash {
-        return Err(Refusal::NotAllowed);
-    }
-    let Sizes { code, data, moves, .. } = head.sizes;
-    let (placed, layout) = head.sizes.place().ok_or(Refusal::NoRoom)?;
-    let into = into.get_mut(..layout.size()).ok_or(Refusal::NoRoom)?;
-    // Nothing of whoever had the memory before is there for the app to find.
-    into.fill(0);
-
-    let mut piece = [0; PIECE];
-    skip(file, head.card.into(), &mut hash).await?;
-    fill(file, &mut into[..code as usize], &mut hash).await?;
-    fill(file, &mut into[placed.desk.end as usize..][..data as usize], &mut hash).await?;
-    // The firmware lends an app nothing of its own.
-    let mut mover = Mover::new(base, &[]);
-    let mut is_right = true;
-    let mut left = moves as usize;
-    while left > 0 {
-        let piece = &mut piece[..left.min(PIECE)];
-        fill(file, piece, &mut hash).await?;
-        for word in piece.as_chunks().0 {
-            is_right &= mover.feed(u16::from_le_bytes(*word), into).is_ok();
+impl Loading {
+    /// `into` is what [`Package::memory`] asks for, and `base` is the address of the first byte. It is the same one each time.
+    pub fn begin(file: &mut dyn Source, allowed: &Allowed, into: &mut [u8], base: u32) -> Result<Self, Refusal> {
+        let mut hash = Sha256::new();
+        let head = Head::next(&mut Reading { file, hash: &mut hash })?;
+        if head.hash != allowed.hash {
+            return Err(Refusal::NotAllowed);
         }
-        left -= piece.len();
+        let (placed, layout) = head.sizes.place().ok_or(Refusal::NoRoom)?;
+        let into = into.get_mut(..layout.size()).ok_or(Refusal::NoRoom)?;
+        // Nothing of whoever had the memory before is there for the app to find.
+        into.fill(0);
+        let mover = Mover::new(base, &[]);
+        Ok(Self { hash, head, placed, mover, is_right: true, part: 0, at: 0 })
     }
-    skip(file, head.list.into(), &mut hash).await?;
-    if is_right && mover.is_done() && hash.finish() == head.hash { Ok(placed) } else { Err(Refusal::Changed) }
+
+    /// How long each of what comes after the head is, and where it goes.
+    fn parts(&self) -> [(u32, Goes); 5] {
+        let Head { card, sizes: Sizes { code, data, moves, .. }, list, .. } = self.head;
+        [
+            (card.into(), Goes::Nowhere),
+            (code, Goes::To(0)),
+            (data, Goes::To(self.placed.desk.end)),
+            (moves, Goes::Moves),
+            (list, Goes::Nowhere),
+        ]
+    }
+
+    /// Goes on by about this many bytes, with a file that is where it was. It gives where everything is once it is all there.
+    pub fn go_on(&mut self, file: &mut dyn Source, into: &mut [u8], bytes: u32) -> Result<Option<Placed>, Refusal> {
+        let parts = self.parts();
+        let from = &mut Reading { file, hash: &mut self.hash };
+        let (mut piece, mut left) = ([0; PIECE], bytes);
+        while let Some(&(length, goes)) = parts.get(self.part) {
+            let count = length - self.at;
+            if count == 0 {
+                (self.part, self.at) = (self.part + 1, 0);
+                continue;
+            }
+            if left == 0 {
+                return Ok(None);
+            }
+            let most = if let Goes::To(_) = goes { left } else { left.min(PIECE as u32) };
+            let count = count.min(most);
+            let place = match goes {
+                Goes::To(start) => {
+                    let start = (start + self.at) as usize;
+                    into.get_mut(start..start + count as usize).ok_or(Refusal::NoRoom)?
+                }
+                Goes::Nowhere | Goes::Moves => &mut piece[..count as usize],
+            };
+            from.fill(place)?;
+            if let Goes::Moves = goes {
+                for word in piece[..count as usize].as_chunks().0 {
+                    self.is_right &= self.mover.feed(u16::from_le_bytes(*word), into).is_ok();
+                }
+            }
+            (self.at, left) = (self.at + count, left - count);
+        }
+        from.ends_with(&self.head.hash)?;
+        if self.is_right && self.mover.is_done() { Ok(Some(self.placed.clone())) } else { Err(Refusal::Changed) }
+    }
+}
+
+/// Where a part of the file goes.
+#[derive(Clone, Copy)]
+enum Goes {
+    Nowhere,
+    /// From here on in the memory of the app.
+    To(u32),
+    /// It says where addresses are, once the rest is there.
+    Moves,
+}
+
+/// Puts an app in memory in one go: see [`Loading`].
+pub fn load(file: &mut dyn Source, allowed: &Allowed, into: &mut [u8], base: u32) -> Result<Placed, Refusal> {
+    let mut loading = Loading::begin(file, allowed, into, base)?;
+    loop {
+        if let Some(placed) = loading.go_on(file, into, u32::MAX)? {
+            return Ok(placed);
+        }
+    }
 }

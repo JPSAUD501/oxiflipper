@@ -15,6 +15,7 @@ pub const MODS: Both = Both("Mods", "Mods");
 pub const ALL: Both = Both("All", "Todos");
 pub const FIND: Both = Both("Find", "Procurar");
 pub const FIND_A_MOD: Both = Both("Find a mod", "Procurar mod");
+pub const GAMES: Both = Both("Games", "Jogos");
 pub const ALL_MODS: Both = Both("All mods", "Todos os mods");
 pub const OPEN_WITH: Both = Both("Open with", "Abrir com");
 pub const SPACE: Both = Both("Space", "Espaço");

@@ -11,18 +11,18 @@ use std::{
 
 use embassy_futures::select::{Either, select};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
-use oxiflipper_app_nfc::{Desk, Port};
-use oxiflipper_calls::NfcRequest;
+use oxiflipper_app_nfc::{Desk, Reads, Tag};
+use oxiflipper_calls::{NfcRequest, Wave};
 use oxiflipper_kit::{
     Came, News, Part, Refusal,
     nfc::{
-        Card, Frame, Front, Heard as Answered, Reader, Send, Step, Technology,
+        Card, Frame, Front, Heard as Answered, Listen, Reader, Send, Step, Technology,
         air::{Harm, meet},
     },
 };
 use oxiflipper_ports::{Clock, Field, Near, NearFault, Permit, Reach};
 use oxiflipper_pretend::{Device, Tasks};
-use oxiflipper_sandbox::Drivers as _;
+use oxiflipper_sandbox::{Can, Drivers as _};
 
 /// Everything lives as long as the test does.
 pub fn keep<T>(value: T) -> &'static mut T {
@@ -232,14 +232,52 @@ impl Reach for Radio {
     }
 }
 
-/// The app has its side until it is closed.
-type Open = Mutex<NoopRawMutex, Option<Port<'static>>>;
+/// One thing at a time is asked of the two sides.
+struct Sides {
+    desk: &'static Desk,
+    tag: Tag<'static>,
+    turn: Mutex<NoopRawMutex, ()>,
+}
+
+impl Sides {
+    /// Whoever a firmware would have in memory for it answers.
+    async fn act(&self, request: NfcRequest<'_>) -> Result<(), Refusal> {
+        let _turn = self.turn.lock().await;
+        match self.desk.answers(Can::for_nfc(&request)) {
+            Can::NFC_TAG => (&self.tag).nfc(request).await,
+            _ => Reads::new(self.desk).nfc(request).await,
+        }
+    }
+
+    async fn step(&self, step: Step<'_>, into: &mut Frame) -> Result<Came, Refusal> {
+        let _turn = self.turn.lock().await;
+        let ask = match step {
+            Step::Send(Send { technology, frame, gap, listen: Listen { within, receive } }) => {
+                let frame = Wave::new(frame).expect("it is not cut");
+                NfcRequest::Send { technology, frame, gap, within, receive }
+            }
+            Step::Reset(time) => NfcRequest::Reset(time),
+            Step::Wait(_) | Step::Over => return Ok(Came::Silence),
+        };
+        let mut result = Came::Silence;
+        if self.desk.answers(Can::NFC_ASKS) == Can::NFC_TAG {
+            (&self.tag).nfc(ask).await?;
+        } else {
+            let mut then = |came, frame: &Frame| {
+                result = came;
+                into.clone_from(frame);
+            };
+            Reads::new(self.desk).nfc_step(ask, &mut then).await?;
+        }
+        Ok(result)
+    }
+}
 
 pub struct Room {
     pub device: &'static Device,
     pub radio: Radio,
     pub desk: &'static Desk,
-    port: &'static Open,
+    sides: &'static Sides,
     tasks: RefCell<Tasks<'static>>,
 }
 
@@ -259,14 +297,15 @@ impl Room {
         let radio = Radio::new(&device.clock);
         let mut tasks = Tasks::new();
         let mut antenna = radio.clone();
+        let sides: &Sides = keep(Sides { desk, tag: Tag::new(desk), turn: Mutex::new(()) });
         tasks.add(async move {
             loop {
-                desk.wanted().await;
-                desk.work(&mut antenna).await;
+                desk.wanted(Can::NFC).await;
+                Reads::new(desk).work(&mut antenna).await;
+                sides.tag.work(&mut antenna).await;
             }
         });
-        let port = keep(Mutex::new(Some(desk.port())));
-        Self { device, radio, desk, port, tasks: RefCell::new(tasks) }
+        Self { device, radio, desk, sides, tasks: RefCell::new(tasks) }
     }
 
     pub fn wait(&self, milliseconds: u64) {
@@ -301,31 +340,30 @@ impl Room {
     }
 
     pub fn act(&self, request: NfcRequest<'static>) -> Result<(), Refusal> {
-        let port = self.port;
-        self.run(async move { port.lock().await.as_mut().expect("the app is open").nfc(request).await })
+        self.run(self.sides.act(request))
     }
 
     pub fn keep_sending(&self) -> Result<(), Refusal> {
-        let port = self.port;
-        self.run(async move { port.lock().await.as_mut().expect("the app is open").keep_sending(Part::Nfc).await })
+        let mut reads = Reads::new(self.desk);
+        self.run(async move { reads.keep_sending(Part::Nfc).await })
     }
 
     pub fn stop(&self) {
-        let port = self.port;
-        self.run(async move { port.lock().await.as_mut().expect("the app is open").stop(Part::Nfc).await });
+        let mut reads = Reads::new(self.desk);
+        self.run(async move { reads.stop(Part::Nfc).await });
     }
 
     pub fn say(&self, send: Send<'_>) -> Pending<Result<(Came, Frame), Refusal>> {
-        self.start(said(self.port, &send))
+        self.start(said(self.sides, &send))
     }
 
     pub fn step(&self, send: Send<'_>) -> Result<(Came, Frame), Refusal> {
-        self.run(said(self.port, &send))
+        self.run(said(self.sides, &send))
     }
 
     /// The app reads with this, as `Nfc::run` of the kit does.
     pub fn read_with<R: Reader + 'static>(&self, mut reader: R) -> Result<R, Refusal> {
-        let port = self.port;
+        let sides = self.sides;
         self.run(async move {
             let mut into = Frame::new();
             loop {
@@ -334,7 +372,7 @@ impl Room {
                     return Ok(reader);
                 }
                 let is_reset = matches!(step, Step::Reset(_));
-                let came = port.lock().await.as_mut().expect("the app is open").nfc_step(step, &mut into).await?;
+                let came = sides.step(step, &mut into).await?;
                 if !is_reset {
                     reader.heard(came.heard(&into));
                 }
@@ -344,13 +382,7 @@ impl Room {
 
     /// The app is over.
     pub fn close(&self) {
-        let port = self.port;
-        self.run(async move { drop(port.lock().await.take()) });
-    }
-
-    pub fn rests(&self) -> Pending<()> {
-        let desk = self.desk;
-        self.start(desk.rests())
+        self.run(self.desk.close());
     }
 
     /// What the app hears next, if that comes in the next three seconds.
@@ -359,22 +391,24 @@ impl Room {
     }
 
     pub fn hear_within(&self, milliseconds: u64) -> Option<News<'static>> {
-        let (desk, clock): (_, &dyn Clock) = (self.desk, &self.device.clock);
+        let (sides, clock): (_, &dyn Clock) = (self.sides, &self.device.clock);
         self.run(async move {
-            match select(desk.news(keep(Frame::new())), clock.sleep(milliseconds)).await {
-                Either::First(news) => Some(news),
+            let frame = keep(Frame::new());
+            let said = select(sides.tag.said(frame), clock.sleep(milliseconds)).await;
+            match said {
+                Either::First(said) => said.news(Some(frame)),
                 Either::Second(()) => None,
             }
         })
     }
 }
 
-fn said(port: &'static Open, send: &Send<'_>) -> impl Future<Output = Result<(Came, Frame), Refusal>> + use<> {
+fn said(sides: &'static Sides, send: &Send<'_>) -> impl Future<Output = Result<(Came, Frame), Refusal>> + use<> {
     let (frame, technology, gap, listen) = (send.frame.clone(), send.technology, send.gap, send.listen);
     async move {
         let mut into = Frame::new();
         let step = Step::Send(Send { technology, frame: &frame, gap, listen });
-        let came = port.lock().await.as_mut().expect("the app is open").nfc_step(step, &mut into).await?;
+        let came = sides.step(step, &mut into).await?;
         Ok((came, into))
     }
 }

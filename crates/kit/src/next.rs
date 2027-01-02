@@ -31,11 +31,9 @@ impl Next {
 
 impl Change {
     /// What is left of it when it does not come from what the person did: nothing opens by itself.
-    #[must_use]
-    pub fn by_itself(self) -> Self {
-        match self {
-            Self::Open(_) => Self::Moved,
-            change => change,
+    pub fn by_itself(&mut self) {
+        if matches!(self, Self::Open(_)) {
+            *self = Self::Moved;
         }
     }
 }

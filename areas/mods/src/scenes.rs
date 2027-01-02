@@ -29,9 +29,14 @@ fn with(mut mods: Mods, all: impl IntoIterator<Item = Listed>) -> Mods {
     mods
 }
 
+/// From the groups. The list of the games by itself looks the same.
+fn in_games() -> Mods {
+    Mods { has_groups: true, ..Mods::list(Among::games()) }
+}
+
 fn games() -> Mods {
     let names = ["Doom", "Minesweeper", "Snake", "Solitaire", "Tetris"];
-    with(Mods::list(Among::games()), names.into_iter().enumerate().map(|(at, name)| listed(name, at)))
+    with(in_games(), names.into_iter().enumerate().map(|(at, name)| listed(name, at)))
 }
 
 fn snake() -> About {
@@ -144,7 +149,7 @@ pub(crate) fn give_all(give: &mut dyn FnMut(&'static str, Mods)) {
     );
     let word = || Mods::list(Among::With(Text::of("Snaek")));
     give("nothing", with(word(), []));
-    give("opening", Mods::list(Among::games()));
+    give("opening", in_games());
     give("", Mods::new(Mods::find()));
 
     let unknown = |selected| Screen::Unknown { under, selected };

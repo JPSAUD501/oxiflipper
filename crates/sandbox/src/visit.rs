@@ -2,24 +2,25 @@
 
 use core::{
     cell::{Cell, RefCell},
-    future::{Future, poll_fn},
     task::{Context, Poll},
 };
 
-use embassy_futures::select::{Either, select};
-use oxiflipper_calls::Did;
+use oxiflipper_calls::{Answer, Asks, Did};
 use oxiflipper_design::{Content, Key, Line, Signal, Touch, Turn, View};
-use oxiflipper_kit::{Clock, Language, Leaves, Next, Rights, Trouble};
-use oxiflipper_ports::WakerSlot;
+use oxiflipper_kit::{Bytes, Language, Leaves, Rights, Typed};
+use oxiflipper_ports::{Stand, WakerSlot};
 use oxiflipper_ui::{
     Change, Device, End as Until, Language as Spoken, Nature, Says, Settings, Shown,
     settings::{DateOrder, Hours, Midnight},
 };
 
 use crate::{
-    ask::{Asking, Drawer, Folder, Given, Kind, Refused},
+    ask::{Asking, Drawer, Folder, Given},
     bell::Bell,
+    files::Home,
     guest::Screen,
+    host::World,
+    typed::{Stage, Types},
     window::Window,
 };
 
@@ -115,13 +116,20 @@ enum Pressed {
 pub(crate) enum Job {
     Leave,
     Answer(Given),
+    Typed(Typed),
     Pause,
-    Touch { touch: Touch, is_ok: bool, is_game: bool },
+    Touch {
+        touch: Touch,
+        is_ok: bool,
+        is_game: bool,
+    },
     Back,
     Look,
     ReadClock,
     LookAtCard,
+    /// The card says what is in a folder that the person looks into.
     List,
+    /// It says whether a name is free.
     CheckName,
 }
 
@@ -187,6 +195,7 @@ impl<'w> Visit<'w> {
 
     /// The person closes it, or is somewhere else now. It has two seconds to save.
     pub fn close(&self, now: u32) {
+        self.window.types().stop();
         self.change(|state| {
             state.closing.get_or_insert(Closing::Since(now));
         });
@@ -213,6 +222,7 @@ impl<'w> Visit<'w> {
 
     /// Something of the shell is over the screen now.
     pub fn cover(&self) {
+        self.window.types().stop();
         self.change(|state| {
             if !state.is_covered {
                 (state.is_covered, state.must_pause) = (true, state.is_open);
@@ -239,7 +249,7 @@ impl<'w> Visit<'w> {
         }
         let state = self.state.borrow();
         match &state.asking {
-            Some(asking) => asking.show(self.drawer, to, state.language),
+            Some(asking) => asking.show(self.drawer, self.window.types(), to, state.language),
             None => {
                 if !self.screen.show(&mut |view| to.view("app", view)) {
                     to.view("app", &View::new("", Content::Loading("")));
@@ -269,8 +279,9 @@ impl<'w> Visit<'w> {
             }
             let State { asking, turn, .. } = state;
             if let Some(asking) = asking {
-                if !asking.is_waiting() {
-                    return asking.touch(self.drawer, touch, is_ok, *turn, now);
+                let types = self.window.types();
+                if !asking.is_waiting(types) {
+                    return asking.touch(self.drawer, types, touch, is_ok, *turn, now);
                 }
                 if is_back {
                     asking.leave();
@@ -319,36 +330,27 @@ impl<'w> Visit<'w> {
         !state.is_covered && state.closing.is_none() && !is_asking
     }
 
-    /// Goes on until the app has to end, whatever it does. `lend` hears whether the light and the sound are the app's,
-    /// as soon as that changes.
-    pub(crate) async fn watch<U: Future<Output = ()>>(&self, lend: impl Fn(bool), until: impl Fn(u32) -> U) {
-        loop {
-            self.lend(&lend);
-            let closing = self.state.borrow().closing;
-            let change = poll_fn(|cx| {
-                self.changed.register(cx.waker());
-                let is_lent = self.has_screen() == self.lent.get();
-                let is_same = closing.is_some() == self.state.borrow().closing.is_some();
-                let is_now = matches!(self.state.borrow().closing, Some(Closing::Now));
-                if is_lent && is_same && !is_now { Poll::Pending } else { Poll::Ready(()) }
-            });
-            match closing {
-                Some(Closing::Now) => return,
-                Some(Closing::Since(since)) => {
-                    let end = until(since.wrapping_add(GOODBYE));
-                    if let Either::Second(()) = select(change, end).await {
-                        return;
-                    }
-                }
-                None => change.await,
-            }
+    /// Ready when the app has to end, whatever it does. It also says when the light and the sound are the app's, as soon as
+    /// that changes.
+    pub(crate) fn poll_over(&self, cx: &mut Context<'_>, world: &impl World) -> Poll<()> {
+        self.changed.register(cx.waker());
+        self.lend(world);
+        let closing = self.state.borrow().closing;
+        match closing {
+            None => Poll::Pending,
+            Some(Closing::Now) => Poll::Ready(()),
+            Some(Closing::Since(since)) => world.poll_until(cx, since.wrapping_add(GOODBYE)),
         }
     }
 
-    pub(crate) fn lend(&self, lend: impl Fn(bool)) {
+    /// What an app sends goes on only while the person sees what does it.
+    pub(crate) fn lend(&self, world: &impl World) {
         let is_on = self.has_screen();
         if self.lent.replace(is_on) != is_on {
-            lend(is_on);
+            world.lend(is_on);
+            if !is_on {
+                self.window.leaves(Leaves::Panel);
+            }
         }
     }
 
@@ -370,6 +372,11 @@ impl<'w> Visit<'w> {
         }
         if let Some(given) = state.asking.as_ref().and_then(|asking| asking.given) {
             return Some(Job::Answer(given));
+        }
+        if let Some(typed) = self.window.types().take_typed()
+            && state.asking.as_ref().is_some_and(Asking::types)
+        {
+            return Some(Job::Typed(typed));
         }
         if core::mem::take(&mut state.must_pause) {
             return Some(Job::Pause);
@@ -396,11 +403,15 @@ impl<'w> Visit<'w> {
         if asking.has_files() && self.drawer.inside().is_some_and(|folder| folder.wants_more()) {
             return Some(Job::List);
         }
-        asking.naming().map(|_| Job::CheckName)
+        asking.has_name().then_some(Job::CheckName)
     }
 
-    /// What the app did. It says whether it closed, and whether it was moved by what it felt.
-    pub(crate) fn hear(&self, did: Did<'_>, from: From, now: u32, clock: &Clock) -> Heard {
+    /// What the app did. Of several files so many are `left` that it hears of next, and the last one is the one that
+    /// counts, so nobody has to see a screen for each.
+    pub(crate) fn hear(&self, did: Did<'_>, from: From, left: u16, world: &impl World) -> Heard {
+        if left > 0 && !did.has_closed() {
+            return Heard { is_felt: did == Did::Felt, ..Heard::default() };
+        }
         let state = &mut *self.state.borrow_mut();
         let is_first = !core::mem::replace(&mut state.is_open, true);
         let mut is_corrected = false;
@@ -414,14 +425,11 @@ impl<'w> Visit<'w> {
                 state.asking = None;
             }
         }
-        let mut heard = Heard { is_closed: did.has_closed(), is_felt: false, next: None };
+        let opens = matches!(did, Did::Open { .. });
+        let mut heard = Heard { is_closed: did.has_closed(), is_felt: false, opens };
         let is_asking = state.asking.is_some();
         let change = match did {
-            Did::Closed => Change::Stay,
-            Did::Open { file, comes_back } => {
-                heard.next = Line::whole(file).map(|file| Next { file, comes_back });
-                Change::Stay
-            }
+            Did::Closed | Did::Open { .. } => Change::Stay,
             Did::Says(signal) if state.is_covered => {
                 let before = state.unheard.filter(|before| weight(*before) > weight(signal));
                 state.unheard = before.or(Some(signal));
@@ -433,9 +441,20 @@ impl<'w> Visit<'w> {
                 Change::Stay
             }
             Did::Ask(wish) => {
-                state.asking = Asking::new(wish, self.drawer, clock);
-                state.refusal = state.asking.is_none().then(|| now.wrapping_add(REFUSAL));
-                if state.asking.is_some() { Change::Opened } else { Change::Returned }
+                let types = self.window.types();
+                let is_let = match wish.kind {
+                    Asks::Type(through) => {
+                        let count = wish.numbers[2].cast_unsigned();
+                        !state.is_covered && types.wants(Types { through, count, takes_over: false })
+                    }
+                    _ => true,
+                };
+                if !is_let || !matches!(wish.kind, Asks::Type(_)) {
+                    types.stop();
+                }
+                state.asking = is_let.then(|| Asking::new(&wish, self.drawer, &world.clock()));
+                state.refusal = (!is_let).then(|| world.time().wrapping_add(REFUSAL));
+                if is_let { Change::Opened } else { Change::Returned }
             }
             Did::Refused(_) if is_corrected => Change::Corrected,
             // The person sees the question.
@@ -471,14 +490,6 @@ impl<'w> Visit<'w> {
         heard
     }
 
-    /// The last one is the one that counts, so nobody has to see a screen for each.
-    pub(crate) fn hear_one_of(&self, did: Did<'_>, left: u16, now: u32, clock: &Clock) -> Heard {
-        if left == 0 || did.has_closed() {
-            return self.hear(did, From::Answer, now, clock);
-        }
-        Heard { is_closed: false, is_felt: false, next: None }
-    }
-
     pub(crate) fn answered_back(&self) {
         self.state.borrow_mut().back = None;
     }
@@ -486,6 +497,14 @@ impl<'w> Visit<'w> {
     /// Something of the app itself goes on, for a person who only looks at it.
     pub(crate) fn go_on(&self) {
         self.state.borrow_mut().news.add(Change::Progress, false, false);
+        self.shell.ring();
+    }
+
+    /// What is typed for the app went on, or cannot.
+    pub(crate) fn types_on(&self) {
+        let is_other = matches!(self.window.types().stage(), Stage::Cannot(_));
+        let change = if is_other { Change::Opened } else { Change::Progress };
+        self.state.borrow_mut().news.add(change, false, false);
         self.shell.ring();
     }
 
@@ -498,15 +517,14 @@ impl<'w> Visit<'w> {
         self.state.borrow_mut().refusal = None;
     }
 
-    /// What was typed, with what it is for.
-    pub(crate) fn typed(&self, with: impl FnOnce(&Kind)) -> Line {
-        match self.state.borrow().asking.as_ref().and_then(Asking::typed) {
-            Some((text, kind)) => {
-                with(kind);
-                text
-            }
-            None => Line::EMPTY,
-        }
+    /// What was typed.
+    pub(crate) fn text(&self) -> Line {
+        Line::of(self.state.borrow().asking.as_ref().map_or("", Asking::text))
+    }
+
+    /// The same as the app hears of it, with a place for what it is in bytes.
+    pub(crate) fn answer<'t>(&self, text: &'t str, bytes: &'t mut Bytes) -> Answer<'t> {
+        self.state.borrow().asking.as_ref().map_or(Answer::Nothing, |asking| asking.answer(text, bytes))
     }
 
     /// None is that no question for a file is there any more.
@@ -514,43 +532,47 @@ impl<'w> Visit<'w> {
         self.drawer.inside().map(|mut folder| act(&mut folder))
     }
 
-    /// The folder was read to its end, or as far as it could be.
-    pub(crate) fn listed(&self, end: Result<(), Trouble>) {
+    /// Reads what is in the folder that the person looks into.
+    pub(crate) fn look_into_folder(&self, home: &Home<'_>, here: Stand<'_>) {
+        let Some(path) = self.folder(Folder::begin) else { return };
+        let end = home.look(here, path.as_str(), &mut |entry| self.folder(|folder| folder.take(entry)) == Some(true));
         if self.folder(|folder| folder.finish(end)) == Some(true) {
-            self.state.borrow_mut().news.add(Change::Moved, true, false);
-            self.shell.ring();
+            self.answers(Change::Moved);
         }
     }
 
-    /// The name that is wanted, its ending, and the file that has it now.
-    pub(crate) fn name(&self) -> Option<(Line, Line, Option<Line>)> {
-        let state = &mut *self.state.borrow_mut();
-        let (keyboard, naming) = state.asking.as_mut()?.naming()?;
-        Some((Line::of(keyboard.text()), Line::of(naming.ends.as_str()), naming.own.clone()))
+    /// Asks the card for the name that was typed, and as long as they are taken for others like it, unless the person went
+    /// back meanwhile.
+    pub(crate) fn look_for_name(&self, home: &Home<'_>, here: Stand<'_>) {
+        let asking = |act: &mut dyn FnMut(&mut Asking)| _ = self.state.borrow_mut().asking.as_mut().map(act);
+        let (mut name, mut is_other) = (None, false);
+        asking(&mut |asking| name = asking.new_name());
+        let Some(name) = name else { return };
+        let mut other = name.other(&|file| {
+            let mut is_asked = false;
+            asking(&mut |asking| is_asked = asking.has_name());
+            is_asked && home.has(here, file)
+        });
+        asking(&mut |asking| is_other = asking.is_named(other.take()));
+        if is_other {
+            self.answers(Change::Corrected);
+        }
     }
 
-    /// Whether that one can be had, or which one and why. It is nothing to a person who went back meanwhile.
-    pub(crate) fn named(&self, other: Option<(&str, Refused)>) {
-        let state = &mut *self.state.borrow_mut();
-        let Some(asking) = &mut state.asking else { return };
-        let Some((keyboard, naming)) = asking.naming() else { return };
-        match other {
-            None => asking.given = Some(Given::Typed),
-            Some((other, why)) => {
-                naming.offer(keyboard, other, why);
-                state.news.add(Change::Corrected, true, false);
-                self.shell.ring();
-            }
-        }
+    /// The person has an answer from the card.
+    fn answers(&self, change: Change) {
+        self.state.borrow_mut().news.add(change, true, false);
+        self.shell.ring();
     }
 }
 
+#[derive(Default)]
 pub(crate) struct Heard {
     pub is_closed: bool,
     /// The person is to feel it.
     pub is_felt: bool,
-    /// What opens after it.
-    pub next: Option<Next>,
+    /// It wants something to be opened after it.
+    pub opens: bool,
 }
 
 impl State {

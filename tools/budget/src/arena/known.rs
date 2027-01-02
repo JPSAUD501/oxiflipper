@@ -51,11 +51,12 @@ pub const AFTER: &[Known] = &[
     Known {
         why: "A work or what it keeps asks the arena itself, so the code of what was open before stays in its way.",
         cases: &[
-            "badusb",
             "connection",
             "files-answer",
             "ibutton-copy",
             "login",
+            "mine-once",
+            "mods",
             "nfc-begin",
             "nfc-log",
             "parts",
@@ -143,6 +144,7 @@ pub const AFTER: &[Known] = &[
 ];
 
 /// How many apps do not open. Each that does makes it smaller.
-pub const APPS: usize = 86;
+pub const APPS: usize = 22;
 /// Why they do not.
-pub const WHY_APPS: &str = "The screen that opened an app waits for its end, so the code of the mods stays beside it.";
+pub const WHY_APPS: &str = "Eight are larger than all that is free beside their host. The others open unless a program connected while \
+                            something large was open, because its block stays in the middle.";

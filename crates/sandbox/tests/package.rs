@@ -2,19 +2,23 @@
 
 //! A package on its way from the card into memory, whole and in every way that it can be wrong.
 
-use std::{cell::RefCell, convert::Infallible};
+mod puppet;
 
-use oxiflipper_calls::{DESK, LONGEST_CARD, VERSION, Writer};
+use std::cell::RefCell;
+
+use oxiflipper_calls::{DESK, LONGEST_CARD, NO_MORE, Reader, Request, VERSION, Writer, entries, put_reply, read_reply};
 use oxiflipper_hash::sha256;
 use oxiflipper_kit::{Over, Right, Rights, Trouble};
-use oxiflipper_modules::{Bytes, Moves};
-use oxiflipper_ports::{Desk, Files as Card, Slot, Unkept, serve};
-use oxiflipper_pretend::{Device, Tasks, run};
+use oxiflipper_modules::Moves;
+use oxiflipper_ports::{Desk, Missed, Slot, Unkept, serve};
+use oxiflipper_pretend::{Device, Served, Tasks};
 use oxiflipper_sandbox::{
-    Allowed, Checked, Files as _, Head, Home, Kept, List, Listed, Package, Piece, Pieces, Placed, Refusal, Secret,
-    Sizes, Vault, load, own_key,
+    Access, Allowed, Checked, Head, Home, Kept, List, Listed, Loading, Package, Placed, Refusal, Region, Secret, Sizes,
+    Source, Vault, load, own_key,
 };
 use oxiflipper_storage::Storage;
+use proptest::prelude::*;
+use puppet::answers;
 
 const BASE: u32 = 0x2001_0000;
 const CODE: [u8; 40] = [0x11; 40];
@@ -26,10 +30,8 @@ const SIZES: Sizes = Sizes { code: CODE.len() as u32, stack: 1024, data: DATA.le
 /// Gives as little at once as a card may.
 struct File<'a>(&'a [u8]);
 
-impl Bytes for File<'_> {
-    type Error = Infallible;
-
-    async fn read(&mut self, into: &mut [u8]) -> Result<usize, Infallible> {
+impl Source for File<'_> {
+    fn read(&mut self, into: &mut [u8]) -> Result<usize, Missed> {
         let count = into.len().min(self.0.len()).min(7);
         let (piece, rest) = self.0.split_at(count);
         into[..count].copy_from_slice(piece);
@@ -94,14 +96,28 @@ fn package(change: impl FnOnce(&mut Head)) -> Vec<u8> {
     [&head.write()[..], &body, &files].concat()
 }
 
-fn check(file: &[u8]) -> Result<Allowed, Refusal<Infallible>> {
+fn check(file: &[u8]) -> Result<Allowed, Refusal> {
     let mut room = [0; LONGEST_CARD];
-    run(Checked::new(&mut File(file), &mut room)).map(|checked| checked.allow(checked.package().card.rights, None))
+    Checked::new(&mut &file[..], &mut room).map(|checked| checked.allow(checked.package().card.rights, None))
 }
 
-fn put(file: &[u8], allowed: &Allowed) -> (Result<Placed, Refusal<Infallible>>, Vec<u8>) {
+fn put(file: &[u8], allowed: &Allowed) -> (Result<Placed, Refusal>, Vec<u8>) {
     let mut memory = vec![0xA5; SIZES.place().expect("it is small").1.size()];
-    (run(load(&mut File(file), allowed, &mut memory, BASE)), memory)
+    // A few bytes at a time it comes to the same as in one go.
+    let mut from = File(file);
+    let mut loading = match Loading::begin(&mut from, allowed, &mut memory, BASE) {
+        Ok(loading) => loading,
+        Err(refusal) => return (Err(refusal), memory),
+    };
+    let placed = loop {
+        if let Some(end) = loading.go_on(&mut from, &mut memory, 6).transpose() {
+            break end;
+        }
+    };
+    let mut at_once = vec![0xA5; memory.len()];
+    assert_eq!(load(&mut &file[..], allowed, &mut at_once, BASE), placed);
+    assert_eq!(at_once, memory);
+    (placed, memory)
 }
 
 #[test]
@@ -119,7 +135,40 @@ fn a_package_is_put_in_its_place() {
     expected[data..data + DATA.len()].copy_from_slice(&DATA);
     assert_eq!(memory, expected, "and nothing is left of what was there before");
     let covers = placed.regions(BASE).expect("the memory protection can cover it");
-    assert!(covers.iter().flatten().count() >= 2);
+    assert!(covers.iter().filter(|region| !region.is_empty()).count() >= 2);
+}
+
+proptest! {
+    /// The chip takes the region with the highest number where two have the same byte.
+    #[test]
+    fn an_app_writes_no_code_and_runs_no_data(code in 1_u32..14_000, stack in 64_u32..2_000, data in 0_u32..3_000, at in 0_u32..3) {
+        let sizes = Sizes { code: code * 8, stack: stack * 8, data: data * 4 / 8 * 8, zeros: data * 4 / 8 * 8, moves: 0 };
+        let (placed, layout) = sizes.place().expect("it is small");
+        let base = 0x2000_E000_u32.next_multiple_of(layout.align() as u32) + at * layout.align() as u32;
+        let regions = placed.regions(base).expect("the memory protection can cover it");
+        let access = |at: u32| {
+            let has = |region: &Region| {
+                (region.start..region.start + region.size).contains(&at)
+                    && region.left_out >> ((at - region.start) / (region.size / 8)) & 1 == 0
+            };
+            regions.iter().rfind(|region| has(region)).map(|region| region.access)
+        };
+        let end = layout.size() as u32;
+        prop_assert!(placed.data.start >= sizes.code && placed.data.end == end);
+        prop_assert!(placed.stack.len() as u32 >= sizes.stack);
+        for byte in (0..end).step_by(32) {
+            let expected = match byte {
+                _ if byte >= placed.data.start => Some(Access::Data),
+                _ if byte < placed.code.end => Some(Access::Code),
+                // What is left between them belongs to nobody.
+                _ => None,
+            };
+            prop_assert_eq!(access(base + byte), expected, "{:#x}", byte);
+        }
+        for outside in [base - 1, base - 1024, base + end, base + end + 1024, base + end + 9000] {
+            prop_assert_eq!(access(outside), None, "{:#x}", outside);
+        }
+    }
 }
 
 #[test]
@@ -194,7 +243,7 @@ fn only_a_newer_version_that_the_person_said_yes_to_gets_the_same_key() {
     let files = [0, 24, 32].map(|zeros| package(|head| head.sizes.zeros += zeros));
     let allow = |file: &[u8], before: Option<&Allowed>| {
         let mut room = [0; LONGEST_CARD];
-        let allowed = run(Checked::new(&mut File(file), &mut room)).expect("it is whole").allow(Rights::NONE, before);
+        let allowed = Checked::new(&mut &file[..], &mut room).expect("it is whole").allow(Rights::NONE, before);
         Allowed::from_bytes(&allowed.to_bytes()).expect("it was just written")
     };
     let first = allow(&files[0], None);
@@ -211,67 +260,74 @@ fn only_a_newer_version_that_the_person_said_yes_to_gets_the_same_key() {
 fn an_app_gets_no_right_that_it_did_not_ask_for() {
     let file = package(|_| {});
     let mut room = [0; LONGEST_CARD];
-    let checked = run(Checked::new(&mut File(&file), &mut room)).expect("it is whole");
+    let checked = Checked::new(&mut &file[..], &mut room).expect("it is whole");
     let given = checked.allow(Rights::NONE.with(Right::Pins).with(Right::AllFiles), None).rights();
     assert_eq!(given, Rights::NONE.with(Right::Pins));
-}
-
-/// Gives nothing to save.
-struct Nothing;
-
-impl Pieces for Nothing {
-    async fn next(&mut self) -> Piece<'_> {
-        Piece::End
-    }
 }
 
 #[test]
 fn an_app_reads_what_comes_with_it() {
     let file = package(|_| {});
     let mut room = [0; LONGEST_CARD];
-    let shelf = run(Package::look(&mut File(&file), &mut room)).expect("it is whole").shelf().expect("it has files");
+    let shelf = Package::look(&mut &file[..], &mut room).expect("it is whole").shelf().expect("it has files");
     let device = Device::new();
     device.card.put("apps/Tools/sample.oxi", &file);
-    let desks = [Desk::new(), Desk::new()];
+    let (desk, other) = (Desk::new(), Desk::new());
     let everything = Rights::NONE.with(Right::AllFiles).with(Right::Write);
-    let home = Home::new(Card::new(&desks[0]), "sample", everything, None).expect("the name is short");
-    let mut home = home.with_shipped("/ext/apps/Tools/sample.oxi", shelf).expect("the name is short");
+    let home = Home::new(&desk, "sample", everything, None).expect("the name is short");
+    let home = home.with_shipped("/ext/apps/Tools/sample.oxi", shelf).expect("the name is short");
+
+    let (mut requests, mut expected) = (Vec::new(), Vec::new());
+    let (name, files) = (|name: &str| &*format!("/assets/{name}").leak(), files());
+    for (at, bytes) in &files {
+        let name = name(at);
+        requests.push(Request::Size { name });
+        expected.push([&[0], &(bytes.len() as u32).to_le_bytes()[..]].concat());
+        // Never into the file that comes after it.
+        requests.push(Request::Read { name, from: 2, most: 16 });
+        expected.push([&[0], &bytes[2..]].concat());
+        requests.push(Request::Read { name, from: 90, most: 16 });
+        expected.push(vec![0]);
+    }
+    let refused = |trouble| {
+        let mut bytes = [0; 2];
+        put_reply(&mut Writer::new(&mut bytes), Err(trouble));
+        bytes.to_vec()
+    };
+    let others = [
+        (Request::Size { name: "/assets/c.txt" }, Trouble::Gone),
+        (Request::List { folder: "/assets/tw", from: 0 }, Trouble::Gone),
+        (Request::Save { name: "/assets/a.txt", over: Over::Itself }, Trouble::Protected),
+        (Request::Delete { name: "/assets/a.txt" }, Trouble::Protected),
+    ];
+    for (request, trouble) in others {
+        requests.push(request);
+        expected.push(refused(trouble));
+    }
+    requests.extend(["/assets", "/assets/two"].map(|folder| Request::List { folder, from: 0 }));
+
+    let storage = RefCell::new(Storage::new(device.card.clone()));
+    let desks = [&desk, &other];
+    let served = Served::new(serve(async || storage.borrow_mut(), &desks, Box::leak(Box::default()), &device.clock));
+    let mut heard = Vec::new();
     let mut tasks = Tasks::new();
+    tasks.add(served.task());
     tasks.add(async {
-        let storage = RefCell::new(Storage::new(device.card.clone()));
-        serve(async || storage.borrow_mut(), &[&desks[0], &desks[1]], Box::leak(Box::default()), &device.clock).await
-    });
-    let is_done = RefCell::new(false);
-    tasks.add(async {
-        Slot::new(&desks[1]).mount().await.expect("a card");
-        for (name, bytes) in files() {
-            let name = format!("/assets/{name}");
-            let mut into = [0; 16];
-            assert_eq!(home.size(&name).await, Ok(bytes.len() as u32), "{name}");
-            // Never into the file that comes after it.
-            let count = home.read(&name, 2, &mut into).await.expect("it is there");
-            assert_eq!(into[..count], bytes[2..], "{name}");
-            assert_eq!(home.read(&name, 90, &mut into).await, Ok(0), "{name}");
-        }
-        let mut found = Vec::new();
-        for folder in ["/assets", "/assets/two"] {
-            let each = &mut |entry: oxiflipper_kit::Entry<'_>| {
-                found.push((entry.name.to_owned(), entry.is_folder, entry.size));
-                true
-            };
-            assert_eq!(home.list(folder, 0, each).await, Ok(()));
-        }
-        let expected = [("a.txt", false, 5), ("many", true, 0), ("two", true, 0), ("b.txt", false, 6)];
-        assert_eq!(found, expected.map(|(name, is_folder, size)| (name.to_owned(), is_folder, size)));
-        assert_eq!(home.size("/assets/c.txt").await, Err(Trouble::Gone));
-        assert_eq!(home.list("/assets/tw", 0, &mut |_| true).await, Err(Trouble::Gone));
-        assert_eq!(home.save("/assets/a.txt", Over::Itself, &mut Nothing).await, Err(Trouble::Protected));
-        assert_eq!(home.delete("/assets/a.txt").await, Err(Trouble::Protected));
-        *is_done.borrow_mut() = true;
+        Slot::new(&other).mount().await.expect("a card");
+        heard = answers(home, &served, &requests).await;
     });
     tasks.settle();
     drop(tasks);
-    assert!(is_done.into_inner());
+    let lists = heard.split_off(expected.len());
+    assert_eq!(heard, expected);
+    let found = lists.iter().flat_map(|list| {
+        let mut from = Reader::new(list);
+        assert_eq!((read_reply(&mut from), from.take()), (Ok(Ok(())), Ok(NO_MORE)));
+        let all = entries(&mut from).map(|entry| entry.expect("an entry"));
+        all.map(|entry| (entry.name.to_owned(), entry.is_folder, entry.size)).collect::<Vec<_>>()
+    });
+    let expected = [("a.txt", false, 5), ("many", true, 0), ("two", true, 0), ("b.txt", false, 6)];
+    assert_eq!(found.collect::<Vec<_>>(), expected.map(|(name, is_folder, size)| (name.to_owned(), is_folder, size)));
 }
 
 /// A list of apps reads the start of each file and no more.
@@ -280,6 +336,6 @@ fn a_look_takes_only_the_card() {
     let file = package(|_| {});
     let mut room = [0; LONGEST_CARD];
     let mut start = File(&file[..Head::LENGTH + card().len()]);
-    let package = run(Package::look(&mut start, &mut room)).expect("the start is there");
+    let package = Package::look(&mut start, &mut room).expect("the start is there");
     assert_eq!((package.card.id, package.card.maker), ("sample", "Someone"));
 }

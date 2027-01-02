@@ -2,13 +2,12 @@
 
 //! What there is to set of an instrument, in groups.
 
-use oxiflipper_design::Line;
 use oxiflipper_kit::{Both, Language};
 use oxiflipper_synth::{Mix, VOICES, Wave};
 
 use crate::{
     grid::note_signs,
-    list::{hex, line, number, signs},
+    list::{Short, hex, line, number, signs},
     song::{HIGHEST, Instrument, Note, flag, sound},
 };
 
@@ -78,10 +77,9 @@ enum Place<'a> {
 }
 
 /// As a person sees it.
-#[expect(clippy::large_enum_variant, reason = "there is no heap, and it is there for one row at a time")]
 pub enum Shown {
     Switch(bool),
-    Text(Line),
+    Text(Short),
     /// Which of the types.
     Mix(usize),
     Itself,

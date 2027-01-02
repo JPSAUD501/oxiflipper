@@ -4,19 +4,24 @@
 
 use core::fmt::Write as _;
 
-use oxiflipper_calls::Wish;
+use oxiflipper_calls::Answer as Heard;
+use oxiflipper_calls::{Asks, Wish};
 use oxiflipper_design::{
     Action, Alphabet, Commands, Content, Detail, Dial, Dialing, Icon, Key, Keyboard, LONGEST, Line, List, Message,
-    Name, Picture, Row, Text, Touch, Turn, Typing, View, within,
+    Name, Picture, Progress, Row, Text, Touch, Turn, Typing, View, within,
 };
-use oxiflipper_kit::{Answer, Bytes, Clock, Language, When, name_of};
-use oxiflipper_ui::{Change, Shown};
+use oxiflipper_kit::{Answer, Bytes, Clock, Language, Missing, Refusal, Through, When, name_of};
+use oxiflipper_ui::{Change, Language as Spoken, Shared, Shown, Take};
+
+use crate::typed::{Stage, TypeDesk};
 
 mod folder;
+mod naming;
 mod words;
 
 use folder::{Chose, Found, Item};
 pub use folder::{Drawer, Folder};
+use naming::{Naming, NewName, Refused};
 use words::{WORDS, Words};
 
 /// A question that is on the screen, in the place of the app.
@@ -46,6 +51,12 @@ enum Way {
     Files {
         empty: Text<160>,
     },
+    /// Somebody else [types](TypeDesk), and this shows how far it is.
+    Types {
+        through: Through,
+        /// Of the answers to whether the keyboard is taken from who has it.
+        selected: usize,
+    },
 }
 
 /// What a text is for.
@@ -55,22 +66,6 @@ pub(crate) enum Kind {
     Secret,
     Hex,
     Name(Naming),
-}
-
-pub(crate) struct Naming {
-    pub ends: Text<32>,
-    /// The file that has the name now, if there is one.
-    pub own: Option<Line>,
-    /// Why there is another name than the one that was typed.
-    why: Refused,
-    /// The person wants to save it, and the card has to say whether it is free.
-    pub is_asked: bool,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Refused {
-    Taken,
-    BadName,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -87,67 +82,75 @@ pub(crate) enum Given {
 }
 
 impl Asking {
-    /// None is for what is no question to the person.
-    pub fn new(wish: Wish<'_>, drawer: &dyn Drawer, clock: &Clock) -> Option<Self> {
-        let files = |empty: &str, top: &str, ends: &[&str], at: Option<&str>, most: u16| {
-            if let Some(mut folder) = drawer.open() {
-                folder.open(top, ends, at, most.into());
+    pub fn new(wish: &Wish<'_>, drawer: &dyn Drawer, clock: &Clock) -> Self {
+        let Wish { kind, text, at, bytes, numbers, .. } = *wish;
+        let ([least, most, number], ends) = (numbers, wish.ends.as_slice());
+        let way = match kind {
+            Asks::Type(through) => Way::Types { through, selected: 0 },
+            Asks::Number => {
+                Way::Dial { dial: dial(number.clamp(least, most), least, most), least, most, unit: Text::of(text) }
             }
-            Way::Files { empty: Text::of(empty) }
+            Asks::Date => Way::When(When::date(numbers.map(|number| number as u16), clock.order)),
+            Asks::Time => Way::When(When::time([least as u8, most as u8], clock)),
+            Asks::File | Asks::Files => {
+                if let Some(mut folder) = drawer.open() {
+                    // For one file there is no such number, whatever the app says.
+                    folder.open(text, ends, at, if kind == Asks::Files { most as usize } else { 0 });
+                }
+                Way::Files { empty: Text::of(wish.empty) }
+            }
+            Asks::Text | Asks::Optional | Asks::Exact | Asks::Secret | Asks::Name | Asks::Hex => {
+                let (mut digits, mut text) = (Line::EMPTY, text);
+                let (alphabet, kind) = match kind {
+                    Asks::Exact => (Alphabet::Exact, Kind::Text),
+                    Asks::Secret => (Alphabet::Password, Kind::Secret),
+                    Asks::Name => {
+                        (Alphabet::Name, Kind::Name(Naming::new(ends.first().copied().unwrap_or_default(), at)))
+                    }
+                    Asks::Hex => {
+                        bytes.iter().for_each(|byte| _ = write!(digits, "{byte:02X}"));
+                        text = digits.as_str();
+                        (Alphabet::Hex, Kind::Hex)
+                    }
+                    _ => (Alphabet::Name, Kind::Text),
+                };
+                let new = match wish.kind {
+                    Asks::Hex => hex(least as usize, most as usize),
+                    Asks::Optional => Keyboard::new(alphabet, most as usize).or_nothing(),
+                    Asks::Name => Keyboard::new(alphabet, LONGEST),
+                    _ => Keyboard::new(alphabet, most as usize),
+                };
+                // One that is too long to be changed here is typed again.
+                Way::Keyboard { keyboard: new.clone().with_text(text).unwrap_or(new), kind }
+            }
         };
-        let keyboard = |alphabet, longest: u16, text: &str, kind| {
-            let new = Keyboard::new(alphabet, longest.into());
-            // One that is too long to be changed here is typed again.
-            Way::Keyboard { keyboard: new.clone().with_text(text).unwrap_or(new), kind }
-        };
-        let (title, way) = match wish {
-            Wish::Text { title, longest, text } => (title, keyboard(Alphabet::Name, longest, text, Kind::Text)),
-            Wish::Exact { title, longest, text } => (title, keyboard(Alphabet::Exact, longest, text, Kind::Text)),
-            Wish::Secret { title, longest } => (title, keyboard(Alphabet::Password, longest, "", Kind::Secret)),
-            Wish::Name { title, ends, name, own } => {
-                let (ends, own) = (Text::of(ends), own.map(Line::of));
-                let kind = Kind::Name(Naming { ends, own, why: Refused::Taken, is_asked: false });
-                (title, keyboard(Alphabet::Name, LONGEST as u16, name, kind))
-            }
-            Wish::Hex { title, least, most, bytes } => {
-                let mut digits = Line::EMPTY;
-                bytes.iter().for_each(|byte| _ = write!(digits, "{byte:02X}"));
-                let new = hex(least.into(), most.into());
-                (
-                    title,
-                    Way::Keyboard { keyboard: new.clone().with_text(digits.as_str()).unwrap_or(new), kind: Kind::Hex },
-                )
-            }
-            Wish::Number { title, least, most, number, unit } => {
-                let dial = dial(number.clamp(least, most), least, most);
-                (title, Way::Dial { dial, least, most, unit: Text::of(unit) })
-            }
-            Wish::File { title, ends, empty } => {
-                let ends = [ends];
-                (title, files(empty, "", if ends == [""] { &[] } else { &ends }, None, 0))
-            }
-            Wish::Browse { title, ends, empty, top, at } => (title, files(empty, top, ends.as_slice(), at, 0)),
-            Wish::Several { title, ends, empty, top, most } => {
-                (title, files(empty, top, ends.as_slice(), None, most.into()))
-            }
-            Wish::Optional { title, longest, text } => {
-                let new = Keyboard::new(Alphabet::Name, longest.into()).or_nothing();
-                (title, Way::Keyboard { keyboard: new.clone().with_text(text).unwrap_or(new), kind: Kind::Text })
-            }
-            Wish::Date { title, date } => (title, Way::When(When::date(date, clock.order))),
-            Wish::Time { title, time } => (title, Way::When(When::time(time, clock))),
-            Wish::Type { .. } => return None,
-        };
-        Some(Self { title: Text::of(title), way, given: None, refusal: None })
+        Self { title: Text::of(wish.title), way, given: None, refusal: None }
     }
 
     pub fn has_files(&self) -> bool {
         matches!(self.way, Way::Files { .. })
     }
 
-    pub fn typed(&self) -> Option<(Line, &Kind)> {
-        let Way::Keyboard { keyboard, kind } = &self.way else { return None };
-        Some((Line::of(keyboard.text()), kind))
+    pub fn types(&self) -> bool {
+        matches!(self.way, Way::Types { .. })
+    }
+
+    /// What was typed, or nothing.
+    pub fn text(&self) -> &str {
+        if let Way::Keyboard { keyboard, .. } = &self.way { keyboard.text() } else { "" }
+    }
+
+    /// The same as the app hears of it. The caller has the text, and a place for what it is in bytes.
+    pub fn answer<'t>(&self, text: &'t str, bytes: &'t mut Bytes) -> Heard<'t> {
+        match &self.way {
+            Way::Keyboard { kind: Kind::Secret, .. } => Heard::Secret(text),
+            Way::Keyboard { kind: Kind::Name(_), .. } => Heard::Name(text.trim()),
+            Way::Keyboard { kind: Kind::Hex, .. } => {
+                *bytes = bytes_of(text);
+                Heard::Hex(bytes.as_slice())
+            }
+            _ => Heard::Text(text),
+        }
     }
 
     /// The app said that this will not do. False is that there is nothing to correct, and then the question is over: the
@@ -164,17 +167,37 @@ impl Asking {
                     naming.is_asked = false;
                 }
             }
-            Way::Dial { .. } | Way::When(_) | Way::Files { .. } => {}
+            Way::Dial { .. } | Way::When(_) | Way::Files { .. } | Way::Types { .. } => {}
         }
         true
     }
 
-    /// The name that the card has to say something about.
-    pub fn naming(&mut self) -> Option<(&mut Keyboard, &mut Naming)> {
+    fn naming(&mut self) -> Option<(&mut Keyboard, &mut Naming)> {
         match &mut self.way {
             Way::Keyboard { keyboard, kind: Kind::Name(naming) } if naming.is_asked => Some((keyboard, naming)),
             _ => None,
         }
+    }
+
+    /// The card has to say whether a name is free.
+    pub fn has_name(&mut self) -> bool {
+        self.naming().is_some()
+    }
+
+    /// The name that the card is asked for.
+    pub fn new_name(&mut self) -> Option<NewName> {
+        self.naming().map(|(keyboard, naming)| naming.wanted(keyboard.text()))
+    }
+
+    /// The file can have that name, or only the `other` one, which the person has to read then.
+    pub fn is_named(&mut self, other: Option<(Line, Refused)>) -> bool {
+        let Some((keyboard, naming)) = self.naming() else { return false };
+        let Some((name, why)) = other else {
+            self.given = Some(Given::Typed);
+            return false;
+        };
+        naming.offer(keyboard, name.as_str(), why);
+        true
     }
 
     /// The person goes back while the card is asked for the name, so nobody needs it any more.
@@ -186,11 +209,24 @@ impl Asking {
     }
 
     /// Nothing changes while the app or the card has to say something about what is there.
-    pub fn is_waiting(&self) -> bool {
-        self.given.is_some() || matches!(&self.way, Way::Keyboard { kind: Kind::Name(naming), .. } if naming.is_asked)
+    pub fn is_waiting(&self, types: &TypeDesk) -> bool {
+        self.given.is_some()
+            || match &self.way {
+                Way::Keyboard { kind: Kind::Name(naming), .. } => naming.is_asked,
+                Way::Types { .. } => matches!(types.stage(), Stage::Nothing | Stage::Stops | Stage::Over(_)),
+                _ => false,
+            }
     }
 
-    pub fn touch(&mut self, drawer: &dyn Drawer, touch: Touch, is_ok: bool, turn: Turn, now: u32) -> Change {
+    pub fn touch(
+        &mut self,
+        drawer: &dyn Drawer,
+        types: &TypeDesk,
+        touch: Touch,
+        is_ok: bool,
+        turn: Turn,
+        now: u32,
+    ) -> Change {
         let is_back = touch == Touch::Press(Key::Back);
         if !matches!(touch, Touch::Release(_)) {
             self.refusal = None;
@@ -221,6 +257,18 @@ impl Asking {
                 }
                 _ => {}
             },
+            Way::Types { selected, .. } => {
+                let is_asked = matches!(types.stage(), Stage::Cannot(Refusal::InUse(_)));
+                match touch {
+                    _ if is_back || is_asked && is_ok && *selected == 0 => types.stop(),
+                    _ if is_asked && is_ok => types.take_over(),
+                    Touch::Press(Key::Up) | Touch::Press(Key::Down) if is_asked => {
+                        *selected = 1 - *selected;
+                        return Change::Moved;
+                    }
+                    _ => {}
+                }
+            }
             Way::Files { .. } => match drawer.inside().map(|mut folder| folder.touch(touch, is_ok, is_back)) {
                 // There was no memory for it, and all that is left to do is to go back.
                 None if is_back => self.given = Some(Given::Nothing),
@@ -239,7 +287,7 @@ impl Asking {
         Change::Stay
     }
 
-    pub fn show(&self, drawer: &dyn Drawer, to: &mut Shown<'_>, language: Language) {
+    pub fn show(&self, drawer: &dyn Drawer, types: &TypeDesk, to: &mut Shown<'_>, language: Language) {
         let words = WORDS.of(language);
         let title = self.title.as_str();
         let refusal = self.refusal.as_ref().map(Text::as_str);
@@ -272,6 +320,7 @@ impl Asking {
                 let action = note.is_empty().then_some(Action::press(words.save));
                 to.view("when", &View { action, ..View::new(title, content) });
             }
+            Way::Types { through, selected } => show_typing(title, *through, types, *selected, to, language),
             Way::Files { empty } => match drawer.inside() {
                 Some(folder) => show_files(&folder, title, empty.as_str(), to, language),
                 None => {
@@ -294,12 +343,42 @@ impl Drop for Asking {
     }
 }
 
-impl Naming {
-    /// Another name takes the place of the one that was typed, and the person reads why.
-    pub fn offer(&mut self, keyboard: &mut Keyboard, name: &str, why: Refused) {
-        keyboard.offer(name);
-        (self.why, self.is_asked) = (why, false);
-    }
+fn show_typing(
+    title: &str,
+    through: Through,
+    types: &TypeDesk,
+    selected: usize,
+    to: &mut Shown<'_>,
+    language: Language,
+) {
+    let (words, name) = (WORDS.of(language), types.name());
+    let (shared, heading, body) = match through {
+        Through::Cable => (Shared::Cable, words.plug_in, words.types_then),
+        Through::Bluetooth => (Shared::Bluetooth, words.choose_name, name.as_str()),
+    };
+    let waits = Message { picture: Picture::Receiving(shared.icon()), heading, body, progress: None };
+    let warns = Message { picture: Picture::Icon(Icon::Warning), heading: words.cannot_type, body: "", progress: None };
+    let message = match types.stage() {
+        Stage::Cannot(Refusal::InUse(_)) => {
+            let spoken = match language {
+                Language::English => Spoken::English,
+                Language::Portuguese => Spoken::Portuguese,
+            };
+            return shared.ask("typing", Take { by: name.as_str(), selected, sends: true }, to, spoken);
+        }
+        Stage::Cannot(Refusal::Missing(Missing::Memory)) => {
+            Message { heading: words.no_room, body: words.no_room_body, ..warns }
+        }
+        Stage::Cannot(Refusal::Missing(_)) => Message { body: words.no_part, ..warns },
+        Stage::Cannot(_) => warns,
+        Stage::Types(percent) => {
+            let (picture, progress) = (Picture::Emitting(Icon::Keyboard), Some(Progress::Known(percent)));
+            Message { picture, heading: words.types, body: "", progress }
+        }
+        Stage::Nothing | Stage::Allowed | Stage::Wanted | Stage::Waits | Stage::Stops | Stage::Over(_) => waits,
+    };
+    let back = (!matches!(types.stage(), Stage::Cannot(_))).then_some(words.stop);
+    to.view("typing", &View { back, ..View::new(title, Content::Message(message)) });
 }
 
 fn show_files(folder: &Folder, title: &str, empty: &str, to: &mut Shown<'_>, language: Language) {
@@ -324,15 +403,15 @@ fn show_files(folder: &Folder, title: &str, empty: &str, to: &mut Shown<'_>, lan
         };
         let Item { name, is_folder } = item;
         // With several endings the name alone does not say which file it is.
-        let end = if *is_folder { "" } else { folder.end() };
-        let row = Row::new(Name(name_of(name.as_str(), end)), Action::press(words.open));
-        if *is_folder {
+        let end = if is_folder { "" } else { folder.end() };
+        let row = Row::new(Name(name_of(name, end)), Action::press(words.open));
+        if is_folder {
             return show(row.icon(Icon::Folder));
         }
         if !has_several {
             return show(row);
         }
-        let path = folder.path_of(item);
+        let path = folder.path_of(name);
         let is_picked = picks.place(path.as_str()).is_some();
         let does = Action::press(if is_picked { words.leave_out } else { words.choose });
         let mut row = row.detail(Detail::Chosen(is_picked));
@@ -371,7 +450,7 @@ fn hex(least: usize, most: usize) -> Keyboard {
     Keyboard::new(Alphabet::Hex, 2 * most).with_lengths(lengths)
 }
 
-pub(crate) fn bytes_of(text: &str) -> Bytes {
+fn bytes_of(text: &str) -> Bytes {
     let mut bytes = [0; Bytes::MOST];
     let digits = text.chars().filter_map(|digit| digit.to_digit(16));
     let count = digits.enumerate().map(|(at, digit)| {

@@ -18,7 +18,7 @@ mod record;
 mod text;
 mod writer;
 
-pub use area::{Area, Message, wrapped};
+pub use area::{AHEAD, Area, Message, wrap, wrapped};
 pub use contact::{Contact, Field};
 pub use meaning::{Bluetooth, LinkKind, Meaning, Security, Wifi};
 pub use record::{Format, Payload, Record};

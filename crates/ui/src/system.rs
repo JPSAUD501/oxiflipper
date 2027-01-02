@@ -11,7 +11,7 @@ use oxiflipper_protocol::{
 use oxiflipper_stays::Stays;
 
 use crate::{
-    app::{App, Change, Device, Nature},
+    app::{App, Change, Device, MemoryIs, Nature},
     area::{Answer, Area, Around, At, Backdrop, Returned, Route, Spot, Step, To, has},
     arrows::AtHome,
     beside::{Beside, Lasted, Lasting},
@@ -195,6 +195,16 @@ enum Seating {
     Back,
 }
 
+/// A mod has the memory that the code of the areas was in, and is over the screen that opened it.
+struct Aside {
+    place: Place,
+    /// What that screen wants. It cannot say so without its code, and it goes on until the screen heard how it ended.
+    work: Option<Ticket>,
+    is: MemoryIs,
+    /// Back was pressed meanwhile. It goes to the screen once that can say what is before it.
+    goes_back: bool,
+}
+
 /// Where the person is in the areas of the device.
 ///
 /// An area that opens comes over the one before, which is still there on the way back. The device makes room for it by
@@ -217,6 +227,7 @@ pub struct System<R: Registry, M: Memory> {
     /// The card that was in as the last work of a screen began.
     began_with: Option<u32>,
     lacks: Option<u64>,
+    aside: Option<Aside>,
     /// The last one is on, and has a room unless something waits: see [`System::last_folded`].
     chain: [Option<Link>; DEEPEST_CHAIN],
     memory: M,
@@ -303,6 +314,7 @@ impl<R: Registry, M: Memory> System<R, M> {
             openings: 0,
             is_asked: false,
             loading: None,
+            aside: None,
             is_in_use: false,
             card: None,
             began_with: None,
@@ -517,7 +529,15 @@ impl<R: Registry, M: Memory> System<R, M> {
     /// Whether the code of the screen that is on is there. It is brought when it is not, and then what `came` meanwhile
     /// waits for it.
     fn has_code(&mut self, came: Option<Returned<'_>>, device: &mut Device<'_>) -> bool {
-        let Err(lack) = self.wake(device) else { return true };
+        // Nobody sees it under the mod.
+        if self.is_under_mod() {
+            return false;
+        }
+        let Err(lack) = self.wake(device) else {
+            let place = self.place();
+            self.aside.take_if(|aside| aside.place == place);
+            return true;
+        };
         self.waits_for(self.top_part(), Awaited::GoesOn(came), lack, device.now);
         false
     }
@@ -531,6 +551,7 @@ impl<R: Registry, M: Memory> System<R, M> {
             match here.wake(&mut self.memory) {
                 Ok(()) => break,
                 Err(Lack::Code) if self.rest() || self.make_room(Way::Back) => {}
+                Err(Lack::Code) if self.closes_mod(Way::Back) => return Err(Lack::Waits),
                 Err(lack) => return Err(lack),
             }
         }
@@ -547,6 +568,34 @@ impl<R: Registry, M: Memory> System<R, M> {
     fn catches_up(&mut self, card: SdCard, device: &mut Device<'_>) {
         let (top, options) = self.top_mut();
         top.sd_card(card, &mut With { options, device });
+    }
+
+    fn is_under_mod(&self) -> bool {
+        self.waiting().is_some_and(|aside| aside.is != MemoryIs::OnItsWay)
+    }
+
+    /// For as long as a mod has the memory for the code of the screen that is on, or that is still on its way back.
+    fn waiting(&self) -> Option<&Aside> {
+        self.aside.as_ref().filter(|aside| aside.place == self.place())
+    }
+
+    /// Whether a mod goes for this. What the person opens always gets its room, and a program only takes the place of what
+    /// one opened.
+    fn closes_mod(&mut self, way: Way) -> bool {
+        let is_let = way != Way::ForProgram || self.is_asked && !self.top().is_unsaved();
+        let Some(aside) = self.aside.as_mut().filter(|aside| is_let && aside.is != MemoryIs::OnItsWay) else {
+            return false;
+        };
+        aside.is = MemoryIs::Wanted;
+        true
+    }
+
+    /// Back, or a program that stops what goes on, while the screen cannot hear of it.
+    fn leaves_mod(&mut self) -> Change {
+        if let Some(aside) = &mut self.aside {
+            (aside.work, aside.goes_back) = (None, true);
+        }
+        Change::Stay
     }
 
     /// Lets go of the code of the lowest area that has any, whose room stays.
@@ -688,7 +737,7 @@ impl<R: Registry, M: Memory> System<R, M> {
         loop {
             match Seat::make(part, &mut self.memory) {
                 Err(Lack::Code | Lack::Room) if self.rest() || self.make_room(way) => {}
-                Err(Lack::Code | Lack::Room) if self.is_in_use => return Err(Lack::Waits),
+                Err(Lack::Code | Lack::Room) if self.is_in_use || self.closes_mod(way) => return Err(Lack::Waits),
                 // To go back frees nothing, so nobody is told to.
                 Err(Lack::Code | Lack::Room) if self.rooms.iter().all(Option::is_none) => {
                     return Err(Lack::Not(ProblemCode::Full));
@@ -720,6 +769,10 @@ impl<R: Registry, M: Memory> System<R, M> {
 
     /// The first is from [`System::room`].
     fn put(&mut self, (at, seating): (usize, Seating), here: Seat<R, M>, is_asked: bool) -> Change {
+        // Its work ends with this, whatever comes back to it.
+        if let Some(aside) = &mut self.aside {
+            aside.work = None;
+        }
         // 0 is for no area.
         self.openings = self.openings.wrapping_add(1).max(1);
         self.rooms[at] = Some((self.openings, here));
@@ -1014,7 +1067,8 @@ impl<R: Registry, M: Memory> System<R, M> {
                 Err((away, lack)) => {
                     self.folded[place] = Some(Left::Away(away));
                     if lack != Lack::Room || !self.make_room(Way::Back) {
-                        return Err(lack);
+                        let waits = lack == Lack::Room && self.closes_mod(Way::Back);
+                        return Err(if waits { Lack::Waits } else { lack });
                     }
                 }
             }
@@ -1125,7 +1179,7 @@ impl<R: Registry, M: Memory> System<R, M> {
                 if let Some(Loading { what: What::GoesOn { is_back, .. }, .. }) = &mut self.loading {
                     *is_back |= !has_failed;
                 }
-                return Change::Stay;
+                return self.leaves_mod();
             }
         };
         self.loading = None;
@@ -1185,6 +1239,7 @@ impl<R: Registry, M: Memory> System<R, M> {
             debug_assert!(here.part().area != 0, "the first screen is one part");
             match here.turn_to(part, &mut self.memory) {
                 Err(Lack::Code) if self.rest() || self.make_room(way) => {}
+                Err(Lack::Code) if self.closes_mod(way) => return Err(Lack::Waits),
                 turned => return turned,
             }
         }
@@ -1392,6 +1447,9 @@ impl<R: Registry, M: Memory> App for System<R, M> {
         if let Some(loading) = &self.loading {
             return loading.nature(self.card);
         }
+        if self.waiting().is_some() {
+            return Nature::STILL;
+        }
         self.stand().map_or_else(|| self.top().nature(), |stand| stand.nature(self.card))
     }
 
@@ -1401,6 +1459,9 @@ impl<R: Registry, M: Memory> App for System<R, M> {
                 R::CARDS.get(usize::from(loading.part.area)).map_or("", |card| card.title().of(settings.language));
             let (can_repair, can_leave) = (self.can_repair(loading), self.can_leave(loading));
             return loading.show(to, title, self.card, can_repair, can_leave, settings.language);
+        }
+        if self.waiting().is_some() {
+            return Loading::show_opening(to, self.top().card().title().of(settings.language), settings.language);
         }
         match self.stand() {
             Some(stand) => stand.show(to, self.top().card().title(), self.card, R::CARDS, settings.language),
@@ -1415,7 +1476,9 @@ impl<R: Registry, M: Memory> App for System<R, M> {
             let change = self.touch_loading(touch, is_ok, device);
             return self.done(change, device);
         }
-        let change = if self.stand().is_some() {
+        let change = if self.waiting().is_some() {
+            if touch == Touch::Press(Key::Back) { self.leaves_mod() } else { Change::Stay }
+        } else if self.stand().is_some() {
             self.touch_stand(touch, is_ok, device)
         } else {
             self.touch_top(touch, is_ok, device)
@@ -1435,6 +1498,8 @@ impl<R: Registry, M: Memory> App for System<R, M> {
     fn stop(&mut self, device: &mut Device<'_>) -> Change {
         let change = if self.loading.is_some() {
             self.give_up(device)
+        } else if self.waiting().is_some() {
+            self.leaves_mod()
         } else if self.stand().is_some() {
             self.leave_stand(device)
         } else {
@@ -1449,6 +1514,9 @@ impl<R: Registry, M: Memory> App for System<R, M> {
     }
 
     fn work(&self) -> Option<Ticket> {
+        if let Some(aside) = self.waiting() {
+            return aside.work.clone();
+        }
         self.top().work().filter(|_| self.stand().is_none() && self.loading.is_none())
     }
 
@@ -1719,6 +1787,34 @@ impl<R: Registry, M: Memory> App for System<R, M> {
 
     fn loading(&self) -> Option<&Loading> {
         self.loading.as_ref()
+    }
+
+    fn gives_memory(&mut self) {
+        let (place, work) = (self.place(), self.work());
+        self.aside = Some(Aside { place, work, is: MemoryIs::Given, goes_back: false });
+        while self.rest() {}
+        self.memory.forgets();
+    }
+
+    fn gets_memory_back(&mut self, now: u32) {
+        let (part, place) = (self.top_part(), self.place());
+        let Some(aside) = self.aside.as_mut().filter(|aside| aside.place == place) else {
+            self.aside = None;
+            return;
+        };
+        aside.is = MemoryIs::OnItsWay;
+        // Something else may wait for the memory already.
+        if self.loading.is_none() {
+            let what = What::GoesOn { came: None, is_back: aside.goes_back };
+            self.loading = Some(Loading { part, failed: None, what, since: now });
+        }
+    }
+
+    fn memory_is(&self) -> MemoryIs {
+        match &self.aside {
+            Some(aside) if aside.is != MemoryIs::OnItsWay || aside.place == self.place() => aside.is,
+            _ => MemoryIs::Here,
+        }
     }
 
     fn arrived(&mut self, how: Result<(), ProblemCode>, is_let: bool, device: &mut Device<'_>) -> Change {

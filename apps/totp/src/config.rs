@@ -712,58 +712,74 @@ impl Out {
     }
 }
 
-impl Job {
-    fn new(plan: [Piece; 4], settings: Settings, account: Account) -> Self {
-        let out = Out { bytes: [0; ROOM], length: 0, is_open: false };
-        let total = plan.iter().map(|piece| piece.size()).sum();
-        Self { plan, at: 0, settings, account, locks: None, out, total, done: 0 }
-    }
+/// What a [`Job`] writes, one piece after the other.
+pub struct Plan([Piece; 4]);
 
+/// What is new in the file.
+pub enum New<'a> {
+    Nothing,
+    Account(&'a Account),
+    Settings(&'a Settings),
+    /// Every secret, and the lock that it had and the one that it gets.
+    Locks(&'a Settings, &'a Lock, &'a Lock),
+}
+
+impl Plan {
     /// The first file of a person.
-    pub fn begin(settings: Settings) -> Self {
-        Self::new([Piece::Fresh, Piece::Nothing, Piece::Nothing, Piece::Nothing], settings, Account::default())
-    }
+    pub const FIRST: Self = Self([Piece::Fresh, Piece::Nothing, Piece::Nothing, Piece::Nothing]);
 
-    pub fn set(book: &Book, settings: Settings) -> Self {
-        let plan = [Piece::Head(book.first), Piece::Raw(book.first, book.end), Piece::Nothing, Piece::Nothing];
-        Self::new(plan, settings, Account::default())
+    pub fn set(book: &Book) -> Self {
+        Self([Piece::Head(book.first), Piece::Raw(book.first, book.end), Piece::Nothing, Piece::Nothing])
     }
 
     /// Locks every secret anew, and makes the file one of this version.
-    pub fn lock(book: &Book, settings: Settings, [from, to]: [Lock; 2], backup: Option<Backup>) -> Self {
+    pub fn lock(book: &Book, backup: Option<Backup>) -> Self {
         let backup = backup.map_or(Piece::Nothing, |backup| Piece::Backup(backup, book.end));
-        let plan = [backup, Piece::Head(book.first), Piece::Every(book.first, book.end), Piece::Nothing];
-        Self { locks: Some((from, to)), ..Self::new(plan, settings, Account::default()) }
+        Self([backup, Piece::Head(book.first), Piece::Every(book.first, book.end), Piece::Nothing])
     }
 
-    pub fn add(book: &Book, account: Account) -> Self {
-        let plan = [Piece::Raw(0, book.end), Piece::New, Piece::Nothing, Piece::Nothing];
-        Self::new(plan, book.settings.clone(), account)
+    pub fn add(book: &Book) -> Self {
+        Self([Piece::Raw(0, book.end), Piece::New, Piece::Nothing, Piece::Nothing])
     }
 
-    pub fn replace(files: &mut dyn Files, book: &Book, index: usize, account: Account) -> Result<Self, Fault> {
+    pub fn replace(files: &mut dyn Files, book: &Book, index: usize) -> Result<Self, Fault> {
         let [from, to] = [book.start_of(files, index)?, book.start_of(files, index + 1)?];
-        let plan = [Piece::Raw(0, from), Piece::New, Piece::Rest(from, to), Piece::Raw(to, book.end)];
-        Ok(Self::new(plan, book.settings.clone(), account))
+        Ok(Self([Piece::Raw(0, from), Piece::New, Piece::Rest(from, to), Piece::Raw(to, book.end)]))
     }
 
     pub fn delete(files: &mut dyn Files, book: &Book, index: usize) -> Result<Self, Fault> {
         let [from, to] = [book.start_of(files, index)?, book.start_of(files, index + 1)?];
-        let plan = [Piece::Raw(0, from), Piece::Raw(to, book.end), Piece::Nothing, Piece::Nothing];
-        Ok(Self::new(plan, book.settings.clone(), Account::default()))
+        Ok(Self([Piece::Raw(0, from), Piece::Raw(to, book.end), Piece::Nothing, Piece::Nothing]))
     }
 
     pub fn shift(files: &mut dyn Files, book: &Book, from: usize, to: usize) -> Result<Self, Fault> {
         let [start, end] = [book.start_of(files, from)?, book.start_of(files, from + 1)?];
         // What it goes past, on one side or the other.
-        let plan = if to < from {
+        Ok(Self(if to < from {
             let place = book.start_of(files, to)?;
             [Piece::Raw(0, place), Piece::Raw(start, end), Piece::Raw(place, start), Piece::Raw(end, book.end)]
         } else {
             let place = book.start_of(files, to + 1)?;
             [Piece::Raw(0, start), Piece::Raw(end, place), Piece::Raw(start, end), Piece::Raw(place, book.end)]
-        };
-        Ok(Self::new(plan, book.settings.clone(), Account::default()))
+        }))
+    }
+}
+
+impl Job {
+    /// `settings` are those of the file from before.
+    pub fn new(Plan(plan): Plan, new: &New<'_>, settings: &Settings) -> Self {
+        let total = plan.iter().map(|piece| piece.size()).sum();
+        let settings = if let New::Settings(new) | New::Locks(new, ..) = new { new } else { settings };
+        Self {
+            plan,
+            at: 0,
+            settings: settings.clone(),
+            account: if let New::Account(new) = new { (*new).clone() } else { Account::default() },
+            locks: if let New::Locks(_, from, to) = new { Some(((*from).clone(), (*to).clone())) } else { None },
+            out: Out { bytes: [0; ROOM], length: 0, is_open: false },
+            total,
+            done: 0,
+        }
     }
 
     /// The copy that was made, once it is whole.

@@ -83,6 +83,11 @@ impl Stage {
         self.unused.push(code);
     }
 
+    /// Nothing that nobody uses is in the way any more.
+    pub fn forget(&mut self) {
+        self.unused.drain(..).for_each(|code| self.shelf.give_back(&code));
+    }
+
     /// The largest block that could still come.
     pub fn widest(&self, align: usize) -> usize {
         self.shelf.widest(align)

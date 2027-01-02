@@ -6,7 +6,7 @@ use oxiflipper_files::{self as text, Line, Part, Piece, Reader, Writer};
 use oxiflipper_storage::{Blank, Error, File, Info, Place, Space, System};
 
 use super::ask::{Asked, Kind, Opening, With};
-use crate::{Ask, Card, Listed, Path, ROOM, Waiting};
+use crate::{Ask, Card, Listed, Missed, Path, ROOM, Stand, Waiting};
 
 /// The files of the card, for one job.
 ///
@@ -227,6 +227,14 @@ async fn read_parts(
 pub struct Saving<'f> {
     card: &'f dyn Card,
     size: u64,
+}
+
+impl<'f> Saving<'f> {
+    /// The same as [`Files::save`], for plain code that begins what somebody else goes on with.
+    pub fn begin(card: &'f dyn Card, here: Stand<'_>, path: Path<'_>) -> Result<Self, Missed> {
+        here.ask(card, &mut Ask::about(Kind::Save, path), None)?;
+        Ok(Self { card, size: 0 })
+    }
 }
 
 impl Saving<'_> {

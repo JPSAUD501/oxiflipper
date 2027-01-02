@@ -94,30 +94,40 @@ fn a_thing_with_two_files_comes_back_whole_beside_the_one_that_took_its_name() {
 /// A program puts things there with code of its own, and the person takes them back with the other.
 #[test]
 fn what_a_program_deletes_is_there_as_any_other_thing() {
-    let files: &[(&str, &[u8])] =
-        &[("nfc/old.nfc", b"old"), ("nfc/home/a.nfc", b"card"), ("nfc/home/in/b.nfc", b"other")];
+    let files: &[(&str, &[u8])] = &[
+        ("nfc/old.nfc", b"old"),
+        ("nfc/home/a.nfc", b"card"),
+        ("nfc/home/in/b.nfc", b"other"),
+        ("apps_data/home/it.txt", b"its"),
+    ];
     let room: &'static Room = Box::leak(Box::new(Room::new(files)));
-    let delete = |path: &'static str, most| {
+    let delete = |path: &'static str, with: Option<&'static str>, most| {
         room.run(async |_| {
             let work = move |here: &dyn oxiflipper_ports::Here| {
                 let stop = Stop::new();
                 let files = PlainFiles::new(&room.desk, Stand::new(here, &stop));
                 let bytes = plain::weigh(files, path).or_else(|_| files.stat(path_of(path)).map(|info| info.size))?;
-                plain::put(files, Gone { path, who: "x.js", when: NOW, bytes }, most)
+                let bytes = bytes + with.map_or(Ok(0), |with| plain::weigh(files, with))?;
+                let who = Who::Program(Text::of("x.js"));
+                plain::put(files, Gone { path, with, who: &who, when: NOW, bytes }, most)
             };
             standing(work).await
         })
     };
-    assert_eq!(delete("/ext/nfc/old.nfc", ROOM), Ok(()));
-    assert_eq!(delete("/ext/nfc/home", 8), Err(Missed::Card(Error::TooLarge)));
+    assert_eq!(delete("/ext/nfc/old.nfc", None, ROOM), Ok(1));
+    assert_eq!(delete("/ext/nfc/home", None, 8), Err(Missed::Card(Error::TooLarge)));
+    // Two things with one name cannot both be in the place of one, so neither goes.
+    assert_eq!(delete("/ext/nfc/home", Some("/ext/apps_data/home"), ROOM), Err(Missed::Card(Error::Exists)));
+    assert_eq!((ids(room), room.names("nfc/home").len()), (vec![1], 2));
     // The oldest thing goes, because there is no room for both.
-    assert_eq!(delete("/ext/nfc/home", 10), Ok(()));
-    assert_eq!((ids(room), room.names(".trash")), (vec![2], vec!["2".into(), "2-9.txt".into()]));
+    assert_eq!(delete("/ext/nfc/home", Some("/ext/apps_data"), 12), Ok(2));
+    assert_eq!((ids(room), room.names(".trash")), (vec![2], vec!["2".into(), "2-12.txt".into()]));
     let kept = room.run(async |files| read(files, 2).await).expect("it is there");
-    assert_eq!((kept.who, kept.when, kept.bytes), (Who::Program(Text::of("x.js")), Some(NOW), Some(9)));
+    assert_eq!((kept.who, kept.when, kept.bytes), (Who::Program(Text::of("x.js")), Some(NOW), Some(12)));
     let back = room.run(async |files| restore(files, 2).await).expect("it is there");
     assert_eq!((back.path.as_str(), back.is_folder), ("/ext/nfc/home", true));
     assert_eq!(room.device.card.file("nfc/home/in/b.nfc").as_deref(), Some(&b"other"[..]));
+    assert_eq!(room.device.card.file("apps_data/home/it.txt").as_deref(), Some(&b"its"[..]));
 }
 
 /// The card goes out after each block that is written, one after the other, and the person asks for the thing again.

@@ -11,26 +11,19 @@ use crate::guard::{Needs, Rules, Takes};
 /// What an app wants, and what its frame does to a card.
 pub(crate) struct NfcUse<'a> {
     pub ask: NfcRequest<'a>,
-    weight: Weight,
+    pub does: Weight,
 }
 
-impl<'a> NfcUse<'a> {
-    pub fn new(ask: NfcRequest<'a>, tag: &KnownTag) -> Self {
-        let weight = match ask {
-            NfcRequest::Send { technology, frame: wave, .. } => {
-                let mut frame = Frame::new();
-                wave.put_in(&mut frame);
-                tag.weigh(technology, &frame)
-            }
-            _ => Weight::Looks,
-        };
-        Self { ask, weight }
-    }
+pub(crate) fn weigh(ask: &NfcRequest<'_>, tag: &KnownTag) -> Weight {
+    let NfcRequest::Send { technology, frame: wave, .. } = ask else { return Weight::Looks };
+    let mut frame = Frame::new();
+    wave.put_in(&mut frame);
+    tag.weigh(*technology, &frame)
 }
 
 impl Rules for NfcUse<'_> {
     fn takes(&self, _: Rights) -> Option<Takes> {
-        let (nature, needs) = match (self.ask, self.weight) {
+        let (nature, needs) = match (self.ask, self.does) {
             (NfcRequest::Look | NfcRequest::WatchField, _) => (Nature::Listens, Needs::Start),
             (NfcRequest::BeReader | NfcRequest::HoldField | NfcRequest::Be(_), _) => (Nature::Sends, Needs::Start),
             (NfcRequest::Send { .. } | NfcRequest::Reset(_), Weight::Looks) => (Nature::Listens, Needs::Any),

@@ -10,6 +10,7 @@ use oxiflipper_hash::{Md5, Sha1};
 use crate::{bytes::Bytes, method::Method, sha2};
 
 /// None for a method that is no hash. `key` is for SipHash, the only one that has a key.
+#[inline(never)] // Its tables of words are on the stack.
 pub fn hash(method: Method, key: &[u8; 16], text: &[u8], out: &mut Bytes) -> Option<()> {
     match method {
         Method::Blake2s => out.hex(&blake2s(text)),

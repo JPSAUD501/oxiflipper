@@ -121,6 +121,11 @@ impl Synth {
         Self { voices: [Voice::SILENT; VOICES] }
     }
 
+    /// As a new one, where it is.
+    pub fn silence(&mut self) {
+        self.voices.iter_mut().for_each(|voice| *voice = Voice::SILENT);
+    }
+
     /// The next sample. A voice at [`FULL`] goes to 32,768 on each side, so all four stay within 131,072, but for what
     /// a filter with much resonance or a volume over [`FULL`] adds.
     pub fn sample(&mut self) -> i32 {

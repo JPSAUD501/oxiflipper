@@ -90,9 +90,9 @@ pub fn play(
         steps.push(expects(before, offers(action)));
     }
     let window = &Window::new(named, given);
-    let mut guest = Guest::new(script(steps), room.home(), Mute, Mute, &screen, window);
+    let mut guest = Guest::new(script(steps), room.home(), &room.served, Mute, Mute, &screen, window);
     for event in told {
-        assert_eq!(room.run(with(window, Driver(&done), guest.tell(event, NOW, |_| ()))), Ok(()));
+        assert_eq!(room.run(with(window, Driver(&done), tell(&mut guest, event, NOW, |_| ()))), Ok(()));
     }
     done.take()
 }

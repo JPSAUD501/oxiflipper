@@ -403,7 +403,7 @@ impl Stage {
         file: Option<&str>,
         act: impl AsyncFnOnce(&mut Self) -> T,
     ) -> (Result<Option<Next>, Trouble>, u32, T) {
-        let has_opened = Cell::new(false);
+        let (has_opened, is_over) = (Cell::new(false), Cell::new(false));
         let app = async {
             let key = Key::Mod(id_of(id));
             let end = mods.open(&key, file).await;
@@ -413,6 +413,7 @@ impl Stage {
                 Findings.is(Text::<56>::from_format(format_args!("  {end:?}")).as_str(), false);
                 Findings.end();
             }
+            is_over.set(true);
             (end, Instant::now())
         };
         let person = async {
@@ -423,7 +424,12 @@ impl Stage {
             // What was pressed before the person can have seen it does nothing.
             self.wait(SEEN).await;
             let done = act(self).await;
-            (Instant::now(), done)
+            let was = Instant::now();
+            // The shell goes on meanwhile, because the memory of its screens comes back before whoever asked hears the end.
+            while !is_over.get() {
+                self.wait(10).await;
+            }
+            (was, done)
         };
         let ((end, ended), (was, done)) = join(app, person).await;
         self.wait(50).await;
@@ -601,7 +607,8 @@ async fn try_all(
     let is_known = mods.explain(Protocol::Slix, SECRET, tell).await;
     found.is("an app explains a card and does not open", is_known == Ok(true) && is_right && !stage.is_open());
 
-    for (deed, longest) in [("/panic", 300), ("/loop", 2_600)] {
+    // What it waits for the card comes on top of the two seconds that it has.
+    for (deed, longest) in [("/panic", 300), ("/loop", 2_600), ("/long save", 20_000)] {
         ask_for(&mut files, deed).await;
         let (end, took, ()) = stage
             .with(mods, "hostile", async |stage| {

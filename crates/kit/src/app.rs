@@ -14,9 +14,9 @@ pub trait App: Sized {
     const ABOUT: About;
     /// What it asks the person for. An app that only has screens and files of its own asks for nothing.
     const RIGHTS: Rights = Rights::NONE;
-    /// Whether it uses [`Usb`](crate::Usb) or [`Bluetooth`](crate::Bluetooth) itself. An app that only types with
-    /// [`Ask::Type`] does not, and then nothing of them is in its program, their news neither.
-    const HAS_LINKS: bool = true;
+    /// What of the hardware it may use and does not. Then nothing of that is in its program, its news neither. An app that
+    /// only types with [`Ask::Type`] names [`Part::Usb`] and [`Part::Bluetooth`] here.
+    const UNUSED: &'static [Part] = &[];
     /// Its picture in the list of apps, 9 by 9 dots, drawn as docs/design/app-icons.md says. An app of somebody else may
     /// have none, and then it has that of its [`Group`](crate::Group). Each of ours has one, which `crates/apps` checks.
     const ICON: Option<Drawing<'static>> = None;

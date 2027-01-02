@@ -85,20 +85,24 @@ impl Arena {
         stage.take_all(&self.always)?;
         if let Before::Had(had) | Before::Connected(had) = before {
             let mut gone = stage.take_all(had.under.iter().chain(&had.room))?;
-            let code = stage.take(&had.code)?;
+            let code = had.code.as_ref().map(|code| stage.take(code)).transpose()?;
             if let Before::Connected(_) = before {
                 gone.extend(stage.take_all(&had.work)?);
                 stage.take(&self.console)?;
             }
             gone.iter().for_each(|block| stage.give_back(block));
-            stage.leave(code);
+            code.into_iter().for_each(|code| stage.leave(code));
         }
         if moment.has_program && !matches!(before, Before::Connected(_)) {
             stage.take(&self.console)?;
         }
         if let Some(open) = moment.open {
             stage.take_all(open.under.iter().chain(&open.room))?;
-            stage.take(&open.code)?;
+            stage.take_all(&open.code)?;
+            // As `Memory::forgets`.
+            if open.code.is_none() {
+                stage.forget();
+            }
             if moment.much == Much::Work {
                 stage.take_all(&open.work)?;
             }
@@ -434,5 +438,5 @@ impl Arena {
 }
 
 fn blocks_of(open: &Open) -> impl Iterator<Item = &Ask> {
-    open.under.iter().chain(&open.room).chain([&open.code]).chain(&open.work)
+    open.under.iter().chain(&open.room).chain(&open.code).chain(&open.work)
 }

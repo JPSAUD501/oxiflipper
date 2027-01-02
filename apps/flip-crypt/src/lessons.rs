@@ -4,34 +4,59 @@
 //!
 //! Nobody reads more than one at a time, so they are files of the package and not in memory with the app.
 
-use oxiflipper_kit::{Both, Shipped};
+use oxiflipper_design::Line;
+use oxiflipper_kit::{Language, Shipped};
 
 use crate::method::Method;
 
+/// What one is about: a method, or none for the app.
+pub type About = Option<Method>;
+
 /// The name of its file, and then its text in English and in Portuguese.
 macro_rules! lessons {
-    ($($method:ident $name:literal { $english:literal, $portuguese:literal, })*) => {
+    ($($about:pat, $name:literal { $english:literal, $portuguese:literal, })*) => {
         pub const LESSONS: &[Shipped] = &[$(
             Shipped::new(concat!("en/", $name, ".txt"), $english.as_bytes()),
             Shipped::new(concat!("pt/", $name, ".txt"), $portuguese.as_bytes()),
         )*];
 
-        impl Method {
-            /// The files of its lesson, as [`Files`](oxiflipper_kit::Files) takes them.
-            pub const fn lesson(self) -> Both<&'static str> {
-                match self {
-                    $(Self::$method => Both {
-                        english: concat!("/assets/en/", $name, ".txt"),
-                        portuguese: concat!("/assets/pt/", $name, ".txt"),
-                    },)*
-                }
+        const fn name(about: About) -> &'static str {
+            match about {
+                $($about => $name,)*
             }
         }
     };
 }
 
+/// The file of a lesson, as [`Files`](oxiflipper_kit::Files) takes it.
+pub fn lesson(about: About, language: Language) -> Line {
+    let folder = match language {
+        Language::English => "en",
+        Language::Portuguese => "pt",
+    };
+    Line::from_format(format_args!("/assets/{folder}/{}.txt", name(about)))
+}
+
 lessons! {
-    Aes128 "aes-128" {
+    None, "about" {
+        "A cipher hides a text, and its key brings it back.\n\
+            A hash gives any text a number as long as all others. There is no way back, but the same text always has the \
+            same one.\n\
+            An encoding writes a text with other signs. It has no key, so it hides nothing.\n\
+            Learn tells the story of each one. This app is for that: do not trust it with a real secret.\n\
+            The text and the keys stay when you go from one to another, until you leave the app. A result is only on the \
+            SD card when you save it, and From a file opens it again.\n\
+            It follows FlipCrypt by Tyl3rA.",
+        "Uma cifra esconde um texto, e a chave dela o traz de volta.\n\
+            Um hash dá a qualquer texto um número do mesmo tamanho que os outros. Não há volta, mas o mesmo texto sempre \
+            tem o mesmo.\n\
+            Um código escreve um texto com outros sinais. Não tem chave, então não esconde nada.\n\
+            Aprender conta a história de cada um. Este app é para isso: não confie a ele um segredo de verdade.\n\
+            O texto e as chaves ficam quando você vai de um para outro, até sair do app. Um resultado só vai para o \
+            cartão SD quando você salva, e Do cartão o abre de novo.\n\
+            Segue o FlipCrypt de Tyl3rA.",
+    }
+    Some(Method::Aes128), "aes-128" {
         "The cipher behind Wi-Fi, web pages and full disks since 2001. It takes blocks of 16 bytes and \
             mixes each one ten times with keys made from yours.\n\
             Here it runs in counter mode: it encrypts the numbers 0, 1, 2 and so on, and what comes out hides \
@@ -45,7 +70,7 @@ lessons! {
             O AES ainda é seguro. Este uso dele é só para aprender: a conta sempre começa em 0, então dois \
             textos com a mesma chave entregam um ao outro.",
     }
-    Affine "affine" {
+    Some(Method::Affine), "affine" {
         "Each letter is a number, from A = 0 to Z = 25. The secret is a times the number, plus b, and \
             what is over 26 goes round.\n\
             With a = 5 and b = 8, HELLO is RCLLA.\n\
@@ -61,7 +86,7 @@ lessons! {
             O FlipCrypt do Momentum conta a partir de A = 1. Para um texto dele, o b daqui é o a mais o b de \
             lá, menos 1. Se passar de 30, tire 26.",
     }
-    Atbash "atbash" {
+    Some(Method::Atbash), "atbash" {
         "The alphabet turned round: A becomes Z, B becomes Y, and so on. It comes from Hebrew, and \
             its name is the first letter, the last, the second and the one before the last.\n\
             HELLO is SVOOL. Doing it again brings the text back.\n\
@@ -71,7 +96,7 @@ lessons! {
             HELLO vira SVOOL. Fazer de novo traz o texto de volta.\n\
             Não há chave, então quem conhece o truque lê.",
     }
-    Baconian "baconian" {
+    Some(Method::Baconian), "baconian" {
         "Francis Bacon wrote each letter with five of only two kinds, in 1605: A is AAAAA, B is AAAAB, \
             C is AAABA. It is counting in binary, long before computers.\n\
             HI is AABBBABAAA.\n\
@@ -85,7 +110,7 @@ lessons! {
             texto sobre outra coisa.\n\
             Esta é a versão com 26 letras. A primeira tinha 24, com I e J como uma só, e U e V também.",
     }
-    Beaufort "beaufort" {
+    Some(Method::Beaufort), "beaufort" {
         "A cousin of Vigenere. Each letter of the text is taken away from a letter of the key, and the \
             key goes on again and again.\n\
             With the key KEY, HELLO is DANZQ.\n\
@@ -99,7 +124,7 @@ lessons! {
             máquinas de Hagelin, na Segunda Guerra, funcionavam assim.\n\
             Um texto longo mostra o tamanho da chave, e então ele cai.",
     }
-    Caesar "caesar" {
+    Some(Method::Caesar), "caesar" {
         "Each letter goes the same number of places on in the alphabet, and after Z comes A. Julius \
             Caesar wrote to his generals with 3.\n\
             With 3, HELLO is KHOOR.\n\
@@ -111,7 +136,7 @@ lessons! {
             Só há 25 passos para testar, porque 26 traz cada letra de volta a ela mesma. A letra que mais \
             aparece também entrega: em português, quase sempre é um A ou um E.",
     }
-    Playfair "playfair" {
+    Some(Method::Playfair), "playfair" {
         "It hides pairs of letters, not single ones. The key fills a square of 5 by 5, and the rest of \
             the alphabet follows, with I and J as one.\n\
             Two letters in one row become those to their right. Two in one column become those under them. Any \
@@ -128,7 +153,7 @@ lessons! {
             Wheatstone a criou em 1854, e exércitos a usaram até a Segunda Guerra. Espaços e sinais ficam de \
             fora.",
     }
-    Polybius "polybius" {
+    Some(Method::Polybius), "polybius" {
         "The alphabet in a square of 5 by 5, with I and J in one place. A letter is its row and its \
             column.\n\
             HELLO is 2315313134.\n\
@@ -142,7 +167,7 @@ lessons! {
             Desde então, presos o batem nas paredes.\n\
             Não tem chave, então serve para enviar, e não para esconder. Espaços e sinais ficam de fora.",
     }
-    Porta "porta" {
+    Some(Method::Porta), "porta" {
         "Giovanni Battista della Porta wrote of it in 1563. A letter from the first half of the \
             alphabet always becomes one of the second half, and the other way round. The key says which, and \
             two of its letters do the same: A and B, C and D.\n\
@@ -156,7 +181,7 @@ lessons! {
             Fazer de novo com a mesma chave traz o texto de volta.\n\
             É tão fraca quanto Vigenère, com só 13 alfabetos e não 26.",
     }
-    RailFence "rail-fence" {
+    Some(Method::RailFence), "rail-fence" {
         "The letters stay as they are, and only change places. The text goes down and up over some \
             rows, like a fence, and then it is read row by row.\n\
             With 3 rows, HELLO is HOELL.\n\
@@ -168,7 +193,7 @@ lessons! {
             Espaços e sinais também mudam de lugar. A chave é quantas linhas há, então não há muito o que \
             testar.",
     }
-    Rc4 "rc-4" {
+    Some(Method::Rc4), "rc-4" {
         "Ron Rivest made it in 1987. The key shuffles the numbers from 0 to 255, and then they give a \
             stream of bytes that hides the text, one by one. The secret is written in hex.\n\
             It is short and fast, so it was in the first Wi-Fi and in web pages. Its first bytes give the key \
@@ -178,7 +203,7 @@ lessons! {
             É curta e rápida, por isso estava no primeiro Wi-Fi e nas páginas da web. Os primeiros bytes \
             entregam a chave aos poucos, e foi assim que as redes WEP caíram. Ninguém deveria usá-la hoje.",
     }
-    Rot13 "rot-13" {
+    Some(Method::Rot13), "rot-13" {
         "The cipher of Caesar with 13 places, half of the alphabet. So doing it again brings the text \
             back.\n\
             HELLO is URYYB.\n\
@@ -190,7 +215,7 @@ lessons! {
             Ela não esconde nada de quem quer saber. Nos primeiros fóruns servia para o fim de um filme ou a \
             resposta de uma charada, para ninguém ler sem querer.",
     }
-    Scytale "scytale" {
+    Some(Method::Scytale), "scytale" {
         "The Spartans wound a strip of leather around a rod, and wrote along the rod. Off the rod, the \
             letters are out of order. Around another one as thick, they can be read again.\n\
             The key is how many letters go once around. With 3, HELLO is HLOEL.\n\
@@ -200,7 +225,7 @@ lessons! {
             A chave é quantas letras cabem numa volta. Com 3, HELLO vira HLOEL.\n\
             Há poucos bastões para testar, então nunca foi um grande segredo.",
     }
-    Vigenere "vigenere" {
+    Some(Method::Vigenere), "vigenere" {
         "A Caesar for each letter: every letter of the key says how far one letter of the text goes, \
             and the key goes on again and again.\n\
             With the key KEY, HELLO is RIJVS.\n\
@@ -214,7 +239,7 @@ lessons! {
             cifra indecifrável. Até que Babbage e Kasiski viram que o que se repete no segredo diz o tamanho \
             da chave.",
     }
-    Blake2s "blake-2s" {
+    Some(Method::Blake2s), "blake-2s" {
         "A hash with 32 bytes, from 2012. It is as strong as SHA-256 and takes less work, also on \
             small chips like the one in your Flipper.\n\
             It comes from BLAKE, which came close to being SHA-3. Its larger brother BLAKE2b is for computers, \
@@ -226,7 +251,7 @@ lessons! {
             programas que guardam senhas e cópias de arquivos.\n\
             É seguro hoje.",
     }
-    Fnv1a "fnv-1a" {
+    Some(Method::Fnv1a), "fnv-1a" {
         "A hash with 32 bits that fits in two lines: for each byte, mix it in and multiply with \
             16777619. Fowler, Noll and Vo gave it their names in 1991.\n\
             Programs use it to find things fast in a table.\n\
@@ -236,7 +261,7 @@ lessons! {
             Programas o usam para achar coisas rápido numa tabela.\n\
             Ele não protege nada. Qualquer um faz outro texto com o mesmo hash.",
     }
-    Md2 "md-2" {
+    Some(Method::Md2), "md-2" {
         "The first hash of Ron Rivest that many used, from 1989, with 16 bytes. It was made for \
             computers that worked with 8 bits at a time, and mixes with a table made from the digits of pi.\n\
             It is slow, and there are ways to break it, so it is only history now.",
@@ -245,7 +270,7 @@ lessons! {
             pi.\n\
             É lento, e há jeitos de quebrá-lo, então hoje é só história.",
     }
-    Md5 "md-5" {
+    Some(Method::Md5), "md-5" {
         "A hash with 16 bytes, by Ron Rivest in 1992. For years it was what a download was compared \
             with.\n\
             In 2004 two texts with the same MD5 were found, and now a phone makes them in seconds. It still \
@@ -255,7 +280,7 @@ lessons! {
             Em 2004 acharam dois textos com o mesmo MD5, e hoje um celular os faz em segundos. Ele ainda mostra \
             que um arquivo se estragou por acidente. Não mostra que ninguém mexeu nele.",
     }
-    Murmur3 "murmur-3" {
+    Some(Method::Murmur3), "murmur-3" {
         "A fast hash with 32 bits, by Austin Appleby. Its name is what it does over and over: multiply \
             and rotate.\n\
             Databases use it to spread things evenly over many places. It is shown as a number, as programs \
@@ -267,7 +292,7 @@ lessons! {
             como os programas o escrevem.\n\
             Ele não protege nada, porque outros podem fazer textos que caem no mesmo lugar.",
     }
-    Sha1 "sha-1" {
+    Some(Method::Sha1), "sha-1" {
         "A hash with 20 bytes, by the NSA in 1995. It signed web pages for years, and Git still names \
             each change with it.\n\
             In 2017 two files with the same SHA-1 were made. So what has to be safe uses SHA-256 now.",
@@ -276,7 +301,7 @@ lessons! {
             Em 2017 fizeram dois arquivos com o mesmo SHA-1. Por isso, o que tem que ser seguro usa SHA-256 \
             hoje.",
     }
-    Sha224 "sha-224" {
+    Some(Method::Sha224), "sha-224" {
         "SHA-256 with another start and without its last 4 bytes, so 28 are left. It is for where each \
             byte counts.\n\
             What is cut away is never seen, so nobody can go on from a hash to that of a longer text as easily \
@@ -288,7 +313,7 @@ lessons! {
             longo como no SHA-256.\n\
             É seguro hoje.",
     }
-    Sha256 "sha-256" {
+    Some(Method::Sha256), "sha-256" {
         "The hash of today, with 32 bytes, from 2001. It is in web pages, in updates, in Bitcoin, and \
             in security keys.\n\
             Change one letter of the text and about half of the bits change. Try it.\n\
@@ -298,7 +323,7 @@ lessons! {
             Mude uma letra do texto e cerca de metade dos bits muda. Experimente.\n\
             Ninguém achou dois textos com o mesmo SHA-256.",
     }
-    Sha384 "sha-384" {
+    Some(Method::Sha384), "sha-384" {
         "SHA-512 with another start, cut to 48 bytes. Governments ask for it where a secret has to last \
             for long, and many web pages sign with it.\n\
             Computers that work with 64 bits at a time do it faster than SHA-256. Your Flipper works with 32, \
@@ -310,7 +335,7 @@ lessons! {
             trabalha com 32, então aqui é mais lento.\n\
             É seguro hoje.",
     }
-    Sha512 "sha-512" {
+    Some(Method::Sha512), "sha-512" {
         "The longest of the family, with 64 bytes. It works like SHA-256, with words twice as long and \
             80 rounds and not 64.\n\
             Linux systems have long kept passwords with it, thousands of times one after the other, so that who \
@@ -322,7 +347,7 @@ lessons! {
             tenta adivinhar também tenha que esperar.\n\
             É seguro hoje.",
     }
-    SipHash "siphash" {
+    Some(Method::SipHash), "siphash" {
         "A short hash with a key, by Aumasson and Bernstein in 2012. Who does not have the 16 bytes of \
             the key cannot say which hash a text has.\n\
             It is there for a reason: people stopped web servers by sending names that all fell in the same \
@@ -336,7 +361,7 @@ lessons! {
             mais rápido dele.\n\
             Este é o SipHash-2-4, com 8 bytes, o mais baixo primeiro.",
     }
-    XxHash64 "xxhash-64" {
+    Some(Method::XxHash64), "xxhash-64" {
         "A hash with 64 bits made for speed, by Yann Collet. A computer goes through gigabytes with it \
             in a second.\n\
             It is in programs that pack files and in file systems, to see whether something was damaged.\n\
@@ -347,7 +372,7 @@ lessons! {
             estragou.\n\
             Ele não protege de quem quer mudar um arquivo.",
     }
-    Base32 "base-32" {
+    Some(Method::Base32), "base-32" {
         "Any bytes, written with 32 signs: A to Z and 2 to 7. Each sign is 5 bits, so 5 bytes are 8 \
             signs. The = at the end only fills up.\n\
             Hello is JBSWY3DP.\n\
@@ -361,7 +386,7 @@ lessons! {
             digitar são em Base32.\n\
             Não esconde nada: qualquer um desfaz.",
     }
-    Base58 "base-58" {
+    Some(Method::Base58), "base-58" {
         "Any bytes as one long number, written with 58 signs. Those that look alike are left out: 0 \
             and O, I and l.\n\
             Hello is 9Ajdvzr.\n\
@@ -373,7 +398,7 @@ lessons! {
             Vem do Bitcoin, onde uma letra errada num endereço podia custar dinheiro.\n\
             Não esconde nada: qualquer um desfaz.",
     }
-    Base64 "base-64" {
+    Some(Method::Base64), "base-64" {
         "Any bytes, written with 64 signs: A to Z, a to z, 0 to 9, + and /. Three bytes are four \
             signs. The = at the end only fills up.\n\
             Hello is SGVsbG8=.\n\

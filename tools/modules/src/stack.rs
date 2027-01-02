@@ -6,6 +6,7 @@
 //! there is who is called through a pointer, such as a method of a `dyn`. [`Depth::is_open`] says when there was one, and
 //! what that one takes comes on top of the number.
 
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::iter;
 
@@ -51,6 +52,36 @@ pub struct Stack {
 }
 
 impl Stack {
+    /// As [`of`](Self::of) from this function on, with those in it that are called through a pointer: up to `levels` of
+    /// `pointed`, each from the one before it. Nobody knows which one it is, so it is the deepest. None is there twice,
+    /// because nothing here goes round in a circle.
+    pub fn through(
+        program: &Program,
+        ends: impl Fn(&Function) -> bool,
+        from: u64,
+        pointed: &[u64],
+        levels: u32,
+    ) -> u64 {
+        let plain = Self::of(program, ends);
+        let walk = |deepest: u64| Walk::all(program, &plain.frames, deepest).0;
+        // How deep each of them goes, the deepest first.
+        let mut all: Vec<(u64, u64)> = pointed.iter().map(|one| (plain.from(*one).bytes, *one)).collect();
+        let first = |all: &[(u64, u64)]| all.first().map_or(0, |(bytes, _)| *bytes);
+        for level in 0..levels {
+            all.sort_by_key(|(bytes, _)| Reverse(*bytes));
+            let others = walk(first(&all));
+            if level + 1 == levels {
+                return others.get(&from).map_or(0, |depth| depth.bytes);
+            }
+            let deepest = walk(first(all.get(1..).unwrap_or_default()));
+            for (at, (bytes, one)) in all.iter_mut().enumerate() {
+                let depths = if at == 0 { &deepest } else { &others };
+                *bytes = depths.get(one).map_or(0, |depth| depth.bytes);
+            }
+        }
+        plain.from(from).bytes
+    }
+
     /// `ends` says which functions end the program, such as a panic. What comes after them is not counted.
     pub fn of(program: &Program, ends: impl Fn(&Function) -> bool) -> Self {
         let mut frames: HashMap<u64, Frame> =
@@ -62,17 +93,8 @@ impl Stack {
             }
         }
         let called = frames.values().flat_map(|frame| frame.calls.iter().chain(&frame.ends_in).copied()).collect();
-        let mut walk = Walk {
-            frames: &frames,
-            order: HashMap::new(),
-            open: Vec::new(),
-            depths: HashMap::new(),
-            steps: HashMap::new(),
-        };
-        for function in &program.functions {
-            walk.visit(function.address);
-        }
-        Self { depths: walk.depths, steps: walk.steps, called, frames }
+        let (depths, steps) = Walk::all(program, &frames, 0);
+        Self { depths, steps, called, frames }
     }
 
     pub fn from(&self, address: u64) -> Depth {
@@ -148,13 +170,26 @@ impl Depth {
 /// Finds the functions that call one another in a circle, by Tarjan's algorithm. Each circle is walked once.
 struct Walk<'a> {
     frames: &'a HashMap<u64, Frame>,
+    /// What a call through a pointer takes.
+    pointed: u64,
     order: HashMap<u64, usize>,
     open: Vec<u64>,
     depths: HashMap<u64, Depth>,
     steps: HashMap<u64, (u64, Option<u64>)>,
 }
 
-impl Walk<'_> {
+type Ways = (HashMap<u64, Depth>, HashMap<u64, (u64, Option<u64>)>);
+
+impl<'a> Walk<'a> {
+    fn all(program: &Program, frames: &'a HashMap<u64, Frame>, pointed: u64) -> Ways {
+        let (order, open, depths, steps) = (HashMap::new(), Vec::new(), HashMap::new(), HashMap::new());
+        let mut walk = Self { frames, pointed, order, open, depths, steps };
+        for function in &program.functions {
+            walk.visit(function.address);
+        }
+        (walk.depths, walk.steps)
+    }
+
     /// The earliest function that this one leads back to.
     fn visit(&mut self, address: u64) -> usize {
         if let Some(order) = self.order.get(&address) {
@@ -188,8 +223,11 @@ impl Walk<'_> {
         let within = deepest(&mut frames().flat_map(|frame| &frame.calls));
         let behind = deepest(&mut frames().flat_map(|frame| &frame.ends_in));
         let bytes = |way: Option<(Depth, u64)>| way.map_or(0, |(depth, _)| depth.bytes);
-        let (all, step) = if bytes(behind) > own + bytes(within) {
+        let pointed = if frames().any(|frame| frame.has_pointer) { self.pointed } else { 0 };
+        let (all, step) = if bytes(behind) > own + bytes(within).max(pointed) {
             (bytes(behind), (0, behind.map(|(_, call)| call)))
+        } else if pointed > bytes(within) {
+            (own + pointed, (own, None))
         } else {
             (own + bytes(within), (own, within.map(|(_, call)| call)))
         };
