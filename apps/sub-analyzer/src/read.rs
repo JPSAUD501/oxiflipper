@@ -59,7 +59,7 @@ impl Said {
             recording: None,
         };
         let mut bin_raw = BinRaw::EMPTY;
-        let mut remote = SubReader::new(&mut bin_raw);
+        let mut remote = SubReader::new(Some(&mut bin_raw));
         let mut lines = Reader::<256>::new();
         let mut from = 0;
         while said.recording.is_none() && from < LONGEST {

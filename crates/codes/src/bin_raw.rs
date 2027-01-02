@@ -37,10 +37,37 @@ pub struct BinRawSender<'a> {
     bit: usize,
 }
 
+/// A [`Pulse`] in three bytes, because whoever looks for bits has to hold hundreds of them. Nothing in a signal is as long
+/// as eight seconds, and what is becomes that.
+#[derive(Clone, Copy, Debug)]
+pub struct ShortPulse([u8; 3]);
+
+impl ShortPulse {
+    pub const NONE: Self = Self([0; 3]);
+    const HIGH: u32 = 1 << 23;
+}
+
+impl From<Pulse> for ShortPulse {
+    fn from(pulse: Pulse) -> Self {
+        let level = if pulse.level() == Level::High { Self::HIGH } else { 0 };
+        let [low, middle, high, _] = (level | pulse.length().min(Self::HIGH - 1)).to_le_bytes();
+        Self([low, middle, high])
+    }
+}
+
+impl From<&ShortPulse> for Pulse {
+    fn from(&ShortPulse([low, middle, high]): &ShortPulse) -> Self {
+        let bits = u32::from_le_bytes([low, middle, high, 0]);
+        Self::new((bits & ShortPulse::HIGH != 0).into(), bits & !ShortPulse::HIGH)
+    }
+}
+
 /// Waits for a signal that is louder than the noise, and finds the bits in it when it is over.
+///
+/// The pulses are in the room of whoever listens, which is the same one until [`BinRawFinder::hear`] finds something or
+/// [`BinRawFinder::reset`] forgets it. What is left between two signals is only how loud the noise is.
 #[derive(Debug)]
-pub struct BinRawFinder<'b> {
-    pulses: &'b mut [Pulse],
+pub struct BinRawFinder {
     count: usize,
     step: Step,
     /// How loud it is when nobody sends, in thousandths of a dBm.
@@ -136,7 +163,7 @@ impl BinRaw {
     }
 
     /// Finds the bits in a signal. False when it is only noise, or too irregular.
-    fn find(&mut self, pulses: &[Pulse]) -> bool {
+    fn find(&mut self, pulses: &[ShortPulse]) -> bool {
         /// How many pulses long the silence between two codes is at least.
         const LEAST_GAP: u32 = 10;
 
@@ -160,13 +187,13 @@ impl BinRaw {
     }
 
     /// All of the signal is one block, up to the first noise.
-    fn join(&mut self, pulses: &[Pulse]) -> bool {
-        let counts = pulses.iter().map(|pulse| self.pulses_in(*pulse)).take_while(|count| *count > 0);
+    fn join(&mut self, pulses: &[ShortPulse]) -> bool {
+        let counts = pulses.iter().map(|pulse| self.pulses_in(pulse.into())).take_while(|count| *count > 0);
         let bits = counts.fold(0, |bits: usize, count| (bits + count).min(Self::ROOM));
         let block = Block { start: 0, bits: bits as u16 };
         let mut at = block.size() * 8 - bits;
-        for pulse in pulses {
-            let end = (at + self.pulses_in(*pulse)).min(block.size() * 8);
+        for pulse in pulses.iter().map(Pulse::from) {
+            let end = (at + self.pulses_in(pulse)).min(block.size() * 8);
             if pulse.level() == Level::High {
                 (at..end).for_each(|bit| self.set(bit));
             }
@@ -177,13 +204,13 @@ impl BinRaw {
 
     /// Each code is a block, with the silence before it. The last one is the first block, because the end of a signal is
     /// where its codes are whole.
-    fn cut(&mut self, pulses: &[Pulse], gap: u32) -> bool {
-        let is_gap = |pulse: &Pulse| pulse.is_near(gap, gap / 5);
-        let Some(last) = pulses.iter().rposition(is_gap) else { return false };
+    fn cut(&mut self, pulses: &[ShortPulse], gap: u32) -> bool {
+        let is_gap = |pulse: Pulse| pulse.is_near(gap, gap / 5);
+        let Some(last) = pulses.iter().map(Pulse::from).rposition(is_gap) else { return false };
         let mut at = Self::ROOM;
         let mut end = at;
-        for pulse in pulses[..last].iter().rev() {
-            let Some(from) = at.checked_sub(self.pulses_in(*pulse)) else { return self.count > 0 };
+        for pulse in pulses[..last].iter().rev().map(Pulse::from) {
+            let Some(from) = at.checked_sub(self.pulses_in(pulse)) else { return self.count > 0 };
             if pulse.level() == Level::High {
                 (from..at).for_each(|bit| self.set(bit));
             }
@@ -262,14 +289,14 @@ fn most(classes: &mut [Class]) -> Class {
 
 /// The shorter of the two most frequent pulses, in how many parts it has to be cut so that both are made of them, and the
 /// longest silence that comes again, or 0.
-fn shortest(pulses: &[Pulse]) -> Option<(u32, u32, u32)> {
+fn shortest(pulses: &[ShortPulse]) -> Option<(u32, u32, u32)> {
     // The end of a recording is often noise.
     const NOISE: usize = 100;
     const ENOUGH: u16 = 40;
 
     let mut classes = [Class::default(); 20];
     let checked = if pulses.len() < 512 { pulses.len().checked_sub(NOISE)? } else { 512 };
-    for pulse in &pulses[..checked] {
+    for pulse in pulses[..checked].iter().map(Pulse::from) {
         let length = pulse.length() as f32;
         let place =
             classes.iter_mut().find(|class| class.count == 0 || (length - class.length).abs() < class.length / 4.0);
@@ -300,7 +327,7 @@ fn shortest(pulses: &[Pulse]) -> Option<(u32, u32, u32)> {
     Some((short as u32, part.unwrap_or(1).into(), gap.unwrap_or(0)))
 }
 
-impl<'b> BinRawFinder<'b> {
+impl BinRawFinder {
     /// Fewer pulses are not worth a look.
     const LEAST: usize = 128;
     /// In thousandths of a dBm, and so is the next.
@@ -308,16 +335,14 @@ impl<'b> BinRawFinder<'b> {
     /// How much louder than the noise a signal is.
     const LOUDER: i32 = 7_000;
 
-    /// A signal can be as long as there is room for. Upstream has room for 2048 pulses.
-    pub fn new(pulses: &'b mut [Pulse]) -> Self {
-        Self { pulses, count: 0, step: Step::Skipping, noise: Self::FIRST_NOISE }
-    }
+    pub const NEW: Self = Self { count: 0, step: Step::Skipping, noise: Self::FIRST_NOISE };
 
-    pub fn feed(&mut self, pulse: Pulse) {
+    /// A signal can be as long as there is room for. Upstream has room for 2048 pulses.
+    pub fn feed(&mut self, room: &mut [ShortPulse], pulse: Pulse) {
         if self.step == Step::Hearing
-            && let Some(place) = self.pulses.get_mut(self.count)
+            && let Some(place) = room.get_mut(self.count)
         {
-            *place = pulse;
+            *place = pulse.into();
             self.count += 1;
         }
     }
@@ -328,8 +353,8 @@ impl<'b> BinRawFinder<'b> {
     }
 
     /// How loud it is now, which has to be asked ten times each second. Whether a signal just ended, and its bits were
-    /// found.
-    pub fn hear(&mut self, strength: Strength, found: &mut BinRaw) -> bool {
+    /// found. Only then there is something else in `found`.
+    pub fn hear(&mut self, room: &[ShortPulse], strength: Strength, found: &mut BinRaw) -> bool {
         let strength = i32::from(strength.0) * 100;
         let loud = self.noise + Self::LOUDER;
         match self.step {
@@ -339,7 +364,15 @@ impl<'b> BinRawFinder<'b> {
             Step::Skipping => self.step = Step::Waiting,
             Step::Hearing => {
                 self.step = Step::Waiting;
-                return self.count >= Self::LEAST && found.find(&self.pulses[..self.count]);
+                let Some(pulses) = room.get(..self.count).filter(|pulses| pulses.len() >= Self::LEAST) else {
+                    return false;
+                };
+                let mut new = BinRaw::EMPTY;
+                let is_found = new.find(pulses);
+                if is_found {
+                    found.clone_from(&new);
+                }
+                return is_found;
             }
         }
         false

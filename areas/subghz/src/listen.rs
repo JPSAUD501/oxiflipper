@@ -9,6 +9,7 @@ use oxiflipper_design::{
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{Around, Both, Change, Shown, Sight, Step, Wish, settings::Settings, words::common};
 
+use crate::pieces::{Piece, text, two};
 use crate::{
     About, Chosen, Gist, Goes, Gps, Heard, HearsFrom, Hertz, Listening, Log, Modulation, Of, Options, Place, Radio,
     Samples, Screen, Subghz, What, heard,
@@ -119,15 +120,15 @@ pub(crate) enum Choice {
 pub(crate) fn short(hertz: u32) -> Text<12> {
     let (whole, thousandths) = (hertz / 1_000_000, hertz / 1_000 % 1_000);
     if thousandths.is_multiple_of(10) {
-        Text::from_format(format_args!("{whole}.{:02}", thousandths / 10))
+        text![whole, ".", two(thousandths / 10)]
     } else {
-        Text::from_format(format_args!("{whole}.{thousandths:03}"))
+        text![whole, ".", Piece::Decimal(thousandths, 3)]
     }
 }
 
 /// In MHz, always to the kHz, for where one stands beside the other.
 pub(crate) fn long(hertz: u32) -> Text<12> {
-    Text::from_format(format_args!("{}.{:03}", hertz / 1_000_000, hertz / 1_000 % 1_000))
+    text![hertz / 1_000_000, ".", Piece::Decimal(hertz / 1_000 % 1_000, 3)]
 }
 
 impl Subghz {
@@ -344,7 +345,7 @@ impl Subghz {
         match self.screen() {
             Screen::Signals if const { has::<C>(Group::Start) } => {
                 let open = Action::press(sight.say(common::OPEN));
-                let unsaved = Text::<8>::from_format(format_args!("{}", self.unsaved()));
+                let unsaved: Text<8> = text![self.unsaved()];
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
                     let Some(signals) = self.signals().nth(at) else { return };
                     let (name, icon) = signals.words();
@@ -395,17 +396,17 @@ impl Subghz {
             (false, _) if self.log == Log::NotKept && self.not_saved() > 0 => Line::of(sight.say(LOST_ON_LEAVING)),
             (false, _) if self.rows.is_full() => Line::of(sight.say(FULL)),
             (true, _) if hops && names_modulation => {
-                Line::from_format(format_args!("{modulation}, {}", sight.say(Both("several", "várias"))))
+                text![modulation, ", ", sight.say(Both("several", "várias"))]
             }
             (true, _) if hops => Line::of(sight.say(HOPPING)),
             // What was heard another time may have come from anywhere.
             (false, _) if hops || self.has_older => Line::of(sight.say(words::HEARD)),
-            (true, _) if names_modulation => Line::from_format(format_args!("{modulation} {}", frequency.as_str())),
+            (true, _) if names_modulation => text![modulation, " ", &frequency],
             (true, _) => {
-                Line::from_format(format_args!("{} {}", sight.say(Both("Listening", "Ouvindo")), frequency.as_str()))
+                text![sight.say(Both("Listening", "Ouvindo")), " ", &frequency]
             }
             (false, _) => {
-                Line::from_format(format_args!("{} {}", sight.say(Both("Heard at", "Ouvido em")), frequency.as_str()))
+                text![sight.say(Both("Heard at", "Ouvido em")), " ", &frequency]
             }
         };
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match self.rows.get(Of::Air, at) {
@@ -430,7 +431,7 @@ impl Subghz {
         let count = match heard {
             0 => Text::<8>::default(),
             1 => Text::of("1"),
-            _ => Text::from_format(format_args!("{}/{heard}", (self.row() + 1).min(heard))),
+            _ => text![(self.row() + 1).min(heard), "/", heard],
         };
         // Upright the line takes the room of the picture when there is this much to say, and nothing is heard then.
         let has_room = has_place || heard > 0 || !self.is_quiet || sight.settings.turn == Turn::Landscape;
@@ -458,7 +459,7 @@ impl Subghz {
         ];
         let count = self.not_saved();
         let not_saved = if count == 1 { Both("not saved", "não salvo") } else { Both("not saved", "não salvos") };
-        let thing = Line::from_format(format_args!("{count} {}", sight.say(not_saved)));
+        let thing: Line = text![count, " ", sight.say(not_saved)];
         let question = Question {
             icon: Icon::Radio,
             thing: Name(thing.as_str()),
@@ -486,7 +487,7 @@ impl Subghz {
         }
         match (*modulation == Chosen::Ours(Modulation::Am650), self.hears_from == HearsFrom::Outside) {
             (true, true) => Line::of(sight.say(words::OUTSIDE_RADIO)),
-            (false, true) => Line::from_format(format_args!("{name}, {outside}")),
+            (false, true) => text![name, ", ", outside],
             (false, false) => Line::of(name),
             (true, false) if sight.options.unknown => Line::of(sight.say(UNKNOWN_TOO)),
             (true, false) => Line::of(sight.say(CLOSE)),
@@ -509,11 +510,8 @@ impl Subghz {
             return to.view("decode", &View { back, action, ..view });
         }
         let signals = sight.say(if count == 1 { Both("signal", "sinal") } else { Both("signals", "sinais") });
-        let title = if is_on {
-            Line::from_format(format_args!("{count} {signals}, {percent}%"))
-        } else {
-            Line::from_format(format_args!("{count} {signals}"))
-        };
+        let title: Line =
+            if is_on { text![count, " ", signals, ", ", percent, "%"] } else { text![count, " ", signals] };
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             if let Some(row) = self.rows.get(Of::Recording, at) {
                 self.show_row(row, sight, show);
@@ -542,9 +540,9 @@ impl Subghz {
         let today = sight.condition().and_then(|condition| condition.date.as_ref());
         let is_today = today.is_none_or(|today| (today.month, today.day) == (month, day));
         Some(if is_today {
-            Line::from_format(format_args!("{} {hour:02}:{minute:02}", sight.say(Both("Heard at", "Ouvido às"))))
+            text![sight.say(Both("Heard at", "Ouvido às")), " ", two(hour), ":", two(minute)]
         } else {
-            Line::from_format(format_args!("{} {year}-{month:02}-{day:02}", sight.say(Both("Heard on", "Ouvido em"))))
+            text![sight.say(Both("Heard on", "Ouvido em")), " ", year, "-", two(month), "-", two(day)]
         })
     }
 
@@ -585,14 +583,14 @@ impl Subghz {
         // A page is there to be read, and where it came from is in its details.
         if !matches!(self.gist(), Some(Gist::Page { .. })) {
             if let Some(opened) = self.facts() {
-                note = Line::from_format(format_args!("{}\u{a0}MHz\n", short(opened.frequency).as_str()));
+                note = text![&short(opened.frequency), "\u{a0}MHz\n"];
             }
             if let Some(times) = self.rows.with(self.heard).map(|row| row.times).filter(|times| *times > 1) {
                 let times = words::times(times, sight.language());
-                note = Line::from_format(format_args!("{}{}", note.as_str(), times.as_str()));
+                note = text![&note, &times];
             }
         }
-        let note = Some(note.as_str().trim_end().into());
+        let note = Some(note.as_str().trim_ascii_end().into());
         let selected = self.row().min(count.saturating_sub(1));
         let found = Choices { icon: Icon::Radio, thing: Name(thing.as_str()), actions: &actions[..count], selected };
         to.view("found", &View { note, ..View::new(title, Content::Found(found)) });
@@ -624,7 +622,7 @@ impl Subghz {
             About::New => self.title_of_new(),
             About::Draft => {
                 let length = seconds(self.tenths(), sight.language());
-                Line::from_format(format_args!("{}, {}", sight.say(words::RECORDING), length.as_str()))
+                text![sight.say(words::RECORDING), ", ", &length]
             }
         }
     }

@@ -2,7 +2,7 @@
 
 use core::fmt::{self, Write};
 
-use oxiflipper_files::Items;
+use oxiflipper_files::{Items, write_hex};
 use oxiflipper_stays::Stays;
 
 use crate::commands::MOST_AT_ONCE;
@@ -101,6 +101,6 @@ impl Items for Container {
     }
 
     fn write(&self, at: usize, out: &mut dyn Write) -> fmt::Result {
-        write!(out, "{:02X}", self.bytes()[at])
+        write_hex(self.bytes()[at], out)
     }
 }

@@ -104,7 +104,7 @@ fn every_recording_opens() {
     assert!(!recordings.is_empty());
     for (path, bytes) in recordings {
         let mut bin_raw = BinRaw::EMPTY;
-        let mut reader = SubReader::new(&mut bin_raw);
+        let mut reader = SubReader::new(Some(&mut bin_raw));
         parts::<Error>(bytes, |part| reader.read(&part).map(drop)).unwrap_or_else(|error| panic!("{path}: {error:?}"));
         let saved = reader.finish().unwrap_or_else(|error| panic!("{path}: {error:?}"));
         assert!(matches!(saved.signal, Signal::Raw(_)), "{path}");

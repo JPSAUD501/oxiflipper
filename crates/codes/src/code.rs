@@ -3,7 +3,7 @@
 use core::{fmt, str};
 use oxiflipper_stays::Stays;
 
-use oxiflipper_files::{Data, Items, Line};
+use oxiflipper_files::{Data, Items, Line, write_hex};
 use oxiflipper_signal::bits;
 
 use crate::Protocol;
@@ -166,7 +166,7 @@ impl Items for Code {
             Extra::Long(rest) => first.iter().chain(rest).nth(at),
             _ => first.get(at),
         };
-        write!(out, "{:02X}", byte.unwrap_or(&0))
+        write_hex(byte.copied().unwrap_or_default(), out)
     }
 }
 

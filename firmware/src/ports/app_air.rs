@@ -21,7 +21,7 @@ use super::{
     emitter::{InfraredLight, Lamp, ModulePin},
     radio::{
         SubGhz,
-        half::Half,
+        half::{Half, Resting},
         wire::{DataWire, Outlets},
     },
 };
@@ -35,7 +35,7 @@ use crate::{
         subghz::inside,
     },
     shared::{Shared, Supply},
-    signals::{Comparator, Dma, Lane, Rings, infrared},
+    signals::{Comparator, Dma, Lane, Rings, infrared, subghz::Pin as Data},
     turns::Turn,
 };
 
@@ -156,12 +156,12 @@ impl<'a> ForApps<'a> {
         });
         let (timer, data) = (bench.timer_2.reborrow(), bench.subghz_data.reborrow());
         let outlets = Outlets::default();
+        let wire = DataWire::new(timer, Data::Inside(data), &lane, &outlets);
         let (chip, antenna) = (&mut bench.subghz_select, &mut bench.subghz_antenna);
 
         let Some((loan, supply)) = header else {
-            let wire = DataWire::new(timer, data, &lane, &outlets);
-            let mut inside = Half::inside(inside(wires.for_subghz(), chip, antenna), wire, law);
-            work(&mut SubGhz::new(&mut inside, None, law)).await;
+            let inside = Half::inside(inside(wires.for_subghz(), chip, antenna), wire, law);
+            work(&mut SubGhz::new(inside, None)).await;
             return Ok(());
         };
         let mut pins = Socket::of(loan, select).map_err(|_| OTHER)?;
@@ -170,11 +170,9 @@ impl<'a> ForApps<'a> {
         let (module, answer) = open(other_bus, &mut pins.select, pins.data.pin(), supply).await;
         let module = answer.is_ok().then_some(module);
         let comparator = Comparator::on_header(bench.rfid_comparator.reborrow()).await;
-        let (wire, other_wire) = DataWire::both(timer, data, (pins.data.pin(), &comparator), &lane, &outlets);
-        let mut inside = Half::inside(inside(bus, chip, antenna), wire, law);
-        let mut outside = module.map(|module| Half::outside(module, other_wire, law));
-        let outside = outside.as_mut();
-        work(&mut SubGhz::new(&mut inside, outside, law)).await;
+        let inside = Half::inside(inside(bus, chip, antenna), wire, law);
+        let pin = Data::Header(pins.data.pin(), &comparator);
+        work(&mut SubGhz::new(inside, module.map(|module| Resting::outside(module, pin)))).await;
         Ok(())
     }
 }

@@ -418,7 +418,7 @@ fn every_setting_can_be_given_back_as_it_was_read() {
     kinds.kinds.name = Text::of(" #a: b ");
     kinds.kinds.contrast = Number::near(-8);
     let kept = keep(&kinds);
-    let lines = kept.iter().map(|(key, now, ..)| Line::Field(key, Data::Text(now)));
+    let lines = kept.iter().map(|(key, now, ..)| Line::Field(key.as_str(), Data::Text(now)));
     let mut writer = Writer::new(lines);
     let mut file = Vec::new();
     let mut piece = [0; 7];

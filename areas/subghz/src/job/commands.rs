@@ -8,7 +8,7 @@ use oxiflipper_ports::codes::{Cipher, Codes};
 use oxiflipper_ports::{Clock, Files, Permit, Radio, Random, Stop};
 use oxiflipper_protocol::oxi::ProblemCode;
 
-use super::{Done, Trouble, air, card, follow, path_of, secrets};
+use super::{Bench, Done, Trouble, air, card, follow, path_of, secrets};
 use crate::{Found, Stream, What, Work};
 
 /// A work of a command, and what the device lends for it.
@@ -33,15 +33,16 @@ pub struct CommandJob<'j, P> {
 
 /// To listen, and to look into a recording.
 pub async fn listens_for_command<P: Permit>(job: CommandJob<'_, P>) -> Result<(), ProblemCode> {
-    let CommandJob { work, mut files, clock, radio, cipher, codes, stop, tell, .. } = job;
+    let CommandJob { work, files, clock, radio, cipher, codes, stop, tell, .. } = job;
+    let bench = &mut Bench { files, clock, cipher, codes, tell };
     let done = match (work, radio) {
         (Work::Watch(_), Some(radio)) => stop.race(|| looks_outside(radio, tell)).await,
-        (Work::LookForMakers, _) => stop.race(|| look_for_makers(&mut files, cipher, codes, tell)).await,
+        (Work::LookForMakers, _) => stop.race(|| look_for_makers(bench)).await,
         (Work::Follow { from: Stream::Air(setting), gives }, Some(radio)) => {
-            stop.race(|| follow::air(setting, *gives, &mut files, clock, radio, cipher, codes, tell)).await
+            stop.race(|| follow::air(setting, *gives, bench, radio)).await
         }
         (Work::Follow { from: Stream::File(path), gives }, _) => {
-            stop.race(|| follow::file(path.as_str(), *gives, &mut files, cipher, codes, tell)).await
+            stop.race(|| follow::file(path.as_str(), *gives, bench)).await
         }
         _ => return Err(ProblemCode::Unsupported),
     };
@@ -50,12 +51,11 @@ pub async fn listens_for_command<P: Permit>(job: CommandJob<'_, P>) -> Result<()
 
 /// To send what is in no file.
 pub async fn sends_for_command<P: Permit>(job: CommandJob<'_, P>) -> Result<(), ProblemCode> {
-    let CommandJob { work, mut files, radio, cipher, codes, permit, stop, tell, .. } = job;
+    let CommandJob { work, files, clock, radio, cipher, codes, permit, stop, tell, .. } = job;
+    let bench = &mut Bench { files, clock, cipher, codes, tell };
     let done = match (work, radio) {
         (Work::Watch(_), Some(radio)) => stop.race(|| looks_outside(radio, tell)).await,
-        (Work::Send(how), Some(radio)) => {
-            Ok(air::send_told(how, &mut files, radio, cipher, codes, permit, stop, tell).await)
-        }
+        (Work::Send(how), Some(radio)) => Ok(air::send_told(how, bench, radio, permit, stop).await),
         _ => return Err(ProblemCode::Unsupported),
     };
     say(done, tell).await
@@ -63,17 +63,15 @@ pub async fn sends_for_command<P: Permit>(job: CommandJob<'_, P>) -> Result<(), 
 
 /// To send what is in a file. That of a sensor or of a pager is one that nobody can send, and so it is an unknown one here.
 pub async fn sends_files_for_command<P: Permit>(job: CommandJob<'_, P>) -> Result<(), ProblemCode> {
-    let CommandJob { work, mut files, radio, cipher, codes, permit, stop, tell, .. } = job;
+    let CommandJob { work, files, clock, radio, cipher, codes, permit, stop, tell, .. } = job;
+    let bench = &mut Bench { files, clock, cipher, codes, tell };
     let done = match (work, radio) {
         (Work::Watch(_), Some(radio)) => stop.race(|| looks_outside(radio, tell)).await,
-        (Work::LookForMakers, _) => stop.race(|| look_for_makers(&mut files, cipher, codes, tell)).await,
+        (Work::LookForMakers, _) => stop.race(|| look_for_makers(bench)).await,
         (Work::Open { what: what @ What::File(_) }, _) => {
-            let path = path_of(what).unwrap_or_default();
-            stop.race(|| card::open_file(path, &mut files, cipher, codes, tell)).await
+            stop.race(|| card::open_file(path_of(what).unwrap_or_default(), bench)).await
         }
-        (Work::Send(how), Some(radio)) => {
-            Ok(air::send_file(how, &|| None, &mut files, radio, cipher, codes, permit, stop, tell).await)
-        }
+        (Work::Send(how), Some(radio)) => Ok(air::send_file(how, &|| None, bench, radio, permit, stop).await),
         _ => return Err(ProblemCode::Unsupported),
     };
     say(done, tell).await
@@ -81,12 +79,11 @@ pub async fn sends_files_for_command<P: Permit>(job: CommandJob<'_, P>) -> Resul
 
 /// To make a file with the keys of makers, or with a table.
 pub async fn encrypts_for_command<P: Permit>(job: CommandJob<'_, P>) -> Result<(), ProblemCode> {
-    let CommandJob { work, mut files, cipher, codes, random, stop, tell, .. } = job;
+    let CommandJob { work, files, clock, cipher, codes, random, stop, tell, .. } = job;
     let Work::Encrypt { path, from, start, is_numbered } = work else { return Err(ProblemCode::Unsupported) };
     let (mut to, from) = (path.clone(), from.as_str());
-    let made = stop
-        .race(|| secrets::encrypt(from, &mut to, *start, *is_numbered, &mut files, cipher, codes, random, tell))
-        .await;
+    let bench = &mut Bench { files, clock, cipher, codes, tell };
+    let made = stop.race(|| secrets::encrypt(from, &mut to, *start, *is_numbered, bench, random)).await;
     say(card::finish(made).await, tell).await
 }
 
@@ -105,13 +102,9 @@ async fn looks_outside(radio: &mut dyn Radio, tell: &Tell<'_, Found>) -> Result<
     Ok(())
 }
 
-async fn look_for_makers(
-    files: &mut Files<'_>,
-    cipher: &mut dyn Cipher,
-    codes: &dyn Codes,
-    tell: &Tell<'_, Found>,
-) -> Result<(), Trouble> {
-    tell.fact(Found::Makers(secrets::makers(files, cipher, codes).await)).await;
+async fn look_for_makers(bench: &mut Bench<'_>) -> Result<(), Trouble> {
+    let makers = secrets::makers(bench).await;
+    bench.tell.fact(Found::Makers(makers)).await;
     Ok(())
 }
 

@@ -51,7 +51,7 @@ use crate::{
         subghz::{self, Data},
     },
     shared::{Shared, Speaker},
-    signals::{Comparator, Dma, Lane, Rings},
+    signals::{Comparator, Dma, Lane, Rings, subghz::Pin as Wire},
     speaker::Tones,
 };
 
@@ -283,7 +283,7 @@ impl Test<'_> {
             rings: rings.reborrow(),
         });
         let outlets = Outlets::default();
-        let wire = DataWire::new(bench.timer_2.reborrow(), bench.subghz_data.reborrow(), &lane, &outlets);
+        let wire = DataWire::new(bench.timer_2.reborrow(), Wire::Inside(bench.subghz_data.reborrow()), &lane, &outlets);
         let mut half = Half::inside(radio, wire, law);
         self.go(Ports { air: &mut Radio::new(&mut half, law), ..idle.ports(self) }, held, pending()).await
     }
@@ -319,9 +319,8 @@ impl Test<'_> {
             second: bench.dma2_channel_2.reborrow(),
             rings: rings.reborrow(),
         });
-        let (outside, outlets) = ((pins.data.pin(), &comparator), Outlets::default());
-        let (timer, inside) = (bench.timer_2.reborrow(), bench.subghz_data.reborrow());
-        let (_, wire) = DataWire::both(timer, inside, outside, &lane, &outlets);
+        let (pin, outlets) = (Wire::Header(pins.data.pin(), &comparator), Outlets::default());
+        let wire = DataWire::new(bench.timer_2.reborrow(), pin, &lane, &outlets);
         let mut half = Half::outside(radio, wire, law);
         self.go_on_pins(Ports { air: &mut Radio::new(&mut half, law), ..idle.ports(self) }, held, &loan, select.pins())
             .await

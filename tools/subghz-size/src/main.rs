@@ -24,7 +24,7 @@ use oxiflipper_signal::{Encoder, Pulse, Source};
 use oxiflipper_subghz::{
     BinRaw, BinRawFinder, Cipher, Code, Codes, Debounce, Engine, Gate, Hopper, Key, LastSettings, LastSettingsReader,
     New, Player, Press, Protocol, RawReader, Recorder, Recording, Remote, Saying, Sealer, Search, SecretReader,
-    Secrets, Selection, Settings, SettingsReader, Signal, Strength, SubReader,
+    Secrets, Selection, Settings, SettingsReader, ShortPulse, Signal, Strength, SubReader,
 };
 
 /// Each has as many bytes as a value of that type.
@@ -96,19 +96,19 @@ fn send(mut pulses: impl Encoder) {
 }
 
 #[inline(never)]
-fn listen(codes: &mut dyn Codes, pulses: &[Pulse], room: &mut [Pulse], bin_raw: &mut BinRaw) {
+fn listen(codes: &mut dyn Codes, pulses: &[Pulse], room: &mut [ShortPulse], bin_raw: &mut BinRaw) {
     codes.listen(black_box(Selection::ALL));
-    let (mut debounce, mut finder) = (Debounce::default(), BinRawFinder::new(room));
+    let (mut debounce, mut finder) = (Debounce::default(), BinRawFinder::NEW);
     let mut recorder = Recorder::default();
     let (mut gate, mut hopper) = (Gate::new(Some(Strength(-700))), Hopper::new(4, Strength(-900)));
     for pulse in pulses.iter().filter_map(|pulse| debounce.feed(*pulse)) {
         if let Some(code) = codes.hear(pulse).or_else(|| codes.silence()) {
             black_box(codes.is_same(&code, &black_box(code)));
         }
-        finder.feed(pulse);
+        finder.feed(room, pulse);
         let strength = black_box(Strength(-900));
         black_box((gate.is_open(strength), hopper.next(strength)));
-        if finder.hear(strength, bin_raw) {
+        if finder.hear(room, strength, bin_raw) {
             write(bin_raw.lines());
             send(bin_raw.play());
         }
@@ -146,7 +146,7 @@ fn keys(codes: &mut dyn Codes, file: &[u8], code: &Code) {
 
 #[inline(never)]
 fn files(codes: &mut dyn Codes, file: &[u8], bin_raw: &mut BinRaw) {
-    let mut reader = SubReader::new(bin_raw);
+    let mut reader = SubReader::new(Some(bin_raw));
     read(file, |part| {
         black_box(reader.read(part)).ok();
     });
@@ -195,7 +195,7 @@ fn panic(_: &PanicInfo) -> ! {
 extern "C" fn _start() -> ! {
     let mut bin_raw = BinRaw::EMPTY;
     let mut engine = Engine::default();
-    listen(&mut engine, black_box(&[]), black_box(&mut [Pulse::low(0); 8]), &mut bin_raw);
+    listen(&mut engine, black_box(&[]), black_box(&mut [ShortPulse::NONE; 8]), &mut bin_raw);
     files(&mut engine, black_box(b"Filetype: "), &mut bin_raw);
     loop {}
 }

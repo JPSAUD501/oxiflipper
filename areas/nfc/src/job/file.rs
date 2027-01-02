@@ -293,7 +293,7 @@ trait Text {
     fn fill(&mut self, piece: &mut [u8]) -> usize;
 }
 
-impl<'a, K: core::fmt::Display + 'a, I: Iterator<Item = oxiflipper_files::Line<'a, K>>> Text for Writer<I> {
+impl<'a, K: oxiflipper_files::Key + 'a, I: Iterator<Item = oxiflipper_files::Line<'a, K>>> Text for Writer<I> {
     fn fill(&mut self, piece: &mut [u8]) -> usize {
         Writer::fill(self, piece)
     }

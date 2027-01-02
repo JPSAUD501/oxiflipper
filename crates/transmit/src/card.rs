@@ -27,12 +27,13 @@ pub fn place(path: &str) -> Result<Path<'_>, Error> {
     Folder::CARD.path(rest)
 }
 
-/// All that a file says, and the file to read a recording on from. `bits` gets those of an unknown signal.
+/// All that a file says, and the file to read a recording on from. `bits` gets those of an unknown signal, and is none for
+/// whoever only wants a code.
 pub async fn read(
     files: &mut Files<'_>,
     codes: &dyn Codes,
     path: Path<'_>,
-    bits: &mut BinRaw,
+    bits: Option<&mut BinRaw>,
 ) -> Result<(Saved, File), Trouble> {
     let mut file = files.open(path).await?;
     let mut reader = SubReader::new(bits);

@@ -13,6 +13,7 @@ use oxiflipper_design::{
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Both, CardTrouble, Change, Choice as _, End, Language, Shown, Sight, Stays, Step, words::common};
 
+use crate::pieces::text;
 use crate::{
     About, Brand, Chosen, FOLDER, Folder, Heard, How, Kind, Learning, Modulation, Of, Opened, Options, Problem, Screen,
     Sending, Sent, Setting, Sheet, Subghz, Wants, What, Work,
@@ -342,7 +343,7 @@ impl Subghz {
         let Some(entry) = self.sheet.copies().and_then(|copies| copies.get(self.row())) else {
             return Change::Stay.into();
         };
-        let path = Line::from_format(format_args!("{FOLDER}/{}", entry.name));
+        let path = text![FOLDER, "/", entry.name];
         self.sheet = Sheet::Old(path);
         self.go_on(stage)
     }
@@ -488,7 +489,7 @@ impl Subghz {
                 to.view("teach.how", &View::new(sight.say(WHAT_DO_YOU_HAVE), Content::List(list)));
             }
             Screen::TeachWarning(lesson) => {
-                let thing = Line::from_format(format_args!("{}, {}", sight.say(THE_OLD), lesson.key()));
+                let thing: Line = text![sight.say(THE_OLD), ", ", lesson.key()];
                 let answers = [Action::press(sight.say(NO)), Action::press(sight.say(COPY)).commits()];
                 let question = Question {
                     icon: Icon::Warning,
@@ -531,7 +532,7 @@ impl Subghz {
     fn show_stage(&self, stage: Stage, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let task = stage.task();
         let (at, count) = stage.number();
-        let state = Line::from_format(format_args!("{at} {} {count}", sight.say(OF)));
+        let state: Line = text![at, " ", sight.say(OF), " ", count];
         let battery = Battery { gauge: Gauge::Hidden, ..Battery::default() };
         let status = Some(Status { time: state.as_str(), battery, ..Status::default() });
         if let Does::Chooses = task.does {
@@ -546,14 +547,14 @@ impl Subghz {
         };
         let icon = |icon| Picture::Icon(icon);
         let sent = self.way.top().sent;
-        let number;
+        let number: Line;
         let (content, action) = match (task.does, sent) {
             _ if let Some(seconds) = stage.waits() => {
                 if sent == Sent::Done {
                     (message(icon(Icon::Check), DONE, words::NOTHING), None)
                 } else {
                     let left = (1000 * u32::from(seconds)).saturating_sub(self.clock.passed());
-                    number = Line::from_format(format_args!("{}", left.div_ceil(1000)));
+                    number = text![left.div_ceil(1000)];
                     let body = if task.does == Does::Waits { task.body } else { THEN_TRY };
                     (message(Picture::Number(number.as_str()), WAIT, body), Some(NEXT))
                 }
@@ -600,7 +601,7 @@ impl Subghz {
         let percent =
             |held: u32| ((u32::from(stage.pressed) * length + held.min(length)) * 100 / (times * length).max(1)) as u8;
         let left = stage.times() - stage.pressed;
-        let more;
+        let more: Line;
         let (picture, heading, body, progress) = match sent {
             Sent::Now(_) | Sent::ToItsEnd => {
                 let held = self.clock.passed();
@@ -618,8 +619,8 @@ impl Subghz {
                     1 => sight.say(ONCE_MORE),
                     left => {
                         more = match sight.settings.language {
-                            Language::English => Line::from_format(format_args!("{left} more times")),
-                            Language::Portuguese => Line::from_format(format_args!("Mais {left} vezes")),
+                            Language::English => text![left, " more times"],
+                            Language::Portuguese => text!["Mais ", left, " vezes"],
                         };
                         more.as_str()
                     }

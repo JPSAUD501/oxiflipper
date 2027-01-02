@@ -5,93 +5,74 @@
 use core::num::NonZeroU32;
 use core::ops::ControlFlow;
 
-use oxiflipper_app::Tell;
 use oxiflipper_design::Line;
-use oxiflipper_ports::codes::{
-    BinRaw, Cipher, Code, Codes, Extra, Fact, Maker, Owner, Protocol, Refused, Secret, Selection, Signal,
-};
-use oxiflipper_ports::{Clock, Files, Radio};
+use oxiflipper_ports::Radio;
+use oxiflipper_ports::codes::{Code, Codes, Extra, Fact, Maker, Owner, Protocol, Refused, Secret, Selection, Signal};
 
 use super::air::{Catcher, Caught, There, Tuner};
-use super::card::{each_within, preset_in};
-use super::{SIGNALS, Trouble, owner, place, read, secret, without};
+use super::card::{each_within, preset_in, preset_of};
+use super::{Bench, SIGNALS, Trouble, owner, place, read, secret, without};
 use crate::{FOLDER, Found, Held, Learning, Meaning, Moment, Of, Repeats, Wants, WhenFull, report::Senses};
 
 /// What a remote of KeeLoq has as its button while it says its seed.
 const TEACHING: u8 = 0xF;
 
-#[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send_file`")]
 pub async fn learn(
     how: &Learning,
-    files: &mut Files<'_>,
-    clock: &dyn Clock,
+    bench: &mut Bench<'_>,
     radio: &mut dyn Radio,
-    cipher: &mut dyn Cipher,
-    codes: &mut dyn Codes,
     held: &mut Held,
-    tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
     let old = match how.wants {
         Wants::Seed(_) => None,
-        Wants::Remote { maker, seed } => match owner(files, cipher, codes, maker.key()).await {
+        Wants::Remote { maker, seed } => match owner(&mut bench.files, bench.cipher, bench.codes, maker.key()).await {
             Some(owner) => Some((owner, seed)),
-            None => return Err(without(files, Refused::NoMaker).await),
+            None => return Err(without(&mut bench.files, Refused::NoMaker).await),
         },
     };
     held.forget(Of::Beside);
     let frequency = how.setting.frequency;
-    let mut catcher = Catcher::new(codes, frequency, Selection::ALL, Senses::default(), false, &mut []);
-    let mut tuner = match &how.like_file {
-        Some(path) => {
-            let preset = preset_in(place(path.as_str())?, files).await?;
-            Tuner::with(&how.setting, preset, held, tell).await?
-        }
-        None => Tuner::new(&how.setting, files, codes, held, tell).await?,
+    let preset = match &how.like_file {
+        Some(path) => preset_in(place(path.as_str())?, &mut bench.files).await?,
+        None => preset_of(&how.setting.modulation, bench).await?,
     };
+    let mut tuner = Tuner::new(&how.setting, preset, bench.tell, held).await?;
+    let mut catcher = Catcher::new(bench.codes, frequency, Selection::ALL, Senses::default(), false);
     loop {
-        let used = tuner.go(radio, frequency).await?;
-        let mut there = There::new(radio, clock, used);
+        let used = tuner.go(radio, frequency, bench.tell).await?;
+        let mut there = There::new(radio, bench.clock, used);
         loop {
-            let code = match catcher.next(codes, &mut there).await? {
+            let code = match catcher.next(bench.codes, &mut there, &mut [], held.bits()).await? {
                 Caught::Code(code) => code,
                 Caught::Elsewhere => break,
                 Caught::Nothing | Caught::Bits | Caught::Report(_) => continue,
             };
-            let seed = said_seed(&code, &Meaning::read(codes, &code, &Secret::None));
+            let seed = said_seed(&code, &Meaning::read(bench.codes, &code, &Secret::None));
             match (how.wants, &old) {
                 (Wants::Seed(protocol), _) => {
                     if let Some(seed) = seed.filter(|_| code.protocol() == protocol) {
-                        tell.fact(Found::Seed(seed)).await;
+                        bench.tell.fact(Found::Seed(seed)).await;
                         return Ok(());
                     }
                 }
                 (Wants::Remote { .. }, Some((owner, its_seed))) if seed.is_none() => {
-                    let Some(code) = of_owner(codes, &code, owner, *its_seed) else { continue };
+                    let Some(code) = of_owner(bench.codes, &code, owner, *its_seed) else { continue };
                     let moment = Moment {
                         frequency,
                         modulation: tuner.modulation,
                         strength: there.loudness(),
-                        when: clock.date(),
+                        when: bench.clock.date(),
                         place: None,
                         of: Of::Beside,
                     };
-                    let mut news = [None, None];
-                    let mut places = news.iter_mut();
-                    held.keep(codes, &code, &moment, Repeats::OneRow, WhenFull::RemoveOld, &mut |found| {
-                        if let Some(place) = places.next() {
-                            *place = Some(found);
-                        }
-                    });
-                    for found in news.into_iter().flatten() {
-                        tell.fact(found).await;
-                    }
+                    held.keep(bench.codes, &code, &moment, Repeats::OneRow, WhenFull::RemoveOld).tell(bench.tell).await;
                     return Ok(());
                 }
                 (Wants::Remote { .. }, _) => {}
             }
         }
         drop(there);
-        catcher.reset(codes);
+        catcher.reset(bench.codes);
     }
 }
 
@@ -119,15 +100,8 @@ fn of_owner(codes: &dyn Codes, code: &Code, owner: &Owner, seed: NonZeroU32) -> 
 }
 
 /// The remotes of this maker, in whichever folder.
-pub async fn others(
-    maker: &str,
-    path: &str,
-    files: &mut Files<'_>,
-    cipher: &mut dyn Cipher,
-    codes: &dyn Codes,
-    tell: &Tell<'_, Found>,
-) -> Result<(), Trouble> {
-    let mut bits = BinRaw::EMPTY;
+pub async fn others(maker: &str, path: &str, bench: &mut Bench<'_>) -> Result<(), Trouble> {
+    let Bench { files, cipher, codes, tell, .. } = bench;
     each_within(
         files,
         |_| true,
@@ -138,11 +112,11 @@ pub async fn others(
                 return ControlFlow::Continue(());
             }
             // A file that makes no sense is of another maker.
-            let Ok((saved, _)) = read(files, codes, other, &mut bits).await else { return ControlFlow::Continue(()) };
+            let Ok((saved, _)) = read(files, *codes, other, None).await else { return ControlFlow::Continue(()) };
             let Signal::Code(code) = saved.signal else { return ControlFlow::Continue(()) };
             // Only a file without a name has to be opened with the keys.
             let code = match code.maker().name {
-                None if code.protocol() == Protocol::KeeLoq => secret(files, cipher, codes, code).await.0,
+                None if code.protocol() == Protocol::KeeLoq => secret(files, *cipher, *codes, code).await.0,
                 _ => code,
             };
             if code.maker().name.is_some_and(|name| name.as_str() == maker) {

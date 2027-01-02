@@ -3,7 +3,7 @@
 //! Signals that no protocol knows, against what Momentum finds in them.
 
 use oxiflipper_signal::{Encoder, Pulse};
-use oxiflipper_subghz::{BinRaw, BinRawFinder, Position, Preset, Radio, Strength};
+use oxiflipper_subghz::{BinRaw, BinRawFinder, Position, Preset, Radio, ShortPulse, Strength};
 use proptest::prelude::*;
 
 use crate::support::{joined, pulse, text, write};
@@ -12,15 +12,15 @@ const QUIET: Strength = Strength(-950);
 const LOUD: Strength = Strength(-600);
 
 fn find(pulses: impl IntoIterator<Item = Pulse>) -> Option<BinRaw> {
-    let mut room = [Pulse::low(0); 2048];
-    let mut finder = BinRawFinder::new(&mut room);
+    let mut room = [ShortPulse::NONE; 2048];
+    let mut finder = BinRawFinder::NEW;
     let mut found = BinRaw::EMPTY;
     for strength in [QUIET, QUIET, LOUD] {
-        assert!(!finder.hear(strength, &mut found));
+        assert!(!finder.hear(&room, strength, &mut found));
     }
-    pulses.into_iter().for_each(|pulse| finder.feed(pulse));
-    assert!(!finder.hear(LOUD, &mut found));
-    finder.hear(QUIET, &mut found).then_some(found)
+    pulses.into_iter().for_each(|pulse| finder.feed(&mut room, pulse));
+    assert!(!finder.hear(&room, LOUD, &mut found));
+    finder.hear(&room, QUIET, &mut found).then_some(found)
 }
 
 fn file(bin_raw: &BinRaw) -> String {

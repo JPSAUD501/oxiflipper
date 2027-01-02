@@ -20,8 +20,9 @@ macro_rules! parts {
                 $(
                     impl Part<$number> for $area {
                         #[allow(unused_mut, reason = "not every one of them changes what it is lent")]
-                        async fn perform(mut $job: Job<'_, Self>) -> oxiflipper_ui::Ending {
-                            ended(oxiflipper_ports::apart(|| $does).await)
+                        // No `async fn`, because one keeps what it was given beside what it made of it.
+                        fn perform(mut $job: Job<'_, Self>) -> impl Future<Output = oxiflipper_ui::Ending> {
+                            async move { ended(oxiflipper_ports::apart(|| $does).await) }
                         }
                     }
 

@@ -2,13 +2,12 @@
 
 use core::num::NonZeroU32;
 
-use oxiflipper_app::Tell;
 use oxiflipper_gps::{Receiver, SPEEDS};
-use oxiflipper_ports::{Barred, Clock, Gps, Limits, Radio, Receiving, Region};
+use oxiflipper_ports::{Barred, Gps, Limits, Radio, Receiving, Region};
 
-use super::Trouble;
 use super::air::TENTH;
-use crate::{Found, Held, Serial, Sky, Watching, Where};
+use super::{Bench, Doing, Trouble};
+use crate::{Found, Serial, Sky, Watching, Where};
 
 /// In milliseconds, as all here. A module speaks once a second, so a whole line of it comes in this time.
 const ONE_SPEED: u64 = 1_300;
@@ -107,16 +106,10 @@ pub fn waits(region: &Region, radio: &dyn Radio) -> [u8; Region::BANDS] {
 }
 
 /// Says how it goes with the GPS and the radio outside.
-pub async fn watch(
-    how: &Watching,
-    clock: &dyn Clock,
-    radio: &mut dyn Radio,
-    gps: &mut dyn Gps,
-    held: &mut Held,
-    tell: &Tell<'_, Found>,
-) -> Result<(), Trouble> {
+pub async fn watch<P>(how: &Watching, on: &mut Doing<'_, P>) -> Result<(), Trouble> {
+    let Doing { bench: Bench { clock, tell, .. }, radio, gps, held, .. } = on;
     let began = clock.now();
-    let mut watcher = how.gps.map(|on| Watcher::new(gps, on, held.gps_speed, began));
+    let mut watcher = how.gps.map(|on| Watcher::new(*gps, on, held.gps_speed, began));
     let mut had_module = None;
     let mut looks_at = began;
     loop {

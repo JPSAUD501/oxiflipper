@@ -24,8 +24,24 @@ pub struct SubghzPorts<'p> {
 }
 
 impl<'p> SubghzPorts<'p> {
-    pub(crate) fn tools(self, permit: Option<&'p Permit>, change: &'p dyn Fn() -> Option<Work>) -> Tools<'p, Permit> {
+    pub(crate) fn tools<'t>(
+        &'t mut self,
+        permit: Option<&'t Permit>,
+        change: &'t dyn Fn() -> Option<Work>,
+    ) -> Tools<'t, Permit> {
         let Self { files, clock, radio, gps, cipher, codes, ears, random, names } = self;
-        Tools { files, clock, radio, gps, cipher, codes, ears, random, permit, names, change }
+        Tools {
+            files: files.again(),
+            clock: *clock,
+            radio: *radio,
+            gps: *gps,
+            cipher: *cipher,
+            codes: *codes,
+            ears: *ears,
+            random: *random,
+            permit,
+            names: *names,
+            change,
+        }
     }
 }

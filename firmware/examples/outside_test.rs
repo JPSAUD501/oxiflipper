@@ -123,7 +123,7 @@ use keys::Keys;
 use platform::region;
 use ports::radio::{
     SubGhz,
-    half::Half,
+    half::{Half, Resting},
     wire::{DataWire, Outlets},
 };
 use radios::{
@@ -133,7 +133,7 @@ use radios::{
 };
 use report::Findings;
 use shared::Shared;
-use signals::{Comparator, Dma, Lane, Rings};
+use signals::{Comparator, Dma, Lane, Rings, subghz::Pin};
 
 const REMOTE: u32 = 433_940_000;
 /// What run.py puts on the air there, in microseconds.
@@ -204,13 +204,12 @@ impl Jobs<'_> {
             second: bench.dma2_channel_2.reborrow(),
             rings: rings.reborrow(),
         });
-        let outside = (pins.data.pin(), &comparator);
         let outlets = Outlets::default();
-        let (wire, other_wire) =
-            DataWire::both(bench.timer_2.reborrow(), bench.subghz_data.reborrow(), outside, &lane, &outlets);
-        let mut inside = Half::inside(inside(bus, &mut bench.subghz_select, &mut bench.subghz_antenna), wire, law);
-        let mut outside = Half::outside(module, other_wire, law);
-        job(&mut SubGhz::new(&mut inside, Some(&mut outside), law), found).await
+        let pin = Pin::Inside(bench.subghz_data.reborrow());
+        let wire = DataWire::new(bench.timer_2.reborrow(), pin, &lane, &outlets);
+        let inside = Half::inside(inside(bus, &mut bench.subghz_select, &mut bench.subghz_antenna), wire, law);
+        let outside = Resting::outside(module, Pin::Header(pins.data.pin(), &comparator));
+        job(&mut SubGhz::new(inside, Some(outside)), found).await
     }
 
     /// What there is to say about the module, and nothing else.

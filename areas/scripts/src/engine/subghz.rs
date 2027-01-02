@@ -305,7 +305,7 @@ fn goes_out(
     let path = errand.place.as_str();
     let (Some(codes), Ok(at)) = (ports.drivers.codes.as_deref(), place(path)) else { return Ok(Err(GONE)) };
     let mut bits = BinRaw::EMPTY;
-    let file = here.wait(read(&mut ports.files, codes, at, &mut bits))?.map(|(saved, _)| {
+    let file = here.wait(read(&mut ports.files, codes, at, Some(&mut bits)))?.map(|(saved, _)| {
         let is_recording = matches!(saved.signal, Signal::Raw(_));
         let is_whole = matches!(&saved.signal, Signal::Code(code) if goes_whole(code.protocol()));
         (saved.radio.frequency, is_recording, if is_recording || is_whole { 1 } else { 10 })

@@ -6,7 +6,7 @@
 
 use core::fmt::{self, Write};
 
-use oxiflipper_files::{Data, Error, Fault, Items, Line, Part, Value};
+use oxiflipper_files::{Data, Error, Fault, Items, Line, Part, Value, write_hex};
 use oxiflipper_nfc::Protocol;
 use oxiflipper_nfc::file::{Head, Load, NO_ROOM, Stored};
 
@@ -60,7 +60,7 @@ impl Items for Contents<'_> {
     }
 
     fn write(&self, at: usize, out: &mut dyn Write) -> fmt::Result {
-        write!(out, "{:02X}", self.0.byte(at).unwrap_or_default())
+        write_hex(self.0.byte(at).unwrap_or_default(), out)
     }
 }
 
@@ -70,7 +70,7 @@ impl Items for Security<'_> {
     }
 
     fn write(&self, at: usize, out: &mut dyn Write) -> fmt::Result {
-        write!(out, "{:02X}", self.0.block(at as u16).map_or(0, |block| block.security))
+        write_hex(self.0.block(at as u16).map_or(0, |block| block.security), out)
     }
 }
 

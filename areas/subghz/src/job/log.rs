@@ -7,15 +7,14 @@
 //! there, so a new listening adds to the list and only [`start_over`] ends it. Without a card there is only what is in
 //! memory.
 
-use core::fmt;
-
 use oxiflipper_design::Text;
 use oxiflipper_files::{Data, Line, Writer, parts};
 use oxiflipper_ports::Files;
 use oxiflipper_ports::codes::{BinRaw, Code, Codes, Lines, Name, Radio, Saved, Signal, Strength, SubReader, lines};
 use oxiflipper_storage::{Error, File, Stamp};
 
-use super::{Tell, Trouble, card, place, read, report};
+use super::{Bench, Trouble, card, place, read, report};
+use crate::pieces::{sign, text};
 use crate::{Again, DRAFT, Found, HEARD, Held, Kept, Moment, Of, Report, Where, heard::Rows, held::When};
 
 /// The bits of a signal that nobody knows are too long for a slot, and there is never more than one of those.
@@ -106,9 +105,8 @@ async fn slot(files: &mut Files<'_>, file: &mut File, at: u8, into: &mut [u8; SL
 }
 
 /// One of the last lines, with all of its place.
-fn last(line: fmt::Arguments<'_>) -> [u8; LAST] {
+fn last(line: &Text<LAST>) -> [u8; LAST] {
     let mut place = [b'\n'; LAST];
-    let line = Text::<LAST>::from_format(line);
     place.iter_mut().zip(line.as_str().bytes()).for_each(|(place, letter)| *place = letter);
     place
 }
@@ -144,7 +142,12 @@ async fn put(
     let end = match held.strength(at) {
         None => STRENGTH_AT,
         Some(strength) => {
-            text[STRENGTH_AT..NAME_AT].copy_from_slice(&last(format_args!("{STRENGTH}: {}", strength.0)));
+            text[STRENGTH_AT..NAME_AT].copy_from_slice(&last(&text![
+                STRENGTH,
+                ": ",
+                sign(strength.0),
+                strength.0.unsigned_abs()
+            ]));
             if held.is_saved(at) { NAME_AT } else { SLOT }
         }
     };
@@ -191,7 +194,7 @@ pub async fn keep(files: &mut Files<'_>, held: &Held, again: Again, at: u8) -> R
 pub async fn keep_name(files: &mut Files<'_>, held: &Held, at: u8, called: &str) -> Result<(), Trouble> {
     let Some(name) = name(called).filter(|_| has_slot(held, at)) else { return Ok(()) };
     let mut file = files.open(place(HEARD)?).await?;
-    let line = last(format_args!("{SAVED_AS}: {}", name.as_str()));
+    let line = last(&text![SAVED_AS, ": ", name.as_str()]);
     Ok(files.write(&mut file, start(at) + NAME_AT as u64, &line).await?)
 }
 
@@ -236,18 +239,13 @@ async fn open(files: &mut Files<'_>) -> Result<Option<File>, Trouble> {
 
 /// The signal of a slot. What makes no sense any more is left out, and the others are still there.
 fn code_of(text: &[u8], codes: &dyn Codes, bits: &mut BinRaw) -> Option<Saved> {
-    let mut reader = SubReader::new(bits);
+    let mut reader = SubReader::new(Some(bits));
     parts(text, |part| codes.read(&mut reader, &part).map(drop)).ok()?;
     codes.finish(&mut reader).ok()
 }
 
-pub async fn recall(
-    files: &mut Files<'_>,
-    codes: &dyn Codes,
-    again: Again,
-    held: &mut Held,
-    tell: &Tell<'_, Found>,
-) -> Result<(), Trouble> {
+pub async fn recall(bench: &mut Bench<'_>, again: Again, held: &mut Held) -> Result<(), Trouble> {
+    let Bench { files, codes, tell, .. } = bench;
     held.empty();
     let Some(mut file) = open(files).await? else {
         held.is_on_card = true;
@@ -261,7 +259,7 @@ pub async fn recall(
             unknown = Some((at, beside));
             continue;
         }
-        if let Some(Saved { radio, signal: Signal::Code(code), .. }) = code_of(&text, codes, held.bits())
+        if let Some(Saved { radio, signal: Signal::Code(code), .. }) = code_of(&text, *codes, held.bits())
             && let Some(moment) = beside.moment(&radio, held)
         {
             held.restore(at, Some(&code), &moment, beside.times, beside.saved_as.is_some());
@@ -274,7 +272,7 @@ pub async fn recall(
     // Its bits come last, because each of the others is read into the same place.
     if let Some((at, beside)) = unknown
         && let Ok((Saved { radio, signal: Signal::BinRaw, .. }, _)) =
-            read(files, codes, place(UNKNOWN)?, held.bits()).await
+            read(files, *codes, place(UNKNOWN)?, Some(held.bits())).await
         && let Some(moment) = beside.moment(&radio, held)
     {
         held.restore(at, None, &moment, beside.times, beside.saved_as.is_some());
@@ -287,7 +285,7 @@ pub async fn recall(
         if let Some((Report::Page(page), _)) = report::recall(&text) {
             held.put_text(at, page.text.as_str());
         }
-        if let Some(mut heard) = held.heard(codes, again, at, Strength(beside.strength)) {
+        if let Some(mut heard) = held.heard(*codes, again, at, Strength(beside.strength)) {
             heard.maker = beside.saved_as.or(heard.maker);
             tell.fact(Found::Heard(heard)).await;
         }
@@ -309,7 +307,8 @@ pub async fn start_over(files: &mut Files<'_>, held: &mut Held) -> Result<(), Tr
     Ok(())
 }
 
-pub async fn look_back(files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
+pub async fn look_back(bench: &mut Bench<'_>) -> Result<(), Trouble> {
+    let Bench { files, tell, .. } = bench;
     let mut heard = 0;
     if let Some(mut file) = open(files).await? {
         let mut text = [0; SLOT];

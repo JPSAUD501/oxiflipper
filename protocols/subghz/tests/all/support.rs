@@ -42,7 +42,7 @@ pub fn open(file: &str) -> Result<Saved, Error> {
 /// With so much room for a line. It reads on after an error, as nobody should.
 pub fn open_in<const ROOM: usize>(file: &str) -> Result<Saved, Error> {
     let mut bin_raw = BinRaw::EMPTY;
-    let mut reader = SubReader::new(&mut bin_raw);
+    let mut reader = SubReader::new(Some(&mut bin_raw));
     each_part::<ROOM>(file, |part| {
         let _ = reader.read(part);
     });

@@ -92,6 +92,8 @@ impl From<&'static str> for Key {
     }
 }
 
+impl oxiflipper_files::Key for Key {}
+
 impl Display for Key {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         if let Of::Scope(scope) | Of::Key(scope, _) | Of::File(scope, _) = self.of {

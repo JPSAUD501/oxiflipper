@@ -7,6 +7,7 @@ use oxiflipper_ports::codes::{self as subghz, Protocol};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Step, words::common};
 
+use crate::pieces::{hex, text};
 use crate::{About, CounterStep, Kind, Module, Options, Problem, Screen, Sent, Subghz, Why, words};
 
 const WHILE_HELD: Both = Both("It sends while you hold it", "Envia enquanto segura");
@@ -139,7 +140,7 @@ impl Subghz {
     fn how_it_moves(&self, step: CounterStep, sight: &Sight<'_, Options>) -> Option<Line> {
         self.counter().filter(|_| step != CounterStep::One)?;
         let (moves, step) = (sight.say(MOVES), sight.say(step.words()));
-        Some(Line::from_format(format_args!("{moves} {step}")))
+        Some(text![moves, " ", step])
     }
 
     fn show_buttons(&self, name: Name<'_>, sent: Sent, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
@@ -190,7 +191,7 @@ impl Subghz {
         });
         match known {
             Some(words) => Line::of(sight.say(words)),
-            None => Line::from_format(format_args!("{} {button:X}", sight.say(BUTTON))),
+            None => text![sight.say(BUTTON), " ", hex(button, 1)],
         }
     }
 }

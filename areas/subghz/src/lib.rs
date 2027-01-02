@@ -41,6 +41,7 @@ mod options;
 mod pages;
 mod part;
 mod pictures;
+mod pieces;
 mod position;
 mod recipes;
 mod record;

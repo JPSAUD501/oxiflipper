@@ -10,6 +10,7 @@ use crate::{
     app::{Change, Nature},
     area::{Area, Around, Backdrop, Returned, Sight, Spot, Step, To},
     beside::Beside,
+    gate::Like,
     sdcard::SdCard,
     shown::Shown,
     work::Told,
@@ -65,6 +66,12 @@ pub trait Door<A: Area> {
 
     fn work(&self, _: &A) -> Option<A::Work> {
         None
+    }
+
+    /// How a work is to the one that [`work`](Door::work) or [`beside`](Door::beside) of this part wants now. A part that
+    /// comes from the card can leave out the works that are never its own.
+    fn like(&self, before: &A::Work, now: &A::Work) -> Like {
+        Like::of(before, now)
     }
 
     fn begins(&self, _: &mut A, _: &A::Work) {}

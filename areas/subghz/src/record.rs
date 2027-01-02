@@ -13,6 +13,7 @@ use oxiflipper_ui::{
     words::common,
 };
 
+use crate::pieces::text;
 use crate::{
     About, DRAFT, For, HearsFrom, Key, Kind, Options, Problem, Radio, Recording, Screen, Sent, Setting, Subghz,
     listen::{long, short},
@@ -139,12 +140,12 @@ pub(crate) const fn level(strength: Strength) -> u8 {
 /// "3.2", from tenths of a second.
 fn number(tenths: u32, language: Language) -> Text<12> {
     let point = if language == Language::Portuguese { ',' } else { '.' };
-    Text::from_format(format_args!("{}{point}{}", tenths / 10, tenths % 10))
+    text![tenths / 10, point, tenths % 10]
 }
 
 /// "3.2 s".
 pub(crate) fn seconds(tenths: u32, language: Language) -> Text<16> {
-    Text::from_format(format_args!("{} s", number(tenths, language).as_str()))
+    text![&number(tenths, language), " s"]
 }
 
 impl Subghz {
@@ -287,7 +288,7 @@ impl Subghz {
                 };
                 let frequency = self.facts().map_or(self.radio.listening.setting.frequency, |opened| opened.frequency);
                 let frequency = short(frequency);
-                let note = Line::from_format(format_args!("{}\n{}\u{a0}MHz", length.as_str(), frequency.as_str()));
+                let note: Line = text![&length, "\n", &frequency, "\u{a0}MHz"];
                 let actions = [
                     Action::press(sight.say(words::SAVE)),
                     Action::press(sight.say(common::SEND)).sends(),
@@ -346,7 +347,7 @@ impl Subghz {
             None => "".into(),
         };
         let frequency = short(sight.options.frequency.get());
-        let title = Line::from_format(format_args!("{} {}", sight.say(RECORDING_ON), frequency.as_str()));
+        let title: Line = text![sight.say(RECORDING_ON), " ", &frequency];
         let time = number(samples.tenths, sight.language());
         let graph = Graph {
             number: time.as_str(),

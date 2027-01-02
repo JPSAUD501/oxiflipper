@@ -2,9 +2,23 @@
 
 use core::fmt::{self, Display, Write};
 
-use crate::Decimal;
+use crate::{Decimal, decimal::digits};
 
-/// A line to write. Its key is a word, or whatever a format can display, such as "Page 12".
+/// What is before the colon of a line: a word, or whatever a format can display, such as "Page 12".
+pub trait Key: Display {
+    fn write(&self, out: &mut dyn Write) -> fmt::Result {
+        write!(out, "{self}")
+    }
+}
+
+/// Most keys are a word. What `core` has to display one is a kilobyte in a program that has no other use for it.
+impl Key for &str {
+    fn write(&self, out: &mut dyn Write) -> fmt::Result {
+        out.write_str(self)
+    }
+}
+
+/// A line to write.
 #[derive(Clone, Copy, Debug)]
 pub enum Line<'a, K = &'a str> {
     Field(K, Data<'a>),
@@ -65,7 +79,7 @@ pub struct Writer<I: Iterator> {
     skip: usize,
 }
 
-impl<'a, K: Display, I: Iterator<Item = Line<'a, K>>> Writer<I> {
+impl<'a, K: Key, I: Iterator<Item = Line<'a, K>>> Writer<I> {
     pub fn new(lines: impl IntoIterator<IntoIter = I>) -> Self {
         let mut lines = lines.into_iter();
         let now = lines.next();
@@ -98,7 +112,7 @@ impl<'a, K: Display, I: Iterator<Item = Line<'a, K>>> Writer<I> {
     }
 }
 
-impl<K: Display> Line<'_, K> {
+impl<K: Key> Line<'_, K> {
     fn steps(&self) -> usize {
         match self {
             Self::Field(_, data) => data.count() + 2,
@@ -108,7 +122,10 @@ impl<K: Display> Line<'_, K> {
 
     fn write(&self, step: usize, out: &mut Window<'_>) -> fmt::Result {
         match self {
-            Self::Field(key, _) if step == 0 => write!(out, "{key}: "),
+            Self::Field(key, _) if step == 0 => {
+                key.write(out)?;
+                out.write_str(": ")
+            }
             Self::Field(_, data) if step <= data.count() => {
                 out.write_str(if step == 1 { "" } else { " " })?;
                 data.write(step - 1, out)
@@ -146,21 +163,32 @@ impl Data<'_> {
     fn write(&self, at: usize, out: &mut Window<'_>) -> fmt::Result {
         match self {
             Self::Text(text) => one_line(text, out),
-            Self::Number(number) => write!(out, "{number}"),
-            Self::Signed(number) => write!(out, "{number}"),
-            Self::Decimal(Some(number)) => write!(out, "{number}"),
+            Self::Number(number) => digits((*number).into(), false, 0, out),
+            Self::Signed(number) => signed(*number, out),
+            Self::Decimal(Some(number)) => number.write(out),
             Self::Decimal(None) => out.write_str("nan"),
-            Self::Switch(is_on) => write!(out, "{is_on}"),
-            Self::Hex(number) => write!(out, "{number:016X}"),
-            Self::Numbers(numbers) => write!(out, "{}", numbers[at]),
-            Self::SignedNumbers(numbers) => write!(out, "{}", numbers[at]),
-            Self::Bytes(bytes) => write!(out, "{:02X}", bytes[at]),
-            Self::FourBytes(bytes) => write!(out, "{:02X}", bytes[at]),
-            Self::EightBytes(bytes) => write!(out, "{:02X}", bytes[at]),
+            Self::Switch(is_on) => out.write_str(if *is_on { "true" } else { "false" }),
+            Self::Hex(number) => number.to_be_bytes().into_iter().try_for_each(|byte| write_hex(byte, out)),
+            Self::Numbers(numbers) => digits(numbers[at].into(), false, 0, out),
+            Self::SignedNumbers(numbers) => signed(numbers[at], out),
+            Self::Bytes(bytes) => write_hex(bytes[at], out),
+            Self::FourBytes(bytes) => write_hex(bytes[at], out),
+            Self::EightBytes(bytes) => write_hex(bytes[at], out),
             Self::Items(items) => items.write(at, out),
             Self::Item(items, at) => items.write(*at, out),
         }
     }
+}
+
+fn signed(number: i32, out: &mut Window<'_>) -> fmt::Result {
+    digits(number.unsigned_abs().into(), number < 0, 0, out)
+}
+
+/// A byte as the format has it, with both of its digits.
+pub fn write_hex(byte: u8, out: &mut dyn Write) -> fmt::Result {
+    let digit = |four: u8| char::from(b"0123456789ABCDEF"[usize::from(four)]);
+    out.write_char(digit(byte >> 4))?;
+    out.write_char(digit(byte & 0xf))
 }
 
 fn one_line(text: &str, out: &mut Window<'_>) -> fmt::Result {
