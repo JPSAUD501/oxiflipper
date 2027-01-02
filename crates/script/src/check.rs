@@ -5,8 +5,9 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::vec::Vec;
-use std::{format, fs, string::String, vec};
+use std::{format, fs, string::String, thread, vec};
 
 use proptest::prelude::*;
 
@@ -498,15 +499,23 @@ fn run(source: &str, memory: usize, steps: usize) -> (u32, Event) {
 fn a_step_of_the_machine_is_short() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/scripts/hostile.js");
     let all = format!("\n{}", fs::read_to_string(path).expect("a script is a text"));
-    for script in all.split("\n//--").skip(1) {
-        let (name, source) = script.split_once('\n').unwrap_or_default();
-        for kilobytes in [2, 8, 48, 256] {
-            let (longest, end) = run(source, kilobytes * 1024, 2_000_000);
-            let is_right = matches!(end, Event::Paused { .. } | Event::Idle | Event::Failed(Fault::Memory));
-            assert!(is_right, "{name} in {kilobytes} KB: {end:?}");
-            assert!(longest <= MOST_WORK, "{name} in {kilobytes} KB: {longest}");
+    let next = Mutex::new(all.split("\n//--").skip(1));
+    // It takes the longest by far of all that is in here, so each core takes its share.
+    thread::scope(|cores| {
+        for _ in 0..thread::available_parallelism().map_or(1, usize::from) {
+            cores.spawn(|| {
+                while let Some(script) = { next.lock().expect("no thread stopped").next() } {
+                    let (name, source) = script.split_once('\n').unwrap_or_default();
+                    for kilobytes in [2, 8, 48, 256] {
+                        let (longest, end) = run(source, kilobytes * 1024, 2_000_000);
+                        let is_right = matches!(end, Event::Paused { .. } | Event::Idle | Event::Failed(Fault::Memory));
+                        assert!(is_right, "{name} in {kilobytes} KB: {end:?}");
+                        assert!(longest <= MOST_WORK, "{name} in {kilobytes} KB: {longest}");
+                    }
+                }
+            });
         }
-    }
+    });
 }
 
 /// A script with a piece of another one in it. Whatever comes out, both reads see the same, and the code is right.
