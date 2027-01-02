@@ -89,10 +89,24 @@ impl Place {
         }
     }
 
-    /// The rows of it in this column.
+    fn band(self) -> Band {
+        let rows = from_row(self.top.into()) & !from_row(self.bottom.into());
+        Band { left: self.left, right: self.right, rows }
+    }
+}
+
+/// A place, for whoever goes over the columns of the display.
+#[derive(Clone, Copy)]
+struct Band {
+    left: u8,
+    right: u8,
+    /// Its rows in each of its columns.
+    rows: u64,
+}
+
+impl Band {
     fn rows(self, x: usize) -> u64 {
-        let is_here = (self.left..self.right).contains(&(x as u8));
-        if is_here { rows(self.top.into(), self.bottom.into()) } else { 0 }
+        if (self.left..self.right).contains(&(x as u8)) { self.rows } else { 0 }
     }
 }
 
@@ -357,8 +371,8 @@ impl Passage {
         let goes = matches!(way, Way::Back | Way::Away(_) | Way::Lift);
         let part = from.toward(to, gone);
         // What is over the picture, what is behind the line at its front, and what is behind the air after that.
-        let levels = [0, way.edge(), way.edge() + 1].map(|less| part.within(all, less));
-        let scene = new.scene.filter(|_| keeps_scene);
+        let levels = [0, way.edge(), way.edge() + 1].map(|less| part.within(all, less).band());
+        let (all, scene) = (all.band(), new.scene.filter(|_| keeps_scene).map(Place::band));
         let water = Water::after(gone, turn, now);
         let is_turned_over = next.is_turned_over();
         for x in 0..WIDTH {
@@ -377,7 +391,7 @@ impl Passage {
             };
             let (line, air) = (front & !inside, inside & !behind);
             let (dark, clear) = if is_turned_over { (air, line) } else { (line, air) };
-            self.picture.set_column(x, (self.picture.column(x) & !rows | next.column(x) & rows) & !clear | dark);
+            self.picture.mix(next, x, [rows, clear, dark]);
         }
         &self.picture
     }
@@ -423,12 +437,6 @@ impl Water {
     }
 }
 
-/// From this row up to another one.
-#[inline(never)]
-fn rows(from: i32, to: i32) -> u64 {
-    from_row(from) & !from_row(to)
-}
-
 /// This row and all under it.
 const fn from_row(row: i32) -> u64 {
     match row {
@@ -468,9 +476,9 @@ fn swept(x: usize, gone: i32, is_clockwise: bool) -> u64 {
     let near = (across.abs() * gone / (WHOLE - gone) + 1) / 2;
     let far = (across.abs() * (WHOLE - gone) + gone - 1) / gone / 2;
     if (across > 0) == is_clockwise {
-        rows(0, MIDDLE - far) | rows(MIDDLE, MIDDLE + near)
+        !from_row(MIDDLE - far) | from_row(MIDDLE) & !from_row(MIDDLE + near)
     } else {
-        rows(MIDDLE - near, MIDDLE) | rows(MIDDLE + far, HEIGHT as i32)
+        from_row(MIDDLE - near) & !from_row(MIDDLE) | from_row(MIDDLE + far)
     }
 }
 

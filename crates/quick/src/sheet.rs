@@ -1,23 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! One sheet with every letter of both weights and every sign, one after the other. A column takes nine bits, and how wide
-//! a letter is is how far the next one is from it.
+//! One sheet with every letter of both weights and every sign, one after the other. A column takes nine bits.
 
 /// A letter, the row of its first dots counted from the top of the capitals, and the rows.
 type Source = (char, i8, &'static str);
 
-const FIRST: usize = b'!' as usize;
-/// How many of each weight there are, in the order of ASCII.
-pub(crate) const COUNT: usize = 94;
+/// Each weight starts with a space, and goes on in the order of ASCII.
+pub(crate) const FIRST: u8 = b' ';
+/// How many of each weight there are.
+pub(crate) const COUNT: usize = 95;
 const ALL: usize = 2 * COUNT + SIGNS.len();
 const ROWS: usize = 9;
 /// The widest letter with its accent.
 pub const WIDEST: usize = 7;
 
-/// A space has no dot, and its width is said here. An empty box stands for what is not here: a question mark would be a
-/// different text.
-const SIGNS: [Source; 9] = [
-    (' ', 0, "..."),
+/// An empty box stands for what is not here: a question mark would be a different text.
+const SIGNS: [Source; 8] = [
     ('°', 0, ".#./#.#/.#."),
     ('·', 4, "#"),
     ('•', 2, ".##./####/####/.##."),
@@ -29,15 +27,16 @@ const SIGNS: [Source; 9] = [
     ('¬', 4, "###/..#"),
     ('\u{fffd}', 0, "#####/#...#/#...#/#...#/#...#/#...#/#####"),
 ];
-pub(crate) const SPACE: usize = 2 * COUNT;
+/// Where they start.
+pub(crate) const OTHERS: usize = 2 * COUNT;
 pub(crate) const BOX: usize = ALL - 1;
 
 const fn source(at: usize) -> Source {
-    if at >= SPACE {
-        return SIGNS[at - SPACE];
+    if at >= OTHERS {
+        return SIGNS[at - OTHERS];
     }
     let source = if at < COUNT { REGULAR[at] } else { BOLD[at - COUNT] };
-    assert!(source.0 as usize == FIRST + at % COUNT, "the letters follow the order of ASCII");
+    assert!(source.0 as usize == FIRST as usize + at % COUNT, "the letters follow the order of ASCII");
     source
 }
 
@@ -50,19 +49,49 @@ const fn width(rows: &[u8]) -> usize {
     width
 }
 
-const STARTS: [u16; ALL + 1] = {
-    let (mut starts, mut at) = ([0; ALL + 1], 0);
-    while at < ALL {
-        starts[at + 1] = starts[at] + width(source(at).2.as_bytes()) as u16;
-        at += 1;
+/// What there is to say of each letter, in one look, because a text is measured many times for a picture: the column that it
+/// starts at, how wide it is, and whether a line may end at it.
+#[derive(Clone, Copy)]
+pub(crate) struct Letter(u16);
+
+impl Letter {
+    const WIDE: u32 = 10;
+    const ENDS: u32 = 13;
+
+    const fn new(start: usize, wide: usize, letter: char) -> Self {
+        let ends = matches!(letter, ' ' | '-' | '/' | '_' | '.') as usize;
+        assert!(start < 1 << Self::WIDE);
+        Self((ends << Self::ENDS | wide << Self::WIDE | start) as u16)
     }
-    starts
+
+    const fn start(self) -> usize {
+        self.0 as usize % (1 << Self::WIDE)
+    }
+
+    pub const fn wide(self) -> i32 {
+        (self.0 >> Self::WIDE) as i32 % (1 << (Self::ENDS - Self::WIDE))
+    }
+
+    pub const fn may_end(self) -> bool {
+        self.0 >> Self::ENDS != 0
+    }
+}
+
+const SHEET: ([Letter; ALL], usize) = {
+    let (mut letters, mut start, mut at) = ([Letter(0); ALL], 0, 0);
+    while at < ALL {
+        let (letter, _, rows) = source(at);
+        let wide = width(rows.as_bytes());
+        letters[at] = Letter::new(start, wide, letter);
+        (start, at) = (start + wide, at + 1);
+    }
+    (letters, start)
 };
 
 /// One more byte, because a column is read from two of them.
-const BYTES: usize = (STARTS[ALL] as usize * ROWS).div_ceil(8) + 1;
+const BYTES: usize = (SHEET.1 * ROWS).div_ceil(8) + 1;
 
-static START: [u16; ALL + 1] = STARTS;
+static LETTERS: [Letter; ALL] = SHEET.0;
 static COLUMNS: [u8; BYTES] = {
     let (mut bytes, mut number) = ([0; BYTES], 0);
     while number < ALL {
@@ -75,7 +104,7 @@ static COLUMNS: [u8; BYTES] = {
             if rows[at] == b'#' {
                 let row = (top + starts_higher(letter as u32) as i8) as usize + at / step;
                 assert!(row < ROWS);
-                let bit = (STARTS[number] as usize + at % step) * ROWS + row;
+                let bit = (SHEET.0[number].start() + at % step) * ROWS + row;
                 bytes[bit / 8] |= 1 << (bit % 8);
             }
             at += 1;
@@ -90,21 +119,30 @@ pub(crate) const fn starts_higher(code: u32) -> bool {
     code == '|' as u32
 }
 
+/// Those of one weight, from a space on.
+pub(crate) fn alphabet(is_bold: bool) -> &'static [Letter] {
+    let (regular, others) = LETTERS.split_at(COUNT);
+    if is_bold { &others[..COUNT] } else { regular }
+}
+
 pub(crate) const fn wide(number: usize) -> i32 {
-    START[number + 1] as i32 - START[number] as i32
+    LETTERS[number].wide()
 }
 
 /// Its columns, with their top dot in the lowest bit.
 pub(crate) fn columns(number: usize) -> impl Iterator<Item = u16> {
-    (usize::from(START[number])..usize::from(START[number + 1])).map(|column| {
+    let letter = LETTERS[number];
+    (letter.start()..letter.start() + letter.wide() as usize).map(|column| {
         let bit = column * ROWS;
-        let two = u16::from(COLUMNS[bit / 8]) | u16::from(COLUMNS[bit / 8 + 1]) << 8;
+        let two =
+            COLUMNS.get(bit / 8..).and_then(|bytes| bytes.first_chunk()).map_or(0, |two| u16::from_le_bytes(*two));
         two >> (bit % 8) & 0x1ff
     })
 }
 
 #[rustfmt::skip]
 const REGULAR: [Source; COUNT] = [
+    (' ', 0, "..."),
     ('!', 0, "#/#/#/#/#/./#"),
     ('"', 0, "#.#/#.#"),
     ('#', 0, ".#.#./.#.#./#####/.#.#./#####/.#.#./.#.#."),
@@ -203,6 +241,7 @@ const REGULAR: [Source; COUNT] = [
 
 #[rustfmt::skip]
 const BOLD: [Source; COUNT] = [
+    (' ', 0, "..."),
     ('!', 0, "##/##/##/##/##/../##"),
     ('"', 0, "##.##/##.##"),
     ('#', 0, ".##.##./.##.##./#######/.##.##./#######/.##.##./.##.##."),

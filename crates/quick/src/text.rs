@@ -5,7 +5,7 @@
 
 use core::num::NonZeroUsize;
 
-use crate::sheet::{self, BOX, COUNT, SPACE, WIDEST};
+use crate::sheet::{self, BOX, COUNT, FIRST, Letter, OTHERS, WIDEST};
 
 /// Which letters a text is in.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -51,8 +51,7 @@ use look::{BLANK, ENDS, LOOSE, OURS, UNKNOWN};
 
 /// The signs, in the order of the sheet, and whether only our own words have them. The last one joins two words, and looks like
 /// a space.
-static SIGNS: [(u16, u8); 9] = [
-    (' ' as u16, 0),
+static SIGNS: [(u16, u8); 8] = [
     ('°' as u16, 0),
     ('·' as u16, 0),
     ('•' as u16, OURS),
@@ -114,32 +113,42 @@ static ACCENTED: [u8; 32] = {
 
 /// A letter on the sheet.
 struct Found {
-    number: usize,
+    number: u8,
     accent: Accent,
-    wide: i32,
+    wide: u8,
     /// [`UNKNOWN`], [`OURS`] or neither.
     kind: u8,
 }
 
-fn find(code: u32, is_bold: bool) -> Found {
-    let alphabet = if is_bold { COUNT } else { 0 };
-    let plain = code.wrapping_sub(0x21) as usize;
-    if plain < COUNT {
-        let number = alphabet + plain;
-        return Found { number, accent: Accent::None, wide: sheet::wide(number), kind: 0 };
+impl Found {
+    #[inline(always)]
+    const fn new(number: usize, accent: Accent, kind: u8) -> Self {
+        Self { number: number as u8, accent, wide: sheet::wide(number) as u8, kind }
     }
+}
+
+#[inline(always)]
+fn find(code: u32, is_bold: bool) -> Found {
+    let (alphabet, plain) = (if is_bold { COUNT } else { 0 }, code.wrapping_sub(FIRST.into()) as usize);
+    if plain < COUNT { Found::new(alphabet + plain, Accent::None, 0) } else { find_other(code, is_bold, alphabet) }
+}
+
+/// The signs, and the letters with an accent.
+#[inline(never)]
+fn find_other(code: u32, is_bold: bool, alphabet: usize) -> Found {
     if let Some(sign) = SIGNS.iter().position(|sign| u32::from(sign.0) == code) {
-        let number = SPACE + sign % (SIGNS.len() - 1);
-        return Found { number, accent: Accent::None, wide: sheet::wide(number), kind: SIGNS[sign].1 };
+        let number = if code == JOINED.into() { 0 } else { OTHERS + sign };
+        return Found::new(number, Accent::None, SIGNS[sign].1);
     }
     let accented = if code & !0x3f == 0xc0 { ACCENTED[code as usize % 32] } else { 0 };
     if accented == 0 {
-        return Found { number: BOX, accent: Accent::None, wide: sheet::wide(BOX), kind: UNKNOWN };
+        return Found::new(BOX, Accent::None, UNKNOWN);
     }
     let accent = Accent::ALL[usize::from(accented >> 5) % 7];
-    let number = alphabet + usize::from(accented & 0x1f | b'@') - 0x21 + (code & 0x20) as usize;
+    let letter =
+        Found::new(alphabet + usize::from((accented & 0x1f | b'@') - FIRST) + (code & 0x20) as usize, accent, 0);
     // An "i" is thinner than most of its accents.
-    Found { number, accent, wide: sheet::wide(number).max(accent.rows(is_bold).2), kind: 0 }
+    Found { wide: letter.wide.max(accent.rows(is_bold).2 as u8), ..letter }
 }
 
 /// [`UNKNOWN`], [`OURS`] or neither.
@@ -155,10 +164,10 @@ pub fn wide(code: u32, hand: Hand) -> i32 {
         Hand::Even => EVEN,
         Hand::Apart | Hand::BoldApart if kind != 0 => {
             let (boxes, digits) = boxes_and_digits(code);
-            let digits = (0..digits).map(|at| sheet::wide(hand.alphabet() + digit(code, at) as usize - 0x21) + 1);
+            let digits = (0..digits).map(|at| sheet::wide(hand.alphabet() + usize::from(digit(code, at) - FIRST)) + 1);
             boxes * (sheet::wide(BOX) + 1) + digits.sum::<i32>() - 1
         }
-        _ => wide,
+        _ => wide.into(),
     }
 }
 
@@ -182,35 +191,49 @@ pub struct Drawn {
     pub is_unknown: bool,
 }
 
-/// An accent takes the place of the dot of an "i". A capital gives up its third row, which repeats the second, and the accent
-/// sits on it.
 #[inline(never)]
 pub fn draw(code: u32, is_bold: bool) -> Drawn {
-    let Found { number, accent, wide, kind } = find(code, is_bold);
-    let (upper, lower, mark) = accent.rows(is_bold);
-    let before = (wide - sheet::wide(number)) / 2;
-    let left = (wide - mark + i32::from(accent == Accent::Acute)) / 2;
-    let is_above = !matches!(accent, Accent::None | Accent::Cedilla);
+    let found = find(code, is_bold);
     let shift = u32::from(!sheet::starts_higher(code));
     let mut columns = [0; WIDEST + 1];
-    for (to, column) in columns.iter_mut().skip(before as usize).zip(sheet::columns(number)) {
-        let dots = column << shift;
+    for (to, dots) in columns.iter_mut().zip(sheet::columns(found.number.into())) {
+        *to = dots << shift;
+    }
+    if found.accent != Accent::None {
+        put_accent(&mut columns, &found, code, is_bold);
+    }
+    Drawn { columns, wide: found.wide.into(), is_unknown: found.kind & UNKNOWN != 0 }
+}
+
+/// An accent takes the place of the dot of an "i", and that has room beside it then. A capital gives up its third row, which
+/// repeats the second, and the accent sits on it.
+#[inline(never)]
+fn put_accent(columns: &mut [u16; WIDEST + 1], found: &Found, code: u32, is_bold: bool) {
+    let (upper, lower, mark) = found.accent.rows(is_bold);
+    let wide = i32::from(found.wide);
+    let before = (wide - sheet::wide(found.number.into())) / 2;
+    let left = (wide - mark + i32::from(found.accent == Accent::Acute)) / 2;
+    let (letter, is_above) = (*columns, found.accent != Accent::Cedilla);
+    for (at, to) in (0..).zip(columns) {
+        let dots = letter.get((at - before) as usize).copied().unwrap_or(0);
+        let bit = mark - 1 - (at - left);
+        let over = if (0..mark).contains(&bit) { (upper >> bit & 1 | (lower >> bit & 1) << 1) as u16 } else { 0 };
         *to = match code {
             0xec..=0xef => dots & !0b111,
             0xc0..0xe0 if is_above => dots & !0b1111 | (dots & 0b111) << 1,
             _ => dots,
-        };
+        } | if is_above { over } else { over << 8 };
     }
-    for (bit, to) in (0..mark).rev().zip(columns.iter_mut().skip(left as usize)) {
-        let dots = (upper >> bit & 1 | (lower >> bit & 1) << 1) as u16;
-        *to |= if is_above { dots } else { dots << 8 };
-    }
-    Drawn { columns, wide: wide as usize, is_unknown: kind & UNKNOWN != 0 }
 }
 
 /// The code of the letter that starts there, and where the next one does.
 #[inline(always)]
 pub fn code(text: &[u8], at: usize) -> Option<(u32, usize)> {
+    if let Some(byte) = text.get(at)
+        && byte.is_ascii()
+    {
+        return Some(((*byte).into(), at + 1));
+    }
     code_at(text, at).map(|(code, next)| (code, next.get()))
 }
 
@@ -233,39 +256,49 @@ fn code_at(text: &[u8], at: usize) -> Option<(u32, NonZeroUsize)> {
 struct Walk<'t> {
     text: &'t [u8],
     hand: Hand,
+    /// Those that are as wide as the sheet says, from a space on.
+    plain: &'static [Letter],
     /// Where this letter starts, and the next one. At the end both are there.
     at: usize,
     next: usize,
     code: u32,
-    /// How wide this letter is, and all up to its end.
-    wide: i32,
+    /// How wide all is up to the end of this letter.
     width: i32,
+    /// Whether a line may end at it. None does at most of the others, which are seldom.
+    may_end: bool,
 }
 
 impl<'t> Walk<'t> {
     #[inline(always)]
     fn new(text: &'t [u8], from: usize, hand: Hand) -> Self {
-        Self { text, hand, at: from, next: from, code: 0, wide: 0, width: -1 }
+        let plain = if hand == Hand::Even { &[] } else { sheet::alphabet(hand.is_bold()) };
+        Self { text, hand, plain, at: from, next: from, code: 0, width: -1, may_end: false }
     }
 
     #[inline(always)]
     fn step(&mut self) -> bool {
         self.at = self.next;
         let Some(byte) = self.text.get(self.at) else { return false };
-        // Most letters are plain, and a text is measured many times for a picture.
-        let plain = usize::from(byte.wrapping_sub(b'!'));
-        if plain < COUNT && self.hand != Hand::Even {
-            (self.code, self.next) = (u32::from(*byte), self.at + 1);
-            self.wide = sheet::wide(self.hand.alphabet() + plain);
-        } else if *byte == b' ' && self.hand != Hand::Even {
-            (self.code, self.next, self.wide) = (u32::from(b' '), self.at + 1, const { sheet::wide(SPACE) });
-        } else if let Some((code, next)) = code(self.text, self.at) {
-            (self.code, self.next, self.wide) = (code, next, wide(code, self.hand));
-        } else {
-            return false;
+        if let Some(letter) = self.plain.get(usize::from(byte.wrapping_sub(FIRST))) {
+            (self.code, self.next, self.may_end) = (u32::from(*byte), self.at + 1, letter.may_end());
+            self.width += letter.wide() + 1;
+            return true;
         }
-        self.width += self.wide + 1;
+        let Some((code, next)) = code(self.text, self.at) else { return false };
+        (self.code, self.next, self.may_end) = (code, next, code < 0x100);
+        self.width += wide(code, self.hand) + 1;
         true
+    }
+
+    /// Goes on to a letter that a line may end at, or that has no room in this. All others are inside of a word.
+    #[inline(always)]
+    fn step_to_end(&mut self, room: i32) -> bool {
+        while self.step() {
+            if self.may_end || self.width > room {
+                return true;
+            }
+        }
+        false
     }
 
     /// Its only byte, or one that no line ends at.
@@ -293,7 +326,7 @@ pub fn look(text: &[u8]) -> u8 {
             found |= if was_space { LOOSE } else { 0 } | if code == u32::from(b'\n') { ENDS } else { 0 };
         } else {
             found &= !BLANK;
-            if code.wrapping_sub(0x21) >= COUNT as u32 {
+            if code.wrapping_sub(FIRST.into()) >= COUNT as u32 {
                 found |= find(code, false).kind;
             }
         }
@@ -325,10 +358,15 @@ const fn is_in_word(code: u32) -> bool {
     matches!(code, 0x30..=0x39 | 0x41..=0x5a | 0x61..=0x7a | 0x25 | 0xb0 | 0xc0..=0x24f)
 }
 
-/// The units and the months in both languages, which are one thing with the number before them.
-static UNITS_AND_MONTHS: &str = "% A B V g h m s ° GB Hz KB MB cm dB kB mA mm ms mV us °C °F \
-    GHz MHz bpm dBm kHz min Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec \
-    jan fev mar abr mai jun jul ago set out nov dez baud bits bytes";
+/// The units and the months in both languages, which are one thing with the number before them: those of one byte, of two, and
+/// so on.
+static UNITS_AND_MONTHS: [&str; 5] = [
+    "%ABVghms",
+    "°GBHzKBMBcmdBkBmAmmmsmVus",
+    "°C°FGHzMHzbpmdBmkHzminJanFebMarAprMayJunJulAugSepOctNovDecjanfevmarabrmaijunjulagosetoutnovdez",
+    "baudbits",
+    "bytes",
+];
 
 /// Whether the space, the "-" or the "/" at this place is inside of something that is read as one: a date, "25/12/2026" or
 /// "25 Dec 2026", or a number and its unit, "433.92 MHz".
@@ -354,7 +392,8 @@ pub fn is_joined(text: &[u8], at: usize) -> bool {
         end = next;
     }
     let word = part(text, at + 1, end);
-    !word.is_empty() && UNITS_AND_MONTHS.as_bytes().split(|byte| *byte == b' ').any(|unit| unit == word)
+    let alike = word.len().checked_sub(1).and_then(|before| UNITS_AND_MONTHS.get(before));
+    alike.is_some_and(|alike| alike.as_bytes().chunks(word.len()).any(|one| one[0] == word[0] && one == word))
 }
 
 /// Where a text has to end that starts here, to be no wider than this. Its lines count as one, up to the end of the first.
@@ -373,7 +412,7 @@ pub fn line_end(text: &[u8], from: usize, room: i32, hand: Hand, way: Break) -> 
     let (mut after_word, mut within_word) = (from, from);
     let is_joined = |at: usize| at > from && is_joined(text, at);
     let ends_word = |at: usize| way == Break::Units || !is_joined(at);
-    while walk.step() {
+    while walk.step_to_end(room) {
         let (at, next, byte) = (walk.at, walk.next, walk.byte());
         if byte == b'\n' {
             return at;
@@ -413,15 +452,11 @@ pub fn line_end(text: &[u8], from: usize, room: i32, hand: Hand, way: Break) -> 
 /// or of a date in words.
 #[inline(never)]
 pub fn splits(text: &[u8], room: i32, hand: Hand, has_units: bool) -> bool {
-    let (mut walk, mut word, mut spaces) = (Walk::new(text, 0, hand), -1, 0);
-    while walk.step() {
+    let (mut walk, mut before) = (Walk::new(text, 0, hand), 0);
+    while walk.step_to_end(before + room) {
         let byte = walk.byte();
-        // At the end of a word nobody sees them.
-        spaces += walk.wide + 1;
-        if !is_space(byte) && byte != JOINED {
-            (word, spaces) = (word + spaces, 0);
-        }
-        if word > room {
+        // At the end of a word nobody sees a space.
+        if walk.width > before + room && !is_space(byte) && byte != JOINED {
             return true;
         }
         let is_end = match byte {
@@ -431,7 +466,7 @@ pub fn splits(text: &[u8], room: i32, hand: Hand, has_units: bool) -> bool {
             _ => false,
         };
         if is_end {
-            (word, spaces) = (-1, 0);
+            before = walk.width + 1;
         }
     }
     false

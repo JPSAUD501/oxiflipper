@@ -821,7 +821,9 @@ impl Keyboard {
                 // It comes up from the keys.
                 let under = line.lands(now.wrapping_sub(then)) * LINE / 256;
                 if under > 0 {
-                    line.again(Area::new(x, 0, wide, LINE), |line| line.letter(letter, x, 1 + under, Weight::Regular));
+                    line.again(Area::new(x, 0, wide, LINE), |line| {
+                        line.letter(letter, x, 1 + under, Weight::Regular);
+                    });
                 }
             }
             x += wide;

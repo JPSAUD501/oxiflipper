@@ -440,16 +440,13 @@ impl Frame {
         self.strips.as_chunks().0.iter()
     }
 
-    /// All rows of a column, with the top one in bit 0.
-    pub(crate) fn column(&self, x: usize) -> u64 {
-        let strips = self.strips.as_chunks::<WIDTH>().0;
-        u64::from_le_bytes(core::array::from_fn(|strip| strips[strip][x]))
-    }
-
-    pub(crate) fn set_column(&mut self, x: usize, rows: u64) {
-        let strips = self.strips.as_chunks_mut::<WIDTH>().0;
-        for (strip, rows) in strips.iter_mut().zip(rows.to_le_bytes()) {
-            strip[x] = rows;
+    /// Puts these rows of the next picture in a column, and makes others clear and dark after that. The top one is in bit 0.
+    pub(crate) fn mix(&mut self, next: &Self, x: usize, [rows, clear, dark]: [u64; 3]) {
+        let (rows, clear, dark) = (rows.to_le_bytes(), clear.to_le_bytes(), dark.to_le_bytes());
+        let (strips, others) = (self.strips.as_chunks_mut::<WIDTH>().0, next.strips.as_chunks::<WIDTH>().0);
+        for (at, (strip, other)) in strips.iter_mut().zip(others).enumerate() {
+            let (before, rows) = (strip[x], rows[at]);
+            strip[x] = (before & !rows | other[x] & rows) & !clear[at] | dark[at];
         }
     }
 
@@ -459,6 +456,17 @@ impl Frame {
 
     pub fn is_dark(&self, x: usize, y: usize) -> bool {
         x < WIDTH && y < HEIGHT && self.strips[y / STRIP_ROWS * WIDTH + x] >> (y % STRIP_ROWS) & 1 != 0
+    }
+
+    pub(crate) fn dot(&mut self, x: usize, y: usize, ink: Ink) {
+        if let Some(byte) = self.strips.get_mut(y / STRIP_ROWS * WIDTH + x) {
+            let bit = 1 << (y % STRIP_ROWS);
+            match ink {
+                Ink::Dark => *byte |= bit,
+                Ink::Clear => *byte &= !bit,
+                Ink::Flip => *byte ^= bit,
+            }
+        }
     }
 
     pub(crate) fn fill(&mut self, columns: Range<usize>, rows: Range<usize>, ink: Ink) {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::{array, num::NonZeroU32, ops::Range};
+use core::{num::NonZeroU32, ops::Range};
 
 use crate::{
     action::{Action, Aside},
@@ -212,6 +212,7 @@ pub(crate) enum Way {
 const MOST_DOTS: i32 = u16::BITS as i32;
 
 /// Which of as many dots are in sight, when the first one is here.
+#[inline(always)]
 fn seen(start: i32, from: i32, end: i32) -> u16 {
     let before = |place: i32| ((1_u32 << (place - start).clamp(0, MOST_DOTS)) - 1) as u16;
     before(end) & !before(from)
@@ -390,7 +391,11 @@ impl<'f> Canvas<'f> {
     }
 
     pub fn dot(&mut self, x: i32, y: i32, ink: Ink) {
-        self.fill(Area::new(x, y, 1, 1), ink);
+        let (x, y, sight) = (self.part.x.saturating_add(x), self.part.y.saturating_add(y), &self.visible);
+        if x >= sight.left && x < sight.right && y >= sight.top && y < sight.bottom {
+            let (column, row) = self.top.on_display(x, y);
+            self.frame.dot(column as usize, row as usize, ink);
+        }
     }
 
     /// Puts the dots of some lines side by side here, each with its first one in the lowest bit: the columns of a letter,
@@ -406,26 +411,28 @@ impl<'f> Canvas<'f> {
             [(Along::Right, true), (Along::Up, false)],
         ];
         let (x, y, sight) = (self.part.x.saturating_add(x), self.part.y.saturating_add(y), &self.visible);
-        let (seen, first, from, end) = match way {
-            Way::Down => (seen(y, sight.top, sight.bottom), x, sight.left, sight.right),
-            Way::Across => (seen(x, sight.left, sight.right), y, sight.top, sight.bottom),
+        let (columns, rows) = ((x, sight.left, sight.right), (y, sight.top, sight.bottom));
+        let ((first, from, end), (start, over, under)) = match way {
+            Way::Down => (columns, rows),
+            Way::Across => (rows, columns),
         };
-        let is_clear = |lines: &[u16]| lines.iter().all(|dots| *dots == 0);
+        let seen = seen(start, over, under);
+        let is_clear = |lines: Option<&[u16]>| lines.unwrap_or_default().iter().all(|dots| *dots == 0);
         let line = |at: i32| at.saturating_sub(first).max(0).min(lines.len() as i32) as usize;
         let (from, end) = (line(from), line(end));
-        let (before, rest) = lines.split_at_checked(from).unwrap_or((lines, &[]));
-        let (lines, after) = rest.split_at_checked(end.saturating_sub(from)).unwrap_or((rest, &[]));
-        if seen == 0 || lines.is_empty() {
-            return is_clear(before) && is_clear(lines) && is_clear(after);
+        let shown = lines.get(from..end).unwrap_or_default();
+        if seen == 0 || shown.is_empty() {
+            return is_clear(Some(lines));
         }
         let at = match way {
             Way::Down => self.top.on_display(x + from as i32, y),
             Way::Across => self.top.on_display(x, y + from as i32),
         };
         let (along, is_back) = ALONG[self.top as usize][way as usize];
-        oxiflipper_quick::stroke(&mut self.frame.strips, &Strokes { lines, seen, at, along, is_back, ink: self.ink })
-            && is_clear(before)
-            && is_clear(after)
+        oxiflipper_quick::stroke(
+            &mut self.frame.strips,
+            &Strokes { lines: shown, seen, at, along, is_back, ink: self.ink },
+        ) && (shown.len() == lines.len() || is_clear(lines.get(..from)) && is_clear(lines.get(end..)))
     }
 
     #[inline(never)]
@@ -637,11 +644,15 @@ impl<'f> Canvas<'f> {
     fn draw_dots(&mut self, drawing: &Drawing<'_>, x: i32, y: i32) -> bool {
         /// How many of its rows go together.
         const TOGETHER: usize = 8;
-        let mut is_clean = true;
-        for from in (0..drawing.height()).step_by(TOGETHER) {
-            for column in (0..drawing.width()).step_by(16) {
-                let rows: [u16; TOGETHER] = array::from_fn(|row| drawing.part(column, from + row as i32) as u16);
-                is_clean &= self.strokes(x.saturating_add(column), y.saturating_add(from), &rows, Way::Across);
+        let (mut rows, mut is_clean, mut from, mut column) = ([0; TOGETHER], true, 0, 0);
+        while from < drawing.height() {
+            for (row, dots) in (from..).zip(&mut rows) {
+                *dots = drawing.part(column, row) as u16;
+            }
+            is_clean &= self.strokes(x.saturating_add(column), y.saturating_add(from), &rows, Way::Across);
+            column += MOST_DOTS;
+            if column >= drawing.width() {
+                (from, column) = (from + TOGETHER as i32, 0);
             }
         }
         is_clean

@@ -182,10 +182,9 @@ impl<'a> Label<'a> {
 
     fn shape_up_to(&self, most: i32, room: i32, weight: Weight) -> (i32, i32) {
         let mut told = Told::EMPTY;
-        let mut lines = Lines::of(told.tell(self), weight);
-        let count = lines.lay(0, room, self.rule.breaks(), most);
-        let last = &lines.at[lines.count.saturating_sub(1)];
-        (count, quick::width(part(lines.text, last.from, last.end), weight.hand()))
+        let text = told.tell(self);
+        let (count, last) = lay_up_to(text, 0, room, weight, self.rule.breaks(), most);
+        (count, quick::width(part(text, last.from, last.end), weight.hand()))
     }
 
     /// Bold, unless that is what keeps a name from fitting in this many lines, or a word of it from being whole.
@@ -250,7 +249,11 @@ struct Piece {
     sign: Sign,
 }
 
-/// The lines of a text, for whoever counts them and then writes them.
+impl Piece {
+    const NONE: Self = Self { from: 0, end: 0, sign: Sign::None };
+}
+
+/// The lines of a text, for whoever writes them.
 struct Lines<'t> {
     text: &'t [u8],
     weight: Weight,
@@ -261,36 +264,22 @@ struct Lines<'t> {
 
 impl<'t> Lines<'t> {
     const fn of(text: &'t [u8], weight: Weight) -> Self {
-        Self { text, weight, count: 0, at: [Piece { from: 0, end: 0, sign: Sign::None }; TOO_MANY] }
+        Self { text, weight, count: 0, at: [Piece::NONE; TOO_MANY] }
     }
 
     /// Lays out the text from this byte on, up to this many lines of it, and says how many there are.
     #[inline(never)]
     fn lay(&mut self, from: usize, room: i32, way: Break, most: i32) -> i32 {
-        let (text, hand) = (self.text, self.weight.hand());
-        let (mut next, mut count) = (past_spaces(text, from), 0);
+        let mut next = past_spaces(self.text, from);
+        self.count = 0;
         for piece in self.at.iter_mut().take(most.max(0) as usize) {
-            if next >= text.len() {
+            if next >= self.text.len() {
                 break;
             }
-            let (from, mut end) = (next, quick::line_end(text, next, room, hand, way));
-            if way != Break::Words {
-                let sign = Sign::at(text, from, end);
-                let own = quick::width(part(text, from, end).trim_ascii_end(), hand);
-                // Whatever it needs there has the same width.
-                let with_sign = quick::width(sign.text(), hand) + 1;
-                if sign != Sign::None && own + with_sign > room {
-                    end = quick::end_within(text, from, room - with_sign, hand);
-                }
-            }
-            // A line too narrow for any letter would never end.
-            end = at_least_one(text, from, end);
-            let sign = if way == Break::Words { Sign::None } else { Sign::at(text, from, end) };
-            *piece = Piece { from, end: trimmed(text, from, end), sign };
-            (next, count) = (past_spaces(text, end), count + 1);
+            *piece = cut_piece(self.text, &mut next, room, self.weight.hand(), way);
+            self.count += 1;
         }
-        self.count = count;
-        count as i32
+        self.count as i32
     }
 
     /// Where the last line before this one ends, or the text begins.
@@ -299,10 +288,37 @@ impl<'t> Lines<'t> {
     }
 }
 
-/// How many lines it would take, up to this many.
+/// The line that starts here, and where the next one does.
 #[inline(never)]
-fn lay_up_to(text: &[u8], from: usize, room: i32, weight: Weight, way: Break, most: i32) -> i32 {
-    Lines::of(text, weight).lay(from, room, way, most)
+fn cut_piece(text: &[u8], next: &mut usize, room: i32, hand: Hand, way: Break) -> Piece {
+    let (from, mut end) = (*next, quick::line_end(text, *next, room, hand, way));
+    let sign_at = |end: usize| if way == Break::Words { Sign::None } else { Sign::at(text, from, end) };
+    let mut sign = sign_at(end);
+    if sign != Sign::None {
+        // Whatever it needs there has the same width.
+        let with_sign = quick::width(sign.text(), hand) + 1;
+        if quick::width(part(text, from, end).trim_ascii_end(), hand) + with_sign > room {
+            end = quick::end_within(text, from, room - with_sign, hand);
+        }
+    }
+    if end <= from || sign != Sign::None {
+        // A line too narrow for any letter would never end.
+        end = at_least_one(text, from, end);
+        sign = sign_at(end);
+    }
+    *next = past_spaces(text, end);
+    Piece { from, end: trimmed(text, from, end), sign }
+}
+
+/// How many lines it would take, up to this many, and the last of these.
+#[inline(never)]
+fn lay_up_to(text: &[u8], from: usize, room: i32, weight: Weight, way: Break, most: i32) -> (i32, Piece) {
+    let (mut next, mut count, mut last) = (past_spaces(text, from), 0, Piece::NONE);
+    while count < most && next < text.len() {
+        last = cut_piece(text, &mut next, room, weight.hand(), way);
+        count += 1;
+    }
+    (count, last)
 }
 
 /// Where the line ends without the space that it ends at.
@@ -331,7 +347,7 @@ pub(crate) fn cut_words(text: &str, from: usize, room: i32, weight: Weight) -> C
 /// How many lines a text takes, up to [`TOO_MANY`].
 #[inline(never)]
 pub(crate) fn count_lines(text: &str, room: i32, weight: Weight) -> i32 {
-    lay_up_to(text.as_bytes(), 0, room, weight, Break::Words, TOO_MANY as i32)
+    lay_up_to(text.as_bytes(), 0, room, weight, Break::Words, TOO_MANY as i32).0
 }
 
 /// How many lines a text takes, and how wide the widest of them is.
@@ -347,7 +363,7 @@ pub(crate) fn extent(text: &str, room: i32, weight: Weight) -> (i32, i32) {
 /// Whether all of it can be read in this many lines, wherever they break.
 pub(crate) fn fits(text: &str, room: i32, lines: i32, weight: Weight) -> bool {
     let lines = lines.max(0);
-    lay_up_to(text.as_bytes(), 0, room, weight, Break::Letters, lines + 1) <= lines
+    lay_up_to(text.as_bytes(), 0, room, weight, Break::Letters, lines + 1).0 <= lines
 }
 
 /// Bold, unless only regular letters keep every word, date and number with its unit whole on lines this wide.
@@ -466,7 +482,7 @@ fn longest_end(text: &[u8], from: usize, room: i32, lines: i32, weight: Weight) 
     let (mut at, hand) = (from, weight.hand());
     let mut left = quick::width(part(text, from, text.len()), hand);
     while let Some((code, next)) = quick::code(text, at)
-        && (left > room * lines || lay_up_to(text, at, room, weight, Break::Words, lines + 1) > lines)
+        && (left > room * lines || lay_up_to(text, at, room, weight, Break::Words, lines + 1).0 > lines)
     {
         (at, left) = (next, left - quick::wide(code, hand) - 1);
     }
@@ -531,33 +547,28 @@ struct Written<'a> {
 impl Canvas<'_> {
     /// Letters from there on, and where the next one would go.
     fn put(&mut self, text: &[u8], mut left: i32, y: i32, weight: Weight) -> i32 {
-        let (columns, rows) = (self.columns_in_sight(), self.rows_in_sight());
-        let is_in_rows = y - ABOVE < rows.end && y - ABOVE + LINE > rows.start;
         let mut at = 0;
         while let Some((code, next)) = quick::code(text, at) {
-            let wide = quick::wide(code, weight.hand());
-            if is_in_rows && left < columns.end && left + wide > columns.start {
-                self.letter(code, left, y, weight);
-            } else if code != u32::from(b' ') {
-                // What is written where nobody sees it.
-                self.worsen(Fit::Broken);
-            }
+            let is_space = code == u32::from(b' ');
+            let wide = if is_space { weight.width_of(code) } else { self.letter(code, left, y, weight) };
             (at, left) = (next, left + wide + 1);
         }
         left
     }
 
-    /// One letter, with its capitals from this row on.
-    pub(crate) fn letter(&mut self, code: u32, x: i32, y: i32, weight: Weight) {
+    /// One letter, with its capitals from this row on, and how wide it is.
+    pub(crate) fn letter(&mut self, code: u32, x: i32, y: i32, weight: Weight) -> i32 {
         let letter = quick::draw(code, weight == Weight::Bold);
         if letter.is_unknown {
             self.worsen(Fit::Shortened);
         }
-        let x = if weight == Weight::Even { x + (EVEN - letter.wide as i32) / 2 } else { x };
+        let wide = letter.wide as i32;
+        let (x, place) = if weight == Weight::Even { (x + (EVEN - wide) / 2, EVEN) } else { (x, wide) };
         if !self.strokes(x, y - ABOVE, &letter.columns[..letter.wide], Way::Down) {
             // One that is lost, or that falls where nobody can tell it from what is there.
             self.worsen(Fit::Broken);
         }
+        place
     }
 
     /// As [`Canvas::write`], in our own letters.
@@ -609,8 +620,7 @@ impl Canvas<'_> {
         self.frame.said.names = digest(self.frame.said.names, label.text.as_bytes());
         let (name, mut told) = (id_of(label.text), Told::EMPTY);
         let text = told.tell(&label);
-        let (mut lines, letters) = (Lines::of(text, weight), Break::Letters);
-        if most <= 0 || lines.lay(0, area.width, letters, most + 1) <= most {
+        if most <= 0 || lay_up_to(text, 0, area.width, weight, Break::Letters, most + 1).0 <= most {
             self.frame.said.names_read.add(name);
             return self.write_text(text, Rule::Name, &area, align, weight);
         }
@@ -618,12 +628,7 @@ impl Canvas<'_> {
         // so it is whole beside them.
         let dots = more(weight);
         let room = if most == 1 { area.width - dots } else { area.width };
-        // It can have more lines than are laid out at once.
-        let (mut over, mut from) = (-most, 0);
-        while from < text.len() {
-            over += lines.lay(from, room, letters, TOO_MANY as i32);
-            from = past_spaces(text, lines.end_of(lines.count as i32));
-        }
+        let over = lay_up_to(text, 0, room, weight, Break::Letters, i32::MAX).0 - most;
         let crate::Moment { age, name_late, .. } = self.frame.moment;
         let (age, over) = (age.saturating_sub(name_late), over as u32);
         let first = if self.is_name_read(name) { u32::MAX } else { age / LINE_TIME };
@@ -640,14 +645,13 @@ impl Canvas<'_> {
         if most == 1 && first == over {
             self.moves(LINE_TIME - age % LINE_TIME);
         }
-        let mut from = 0;
+        let (mut lines, mut from) = (Lines::of(text, weight), past_spaces(text, 0));
         for _ in 0..first.min(over) {
-            lines.lay(from, room, letters, 1);
-            from = lines.at[0].end;
+            cut_piece(text, &mut from, room, weight.hand(), Break::Letters);
         }
         let written = &Written { area: &area, align, weight };
         let whole = most - i32::from(first < over);
-        lines.lay(from, room, letters, most);
+        lines.lay(from, room, Break::Letters, most);
         self.write_pieces(&lines, whole, "", written, 0);
         if whole < most {
             let Piece { from, end, sign } = lines.at[whole as usize];
@@ -696,13 +700,12 @@ impl Canvas<'_> {
                 break;
             }
         }
-        let looks = quick::look(text);
         let is_whole = !cfg!(feature = "said")
             || match rule {
                 Rule::Name => true,
                 _ if count > most => false,
-                Rule::Identity => looks & (UNKNOWN | OURS | ENDS) == 0,
-                Rule::Ours => looks & UNKNOWN == 0 && !quick::splits(text, area.width, hand, false),
+                Rule::Identity => quick::look(text) & (UNKNOWN | OURS | ENDS) == 0,
+                Rule::Ours => quick::look(text) & UNKNOWN == 0 && !quick::splits(text, area.width, hand, false),
             };
         if !is_whole {
             self.worsen(Fit::Broken);
