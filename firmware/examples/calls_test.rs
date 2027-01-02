@@ -105,18 +105,21 @@ macro_rules! asks {
                 by_jump = sym by_jump,
                 by_svc_jump = sym by_svc_jump,
                 by_udf_jump = sym by_udf_jump,
+                by_none_jump = sym by_none_jump,
             )
         }
     )*};
 }
 
 asks! {
-    plain: "bl {witness} @ {by_jump} {by_svc_jump} {by_udf_jump}";
-    svc: "svc 1 @ {witness} {by_jump} {by_svc_jump} {by_udf_jump}";
-    udf: "udf 1 @ {witness} {by_jump} {by_svc_jump} {by_udf_jump}";
-    plain_jump: "bl {by_jump} @ {witness} {by_svc_jump} {by_udf_jump}";
-    svc_jump: "bl {by_svc_jump} @ {witness} {by_jump} {by_udf_jump}";
-    udf_jump: "bl {by_udf_jump} @ {witness} {by_jump} {by_svc_jump}";
+    plain: "bl {witness} @ {by_jump} {by_svc_jump} {by_udf_jump} {by_none_jump}";
+    svc: "svc 1 @ {witness} {by_jump} {by_svc_jump} {by_udf_jump} {by_none_jump}";
+    udf: "udf 1 @ {witness} {by_jump} {by_svc_jump} {by_udf_jump} {by_none_jump}";
+    none: ".inst.n 0xb701 @ {witness} {by_jump} {by_svc_jump} {by_udf_jump} {by_none_jump}";
+    plain_jump: "bl {by_jump} @ {witness} {by_svc_jump} {by_udf_jump} {by_none_jump}";
+    svc_jump: "bl {by_svc_jump} @ {witness} {by_jump} {by_udf_jump} {by_none_jump}";
+    udf_jump: "bl {by_udf_jump} @ {witness} {by_jump} {by_svc_jump} {by_none_jump}";
+    none_jump: "bl {by_none_jump} @ {witness} {by_jump} {by_svc_jump} {by_udf_jump}";
 }
 
 /// Writes down what it finds, where R8 says, and answers with two numbers and a float. R9 is zero when it has no floats.
@@ -155,6 +158,12 @@ unsafe extern "C" fn by_udf_jump() {
     naked_asm!("udf 2")
 }
 
+/// The last one that there is.
+#[unsafe(naked)]
+unsafe extern "C" fn by_none_jump() {
+    naked_asm!(".inst.n 0xb8ff")
+}
+
 /// For the interrupt, which shares nothing with the others.
 #[unsafe(naked)]
 unsafe extern "C" fn twice(number: u32) -> u32 {
@@ -171,6 +180,11 @@ unsafe extern "C" fn twice_by_udf(number: u32) -> u32 {
     naked_asm!("push {{r3, lr}}", "udf 3", "pop {{r3, pc}}")
 }
 
+#[unsafe(naked)]
+unsafe extern "C" fn twice_by_none(number: u32) -> u32 {
+    naked_asm!("push {{r3, lr}}", ".inst.n 0xb800", "pop {{r3, pc}}")
+}
+
 // As tools/cut writes it: a call has the lowest bit, which the address of every function has, and a jump has not.
 global_asm!(
     ".section .rodata._short_calls, \"a\", %progbits",
@@ -180,6 +194,12 @@ global_asm!(
     ".word 0, {witness}, {witness} - 1, {twice}",
     ".space 4 * 252",
     ".word 0, {witness}, {witness} - 1, {twice}",
+    ".space 4 * 252",
+    ".word 0, {witness}",
+    ".space 4 * 254",
+    ".word {twice}",
+    ".space 4 * 254",
+    ".word {witness} - 1",
     witness = sym witness,
     twice = sym twice,
 );
@@ -201,7 +221,7 @@ fn TIM1_TRG_COM_TIM17() {
     TIM17.sr().write(|w| w.set_uif(false));
     let count = COUNT.fetch_add(1, Relaxed);
     // SAFETY: they only count.
-    let answers = unsafe { [twice_by_svc(count), twice_by_udf(count)] };
+    let answers = unsafe { [twice_by_svc(count), twice_by_udf(count), twice_by_none(count)] };
     WRONG.fetch_add(answers.iter().filter(|answer| **answer != count * 2).count() as u32, Relaxed);
 }
 
@@ -237,7 +257,7 @@ fn main() -> ! {
     let mut wrong = 0;
     for round in 0..20_000_u32 {
         let has_floats = round % 2 == 1;
-        for how in [svc, udf, svc_jump, udf_jump] {
+        for how in [svc, udf, none, svc_jump, udf_jump, none_jump] {
             let found = if round % 3 == 0 { free(|_| seen(how, has_floats)) } else { seen(how, has_floats) };
             wrong += u32::from(!is_same(&found, &wanted[usize::from(has_floats)]));
         }
@@ -277,19 +297,24 @@ fn from_everywhere(findings: &mut Findings, place: &str) {
         for (has_floats, floats) in [(false, ""), (true, ", with floats")] {
             let ask = |how: Ask| if is_masked { free(|_| seen(how, has_floats)) } else { seen(how, has_floats) };
             let (call, jump) = (ask(plain), ask(plain_jump));
+            let mut wrong = 0;
             for (name, how, wanted) in [
                 ("svc", svc as Ask, &call),
                 ("udf", udf, &call),
+                ("none", none, &call),
                 ("svc jump", svc_jump, &jump),
                 ("udf jump", udf_jump, &jump),
+                ("none jump", none_jump, &jump),
             ] {
                 let found = ask(how);
-                let text = Text::<56>::from_format(format_args!("{place}{masked}{floats}: {name}"));
-                findings.is(text.as_str(), is_same(&found, wanted));
-                if place == "main" {
-                    findings.note("  instructions more", found.time - wanted.time);
+                wrong += u32::from(!is_same(&found, wanted));
+                if place == "main" && !has_floats {
+                    let text = Text::<56>::from_format(format_args!("  instructions more{masked}: {name}"));
+                    findings.note(text.as_str(), found.time - wanted.time);
                 }
             }
+            let text = Text::<56>::from_format(format_args!("wrong calls in {place}{masked}{floats}"));
+            findings.check(text.as_str(), wrong, 0);
         }
     }
 }

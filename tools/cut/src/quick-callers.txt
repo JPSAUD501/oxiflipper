@@ -59,6 +59,23 @@ oxiflipper_ui::look::
 *::signals::
 *::usb::
 
+# What an app asks for, again and again while it sends or draws.
+core::cell::RefCell<*::cage::
+oxiflipper_app_air::state::AppAir>::cut
+oxiflipper_app_air::state::AppAir>::play
+oxiflipper_app_air::state::AppAir>::serve
+oxiflipper_calls::
+oxiflipper_ports::emitter::
+oxiflipper_ports::waker::
+oxiflipper_sandbox::guest::Guest<*>::answer
+oxiflipper_sandbox::guest::Last>::said
+oxiflipper_sandbox::guest::Screen>::show
+oxiflipper_sandbox::guest::copy
+oxiflipper_signal::
+*::cage::
+*::turns::
+* as oxiflipper_calls::
+
 # The card and its files.
 core::ops::range::
 core::slice::iter::
