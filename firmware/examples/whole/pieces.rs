@@ -11,7 +11,7 @@ use crate::{
     arena::Arena,
     card::Keeper,
     kept::Kept,
-    piece::{Piece, load, piece},
+    piece::{Like, Piece, load, piece},
     platform::commands::{self, Asked, Code, Drivers, INSTALLS_ON, Served, in_parts},
     ports::device::{self, Files, Own},
 };
@@ -87,27 +87,34 @@ of_radios! {
     Others, "other-commands.piece", others, "firmware/src/platform/commands/in_parts/others.rs";
 }
 
+/// The commands of any radio: one job does for all of them.
+type OfARadio = Like<Infrared>;
+
 async fn bring(asked: Asked<'_>) -> Absent {
     let (Code { calls, arena, keeper, .. }, &mut Drivers { own, files, .. }, wanted) = asked;
-    match wanted.family {
-        Family::Files => commands::beside(pin!(until_taken(arena, keeper, StorageCommand, (calls, files)))).await,
-        Family::Device => commands::beside(pin!(until_taken(arena, keeper, DeviceCommand, (calls, own, files)))).await,
+    let radio = match wanted.family {
+        Family::Files => {
+            return commands::beside(pin!(until_taken(arena, keeper, StorageCommand, (calls, files)))).await;
+        }
+        Family::Device => {
+            return commands::beside(pin!(until_taken(arena, keeper, DeviceCommand, (calls, own, files)))).await;
+        }
         Family::Updates => {
-            commands::updates(asked, async |drivers| until_taken(arena, keeper, Update, (calls, drivers)).await).await
+            return commands::updates(asked, async |drivers| {
+                until_taken(arena, keeper, Update, (calls, drivers)).await
+            })
+            .await;
         }
-        Family::Infrared | Family::InfraredUniversal | Family::InfraredFiles => of_radio::<Infrared>(asked).await,
-        Family::Rfid | Family::RfidWrites | Family::RfidActs | Family::RfidRaw => of_radio::<Rfid>(asked).await,
-        Family::Ibutton => of_radio::<Ibutton>(asked).await,
-        Family::Nfc | Family::NfcPages | Family::NfcFiles => of_radio::<Nfc>(asked).await,
+        Family::Infrared | Family::InfraredUniversal | Family::InfraredFiles => OfARadio::of::<Infrared>(),
+        Family::Rfid | Family::RfidWrites | Family::RfidActs | Family::RfidRaw => OfARadio::of::<Rfid>(),
+        Family::Ibutton => OfARadio::of::<Ibutton>(),
+        Family::Nfc | Family::NfcPages | Family::NfcFiles => OfARadio::of::<Nfc>(),
         Family::Subghz | Family::SubghzSends | Family::SubghzFiles | Family::SubghzChat | Family::SubghzKeys => {
-            of_radio::<Subghz>(asked).await
+            OfARadio::of::<Subghz>()
         }
-        Family::Bluetooth | Family::Buzzer | Family::Pins | Family::Copies => of_radio::<Others>(asked).await,
-    }
-}
-
-async fn of_radio<P: for<'j> Piece<Job<'j> = Asked<'j>, Done = Absent>>(asked: Asked<'_>) -> Absent {
-    match load::<P>(asked.0.arena, asked.0.keeper).await {
+        Family::Bluetooth | Family::Buzzer | Family::Pins | Family::Copies => OfARadio::of::<Others>(),
+    };
+    match radio.load(arena, keeper).await {
         Ok(code) => code.perform(asked).await,
         Err(refusal) => commands::why(refusal),
     }
