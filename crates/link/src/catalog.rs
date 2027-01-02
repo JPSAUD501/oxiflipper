@@ -288,6 +288,7 @@ const SHAPES: &[&[Shape]] = &[
 ];
 
 const NOTHING: &[Shape] = &[];
+pub(crate) const NO_FIELDS: u8 = place(NOTHING);
 
 pub(crate) static FORMS: &[Form] = {
     const ROWS: [Form; count(SHAPES)] = forms(SHAPES);

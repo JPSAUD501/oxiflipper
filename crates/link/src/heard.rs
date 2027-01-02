@@ -12,7 +12,7 @@ use oxiflipper_protocol::{
     place, value,
 };
 
-use crate::catalog::{Area, FORMS, OLD, Row, area_of, is_read_here};
+use crate::catalog::{Area, FORMS, NO_FIELDS, OLD, Row, area_of, is_read_here};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Fault {
@@ -104,7 +104,11 @@ impl Values {
         let part = value.bytes(usize::MAX)?;
         (self.old, self.number, self.places) = (old, 0, Places::EMPTY);
         if let Some(row) = old {
-            return self.places.read(message, part, after(FORMS, row.fields.into()));
+            // Nobody looks into one that has no fields.
+            return match row.fields {
+                NO_FIELDS => Ok(()),
+                fields => self.places.read(message, part, after(FORMS, fields.into())),
+            };
         }
         // The request is in a message of its own, and what it asks for in one more.
         let Some((_, request)) = last(part, |number| number == 1)? else { return Ok(()) };
