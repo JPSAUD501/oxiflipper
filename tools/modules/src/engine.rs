@@ -45,7 +45,7 @@ impl Workspace {
             let path = file?.path();
             let name = path.file_stem().and_then(OsStr::to_str).ok_or("a module has no name")?.to_owned();
             let file = self.engine_libraries().join(library(&name));
-            pieces.push((name, Library { file, script: SCRIPT }));
+            pieces.push((name, Library::of_engine(file)));
         }
         pieces.sort_by(|(one, _), (other, _)| one.cmp(other));
         let library = PARTS.iter().map(|(name, code)| {

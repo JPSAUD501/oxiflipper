@@ -139,8 +139,9 @@ fn a_key_does_the_same_when_its_code_comes_late() {
 fn back_leads_out_of_what_does_not_come() {
     with_every_key(|key, language| {
         let all = || scenes(language).zip(scenes(language)).filter(|(whole, _)| !whole.is_opening());
-        let is_out_before = all().map(|stages| (stages, true));
-        for ((mut whole, mut stage), is_out_before) in is_out_before.chain(all().map(|stages| (stages, false))) {
+        // The second ones are made when the first are gone: all of them at once take gigabytes.
+        let both = [true, false].into_iter().flat_map(|is_out_before| all().map(move |stages| (stages, is_out_before)));
+        for ((mut whole, mut stage), is_out_before) in both {
             let before = stage.device.screen();
             let is_unsaved = stage.is_unsaved();
             whole.press(key);
