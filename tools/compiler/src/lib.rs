@@ -24,6 +24,9 @@
 //! RUSTC_BOOTSTRAP=1 rustc -Zunstable-options --print target-spec-json --target thumbv7em-none-eabihf
 //! ```
 //!
+//! It also lets every crate see more of the chip in its `cfg`, such as `target_feature = "v7"`, and some of them choose their
+//! code by that. `SMALL` in tools/modules says it for those that chose wrong.
+//!
 //! When cargo does not know one of its flags any more, its page on unstable features says what became of it. Without
 //! [`for_chip`] everything still builds with `--target thumbv7em-none-eabihf`, and is only larger. Clippy does it so.
 
