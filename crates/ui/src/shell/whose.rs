@@ -54,6 +54,12 @@ impl<A: App> Shell<A> {
         self.app.work().is_some_and(|work| !needs_permit(&work))
     }
 
+    /// The work that there was before is still the one of the screen.
+    #[inline(never)]
+    pub(super) fn goes_on_from(&self, before: &Before<A::Work>) -> bool {
+        before.work.as_ref().zip(self.app.work()).is_some_and(|(before, now)| is_same(before, &now))
+    }
+
     /// Something was touched or opened by this one. What began to go on by itself with that is theirs. What was there
     /// before is not, and neither is what comes back from under what is over: it stays with who first asked for it.
     pub(super) fn asked(&mut self, by: By, before: &Before<A::Work>, change: Change) {
@@ -64,9 +70,7 @@ impl<A: App> Shell<A> {
             self.goes_on_by_itself()
         } else {
             let was_over = change == Change::Returned || before.work.as_ref().is_some_and(needs_permit);
-            let is_going_on =
-                before.work.as_ref().zip(self.app.work()).is_some_and(|(before, now)| is_same(before, &now));
-            !was_over && self.goes_on_by_itself() && !is_going_on
+            !was_over && self.goes_on_by_itself() && !self.goes_on_from(before)
         };
         if is_theirs {
             self.askers.set(place, by);
@@ -119,7 +123,7 @@ impl<A: App> Shell<A> {
         }
         // What breaks when it stops halfway goes on, but not what still waits for the job before it.
         let works = !self.is_covered() || self.works_locked();
-        if works && self.app.nature().says == Says::Critical && self.pending.is_none() {
+        if works && self.area_says() == Says::Critical && self.pending.is_none() {
             return false;
         }
         let (was_acting, was_here, before) = (self.is_acting(), self.is_acting_here(), self.before());
@@ -134,13 +138,13 @@ impl<A: App> Shell<A> {
         // Back wants that. What came from under what is over now goes on.
         let is_same = self.app.place() == before.place && self.app.work() == before.work;
         // An app with a screen of its own sends without a work.
-        let is_at_it = before.work.is_some() || self.app.nature().is_sending();
+        let is_at_it = before.work.is_some() || self.area_says().is_sending();
         if was_here && is_same && is_at_it && works {
             self.answered = None;
             self.stop_here();
         }
         // On a question it is a no as well.
-        let is_a_no = self.guests.is_on() && self.nature().goes_on();
+        let is_a_no = self.guests.is_on() && self.screen_says().goes_on();
         was_acting && !self.is_locked() && !is_a_no
     }
 

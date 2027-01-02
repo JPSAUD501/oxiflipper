@@ -196,7 +196,8 @@ def control(trial: Bench) -> None:
 
 def asked(trial: Bench) -> None:
     print("What a program asks for")
-    trial.program("B2 for a second", 243, (1, 6), (3, 1000))
+    # Long enough for three orders to the emulator, each of which takes up to half a second on a busy computer.
+    trial.program("B2 for a while", 243, (1, 6), (3, 4000))
     for level in ("high", "low", "high"):
         trial.emu("gpio", "PB2", level)
     trial.gives("each stay is there", r"Ok\(\(\)\) .*changes: 3.*us: \d+.*us: \d+.*us: \d+.*")

@@ -45,7 +45,7 @@ SAID = [
 # has many panics, and the compiler makes one of them, which has the line of none.
 PANICS = {
     3: ("services_test::__cortex_m_rt_main", "firmware/examples/services_test.rs", "[1, 2, 3][black_box(7)]"),
-    4: ("Badusb as oxiflipper_firmware_modules::entry::Part<0>>::perform", "firmware/modules/src/list.rs", None),
+    4: ("Badusb as oxiflipper_firmware_badusb::entry::Part<0>>::perform", "modules/src/list.rs", None),
 }
 
 

@@ -72,9 +72,7 @@ fn main() -> Result<()> {
         cargo.env("CARGO_BUILD_BUILD_DIR", root.join("target")).arg("--target-dir").arg(&target);
         run(cargo.args(arguments))
     };
-    let mut rescue = workspace.cargo();
-    rescue.args(["build", "--locked", "--target", TARGET, "--profile", "rescue"]);
-    build(rescue, &["--package", "oxiflipper-firmware-rescue"])?;
+    build(workspace.for_chip("build"), &["--profile", "rescue", "--package", "oxiflipper-firmware-rescue"])?;
     let (mut arguments, mut built) = (Vec::new(), "release/oxiflipper".to_owned());
     if let Some(name) = &example {
         arguments.extend(["--example", name]);

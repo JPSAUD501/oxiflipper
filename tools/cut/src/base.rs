@@ -33,13 +33,11 @@ pub struct Function {
 
 impl Function {
     pub fn new<'d>(file: &impl Object<'d>, symbol: &impl ObjectSymbol<'d>) -> Result<Self, Box<dyn Error>> {
-        /// `bx lr`, and the same where each function keeps the frame of who called it.
-        const EMPTY: [&[u8]; 2] = [&[0x70, 0x47], &[0x80, 0xB5, 0x6F, 0x46, 0x80, 0xBD]];
+        const BX_LR: &[u8] = &[0x70, 0x47];
         let (at, size) = (symbol.address() & !1, symbol.size());
         let section = symbol.section_index().map(|index| file.section_by_index(index)).transpose()?;
         let code = section.map(|section| section.data_range(at, size)).transpose()?.flatten();
-        let is_empty = code.is_some_and(|code| EMPTY.contains(&code));
-        Ok(Self { name: symbol.name()?.to_owned(), size, is_empty })
+        Ok(Self { name: symbol.name()?.to_owned(), size, is_empty: code == Some(BX_LR) })
     }
 
     /// Many have the same, and the compiler wrote it once: some steps, or a function that only returns, such as a closure for

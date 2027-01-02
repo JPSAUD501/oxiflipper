@@ -3,9 +3,7 @@
 //! What a person meets when the card is not there, is not read, is full or refuses to be written. Every area says it with
 //! these screens and these words, and has none of its own.
 
-use oxiflipper_design::{
-    Act, Action, Content, Details, Fact, Icon, Key, Line, Message, Picture, Scroll, Signal, Touch, View,
-};
+use oxiflipper_design::{Act, Action, Content, Details, Fact, Icon, Key, Line, Picture, Scroll, Signal, Touch, View};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_stays::Stays;
 use oxiflipper_storage::Error;
@@ -13,7 +11,7 @@ use oxiflipper_storage::Error;
 use crate::{
     app::{Change, Nature, Says},
     area::{Card, Errand, Kinds, Route, Spot, Thing, Title},
-    shown::Shown,
+    shown::{Notice, Shown},
     words::{Both, Language, Words, card, common},
 };
 
@@ -310,7 +308,6 @@ impl Stand {
         };
         let is_out = matches!(self.looks(card), Looks::Missing | Looks::Gone);
         let picture = if is_out { Picture::Act(Act::Misses) } else { Picture::Icon(Icon::SdCard) };
-        let message = Message { picture, heading: say(heading), body, progress: None };
         let words = |lead: Lead| match lead {
             Lead::Page(words, _) => words,
             Lead::Again => common::TRY_AGAIN,
@@ -324,7 +321,7 @@ impl Stand {
         });
         let back = (name == "gone").then_some(say(card::LEAVE));
         let more = down.map(|lead| say(words(lead)));
-        to.view(name, &View { action, more, back, ..View::new(title, Content::Message(message)) });
+        to.notice(name, &Notice { action, more, back, ..Notice::new(title, picture, say(heading), body) });
     }
 
     /// Apart, because where it leads is made in here, and the way from there is a deep one.
