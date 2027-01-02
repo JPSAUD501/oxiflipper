@@ -301,7 +301,7 @@ impl<B: Blocks> Volume<B> {
         self.s.plan = self.blocks[self.s.slot];
         let plan = &self.s.plan;
         if !plan.starts_with(MARK) {
-            if *plan == NOTHING {
+            if plan.iter().all(|byte| *byte == 0) {
                 self.s.note = note;
             }
             return Some(());

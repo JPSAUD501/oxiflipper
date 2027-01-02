@@ -10,7 +10,7 @@ use std::{collections::BTreeSet, ops::ControlFlow};
 
 use card::{Image, Ram, run, run_for};
 use look::{Look, View, look};
-use oxiflipper_storage::{Blank, Error, Fault, Place, Storage, System};
+use oxiflipper_storage::{Act, Blank, Error, Fault, Place, Storage, System};
 
 type Files = Storage<Ram>;
 
@@ -382,6 +382,9 @@ fn a_file_that_somebody_holds_is_of_nobody_else() {
             let count = files.write_over(&mut held, 512, &new).await.unwrap();
             assert!(count > 0 && count % 512 == 0, "{name}: {count}");
             expected[512..512 + count].copy_from_slice(&new[..count]);
+            // From the middle of a block to after the end, and the file gets no longer.
+            files.ask(Act::Clear(&mut held, 1700, 9000)).await.unwrap();
+            expected[1700..].fill(0);
             let mut found = vec![0; 6000];
             assert_eq!(files.read(&mut held, 0, &mut found).await, Ok(5000), "{name}");
             assert!(found[..5000] == expected, "{name}");

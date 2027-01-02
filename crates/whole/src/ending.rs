@@ -18,7 +18,8 @@ const LISTENERS: usize = 8;
 /// What the device does after its end.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Next {
-    Off,
+    /// From 1 on, so that an end that nobody asked for is all zeros, which takes no flash.
+    Off = 1,
     Again,
     /// ST's bootloader, for a computer.
     Bootloader,
