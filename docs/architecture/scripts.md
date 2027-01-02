@@ -14,15 +14,17 @@
 
 ## What runs it on the device
 
-One task has an `Engine` for as long as the device is on, and gives it each work of the area with its `Ports`. The engine is plain functions on a stack of their own, and not futures: a script waits at many places that are deep in one another, and as a future that holds futures it took 21 KB of memory that was always taken, and more code at each of those places. Where it waits it calls a [`Stand`](../../crates/ports/src/here.rs), and [`stand.rs`](../../firmware/src/stand.rs) goes back to the executor there. What the one who runs it brings:
+The first work of the area makes an `Engine`, and each one after it goes to the same, with its `Ports`. The engine lies in the [arena](modules.md#memory) as something that can move. While a script is paused it stays, and otherwise it goes as soon as something else needs its memory, with what the last script printed. The engine is plain functions on a stack of their own, and not futures: a script waits at many places that are deep in one another, and as a future that holds futures it took 21 KB of memory that was always taken, and more code at each of those places. Where it waits it calls a [`Stand`](../../crates/ports/src/here.rs), and [`stand.rs`](../../firmware/src/stand.rs) goes back to the executor there. What the one who runs it brings:
 
 - **A stack of 6 KB,** and a task that waits for what runs on it. Below the stack are bytes that the memory protection keeps from everybody, so what goes too deep stops the device and spoils nothing. A job that is dropped goes on to its end at once, and everything that it waits for from then on says that it was stopped.
 - **A `Machine`,** which has the block of the script and loads the half of the engine that is needed: the one that reads files, or the one that runs. Between two calls nothing of a script is anywhere but in its block, so the halves can take turns in one place. It also brings [the code that a script asked for](#what-a-script-asks-for-comes-with-it).
 - **A [`Standing`](../../areas/scripts/src/engine/standing.rs),** which lies beside the engine and says which script is paused. What only looks at the card needs no engine: the list, the page of a script and its text are works of the part with those screens ([`looks.rs`](../../areas/scripts/src/looks.rs)), and they read what they have to know from there. `Work::looks` and `Work::runs` say who does a work, and `script.check` is done by both, one after the other.
-- **The memory:** what the script prints has its own 4 KB, and its oldest lines go.
+- **The memory:** what the script prints has its own 4 KB, and its oldest lines go. What the modules for files, for pins and for typing remember is in [`Lent`](../../areas/scripts/src/engine/devices.rs). Whoever runs a script lends each part of that only to one that uses it, and the same goes for the pins, the radio and the disk of an image.
 - **`put_away`,** which it calls between two works when something else wants the memory. It needs the card. Without one the script stays where it is, and the other has to do without.
 - **The files of the engine,** in the folder of the card with the parts: its halves, its modules and its [library](../../crates/script/library). A package has to bring them. Without them, or without the card, a script that needs one ends and says to repair the files.
-- **For the command line,** `Console::open` before the run and `Console::said` until it says `Done` or `Trace`. The run itself is what an agent asks for, so the screens of the script are on the display and Back stops it. When the job is dropped instead of ending, nobody tells the console, and whoever reads has to close it.
+- **For the command line,** a `Console` of its own, which the other runs do not have: `Console::open` before the run, and `Console::said` until it says `Done` or `Trace`. The run itself is what an agent asks for, so the screens of the script are on the display and Back stops it. When the job is dropped instead of ending, nobody tells the console, and whoever reads has to close it.
+
+**What a script uses is known before it gets its memory,** from the same look at its text that the page shows. So a script only pays for what it says, and one with screens and nothing else has the most. What nobody can see before ends the script when it asks for it, and it has the memory the next time. That is so for the run of a program too, which may use everything but is looked at first. The disk of an image is there only when the script itself says `virtualMount`, and not when a file that it loads does.
 
 **Two parts of the area, and one of them stays in the flash.** While a script runs it has the memory, and so nothing may come from the card for what the display shows then. That is what it draws, what it asks, that it is paused, and that it did not fit. Those screens are [`running.rs`](../../areas/scripts/src/running.rs), and the list, the page of a script, its text and what it printed come from the card as the parts of any area do.
 
@@ -41,18 +43,20 @@ One that was asked for to do a call stays until that call is over, or two that d
 
 **A script gives way too.** It has all the memory that no piece has. When a piece comes, its block gets smaller, and when one goes it gets that back. A script that runs out of memory asks once more after the next piece that can go went, and ends with an error only when none is left.
 
-Beside the runner there are 28.7 KB for a script and its pieces with the room of Home and of the area taken, and 11.9 KB while a program is connected. What has to be there at the same time decides what runs:
+With the first screen, the area and the sessions of programs in the memory, 11.6 KB are left beside the runner for a script with nothing but screens. What a script uses takes a part of that, and what has to be there at the same time decides what runs (January 2027, counted by `cargo budget --arena` and not tried on a device):
 
-| A script with | Its largest pieces | with a program connected |
-| --- | --- | --- |
-| screens | 7.2 KB to make them, 5.8 to show them, 5.6 for the event loop, one after the other | runs, if it takes less than 4.6 KB itself |
-| a widget or a button panel | 7.8 KB in the place of the 5.8 | runs, if it takes less than 3.9 KB |
-| pins | 6.3 KB, and the event loop beside it once it listens to one | runs without the event loop |
-| a serial port | 7.1 KB | runs |
-| Sub-GHz | 5.6 KB | runs |
-| files | 16.9 KB, or 9.3 for folders and paths | no room |
+| A script with | Beside the runner | Its largest pieces | |
+| --- | ---: | --- | --- |
+| screens | 11.6 KB | 7.3 KB to make them, 5.8 to show them, 5.6 for the event loop, one after the other | runs, if it takes less than 4.2 KB itself |
+| a widget or a button panel | 11.6 KB | 7.8 KB in the place of the 5.8 | runs, if it takes less than 3.8 KB |
+| pins | 9.5 KB | 6.4 KB, and the event loop beside it once it listens to one | runs without the event loop |
+| a serial port | 9.5 KB | 7 KB | runs |
+| Sub-GHz | 10.5 KB | 5.6 KB | runs |
+| typing | 11.3 KB | 11.4 KB | no room |
+| files | 8.5 KB | 16.9 KB, or 9.3 for folders and paths | no room |
+| a disk image | 3.5 KB | the same | no room |
 
-Of the code that the engine itself brings, regular expressions (18.6 KB), `script_seldom` (20.5 KB) and `script_curves` (17.6 KB) fit one at a time. Every script that Momentum brings runs in the larger of the two, also the one with all screens.
+Of the code that the engine itself brings, regular expressions (18.6 KB), `script_seldom` (20.5 KB) and `script_curves` (17.6 KB) have no room there either. A script that comes to one of them ends and says so.
 
 ## What a module of the hardware brings
 

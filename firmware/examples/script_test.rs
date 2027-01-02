@@ -30,7 +30,7 @@ use embassy_time::{Instant, Timer};
 use oxiflipper_app::{Hears, Progress, Tell};
 use oxiflipper_area_scripts::{
     END, Found, Run, Said, Scripts, Uses, Work, Wrong,
-    engine::{Console, Drivers, Engine, PATHS, Ports, Standing},
+    engine::{Console, Drivers, Engine, Lent, PATHS, Ports, Standing},
 };
 use oxiflipper_design::{Line, Signal};
 use oxiflipper_modules::{Beside, Listed, Source};
@@ -184,6 +184,9 @@ async fn all(arena: &'static Arena, desk: &'static Desk) {
     let stack = lasting(arena, Stack::<STACK>::new);
     let machine = InArena::new(arena, &made::MANIFEST, InFlash);
     let engine = lasting(arena, || Engine::new(machine, &DEVICE));
+    let stored = Some(lasting(arena, RefCell::default).borrow_mut());
+    let wired = Some(lasting(arena, RefCell::default).borrow_mut());
+    engine.lend(Lent { stored, wired, typing: Some(lasting(arena, RefCell::default).borrow_mut()) });
     let console = lasting(arena, Console::default);
     let (standing, images) = (lasting(arena, Standing::default), ImageSlot::new());
     let mut trial = Trial { engine, stack, console, standing, images, desk, told: Told::default(), turn: 0 };
@@ -246,7 +249,7 @@ impl Trial {
         let does = stack.run(|here| {
             let mut ports = Ports {
                 files: Files::new(*desk),
-                images,
+                images: Some(&*images),
                 clock: &Ticking,
                 paths: PATHS,
                 battery: &Full,
@@ -254,7 +257,7 @@ impl Trial {
                 person: &Nobody,
                 name: "Oxi",
                 language: Language::English,
-                console,
+                console: Some(console),
                 standing,
                 here: Stand::new(here, &stop),
                 drivers: Drivers { permit: Some(&Yes), pins: Some(&mut pins), ..Drivers::default() },

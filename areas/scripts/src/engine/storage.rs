@@ -539,8 +539,8 @@ impl Storage {
 
 /// What [`Chore::Files`] does.
 pub fn moves(states: &mut States, job: &mut Any, ports: &mut Ports<'_>, here: Stand<'_>) -> Result<(), Stopped> {
-    let Any::Storage(errand) = job else { return Ok(()) };
-    let Storage { store, script, .. } = &mut states.storage;
+    let (Any::Storage(errand), Some(stored)) = (job, &mut states.lent.stored) else { return Ok(()) };
+    let Storage { store, script, .. } = &mut stored.storage;
     let (cards, [from, to]) = (Cards::at(here, ports, script.as_str()), &errand.places);
     let end = match errand.does {
         Does::Copy => store.copy(from, to, &mut errand.is_tried, cards),
@@ -563,8 +563,8 @@ pub fn folders(
     job: &mut Any,
     ports: &mut Ports<'_>,
 ) -> Result<(), devices::Halt> {
-    let Any::Storage(errand) = job else { return Ok(()) };
-    let Storage { store, script, .. } = &mut states.storage;
+    let (Any::Storage(errand), Some(stored)) = (job, &mut states.lent.stored) else { return Ok(()) };
+    let Storage { store, script, .. } = &mut stored.storage;
     let end = match errand.folders(store, values, Cards::new(ports, script.as_str())) {
         Ok(false) => return Ok(()),
         Ok(true) => Ok(()),

@@ -54,8 +54,14 @@ pub const CASES: &[Known] = &[
         cases: &["a packed archive in a disk image"],
     },
     Known {
-        why: "All drivers are there at once for a script whose page cannot say what it uses.",
-        cases: &["a script with files, pins and a radio"],
+        why: "Beside the runner are 8 to 11 KB, and the code of these modules has to go in there with the script.",
+        cases: &[
+            "a script with a disk image",
+            "a script with files",
+            "a script with files, pins and a radio",
+            "a script with pins and a radio",
+            "a script that types",
+        ],
     },
 ];
 

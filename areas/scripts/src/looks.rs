@@ -14,7 +14,7 @@ use oxiflipper_ui::Ending;
 
 use crate::engine::{BACK, Halt, Long, Says, Standing, on_card, part, tell_part};
 use crate::names::uses;
-use crate::work::{Checked, Found, Listed, ROOM, Short, Sort, Way, Work};
+use crate::work::{Checked, Found, Listed, ROOM, Run, Short, Sort, Way, Work};
 use crate::{Of, PROGRAMS, TYPES, is};
 
 /// What these works ask of the device.
@@ -52,9 +52,7 @@ fn does(work: &Work, files: PlainFiles<'_>, standing: &mut Standing, says: Says<
             }
             let mut file = files.open(on_card(path.as_str())?)?;
             if *from == 0 {
-                let learned = standing.learned.as_ref().filter(|learned| learned.0 == *path);
-                let uses = uses(files, &mut file)?;
-                says.fact(Found::Script(learned.map_or(uses, |learned| uses.and(learned.1))))?;
+                says.fact(Found::Script(uses(files, &mut file)?.and(standing.learned_of(path))))?;
             }
             read(files, &mut file, *from, says)
         }
@@ -81,8 +79,17 @@ fn does(work: &Work, files: PlainFiles<'_>, standing: &mut Standing, says: Says<
             let checked = Checked { uses, is_paused, is_read: false, line: 0, about: Short::default() };
             Ok(says.fact(Found::Checked(checked))?)
         }
+        Work::Run(Run { path, .. }) => {
+            if standing.paused.is_none() {
+                // The engine says what is wrong with a file that cannot be read.
+                let uses =
+                    on_card(path.as_str()).map_err(Halt::from).and_then(|path| uses(files, &mut files.open(path)?));
+                standing.has(uses.unwrap_or_default().and(standing.learned_of(path)));
+            }
+            Ok(())
+        }
         // Only the engine does these.
-        Work::Printed { .. } | Work::End | Work::Run(_) | Work::Try { .. } => Ok(()),
+        Work::Printed { .. } | Work::End | Work::Try { .. } => Ok(()),
     }
 }
 

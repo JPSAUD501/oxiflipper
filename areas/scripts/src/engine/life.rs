@@ -282,6 +282,8 @@ pub struct Now {
     pub has_failed: Option<bool>,
     /// What the page of the script said that it does, before the person said yes.
     pub said: Uses,
+    /// What there is memory for.
+    pub has: Uses,
     /// What it did not say, and the script wanted.
     pub unsaid: Option<Use>,
     /// The line of its own file that it stood at when nobody ran it any more.
@@ -878,8 +880,13 @@ impl Life {
 /// Ends a script that is about to do what its page did not say before the person said yes.
 pub(super) fn is_said(now: &mut Now, values: &mut dyn Values, does: Option<Use>, about: &str) -> Result<(), Fault> {
     let Some(one) = does.filter(|one| one.needs_yes() && !now.said.have(*one)) else { return Ok(()) };
-    now.unsaid = Some(one);
-    Err(refuse(values, Refusal::Unsaid, about))
+    Err(unsaid(now, values, one, about))
+}
+
+/// Why it ends, and the page says it from then on.
+pub(super) fn unsaid(now: &mut Now, values: &mut dyn Values, does: Use, about: &str) -> Fault {
+    now.unsaid = Some(does);
+    refuse(values, Refusal::Unsaid, about)
 }
 
 /// Whether it is about how a file is written, and not about what it did.

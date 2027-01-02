@@ -208,19 +208,60 @@ fn script(facts: &Facts) -> Found<Vec<Ask>> {
     ])
 }
 
-/// A script that runs from its own screen, and how much of the widest gap the engine needs for its halves. The screen that
-/// shows it is always in the flash, so the code of the others is gone by then. Its page says whether it uses more than its
-/// screens, and only then the drivers for that are there.
-pub fn runs(facts: &Facts, name: &str, has_drivers: bool) -> Found<(Open, usize)> {
+/// What a script does besides showing something, as its page says it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Uses {
+    Files,
+    Pins,
+    Radio,
+    Typing,
+    Image,
+}
+
+impl Uses {
+    /// What its code comes from, one file after the other.
+    const fn pieces(self) -> &'static [&'static str] {
+        match self {
+            Self::Files | Self::Image => &["script_storage.mod", "script_folders.mod"],
+            Self::Pins => &["script_gpio.mod", "script_serial.mod"],
+            Self::Radio => &["script_subghz.mod"],
+            Self::Typing => &["script_badusb.mod"],
+        }
+    }
+}
+
+const SCREENS: [&str; 4] = ["script_asks.mod", "script_event_loop.mod", "script_screens.mod", "script_views.mod"];
+
+/// What a script has to have for itself, or not even a small one runs.
+const LEAST_SCRIPT: usize = 2 * 1024;
+
+/// A script that runs from its own screen, and how much of the widest gap the engine needs: for its halves, and for the
+/// largest of what comes for the script one after the other. The screen that shows it is always in the flash, so the code of
+/// the others is gone by then.
+pub fn runs(facts: &Facts, name: &str, uses: &[Uses]) -> Found<(Open, usize)> {
     let mut open = open(facts, "scripts.mod")?.swap_remove(0);
     // That was for the part.
     open.work.pop();
-    if has_drivers {
-        let kept = |name: &str| Ok::<_, Box<dyn Error>>(Ask { end: End::High, ..facts.made(Maker::Kept, name)? });
+    let kept = |name: &str| Ok::<_, Box<dyn Error>>(Ask { end: End::High, ..facts.made(Maker::Kept, name)? });
+    // As `runs` in `firmware/examples/whole/scripts.rs`.
+    let lent = |name: &str| facts.made(Maker::Movable, &format!("oxiflipper_area_scripts::engine::devices::{name}"));
+    if uses.contains(&Uses::Files) || uses.contains(&Uses::Image) {
+        open.work.push(lent("Stored")?);
+    }
+    if uses.contains(&Uses::Pins) {
+        let drivers = [kept("whole::ports::pins::Kept")?, kept("whole::ports::serial_ear::Ear")?];
+        open.work.push(lent("Wired")?);
+        open.work.extend(drivers);
+    }
+    if uses.contains(&Uses::Typing) {
+        open.work.push(lent("Typing")?);
+    }
+    if uses.contains(&Uses::Radio) {
+        open.work.push(kept("oxiflipper_subghz::")?);
+    }
+    if uses.contains(&Uses::Image) {
         open.work.extend([
-            kept("whole::ports::pins::Kept")?,
-            kept("whole::ports::serial_ear::Ear")?,
-            kept("oxiflipper_subghz::")?,
+            kept("oxiflipper_ports::card::desk::Sheet")?,
             facts.made(Maker::Placed, "whole::works::disk_of::")?,
         ]);
     }
@@ -230,9 +271,13 @@ pub fn runs(facts: &Facts, name: &str, has_drivers: bool) -> Found<(Open, usize)
     for reader in ["script_reader_js.mod", "script_reader_ts.mod"] {
         half = half.max(room(reader)? + LEAST_SCRATCH);
     }
-    let halves = half.next_multiple_of(oxiflipper_modules::ALIGN);
-    (open.name, open.code, open.needs) = (name.to_owned(), None, halves + 1);
-    Ok((open, halves))
+    let mut piece = 0;
+    for file in SCREENS.iter().chain(uses.iter().flat_map(|one| one.pieces())) {
+        piece = piece.max(room(file)?);
+    }
+    let engine = half.next_multiple_of(oxiflipper_modules::ALIGN) + piece.next_multiple_of(oxiflipper_modules::ALIGN);
+    (open.name, open.code, open.needs) = (name.to_owned(), None, engine + LEAST_SCRIPT);
+    Ok((open, engine))
 }
 
 /// An app, in the order of `firmware/src/platform/app.rs`. The screen that opened it has lent it the memory of its code.

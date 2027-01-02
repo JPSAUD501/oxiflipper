@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
-use oxiflipper_area_scripts::engine::{AtHand, Console, Drivers, Engine, PATHS, Ports, Standing};
+use oxiflipper_area_scripts::engine::{AtHand, Console, Drivers, Engine, Lent, PATHS, Ports, Standing};
 use oxiflipper_area_scripts::{END, Found, Refusal, Run, Said, Uses, Work, Wrong};
 use oxiflipper_design::Line;
 use oxiflipper_ports::{Desk, Files, Here, ImageSlot, Slot, Stand};
@@ -61,6 +61,8 @@ static CHIP: oxiflipper_script::Device =
 async fn works(room: &'static Room) {
     let machine = AtHand::<{ 48 * 1024 }, { 16 * 1024 }>::new(|part| code(part.file()), |_| 10 * 1024);
     let engine = Rc::new(RefCell::new(Engine::new(machine, &CHIP)));
+    let stored = Some(Box::leak(Box::new(RefCell::default())).borrow_mut());
+    engine.borrow_mut().lend(Lent { stored, ..Lent::default() });
     let Device { clock, battery, random, person, .. } = &room.device;
     loop {
         let (running, work) = room.jobs.next().await;
@@ -70,7 +72,7 @@ async fn works(room: &'static Room) {
             let (changes, here) = (job.changes(), Stand::new(here, job.stop()));
             let mut ports = Ports {
                 files: Files::new(&room.card),
-                images: &room.images,
+                images: Some(&room.images),
                 clock,
                 paths: PATHS,
                 battery,
@@ -78,7 +80,7 @@ async fn works(room: &'static Room) {
                 person,
                 name: "Oxi",
                 language: Language::English,
-                console: &room.console,
+                console: Some(&room.console),
                 standing: &mut Standing::default(),
                 here,
                 drivers: Drivers::default(),

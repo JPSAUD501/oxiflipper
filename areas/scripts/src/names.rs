@@ -87,6 +87,7 @@ impl Names {
             }
             // Nothing else has a function with this name, and nothing else of the radio sends.
             b"transmitFile" => self.uses = self.uses.with(Use::Radio),
+            b"virtualMount" => self.uses = self.uses.with_image(),
             _ => {}
         }
         self.last = cut(name);

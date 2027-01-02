@@ -81,7 +81,7 @@ pub use asks::{ASKS, Asks};
 pub(crate) use card::{Halt, Says, on_card};
 pub use chores::{Chore, Does};
 pub use console::{Console, Say};
-pub use devices::{Drivers, Kit as Modules, Module, Which};
+pub use devices::{Drivers, Kit as Modules, Lent, Module, Stored, Typing, Which, Wired};
 pub use machine::{AtHand, CanGo, Chores, Extra, Library, Machine, Reads, Runs, Shelf};
 pub use paths::{PATHS, Paths};
 pub use room::Room;
@@ -92,8 +92,8 @@ pub(crate) use texts::{BACK, Long, apart, cut, part, tell_part};
 /// What the jobs ask of the device.
 pub struct Ports<'p> {
     pub files: Files<'p>,
-    /// Nobody else has it while a job of a script runs.
-    pub images: &'p dyn Images,
+    /// Nobody else has it while a job of a script runs. None for one that did not [say](Uses::opens_image) that it opens one.
+    pub images: Option<&'p dyn Images>,
     pub clock: &'p dyn Clock,
     /// They are [`PATHS`].
     pub paths: &'p dyn Paths,
@@ -104,8 +104,8 @@ pub struct Ports<'p> {
     /// What the person calls the device.
     pub name: &'p str,
     pub language: oxiflipper_ui::Language,
-    /// Where a command line reads what a script prints.
-    pub console: &'p Console,
+    /// Where a command line reads what the script prints that it started.
+    pub console: Option<&'p Console>,
     pub standing: &'p mut Standing,
     /// Where the engine stands, and what tells the job to stop.
     pub here: Stand<'p>,
@@ -219,6 +219,16 @@ impl<M: Machine> Engine<M> {
         }
     }
 
+    /// What those scripts need that use more than their screens, for the next job. See [`Devices::lend`].
+    pub fn lend(&mut self, lent: Lent) {
+        self.life.devices.lend(lent);
+    }
+
+    /// Whether there is no script, also none on the card, and no line of "Try code" that others can come after.
+    pub fn is_empty(&self) -> bool {
+        self.there().is_none()
+    }
+
     /// Whether a script has memory that something else could have: see [`Engine::put_away`].
     pub fn holds(&self) -> bool {
         self.there().is_some() && self.away.is_none()
@@ -275,7 +285,9 @@ impl<M: Machine> Engine<M> {
                 let console = ports.console;
                 let done = self.run(run, ports, changes, says);
                 self.rests(ports);
-                console.is_over(done.map_or_else(Ending::from, |()| Ending::Done));
+                if let Some(console) = console {
+                    console.is_over(done.map_or_else(Ending::from, |()| Ending::Done));
+                }
                 done?;
             }
             Work::Try { line, uses, .. } => {
@@ -450,7 +462,7 @@ impl<M: Machine> Engine<M> {
             Goes::Line(line, uses) => (true, uses, END, Some(line)),
         };
         life.now.is_sure |= is_sure;
-        life.now.said = uses;
+        (life.now.said, life.now.has) = (uses, ports.standing.uses);
         life.now.is_given_up |= life.now.is_try && life.now.wants.is_none();
         let (before, seen) = (life.now.time, Seen { look, began, ..Seen::default() });
         let mut turn = Turn { life, printed, ports, says, changes, line, heard, seen, began, before };
@@ -487,7 +499,9 @@ impl<M: Machine> Engine<M> {
         life.teaches(ports.standing);
         self.end(is_wrong, ports);
         if !is_wrong {
-            ports.console.is_done();
+            if let Some(console) = ports.console {
+                console.is_done();
+            }
             says.ends(0, has_printed)?;
         }
         Ok(())
@@ -600,7 +614,7 @@ impl Turn<'_, '_> {
     /// Stands still while a command line reads what was printed.
     fn waits_for_reader(&mut self) {
         let (clock, stop) = (self.ports.clock, self.says.here.stop());
-        while !self.ports.console.takes(self.printed) && stop.is_wanted() {
+        while !self.ports.console.is_none_or(|console| console.takes(self.printed)) && stop.is_wanted() {
             if self.rests(Some(clock.now() + READS), &mut |_, _| false).is_err() {
                 return;
             }
@@ -704,8 +718,8 @@ impl Turn<'_, '_> {
     #[inline(never)]
     fn tells_wrong(&mut self, script: &mut dyn ScriptDoor, why: Fault) -> Result<(), Stopped> {
         let found = &mut Some(Found::Wrong(self.life.wrong(script, why, self.printed.count() > 0)));
-        if let Some(Found::Wrong(wrong)) = found {
-            self.ports.console.is_wrong(wrong);
+        if let (Some(Found::Wrong(wrong)), Some(console)) = (&*found, self.ports.console) {
+            console.is_wrong(wrong);
         }
         self.says.told(found)
     }
@@ -788,7 +802,7 @@ impl Life {
     #[inline(never)]
     fn teaches(&self, standing: &mut Standing) {
         if let Some(one) = self.now.unsaid {
-            standing.learned = Some((self.path.clone(), self.now.said.with(one)));
+            standing.learns(&self.path, one);
         }
     }
 

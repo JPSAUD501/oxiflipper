@@ -372,6 +372,15 @@ fn a_page_that_did_not_say_enough_says_it_after_that() {
 }
 
 #[test]
+fn what_a_program_runs_has_memory_for_what_it_hid_the_next_time() {
+    let room = room();
+    let mut stage = Stage::new(room, &[(ON_CARD, b"require(\"bad\" + \"usb\");")]);
+    stage.run.uses = Uses::ALL;
+    assert_eq!(stage.ends().1.expect("nobody could know that").why, Refusal::Unsaid.fault());
+    assert!(stage.ends().1.is_none());
+}
+
+#[test]
 fn a_copy_has_the_next_name_and_the_same_in_it() {
     let room = room();
     let text = "// one\n".repeat(300);

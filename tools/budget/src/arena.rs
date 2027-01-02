@@ -22,7 +22,7 @@ use crate::table::{left, list, row};
 use facts::{Facts, Found};
 use known::Known;
 use place::{Ask, NoRoom, Outcome, Stage};
-use recipes::Open;
+use recipes::{Open, Uses};
 use walk::{Lasts, Walked, walk};
 
 /// How many of the tightest ones are shown block by block.
@@ -293,16 +293,25 @@ impl Arena {
         Ok(sorted(cases))
     }
 
-    /// What is left is what the script has.
+    /// What is left is what the script has for itself.
     fn cases_of_scripts(&self) -> Found<Vec<Case>> {
-        let kinds = [("a script with screens", false), ("a script with files, pins and a radio", true)];
-        let cases = kinds.into_iter().map(|(name, has_drivers)| {
-            let (open, halves) = recipes::runs(&self.facts, name, has_drivers)?;
+        let kinds: [(_, &[Uses]); 8] = [
+            ("a script with screens", &[]),
+            ("a script with pins", &[Uses::Pins]),
+            ("a script with a radio", &[Uses::Radio]),
+            ("a script with pins and a radio", &[Uses::Pins, Uses::Radio]),
+            ("a script that types", &[Uses::Typing]),
+            ("a script with files", &[Uses::Files]),
+            ("a script with files, pins and a radio", &[Uses::Files, Uses::Pins, Uses::Radio]),
+            ("a script with a disk image", &[Uses::Image]),
+        ];
+        let cases = kinds.into_iter().map(|(name, uses)| {
+            let (open, engine) = recipes::runs(&self.facts, name, uses)?;
             let mut case = self.case_of_work(open);
             for outcome in &mut case.moments {
                 if let Outcome::Left { widest, free, .. } = outcome {
-                    *widest -= halves;
-                    *free -= halves;
+                    *widest -= engine;
+                    *free -= engine;
                 }
             }
             Ok(case)

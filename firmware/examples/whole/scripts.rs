@@ -9,7 +9,7 @@ use embassy_futures::select::{Either3, select3};
 use oxiflipper_app::Tell;
 use oxiflipper_area_scripts::{
     Scripts, Use,
-    engine::{Console, Drivers, Engine, PATHS, Ports, Standing},
+    engine::{Drivers, Engine, Lent, PATHS, Ports, Standing, Stored, Typing, Wired},
 };
 use oxiflipper_firmware_modules::ScriptsPorts;
 use oxiflipper_modules::{FOLDER, Listed, Source};
@@ -66,22 +66,41 @@ impl Shelf for Parts {
 /// something else needs the memory.
 struct Host {
     engine: Engine<InArena<Parts>>,
-    console: Console,
     standing: Standing,
 }
 
 static HOST: Movable<Host> = Movable::new();
+
+/// The rest of the engine, for as long as there is a script that needs it.
+static STORED: Movable<Stored> = Movable::new();
+static WIRED: Movable<Wired> = Movable::new();
+static TYPING: Movable<Typing> = Movable::new();
 
 impl Host {
     fn of(&World { arena, keeper, .. }: &World) -> Option<RefMut<'static, Self>> {
         if HOST.open().is_none() {
             HOST.begin(|| Self {
                 engine: Engine::new(InArena::new(arena, &MANIFEST, Parts(keeper)), &DEVICE),
-                console: Console::default(),
                 standing: Standing::default(),
             });
+            HOST.may_go(true);
         }
         HOST.open()
+    }
+
+    /// The job is over, also one that was dropped.
+    fn rests(&mut self) {
+        self.engine.lend(Lent::default());
+        let is_spare = self.standing.paused.is_none();
+        HOST.may_go(is_spare);
+        STORED.may_go(is_spare);
+        WIRED.may_go(is_spare);
+        TYPING.may_go(is_spare);
+        if self.engine.is_empty() {
+            STORED.end();
+            WIRED.end();
+            TYPING.end();
+        }
     }
 }
 
@@ -91,14 +110,12 @@ pub async fn work(doing: Doing<'_>, running: &Running<'_>, order: &Order<Work>, 
     let world = doing.world;
     let Some(mut host) = Host::of(world) else { return NO_ROOM };
     let Some(mut stack) = Kept::beside(world.arena, Stack::new) else { return NO_ROOM };
-    let ending = match looks(&mut stack, &mut host.standing, doing, running.stop(), card).await {
+    match looks(&mut stack, &mut host.standing, doing, running.stop(), card).await {
         Ok(work) => {
             runs(&mut stack, &mut host, work, (world, running, order), card).await.unwrap_or_else(|ending| ending)
         }
         Err(ending) => ending,
-    };
-    HOST.may_go(host.standing.paused.is_none());
-    ending
+    }
 }
 
 /// Gives the work back if the engine has something to do for it.
@@ -123,44 +140,59 @@ async fn looks<'o>(
     Ok(work)
 }
 
-/// A driver that this script has only when it may come to use it. The error is that there is no room for it.
+/// What this script has only when it uses it. The error is that there is no room for it.
 fn wanted<T>(is_wanted: bool, make: impl FnOnce() -> Option<T>) -> Result<Option<T>, Ending> {
     if is_wanted { make().map(Some).ok_or(NO_ROOM) } else { Ok(None) }
+}
+
+/// The same for what stays while the script is paused.
+fn lends<T: Default>(place: &'static Movable<T>, is_wanted: bool) -> Result<(), Ending> {
+    if !is_wanted || place.open().is_some() || place.begin(T::default) { Ok(()) } else { Err(NO_ROOM) }
 }
 
 /// The engine does this work. What only some scripts use is in the memory only for those, because the script gets what is
 /// left.
 async fn runs(
     stack: &mut Stack<STACK>,
-    Host { engine, console, standing }: &mut Host,
+    host: &mut Host,
     work: &oxiflipper_area_scripts::Work,
     (world, running, order): (&World, &Running<'_>, &Order<Work>),
     card: &dyn Card,
 ) -> Result<Ending, Ending> {
     let World { arena, shared, random, roles, keeper, .. } = *world;
-    let (uses, stop) = (work.uses(), running.stop());
+    host.standing.begins(work);
+    let (uses, stop) = (host.standing.uses, running.stop());
     let telling = order.work.telling::<Scripts>(running.tell());
     let (tell, changes) = (Tell::new(&telling), running.changes());
     let permit = order.permit.as_ref().map(|permit| permit as &dyn Allows);
-    let has_pins = uses.may(&[Use::Pins, Use::Power]);
+    lends(&STORED, uses.have_any(&Stored::USES))?;
+    lends(&WIRED, uses.have_any(&Wired::USES))?;
+    lends(&TYPING, uses.have_any(&Typing::USES))?;
+    let has_pins = uses.have_any(&[Use::Pins, Use::Power]);
     let pins = wanted(has_pins, || Kept::beside(arena, || Pins::new("Script", None)))?;
     let mut serial = wanted(has_pins, || Kept::beside(arena, serial_ear::Ear::default))?;
     let mut wires = has_pins.then(TwoWires::default);
     let mut keyboard = world.keyboard;
     let beacons = OfGuest::new(roles);
     let mut disk = world.lender.borrow_mut();
-    let has_radio = uses.may(&[Use::Radio, Use::Listening]);
+    let has_radio = uses.have_any(&[Use::Radio, Use::Listening]);
     let mut cipher = if has_radio { Makers::open(shared).await } else { None };
     let mut codes = wanted(has_radio, || Kept::beside(arena, Codes::default))?;
-    let (slot, sheet) = (ImageSlot::new(), Sheet::new());
+    let sheet = wanted(uses.opens_image(), || Kept::beside(arena, Sheet::new))?;
+    let slot = ImageSlot::new();
     let person = Person::new();
     let later = later::<Scripts>(&changes);
-    let served = wanted(uses.may(&[Use::Files]), || disk_of(arena, &slot, &sheet, keeper))?;
+    let served = match &sheet {
+        Some(sheet) => Some(disk_of(arena, &slot, sheet, keeper).ok_or(NO_ROOM)?),
+        None => None,
+    };
+    let images = served.is_some().then_some(&slot as _);
     let mut lent_pins = pins.as_deref();
     let does = stack.run(|here| {
+        host.engine.lend(Lent { stored: STORED.open(), wired: WIRED.open(), typing: TYPING.open() });
         let mut ports = Ports {
             files: Files::new(card),
-            images: &slot,
+            images,
             clock: &Ticking,
             paths: PATHS,
             battery: &battery::Kept,
@@ -168,8 +200,9 @@ async fn runs(
             person: &person,
             name: handed(),
             language: handed(),
-            console,
-            standing,
+            // No command runs a script yet. The one that does brings its own.
+            console: None,
+            standing: &mut host.standing,
             here: Stand::new(here, stop),
             drivers: Drivers {
                 permit,
@@ -186,9 +219,10 @@ async fn runs(
                 limits: handed(),
             },
         };
-        let ending = engine.work(work, &mut ports, &later, &tell);
+        let ending = host.engine.work(work, &mut ports, &later, &tell);
         // Something else wants the memory, or the person comes back to what is paused.
-        core::hint::black_box(engine.put_away(ports.files.at(ports.here)).is_ok());
+        core::hint::black_box(host.engine.put_away(ports.files.at(ports.here)).is_ok());
+        host.rests();
         ending
     });
     let keeps = async {

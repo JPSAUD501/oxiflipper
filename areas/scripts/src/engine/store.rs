@@ -35,6 +35,8 @@ pub enum Why {
     NoImage,
     HasImage,
     BadImage,
+    /// Nobody made room for one.
+    HiddenImage,
     BeforeStart,
     EndsBefore,
     /// Nothing did: the job has to stop.
@@ -97,6 +99,7 @@ impl Why {
             Self::NoImage => "No disk image is there. Call virtualInit and virtualMount first",
             Self::HasImage => "There is a disk image already. Call virtualQuit first",
             Self::BadImage => "This is no disk image that can be used",
+            Self::HiddenImage => "The script itself has to call virtualMount, and not a file that it loads",
             Self::BeforeStart => "There is nothing before the start of a file",
             Self::EndsBefore => "The file ends before that",
             Self::Stopped => "",
@@ -108,7 +111,7 @@ impl Why {
 #[derive(Clone, Copy)]
 pub struct Cards<'c> {
     pub card: PlainFiles<'c>,
-    pub images: &'c dyn Images,
+    pub images: Option<&'c dyn Images>,
     pub clock: &'c dyn Clock,
     pub paths: &'c dyn Paths,
     /// Of the script, for the trash.
@@ -132,10 +135,11 @@ impl<'c> Cards<'c> {
         Self { card: self.card.with(stop), ..self }
     }
 
+    /// What is asked of an image is only asked once one is [there](Store::reach).
     fn of(self, on: On) -> PlainFiles<'c> {
-        match on {
-            On::Card => self.card,
-            On::Image => PlainFiles::new(self.images as &dyn Card, self.card.here()),
+        match (on, self.images) {
+            (On::Image, Some(images)) => PlainFiles::new(images as &dyn Card, self.card.here()),
+            _ => self.card,
         }
     }
 }
@@ -370,7 +374,7 @@ impl Store {
             return Ok(());
         }
         let image = self.image.as_ref().filter(|_| self.is_mounted).ok_or(Why::NoImage)?;
-        cards.images.put(image.path()?);
+        cards.images.ok_or(Why::HiddenImage)?.put(image.path()?);
         cards.of(On::Image).mount().map_err(|missed| match missed {
             Missed::Stopped | Missed::Card(Error::Gone) => missed.into(),
             Missed::Card(_) => Why::BadImage,

@@ -14,11 +14,14 @@
 //!   again, and then the call goes on.
 //! - **What one remembers stays here,** in [`States`]. It has no address in it, so it is as it was when the code comes back
 //!   at another place, after a pause.
+//! - **What only some scripts need is in [`Lent`],** by what they use. Whoever runs them lends it to those that say so, and
+//!   the others get that memory.
 //!
-//! Whoever brings another one writes that file, a line of the table and a field of [`States`]. What it needs of the hardware
+//! Whoever brings another one writes that file, a line of the table and a field there or in the struct of its group. What it needs of the hardware
 //! is a field of [`Drivers`]. The page of a script says what it does with [`Use::of`](crate::Use::of), and
 //! [`asks`](super::asks) what a script can ask for by a name.
 
+use core::cell::RefMut;
 use core::ops::ControlFlow;
 use core::task::{Context, Waker};
 
@@ -297,7 +300,8 @@ pub enum Job {
 /// The code of a device. It is part of the engine, or a file of its own that came with `require`.
 #[derive(Clone, Copy)]
 pub struct Module {
-    of: fn(&mut States) -> &mut dyn Device,
+    /// None when it is in something that was not [lent](Lent).
+    of: fn(&mut States) -> Option<&mut dyn Device>,
 }
 
 /// The code that is there, besides the engine.
@@ -354,10 +358,10 @@ pub trait State: Default {
     }
 }
 
-/// Makes [`Which`] and [`States`].
+/// Makes [`Which`] and [`States`]. Those with an arrow are in a part of [`Lent`].
 macro_rules! devices {
     ($($(#[$note:meta])* $name:literal $which:ident $count:literal $(: $field:ident $module:ident :: $device:ident)?
-        $(, $other:ident :: $part:ident)?;)*) => {
+        $(=> $part_of:ident . $far:ident $away:ident)? $(, $other:ident :: $part:ident)?;)*) => {
         #[derive(Clone, Copy, PartialEq, Eq, Debug)]
         pub enum Which {
             $($(#[$note])* $which,)*
@@ -371,25 +375,28 @@ macro_rules! devices {
             const COUNTS: &'static [u8] = &[$($count),*];
             /// The classes that a script finds: see [`things`](super::things). They are always here, whether the code for them
             /// is or not.
-            pub const CLASSES: &'static [&'static [Class]] = &[host::CLASSES, $([$($module::CLASSES,)? $($other::CLASSES,)? &[]][0]),*];
+            pub const CLASSES: &'static [&'static [Class]] = &[host::CLASSES, $([$($module::CLASSES,)? $($away::CLASSES,)? $($other::CLASSES,)? &[]][0]),*];
         }
 
         /// What all of them remember of one script.
         #[derive(Default)]
         pub struct States {
             $($(pub $field: $module::$device,)?)*
+            pub lent: Lent,
         }
 
         impl States {
             /// Nothing of the script before. One after the other, because all of them are more than the stack has room for.
             fn begin(&mut self) {
                 $($(self.$field.begin();)?)*
+                self.lent.begin();
             }
 
             /// See [`State::is_idle`].
             fn is_idle(&self, which: Which) -> bool {
                 match which {
                     $($(Which::$which => self.$field.is_idle(),)?)*
+                    $($(Which::$which => self.lent.$part_of.as_ref().is_none_or(|part| part.$far.is_idle()),)?)*
                     _ => true,
                 }
             }
@@ -406,14 +413,18 @@ macro_rules! devices {
                 match which {
                     $($(Which::$which => {
                         assert!($module::CLASSES.len() == $count);
-                        Some(Self { of: |states| &mut states.$field })
+                        Some(Self { of: |states| Some(&mut states.$field) })
+                    })?)*
+                    $($(Which::$which => {
+                        assert!($away::CLASSES.len() == $count);
+                        Some(Self { of: |states| states.lent.$part_of.as_mut().map(|part| &mut part.$far as _) })
                     })?)*
                     $($(Which::$which => {
                         assert!($other::CLASSES.len() == $count);
                         Some(Self {
                             of: |states| {
                                 let part: &mut $other::$part = &mut states.gui;
-                                part
+                                Some(part)
                             },
                         })
                     })?)*
@@ -429,7 +440,7 @@ devices! {
     "acts" Acts 0, acts::Acted;
 
     /// A keyboard and a mouse for a computer.
-    "badusb" BadUsb 1: badusb badusb::BadUsb;
+    "badusb" BadUsb 1 => typing.badusb badusb;
 
     /// What the Bluetooth of the device says to everybody.
     "blebeacon" BleBeacon 1: blebeacon blebeacon::BleBeacon;
@@ -444,7 +455,7 @@ devices! {
     "flipper" Flipper 1: flipper flipper::Flipper;
 
     /// The pins, one at a time.
-    "gpio" Gpio 2: gpio gpio::Gpio;
+    "gpio" Gpio 2 => wired.gpio gpio;
 
     /// What shows the screens of a script.
     "gui" Gui 3: gui gui::Gui;
@@ -464,13 +475,13 @@ devices! {
     "screens" Screens 0, screens::Seen;
 
     /// Another device on the pins of a serial port.
-    "serial" Serial 1: serial serial::Serial;
+    "serial" Serial 1 => wired.serial serial;
 
     /// Chips on four pins. Momentum has it, and nothing here does what it needs yet.
     "spi" Spi 0;
 
     /// Files of the card and of a disk image.
-    "storage" Storage 2: storage storage::Storage;
+    "storage" Storage 2 => stored.storage storage;
 
     /// Signals below 1 GHz.
     "subghz" SubGhz 1: subghz subghz::SubGhz;
@@ -479,7 +490,7 @@ devices! {
     "tests" Tests 1: tests checks::Checks;
 
     /// A disk image as the drive of a computer.
-    "usbdisk" UsbDisk 1: usbdisk usbdisk::UsbDisk;
+    "usbdisk" UsbDisk 1 => stored.usbdisk usbdisk;
 
     /// The sensors of the video game module, as the chips on four pins.
     "vgm" Vgm 0;
@@ -534,6 +545,62 @@ impl Which {
     }
 }
 
+/// What a script with files has besides [`States`].
+#[derive(Default)]
+pub struct Stored {
+    pub storage: storage::Storage,
+    usbdisk: usbdisk::UsbDisk,
+}
+
+/// What a script has that does something with what is wired to the device.
+#[derive(Default)]
+pub struct Wired {
+    gpio: gpio::Gpio,
+    serial: serial::Serial,
+}
+
+/// What a script has that is the keyboard of a computer.
+#[derive(Default)]
+pub struct Typing {
+    badusb: badusb::BadUsb,
+}
+
+/// Each for a script that says one of its uses.
+#[derive(Default)]
+pub struct Lent {
+    pub stored: Option<RefMut<'static, Stored>>,
+    pub wired: Option<RefMut<'static, Wired>>,
+    pub typing: Option<RefMut<'static, Typing>>,
+}
+
+impl Stored {
+    pub const USES: [Use; 2] = [Use::Files, Use::Drive];
+}
+
+impl Wired {
+    pub const USES: [Use; 2] = [Use::Power, Use::Pins];
+}
+
+impl Typing {
+    pub const USES: [Use; 1] = [Use::Typing];
+}
+
+impl Lent {
+    fn begin(&mut self) {
+        if let Some(Stored { storage, usbdisk }) = self.stored.as_deref_mut() {
+            storage.begin();
+            usbdisk.begin();
+        }
+        if let Some(Wired { gpio, serial }) = self.wired.as_deref_mut() {
+            gpio.begin();
+            serial.begin();
+        }
+        if let Some(Typing { badusb }) = self.typing.as_deref_mut() {
+            badusb.begin();
+        }
+    }
+}
+
 /// Looks at one device, and at the call that waits for it, if one does. Says whether that is enough.
 type Looks<'a> = dyn FnMut(Which, &mut dyn Device, Option<&mut Job>) -> bool + 'a;
 
@@ -547,11 +614,22 @@ pub struct Devices {
 }
 
 impl Devices {
+    /// For one job, which gives it back with the empty one. Until the script is over it is the same for each.
+    pub fn lend(&mut self, lent: Lent) {
+        self.states.lent = lent;
+    }
+
+    fn storage(&self) -> Option<&storage::Storage> {
+        self.states.lent.stored.as_ref().map(|stored| &stored.storage)
+    }
+
     /// Another script has them: the one with this path.
     pub fn begin(&mut self, path: &str) {
         let Self { states, job, asked } = self;
         states.begin();
-        states.storage.is_of(name_of(path));
+        if let Some(stored) = &mut states.lent.stored {
+            stored.storage.is_of(name_of(path));
+        }
         (*job, *asked) = (None, None);
     }
 
@@ -567,12 +645,16 @@ impl Devices {
 
     /// Files are open, and the code that lets go of them is not here.
     pub fn has_files_without(&self, kit: &Kit) -> bool {
-        !kit.has(Which::Storage) && (self.states.storage.has_to_end() || matches!(self.job, Some(Job::Storage(_))))
+        !kit.has(Which::Storage) && (self.has_files() || matches!(self.job, Some(Job::Storage(_))))
     }
 
     /// Whether there is something to end on the card, for which the code has to be there.
     pub fn has_to_end(&self) -> bool {
-        self.job.is_some() || self.states.storage.has_to_end()
+        self.job.is_some() || self.has_files()
+    }
+
+    fn has_files(&self) -> bool {
+        self.storage().is_some_and(storage::Storage::has_to_end)
     }
 
     /// The one that has to answer a call.
@@ -586,16 +668,15 @@ impl Devices {
     }
 
     pub fn get(&mut self, which: Which, kit: &Kit) -> Result<&mut dyn Device, Fault> {
-        let module = kit.get(which).ok_or(Refusal::Later.fault())?;
-        Ok((module.of)(&mut self.states))
+        kit.get(which).and_then(|module| (module.of)(&mut self.states)).ok_or(Refusal::Later.fault())
     }
 
     /// Goes over those that the script has, until one says that it is enough. Gives that one.
     fn each(&mut self, kit: &Kit, with: &mut Looks<'_>) -> Option<Which> {
         let owner = self.asked.map(|(which, _)| which);
         Which::ALL.iter().copied().find(|which| {
-            let Some(module) = kit.get(*which) else { return false };
-            with(*which, (module.of)(&mut self.states), self.job.as_mut().filter(|_| owner == Some(*which)))
+            let device = kit.get(*which).and_then(|module| (module.of)(&mut self.states));
+            device.is_some_and(|device| with(*which, device, self.job.as_mut().filter(|_| owner == Some(*which))))
         })
     }
 
@@ -612,16 +693,16 @@ impl Devices {
         called: &Called<'_>,
         ports: &mut Ports<'_>,
     ) -> Result<Reply, Fault> {
-        let module = called.kit.get(which).ok_or(Refusal::Later.fault())?;
-        let reply = (module.of)(&mut self.states).call(values, called, &mut self.job, ports);
+        let device = called.kit.get(which).and_then(|module| (module.of)(&mut self.states));
+        let reply = device.ok_or(Refusal::Later.fault())?.call(values, called, &mut self.job, ports);
         self.asked = self.job.as_ref().map(|_| (which, id));
         reply
     }
 
     /// No script reaches this any more. It is known here, because the code for it may be away.
     pub fn gone(&mut self, values: &mut dyn Values, class: ClassId, number: u32) {
-        if Which::of(class).is_some_and(|(which, _)| which == Which::Storage) {
-            self.states.storage.gone(number);
+        if let (Some((Which::Storage, _)), Some(stored)) = (Which::of(class), &mut self.states.lent.stored) {
+            stored.storage.gone(number);
         }
         self.states.screens().gone(values, class, number);
         self.states.event_loop.gone(values, class, number);
@@ -659,8 +740,9 @@ impl Devices {
         typed: &str,
         kit: &Kit,
     ) -> Result<Option<(CallId, Value)>, Fault> {
-        let Some(module) = self.hearer().and_then(|which| kit.get(which)) else { return Ok(None) };
-        let answer = (module.of)(&mut self.states).acts(values, act, typed, self.job.as_ref())?;
+        let module = self.hearer().and_then(|which| kit.get(which));
+        let Some(device) = module.and_then(|module| (module.of)(&mut self.states)) else { return Ok(None) };
+        let answer = device.acts(values, act, typed, self.job.as_ref())?;
         Ok(answer.break_value().and_then(|answer| Some((self.gives_up()?, answer))))
     }
 
@@ -732,7 +814,7 @@ impl Devices {
         let (owner, _) = self.asked?;
         let job = self.job.as_ref()?;
         let needs = match (kit.get(owner), job) {
-            (Some(module), _) => (module.of)(&mut self.states).needs(job, values)?,
+            (Some(module), _) => (module.of)(&mut self.states)?.needs(job, values)?,
             // The code for it is the next thing that it needs, if it is not with the folders.
             (None, Job::Storage(errand)) => errand.needs(values),
             // It waits for what the person picks, and who shows the screens hears of that.
@@ -749,7 +831,7 @@ impl Devices {
         }
         let (owner, _) = self.asked?;
         let Some(module) = kit.get(owner) else { return Some(Extra::Device(owner)) };
-        (module.of)(&mut self.states).chore(self.job.as_ref()?).map(Extra::Chore)
+        (module.of)(&mut self.states)?.chore(self.job.as_ref()?).map(Extra::Chore)
     }
 
     fn is_of_folders(&self) -> bool {
@@ -784,18 +866,18 @@ impl Devices {
             }
         }
         let Some(job) = &mut self.job else { return Ok(()) };
-        let module = kit.get(which);
-        let answer = match done
-            .and_then(|()| module.map_or(Ok(None), |module| (module.of)(&mut self.states).does(values, job, ports)))
-        {
+        let device = kit.get(which).and_then(|module| (module.of)(&mut self.states));
+        let answer = match done.and_then(|()| device.map_or(Ok(None), |device| device.does(values, job, ports))) {
             Ok(None) | Err(Halt::Stopped) => return Ok(()),
             Err(Halt::Card(code)) => return Err(code),
             Ok(Some(value)) => Ok(value),
             Err(Halt::Fault(fault)) => Err(fault),
         };
         // What a script made it can remove for good, whichever of its modules made it.
-        if let Some(made) = self.states.usbdisk.made.take() {
-            self.states.storage.made(made);
+        if let Some(stored) = &mut self.states.lent.stored
+            && let Some(made) = stored.usbdisk.made.take()
+        {
+            stored.storage.made(made);
         }
         if let Some(call) = self.gives_up() {
             match answer {

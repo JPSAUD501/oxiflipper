@@ -7,7 +7,7 @@ use oxiflipper_script::{CallId, Fault, List, Object, Part, ScriptDoor, Text, Val
 
 use super::devices::Which;
 use super::host::{Call, Fits as Asked, Thing};
-use super::life::{Life, Reach, Reply, Wait, Wants, is_said, path, refuse};
+use super::life::{Life, Reach, Reply, Wait, Wants, is_said, path, refuse, unsaid};
 use super::texts::{apart, cut, parts};
 use crate::names::plain;
 use crate::work::{Fits, Refusal, Short, Use};
@@ -133,7 +133,11 @@ fn require(life: &mut Life, values: &mut dyn Values) -> Result<Reply, Fault> {
     if !which.is_here() {
         return Err(refuse(values, Refusal::Later, name));
     }
-    is_said(&mut life.now, values, Use::of(name), name)?;
+    let does = Use::of(name);
+    is_said(&mut life.now, values, does, name)?;
+    if let Some(one) = does.filter(|one| !life.now.has.have(*one)) {
+        return Err(unsaid(&mut life.now, values, one, name));
+    }
     if let Some(value) = kept(life, values, name)? {
         return Ok(value.into());
     }

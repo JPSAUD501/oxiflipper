@@ -9,7 +9,7 @@ use std::task::{Context, Poll, Waker};
 
 use crate::device::{Device, System};
 use oxiflipper_app::{Job, News, Runner, Why};
-use oxiflipper_area_scripts::engine::{AtHand, Console, Drivers, Engine, PATHS, Ports, Standing};
+use oxiflipper_area_scripts::engine::{AtHand, Console, Drivers, Engine, Lent, PATHS, Ports, Standing};
 use oxiflipper_area_scripts::{Found as InScript, LooksPorts, Work as OfScript, look};
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Turn};
@@ -56,7 +56,10 @@ static CHIP: oxiflipper_script::Device =
 /// The task of the device that has the scripts.
 async fn works(room: &'static Room) {
     let machine = AtHand::<{ 48 * 1024 }, { 16 * 1024 }>::new(|part| code(part.file()), |_| 10 * 1024);
-    let engine = Engine::new(machine, &CHIP);
+    let mut engine = Engine::new(machine, &CHIP);
+    let stored = Some(Box::leak(Box::new(RefCell::default())).borrow_mut());
+    let wired = Some(Box::leak(Box::new(RefCell::default())).borrow_mut());
+    engine.lend(Lent { stored, wired, typing: Some(Box::leak(Box::new(RefCell::default())).borrow_mut()) });
     let kept = Rc::new(RefCell::new((engine, Standing::default())));
     let Hardware { clock, battery, random, person, .. } = &room.hardware;
     loop {
@@ -75,7 +78,7 @@ async fn works(room: &'static Room) {
             }
             let mut ports = Ports {
                 files: files(),
-                images: &room.images,
+                images: Some(&room.images),
                 clock,
                 paths: PATHS,
                 battery,
@@ -83,7 +86,7 @@ async fn works(room: &'static Room) {
                 person,
                 name: "Oxi",
                 language: Language::English,
-                console: &room.console,
+                console: Some(&room.console),
                 standing,
                 here,
                 drivers: Drivers::default(),

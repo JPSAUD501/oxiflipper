@@ -138,7 +138,7 @@ With three, the arena can start at any multiple of 2 KB from `0x2000C000` to `0x
 
 One half of [`crates/script`](../../crates/script/src/lib.rs) reads files, and the other runs what was read. Together they take more than 100 KB, so only one is in memory at a time. What stays is the block of the script, which is plain words without an address.
 
-The half that reads is there twice, made from one source: for files in JavaScript, and for those in TypeScript, where it also has to know types to skip them. The one without types is 11.6 KB smaller, and a script gets that memory. Which one reads a file is in the end of its name, `.ts`, `.mts` or `.cts`. The language is a type parameter of the reader and not a feature of its crate, for the reason [above](#only-from-the-same-build). The place for the halves is as large as the first file of a script needs it, and a script in JavaScript can still load a file with types, which then has less memory to be read in.
+The half that reads is there twice, made from one source: for files in JavaScript, and for those in TypeScript, where it also has to know types to skip them. The one without types is 11.6 KB smaller, and a script gets that memory. Which one reads a file is in the end of its name, `.ts`, `.mts` or `.cts`. The language is a type parameter of the reader and not a feature of its crate, for the reason [above](#only-from-the-same-build). The place for the halves is as large as the larger of the two, with 4 KB for a reader to work in. A first file can be large, so the block of the script lends its reader 16 KB more for as long as it reads.
 
 If each half were loaded where there is room, the first one would leave two gaps when it goes, and none large enough for the other. So [`engine.rs`](../../firmware/src/engine.rs) takes one place for both and keeps it, and a module can be loaded into a place that is held already:
 
@@ -147,7 +147,7 @@ If each half were loaded where there is room, the first one would leave two gaps
 | area | block | what the script needs ...... | runner                       |    while it runs
 ```
 
-At first the block takes all that is left, because nobody knows how large the files are. When they are read, it gets smaller, and what the script needs beside it goes into the gap. That is the only thing here that changes its size, and it never moves.
+The block takes all that is left, and gets smaller when what the script needs beside it goes into the gap. That is the only thing here that changes its size, and it never moves.
 
 When a script loads a file while it runs, the reader comes and the runner after it. If a half cannot be loaded, the block is as it was.
 

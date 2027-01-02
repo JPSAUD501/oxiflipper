@@ -79,31 +79,24 @@ pub struct Run {
 }
 
 impl Work {
-    /// It only looks at the card, which [`look`](crate::look) does.
+    /// It looks at the card, which [`look`](crate::look) does.
     pub const fn looks(&self) -> bool {
         match self {
+            // The page of a script says what it uses, and a program did not read that.
+            Self::Run(run) => run.is_new && run.uses.0 == Uses::ALL.0,
             Self::List { .. }
             | Self::Read { .. }
             | Self::Find { .. }
             | Self::Copy { .. }
             | Self::Paths { .. }
             | Self::Check { .. } => true,
-            Self::Printed { .. } | Self::End | Self::Run(_) | Self::Try { .. } => false,
-        }
-    }
-
-    /// What it can do outside of the screens, as the page of the script said it. Nobody knows that of one that only ends.
-    pub const fn uses(&self) -> Uses {
-        match self {
-            Self::Run(Run { uses, .. }) | Self::Try { uses, .. } => *uses,
-            Self::End => Uses::ALL,
-            _ => Uses(0),
+            Self::Printed { .. } | Self::End | Self::Try { .. } => false,
         }
     }
 
     /// The [engine](crate::engine) does it. One that also [looks](Self::looks) does that before.
     pub const fn runs(&self) -> bool {
-        matches!(self, Self::Check { .. }) || !self.looks()
+        matches!(self, Self::Check { .. } | Self::Run(_)) || !self.looks()
     }
 }
 
@@ -403,6 +396,21 @@ impl Uses {
     /// All that can be said of one.
     pub const ALL: Self = Self(u16::MAX);
 
+    /// It opens a disk image. Its page does not say that, because it says that the script uses files.
+    const IMAGE: u16 = 1 << 15;
+
+    /// All of it but for an image, which takes more memory than all of the rest.
+    pub const MOST: Self = Self(!Self::IMAGE);
+
+    #[must_use]
+    pub const fn with_image(self) -> Self {
+        Self(self.0 | Self::IMAGE)
+    }
+
+    pub const fn opens_image(self) -> bool {
+        self.0 & Self::IMAGE != 0
+    }
+
     #[must_use]
     pub const fn and(self, others: Self) -> Self {
         Self(self.0 | others.0)
@@ -417,9 +425,8 @@ impl Uses {
         self.0 & 1 << one as u16 != 0
     }
 
-    /// Whether it may come to one of these. What nobody could say before can be any of them.
-    pub fn may(self, any: &[Use]) -> bool {
-        any.iter().chain(&[Use::Unsaid]).any(|one| self.have(*one))
+    pub fn have_any(self, some: &[Use]) -> bool {
+        some.iter().any(|one| self.have(*one))
     }
 }
 

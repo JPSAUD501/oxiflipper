@@ -2,12 +2,12 @@
 
 //! A pretend device with a card and the engine, and what the area would hear of a script.
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, RefCell, RefMut};
 use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{Job, Needs, News, Runner, Running, Why};
-use oxiflipper_area_scripts::engine::{AtHand, Console, Drivers, Engine, PATHS, Ports, Standing};
+use oxiflipper_area_scripts::engine::{AtHand, Console, Drivers, Engine, Lent, PATHS, Ports, Standing};
 use oxiflipper_area_scripts::{
     Act, END, Found, ListRow, LooksPorts, Made as Screen, Run, Said, Uses, Work, Wrong, look,
 };
@@ -57,10 +57,16 @@ impl Cipher for NoKeys {
     }
 }
 
+/// What the engine has on the device only for some scripts.
+fn lent<T: Default>() -> Option<RefMut<'static, T>> {
+    Some(Box::leak(Box::<RefCell<T>>::default()).borrow_mut())
+}
+
 /// The task of the device that has the scripts.
 async fn works(room: &'static Room) {
     let machine = AtHand::<{ 48 * 1024 }, { 16 * 1024 }>::new(|part| code(part.file()), |_| 10 * 1024);
-    let engine = Engine::new(machine, &CHIP);
+    let mut engine = Engine::new(machine, &CHIP);
+    engine.lend(Lent { stored: lent(), wired: lent(), typing: lent() });
     let kept = Rc::new(RefCell::new((engine, oxiflipper_subghz::Engine::default(), Standing::default())));
     loop {
         let (running, work) = room.jobs.next().await;
@@ -81,7 +87,7 @@ fn does(room: &Room, kept: &mut Kept, job: &Running<'_, Work, Found, 2>, work: W
     let (mut radio, here) = (room.device.radio.clone(), Stand::new(here, job.stop()));
     let mut ports = Ports {
         files: Files::new(&room.desks[0]),
-        images: &room.images,
+        images: Some(&room.images),
         clock,
         paths: PATHS,
         battery,
@@ -89,7 +95,7 @@ fn does(room: &Room, kept: &mut Kept, job: &Running<'_, Work, Found, 2>, work: W
         person,
         name: "Oxi",
         language: room.language.get(),
-        console: &room.console,
+        console: Some(&room.console),
         standing,
         here,
         drivers: Drivers {
@@ -117,6 +123,7 @@ fn does(room: &Room, kept: &mut Kept, job: &Running<'_, Work, Found, 2>, work: W
             return ending;
         }
     }
+    ports.standing.begins(&work);
     let changes = job.changes();
     engine.work(&work, &mut ports, &|| changes.take(), &job.tell())
 }
