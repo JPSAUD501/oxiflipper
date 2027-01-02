@@ -10,12 +10,12 @@ use std::{
     rc::Rc,
 };
 
-use oxiflipper_calls::{Answer, Did, Ends, Event, Request, Wish};
+use oxiflipper_calls::{Answer, Asks, Did, Ends, Event, Request, Wish};
 use oxiflipper_design::{DELAY, HOLD, Key, REPEAT, Signal, Touch, Turn};
-use oxiflipper_kit::{self as kit, End as Typing, Next, Rights, Through, Typed};
+use oxiflipper_kit::{self as kit, By, End as Typing, Next, Refusal, Right, Rights, Through, Typed};
 use oxiflipper_ports::{Desk, Slot, serve};
 use oxiflipper_pretend::{Clock as Hand, Device, Served, Tasks};
-use oxiflipper_sandbox::{Bell, Beside, Door, Drawer, End, Game, Guest, Home, Visit, catch_up, run};
+use oxiflipper_sandbox::{Bell, Beside, Door, Drawer, End, Game, Guest, Home, Stage, TypeDesk, Visit, catch_up, run};
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{
     App, Change, Device as Around, Favorites, Language, Nature, NoWork, Settings, Shell, Shown, settings::LockAfter,
@@ -120,8 +120,18 @@ type Heard = Rc<RefCell<Vec<String>>>;
 /// Opens an app that does this, on a card that a test may fill, and lets the test use the device.
 fn with_app(
     fill: impl FnOnce(&Device),
-    mut act: impl FnMut(&Event<'_>) -> Does + 'static,
+    act: impl FnMut(&Event<'_>) -> Does + 'static,
     test: impl FnOnce(&mut Play<'_>, &Heard),
+) {
+    with_rights(Rights::NONE, fill, act, |play, heard, _| test(play, heard));
+}
+
+/// The same for an app that has these.
+fn with_rights(
+    rights: Rights,
+    fill: impl FnOnce(&Device),
+    mut act: impl FnMut(&Event<'_>) -> Does + 'static,
+    test: impl FnOnce(&mut Play<'_>, &Heard, &TypeDesk),
 ) {
     let device = Device::new();
     fill(&device);
@@ -135,11 +145,11 @@ fn with_app(
     let desks = [&desk, &person];
     let (shell, end, is_lent) = (Bell::new(), Cell::new(None), Cell::new(false));
     let memory = Memory::default();
-    let visit = Visit::new(&shell, &memory, kit::Language::English, Turn::Landscape, Rights::NONE);
+    let visit = Visit::new(&shell, &memory, kit::Language::English, Turn::Landscape, rights);
     let storage = RefCell::new(Storage::new(device.card.clone()));
     let puppet = Puppet::new(device.clock.clone(), act);
     let world = Outside { clock: &device.clock, is_lent: &is_lent };
-    let home = Home::new(&desk, "mine", Rights::NONE, None).expect("the name is short");
+    let home = Home::new(&desk, "mine", rights, None).expect("the name is short");
     let served = Served::new(serve(async || storage.borrow_mut(), &desks, Box::leak(Box::default()), &device.clock));
     let served = &served;
     let mut tasks = Tasks::new();
@@ -158,7 +168,7 @@ fn with_app(
     let mut play = Play { tasks, shell, game, clock, end: ends, opens, is_lent: &is_lent, memory: &memory };
     play.wait(700);
     heard.borrow_mut().clear();
-    test(&mut play, &heard);
+    test(&mut play, &heard, visit.window().types());
 }
 
 fn says(did: Did<'static>) -> Does {
@@ -371,13 +381,8 @@ fn a_person_finds_any_file_of_a_large_folder() {
     let act = |event: &Event<'_>| match event {
         Event::Touch { touch: Touch::Press(Key::Right), .. } => {
             let ends = Ends::new(&[".nfc"]).expect("it is one");
-            says(Did::Ask(Wish::Browse {
-                title: "Card",
-                ends,
-                empty: "",
-                top: "/ext/nfc",
-                at: Some("/ext/nfc/Card 30.nfc"),
-            }))
+            let at = Some("/ext/nfc/Card 30.nfc");
+            says(Did::Ask(Wish { ends, text: "/ext/nfc", at, ..Wish::new(Asks::File, "Card") }))
         }
         _ => says(Did::Moved),
     };
@@ -414,7 +419,7 @@ fn several_files_are_handed_over_in_the_order_of_the_person() {
     let act = |event: &Event<'_>| match event {
         Event::Touch { touch: Touch::Press(Key::Right), .. } => {
             let ends = Ends::new(&[".nfc"]).expect("it is one");
-            says(Did::Ask(Wish::Several { title: "Cards", ends, empty: "", top: "/ext/nfc", most: 2 }))
+            says(Did::Ask(Wish { ends, text: "/ext/nfc", numbers: [1, 2, 0], ..Wish::new(Asks::Files, "Cards") }))
         }
         Event::Answered(Answer::OneOf { file: "/ext/nfc/Card 01.nfc", .. }) => {
             Does::Asks(Request::Read { name: "/ext/nfc/Card 01.nfc", from: 0, most: 4 }, Box::new(says(Did::Moved)))
@@ -441,7 +446,8 @@ fn several_files_are_handed_over_in_the_order_of_the_person() {
 fn a_name_that_is_taken_is_not_saved_over() {
     let act = |event: &Event<'_>| match event {
         Event::Touch { touch: Touch::Press(Key::Right), .. } => {
-            says(Did::Ask(Wish::Name { title: "Name", ends: ".txt", name: "gate", own: None }))
+            let ends = Ends::new(&[".txt"]).expect("it is one");
+            says(Did::Ask(Wish { ends, text: "gate", ..Wish::new(Asks::Name, "Name") }))
         }
         _ => says(Did::Moved),
     };
@@ -479,7 +485,7 @@ fn a_name_that_is_taken_is_not_saved_over() {
 fn a_person_corrects_the_answer_that_an_app_does_not_take() {
     let act = |event: &Event<'_>| match event {
         Event::Touch { touch: Touch::Press(Key::Right), .. } => {
-            says(Did::Ask(Wish::Date { title: "Day", date: [2026, 2, 28] }))
+            says(Did::Ask(Wish { numbers: [2026, 2, 28], ..Wish::new(Asks::Date, "Day") }))
         }
         Event::Answered(Answer::Date([2026, 2, 28])) => says(Did::Refused("It is over")),
         _ => says(Did::Moved),
@@ -533,7 +539,7 @@ fn what_an_app_may_not_read_does_not_open_after_it() {
 /// It may ask again each time that it hears no.
 #[test]
 fn an_app_that_asks_to_type_for_ever_leaves_the_others_their_time() {
-    let act = |_: &Event<'_>| says(Did::Ask(Wish::Type { title: "", through: Through::Cable, count: 1 }));
+    let act = |_: &Event<'_>| says(Did::Ask(Wish { numbers: [0, 0, 1], ..Wish::new(Asks::Type(Through::Cable), "") }));
     with_app(
         |_| (),
         act,
@@ -548,4 +554,59 @@ fn an_app_that_asks_to_type_for_ever_leaves_the_others_their_time() {
             );
         },
     );
+}
+
+#[test]
+fn what_a_person_has_typed_begins_with_their_key_and_ends_with_it() {
+    let act = |event: &Event<'_>| match event {
+        Event::Touch { touch: Touch::Press(Key::Ok | Key::Down), .. } => {
+            Does::Offers(Did::Ask(Wish { numbers: [0, 0, 40], ..Wish::new(Asks::Type(Through::Cable), "Text") }))
+        }
+        _ => Does::Offers(Did::Moved),
+    };
+    let heard_of = |end, count| format!("Answered({:?})", Answer::Typed(Typed { end, count, left_out: 0 }));
+    let nothing = |_: &Device| ();
+    with_rights(Rights::NONE.with(Right::Keyboard), nothing, act, |play, heard, desk| {
+        // The picture is there after the first key.
+        play.press(Key::Right);
+        play.press(Key::Down);
+        assert_eq!(heard.take()[2..], [heard_of(Typing::NotAllowed, 0)], "Down sends nothing on the picture");
+
+        play.press(Key::Ok);
+        let types = desk.take().expect("somebody has to type");
+        assert_eq!((types.count, types.takes_over), (40, false));
+        desk.cannot(Refusal::InUse(By::Other), "oxi");
+        // No key counts for what came right now.
+        play.wait(700);
+        play.press(Key::Down);
+        play.press(Key::Ok);
+        assert!(desk.take().is_some_and(|types| types.takes_over), "the person said so");
+        desk.is_at(50);
+        heard.take();
+        play.press(Key::Back);
+        assert_eq!((desk.stage(), heard.take()), (Stage::Stops, vec![]), "only the typist knows how far it came");
+        desk.over(Typed { end: Typing::Stopped, count: 20, left_out: 0 });
+        play.wait(100);
+        assert_eq!(heard.take(), [heard_of(Typing::Stopped, 20)]);
+
+        // The panel ends it too, and so does the person who does not take the cable from somebody.
+        play.press(Key::Ok);
+        play.hold(Key::Back);
+        assert!(desk.take().is_none());
+        play.press(Key::Back);
+        play.press(Key::Ok);
+        assert!(desk.take().is_some());
+        desk.cannot(Refusal::InUse(By::Other), "oxi");
+        // No key counts for what came right now.
+        play.wait(700);
+        heard.take();
+        play.press(Key::Ok);
+        assert_eq!(heard.take(), [heard_of(Typing::Stopped, 0)]);
+    });
+    with_rights(Rights::NONE, nothing, act, |play, heard, desk| {
+        play.press(Key::Right);
+        play.press(Key::Ok);
+        assert!(desk.take().is_none());
+        assert_eq!(heard.take()[2..], [heard_of(Typing::NotAllowed, 0)]);
+    });
 }

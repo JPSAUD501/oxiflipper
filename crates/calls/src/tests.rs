@@ -22,9 +22,9 @@ use oxiflipper_kit::{
 use proptest::prelude::*;
 
 use crate::{
-    Answer, Bad, Beats, Called, Card, Computer, DESK, Did, Ends, Event, KeyUse, NfcRequest, OnAir, OnBluetooth, Reader,
-    Request, Rest, RfidUse, RoleBytes, Said, Told, Tune, WireUse, Wired, Wish, Writer, Written, put_news, read_samples,
-    read_strokes,
+    Answer, Asks, Bad, Beats, Called, Card, Computer, DESK, Did, Ends, Event, KeyUse, NfcRequest, OnAir, OnBluetooth,
+    PutOwn, Reader, Request, Rest, RfidUse, RoleBytes, Said, Told, Tune, WireUse, Wired, Wish, Writer, Written,
+    put_air_news, put_computer_news, put_news, put_nfc_news, put_pin_news, read_samples, read_strokes,
     view::{ICONS, ICONS_OF, put_view, scroll_of, show},
     wire::Crosses,
 };
@@ -46,6 +46,11 @@ const MOVING: Animation<'static> = match Animation::of(9, 9, &[0x55; 54], 80) {
     Some(animation) => animation,
     None => panic!("three times 9 by 9 dots take 54 bytes"),
 };
+
+/// From whichever part it is.
+pub fn put_any(news: News<'_>, to: &mut Writer<'_>) -> bool {
+    [put_air_news, put_nfc_news, put_pin_news, put_computer_news].into_iter().any(|put: PutOwn| put(news, to))
+}
 
 /// The least that a screen has besides its content, and the most.
 fn both(content: Content<'_>, each: &mut dyn FnMut(&View<'_>)) {
@@ -368,7 +373,7 @@ fn each_news() -> Vec<Vec<u8>> {
 pub fn news_as_bytes(news: &News<'_>) -> Vec<u8> {
     let mut desk = [0; DESK];
     let mut to = Writer::new(&mut desk);
-    assert!(put_news(news, &mut to), "{news:?}");
+    assert!(put_news(news, put_any, &mut to), "{news:?}");
     let length = to.finish().expect("it is short");
     let told: Told<'_> = Reader::new(&desk[..length]).take().expect("it was just written");
     assert_eq!(told.tell::<Sample, _>(|heard| assert_eq!(heard, *news)), Ok(Some(())));
@@ -472,27 +477,29 @@ fn each_request() -> Vec<Vec<u8>> {
 }
 
 fn each_did() -> Vec<Vec<u8>> {
+    let (ends, two) = (Ends::new(&[".txt"]).expect("it is one"), Ends::new(&[".sub", ".nfc"]).expect("two are few"));
+    let wish = Wish::new;
     let wishes = [
-        Wish::Text { title: "Texto", longest: 64, text: "oi" },
-        Wish::Name { title: "Nome", ends: ".txt", name: "Casa", own: Some("loja/Casa.txt") },
-        Wish::File { title: "Abrir", ends: ".txt", empty: "Nenhum" },
-        Wish::Browse {
-            title: "Abrir",
-            ends: Ends::new(&[".sub", ".nfc"]).expect("two are few"),
+        Wish { text: "oi", numbers: [1, 64, 0], ..wish(Asks::Text, "Texto") },
+        Wish { text: "Casa", ends, at: Some("loja/Casa.txt"), ..wish(Asks::Name, "Nome") },
+        Wish { ends, empty: "Nenhum", ..wish(Asks::File, "Abrir") },
+        Wish {
+            ends: two,
             empty: "Nenhum",
-            top: "/ext",
+            text: "/ext",
             at: Some("/ext/subghz/Casa.sub"),
+            ..wish(Asks::File, "Abrir")
         },
-        Wish::Hex { title: "Chave", least: 4, most: 8, bytes: &[1, 2, 3, 4] },
-        Wish::Number { title: "Vezes", least: -1, most: 99, number: 5, unit: "x" },
-        Wish::Exact { title: "Texto", longest: 255, text: " oi " },
-        Wish::Secret { title: "Senha", longest: 63 },
-        Wish::Several { title: "Juntar", ends: Ends::default(), empty: "Nenhum", top: "/ext", most: 32 },
-        Wish::Type { title: "Digitar", through: Through::Cable, count: 70_000 },
-        Wish::Type { title: "Digitar", through: Through::Bluetooth, count: 1 },
-        Wish::Optional { title: "Fone", longest: 20, text: "" },
-        Wish::Date { title: "Validade", date: [2026, 12, 25] },
-        Wish::Time { title: "Hora", time: [14, 32] },
+        Wish { numbers: [4, 8, 0], bytes: &[1, 2, 3, 4], ..wish(Asks::Hex, "Chave") },
+        Wish { numbers: [-1, 99, 5], text: "x", ..wish(Asks::Number, "Vezes") },
+        Wish { text: " oi ", numbers: [1, 255, 0], ..wish(Asks::Exact, "Texto") },
+        Wish { numbers: [1, 63, 0], ..wish(Asks::Secret, "Senha") },
+        Wish { empty: "Nenhum", text: "/ext", numbers: [1, 32, 0], ..wish(Asks::Files, "Juntar") },
+        Wish { numbers: [0, 0, 70_000], ..wish(Asks::Type(Through::Cable), "Digitar") },
+        Wish { numbers: [0, 0, 1], ..wish(Asks::Type(Through::Bluetooth), "Digitar") },
+        Wish { numbers: [1, 20, 0], ..wish(Asks::Optional, "Fone") },
+        Wish { numbers: [2026, 12, 25], ..wish(Asks::Date, "Validade") },
+        Wish { numbers: [14, 32, 0], ..wish(Asks::Time, "Hora") },
     ];
     let signals = [
         Signal::Done,
@@ -538,7 +545,7 @@ fn what_version_1_says_stays_as_it_is() {
         [each_event(), each_news(), each_request(), each_did(), screens, vec![card], nfc::each_answer()].map(hash);
     assert_eq!(
         found,
-        ["6ed22093", "a99b27b0", "463997e9", "e5f3ff60", "1cb1ad31", "99e49ba7", "8e319559"],
+        ["6ed22093", "a99b27b0", "463997e9", "b067d2a2", "1cb1ad31", "99e49ba7", "8e319559"],
         "what it hears, is told, asks for, did and shows, its card, and what it is answered"
     );
 }
@@ -583,10 +590,11 @@ fn strokes_cross_as_they_are_and_never_more_than_there_is_room_for() {
 /// The keyboards of the firmware count on a question that has an answer.
 #[test]
 fn a_question_without_an_answer_is_none() {
-    let hex = |least, most, bytes| Wish::Hex { title: "", least, most, bytes };
-    let number = |least, most| Wish::Number { title: "", least, most, number: 0, unit: "" };
-    let secret = |longest| Wish::Secret { title: "", longest };
-    let several = |most| Wish::Several { title: "", ends: Ends::default(), empty: "", top: "/ext", most };
+    let limits = |kind, least, most| Wish { numbers: [least, most, 0], ..Wish::new(kind, "") };
+    let hex = |least, most, bytes| Wish { bytes, ..limits(Asks::Hex, least, most) };
+    let number = |least, most| limits(Asks::Number, least, most);
+    let secret = |longest| limits(Asks::Secret, 1, longest);
+    let several = |most| limits(Asks::Files, 1, most);
     let is_asked = |wish| {
         let mut bytes = as_bytes(Did::Ask(wish));
         bytes.extend([0; 4]);

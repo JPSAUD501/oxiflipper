@@ -9,18 +9,21 @@ mod nfc;
 mod one_wire;
 mod wires;
 
+pub(crate) use hardware::has;
+use hardware::has_any;
+
 use core::{cell::RefCell, fmt::Write as _};
 
 use oxiflipper_design::{Line, Turn};
 use oxiflipper_kit::{
     Answer as Known, App, Ask, BatteryDetails, Block, Bytes, Change, Crypt, Deed, Device, Entry, Fact, Files, Glow,
-    Language, LogLevel, MOST_FACTS, Modules, News, NoKey, NoRandom, Note, Over, Part, Random, Rgb, Right, Rights,
-    SAMPLES, STROKES, Sound, Space, Stroke, Trouble, Typed, With, bluetooth::Name, is_closed_known,
+    Language, LogLevel, MOST_FACTS, Modules, News, NoKey, NoRandom, Note, Over, Part, Random, Rgb, Right, SAMPLES,
+    STROKES, Sound, Space, Stroke, Trouble, Typed, With, bluetooth::Name, is_closed_known,
 };
 
 use crate::{
-    Answer, BLOCKS, Beats, Called, DESK, Did, Ends, Event, LONGEST_FACTS, LONGEST_NAME, NO_MORE, REQUEST, ROW, Request,
-    Told, Tune, Wish,
+    Answer, Asks, BLOCKS, Beats, Called, DESK, Did, Ends, Event, LONGEST_FACTS, LONGEST_NAME, NO_MORE, REQUEST, ROW,
+    Request, Told, Tune, Wish,
     computer::LONG,
     entries,
     news::Letter,
@@ -136,7 +139,7 @@ impl<A: App> Inside<A> {
             }
             (Kept::News, Some(app)) => {
                 // An app that uses nothing of the hardware only hears of letters, and then the others take no room in it.
-                let has_none = const { uses_no_hardware::<A>() && !A::IS_LED };
+                let has_none = const { !has_any::<A>() && !A::IS_LED };
                 let raw =
                     if const { A::RIGHTS.has(Right::Radio) } { air::raw(app, length, with, firmware) } else { None };
                 let did = match raw {
@@ -358,13 +361,6 @@ fn news<A: App, const MOST: usize>(
     Ok(did.unwrap_or(Change::Stay))
 }
 
-/// Whether its rights are only about what is in the device, or about keys that the firmware types for it.
-const fn uses_no_hardware<A: App>() -> bool {
-    let quiet = Rights::NONE.with(Right::Identity);
-    let quiet = if A::HAS_LINKS { quiet } else { quiet.with(Right::Keyboard) };
-    A::RIGHTS.and(quiet).bits() == A::RIGHTS.bits()
-}
-
 /// What a person typed on a computer.
 fn letter(length: usize, firmware: &Shared<'_>) -> Option<char> {
     let mut firmware = firmware.borrow_mut();
@@ -401,7 +397,6 @@ fn say<A: App>(
     now: u32,
     desk: &mut [u8; DESK],
 ) -> Result<usize, TooMuch> {
-    let letters = |count: usize| u16::try_from(count).unwrap_or(u16::MAX);
     let did = match did {
         None | Some(Change::Leave) => Did::Closed,
         Some(Change::Open(next)) => Did::Open { file: next.file.as_str(), comes_back: next.comes_back },
@@ -414,38 +409,7 @@ fn say<A: App>(
         Some(Change::Opened) => Did::Opened,
         Some(Change::Returned) => Did::Returned,
         Some(Change::Refused(why)) => Did::Refused(why),
-        Some(Change::Ask(ask)) => Did::Ask(match ask {
-            Ask::Text { title, longest, text } => Wish::Text { title, longest: letters(*longest), text: text.as_str() },
-            Ask::Exact { title, longest, text } => {
-                Wish::Exact { title, longest: letters(*longest), text: text.as_str() }
-            }
-            Ask::Secret { title, longest } => Wish::Secret { title, longest: letters(*longest) },
-            Ask::Name { title, ends, name, own } => {
-                Wish::Name { title, ends, name: name.as_str(), own: own.as_ref().map(Line::as_str) }
-            }
-            Ask::File { title, ends, empty } => Wish::File { title, ends, empty },
-            Ask::Browse { title, ends, empty, top, at } => {
-                let ends = Ends::new(ends).ok_or(TooMuch)?;
-                Wish::Browse { title, ends, empty, top, at: at.as_ref().map(Line::as_str) }
-            }
-            Ask::Several { title, ends, empty, top, most } => {
-                let (ends, most) = (Ends::new(ends).ok_or(TooMuch)?, u8::try_from(*most).map_err(|_| TooMuch)?);
-                Wish::Several { title, ends, empty, top, most }
-            }
-            Ask::Optional { title, longest, text } => {
-                Wish::Optional { title, longest: letters(*longest), text: text.as_str() }
-            }
-            Ask::Date { title, date } => Wish::Date { title, date: *date },
-            Ask::Time { title, time } => Wish::Time { title, time: *time },
-            Ask::Type { title, through, count } => Wish::Type { title, through: *through, count: *count },
-            Ask::Hex { title, least, most, bytes } => {
-                let size = |count: usize| u16::try_from(count).map_err(|_| TooMuch);
-                Wish::Hex { title, least: size(*least)?, most: size(*most)?, bytes: bytes.as_slice() }
-            }
-            Ask::Number { title, least, most, number, unit } => {
-                Wish::Number { title, least: *least, most: *most, number: *number, unit }
-            }
-        }),
+        Some(Change::Ask(ask)) => Did::Ask(wish_of(ask)?),
     };
     let mut to = Writer::new(desk);
     to.put(did);
@@ -459,6 +423,51 @@ fn say<A: App>(
         count += 1;
     });
     to.finish().filter(|_| count == 1).ok_or(TooMuch)
+}
+
+fn wish_of(ask: &Ask) -> Result<Wish<'_>, TooMuch> {
+    let size = |count: usize| i32::try_from(count).map_err(|_| TooMuch);
+    let several = |ends: &[&'static str]| Ends::new(ends).ok_or(TooMuch);
+    let wish = Wish::new;
+    Ok(match ask {
+        Ask::Text { title, longest, text } => {
+            Wish { text: text.as_str(), numbers: [1, size(*longest)?, 0], ..wish(Asks::Text, title) }
+        }
+        Ask::Optional { title, longest, text } => {
+            Wish { text: text.as_str(), numbers: [1, size(*longest)?, 0], ..wish(Asks::Optional, title) }
+        }
+        Ask::Exact { title, longest, text } => {
+            Wish { text: text.as_str(), numbers: [1, size(*longest)?, 0], ..wish(Asks::Exact, title) }
+        }
+        Ask::Secret { title, longest } => Wish { numbers: [1, size(*longest)?, 0], ..wish(Asks::Secret, title) },
+        Ask::Name { title, ends, name, own } => {
+            let (ends, at) = (several(&[ends])?, own.as_ref().map(Line::as_str));
+            Wish { text: name.as_str(), ends, at, ..wish(Asks::Name, title) }
+        }
+        Ask::File { title, ends: "", empty } => Wish { empty, ..wish(Asks::File, title) },
+        Ask::File { title, ends, empty } => Wish { empty, ends: several(&[ends])?, ..wish(Asks::File, title) },
+        Ask::Browse { title, ends, empty, top, at } => {
+            let (ends, at) = (several(ends)?, at.as_ref().map(Line::as_str));
+            Wish { text: top, empty, ends, at, ..wish(Asks::File, title) }
+        }
+        Ask::Several { title, ends, empty, top, most } => {
+            let (ends, numbers) = (several(ends)?, [1, size(*most)?, 0]);
+            Wish { text: top, empty, ends, numbers, ..wish(Asks::Files, title) }
+        }
+        Ask::Hex { title, least, most, bytes } => {
+            Wish { bytes: bytes.as_slice(), numbers: [size(*least)?, size(*most)?, 0], ..wish(Asks::Hex, title) }
+        }
+        Ask::Number { title, least, most, number, unit } => {
+            Wish { text: unit, numbers: [*least, *most, *number], ..wish(Asks::Number, title) }
+        }
+        Ask::Date { title, date } => Wish { numbers: date.map(i32::from), ..wish(Asks::Date, title) },
+        Ask::Time { title, time: [hour, minute] } => {
+            Wish { numbers: [(*hour).into(), (*minute).into(), 0], ..wish(Asks::Time, title) }
+        }
+        Ask::Type { title, through, count } => {
+            Wish { numbers: [0, 0, count.cast_signed()], ..wish(Asks::Type(*through), title) }
+        }
+    })
 }
 
 /// The files, the speaker and the device of the app all ask the firmware, and they do it one after the other.

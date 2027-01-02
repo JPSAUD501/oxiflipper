@@ -2,7 +2,7 @@
 
 //! What an app from the card may do with the pins. The app here says anything, so only the guard stands before the driver.
 
-use oxiflipper_calls::{I2cAsk, Request, Rest, Row, Steps, Ways, Wired, Writer, read_answer};
+use oxiflipper_calls::{I2cAsk, Request, Rest, Row, Steps, Ways, Wired, Writer, put_pin_news, read_answer};
 use oxiflipper_kit::{
     Ban, By, Drive, Ending, I2cAddress, News, Part, Pin, Pull, Refusal, Right, Rights, SerialPort, SerialSettings,
     Shift, SpiMode, SpiSettings, signal::Level,
@@ -133,7 +133,7 @@ fn play(rights: Rights, driver: Driver, all: Vec<Then>) -> Vec<String> {
                 Ok(Hears::Key) => tell(&mut guest, OK, NOW, |_| ()).await,
                 Ok(Hears::Timer) => tell(&mut guest, Event::Wake, NOW, |_| ()).await,
                 Ok(Hears::News(news)) => {
-                    let (heard, crosses) = comes(&mut guest, async { window.tell(&news) }).await;
+                    let (heard, crosses) = comes(&mut guest, async { window.tell(&news, put_pin_news) }).await;
                     assert!(crosses);
                     heard.map(|heard| heard.expect("it is news"))
                 }

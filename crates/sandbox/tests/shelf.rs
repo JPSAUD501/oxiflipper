@@ -23,8 +23,8 @@ use oxiflipper_ports::{
 };
 use oxiflipper_pretend::{Device, Served, Tasks, run as wait, standing};
 use oxiflipper_sandbox::{
-    Bell, Counters, Done, Door, Errand, Guest, Head, Keeper, List, Listed, Listing, Machine, Opening, Sizes, Sorter,
-    Tally, Visit, run,
+    Bell, Counters, Done, Door, Guest, Head, Job, Keeper, List, Listed, Machine, Opening, Sizes, Sorter, Tally, Visit,
+    run,
 };
 use oxiflipper_storage::{Stamp, Storage};
 use puppet::{Does, Memory, Mute, Outside, Puppet, answers};
@@ -133,12 +133,8 @@ impl Machine for Fake<'_, '_> {
         Some(Room(Box::new(Sorter::EMPTY)))
     }
 
-    async fn list(&self, listing: Listing<'_>) -> Option<Result<u16, Trouble>> {
-        Some(listing.make(self.here))
-    }
-
-    async fn errand(&self, errand: Errand<'_>) -> Option<Result<Done, Trouble>> {
-        Some(errand.perform(self.here))
+    async fn errand(&self, job: Job<'_>) -> Option<Result<Done, Trouble>> {
+        Some(job.perform(self.here))
     }
 
     fn language(&self) -> Language {

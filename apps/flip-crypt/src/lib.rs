@@ -590,6 +590,7 @@ impl App for FlipCrypt {
 
     /// To be a tag.
     const RIGHTS: Rights = Rights::NONE.with(Right::Card);
+    const UNUSED: &'static [Part] = &[Part::Rfid, Part::ContactKey];
     const FILES: &'static [Shipped] = lessons::LESSONS;
 
     const OPENS: &'static [&'static str] = &[ENDS];

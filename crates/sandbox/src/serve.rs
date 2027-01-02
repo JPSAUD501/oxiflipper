@@ -8,14 +8,14 @@ use core::{
 };
 
 use oxiflipper_calls::{
-    Bad, Computer, NfcRequest, OnAir, OnBluetooth, Reader, Request, UsbRoleBytes, Wave, Ways, WireUse, Wired, Writer,
-    put_answer,
+    Bad, Computer, NfcRequest, OnAir, OnBluetooth, REQUEST, Reader, Request, UsbRoleBytes, Wave, Ways, WireUse, Wired,
+    Writer, put_answer,
 };
 use oxiflipper_design::Line;
 use oxiflipper_kit::{
     Came, Part, Refusal, UsbRole,
     ibutton::Changes,
-    nfc::{Frame, Listen, Send, Step},
+    nfc::{Frame, Listen, Send, Step, Weight},
 };
 
 use crate::{
@@ -23,7 +23,7 @@ use crate::{
     guard::{Guard, Rules},
     rules::{
         cards::{CoilUse, ContactUse},
-        nfc::NfcUse,
+        nfc::{NfcUse, weigh},
     },
     window::Window,
 };
@@ -47,10 +47,11 @@ macro_rules! only {
 /// Does what the app behind this window asks these drivers for, when it may. It goes on for as long as the app is open.
 pub async fn serve<H: Drivers>(window: &Window, drivers: &mut H) -> Infallible {
     window.open(H::CAN);
+    let mut answer = [0; REQUEST];
     loop {
         window.asked(H::CAN).await;
-        let done = act(window, drivers).await;
-        window.answers(done);
+        let done = act(window, drivers, &mut answer).await;
+        window.answers(done.map(|length| &answer[..length]));
     }
 }
 
@@ -71,9 +72,14 @@ impl<'a> Wanted<'a> {
     /// What no driver can answer is refused as it came, so that a firmware without that driver has no code that reads it.
     fn of<H: Drivers>(request: Request<'a>, guard: &Guard) -> Result<Option<Self>, Bad> {
         Ok(Some(match request {
-            Request::KeepSending(part) if const { H::CAN.has(Can::SENDS) } => Self::KeepSending(KeepSending(part)),
+            Request::KeepSending(part) if const { H::CAN.has(Can::KEEPS) } => Self::KeepSending(KeepSending(part)),
             Request::OnAir(ask) if const { H::CAN.has(Can::AIR) } => Self::Air(ask.open()?),
-            Request::Nfc(ask) if const { H::CAN.has(Can::NFC) } => Self::Nfc(NfcUse::new(ask.open()?, &guard.tag)),
+            Request::Nfc(ask) if const { H::CAN.has(Can::NFC) } => {
+                let ask = ask.open()?;
+                // Who only is a tag says no to each step of a reader, whatever that does to a card.
+                let does = if const { H::CAN.has(Can::NFC_READS) } { weigh(&ask, &guard.tag) } else { Weight::Looks };
+                Self::Nfc(NfcUse { ask, does })
+            }
             Request::Rfid(ask) if const { H::CAN.has(Can::RFID) } => Self::Rfid(CoilUse::new(ask.open()?, guard.gaps)),
             Request::ContactKey(ask) if const { H::CAN.has(Can::CONTACT_KEY) } => {
                 Self::ContactKey(ContactUse::new(ask.open()?, guard.key))
@@ -89,7 +95,7 @@ impl<'a> Wanted<'a> {
     /// None is what [`of`](Self::of) never gives for these drivers, so they have no code for the rules of others.
     fn rules<H: Drivers>(&self) -> Option<&dyn Rules> {
         Some(match self {
-            Self::KeepSending(ask) if const { H::CAN.has(Can::SENDS) } => ask,
+            Self::KeepSending(ask) if const { H::CAN.has(Can::KEEPS) } => ask,
             Self::Air(ask) if const { H::CAN.has(Can::AIR) } => ask,
             Self::Nfc(ask) if const { H::CAN.has(Can::NFC) } => ask,
             Self::Rfid(ask) if const { H::CAN.has(Can::RFID) } => ask,
@@ -139,10 +145,9 @@ fn asked(message: &[u8]) -> Result<Request<'_>, Bad> {
 
 /// How long the answer is. Otherwise what the app said makes no sense.
 #[expect(clippy::await_holding_refcell_ref, reason = "only who has the turn looks at it")]
-async fn act<H: Drivers>(window: &Window, drivers: &mut H) -> Result<usize, Bad> {
+async fn act<H: Drivers>(window: &Window, drivers: &mut H, room: &mut [u8; REQUEST]) -> Result<usize, Bad> {
     let message = window.message();
-    let mut room = window.reply();
-    let mut to = Writer::new(&mut *room);
+    let mut to = Writer::new(room);
     put_answer(&mut to, Ok(()));
     let done = match asked(&message)? {
         Request::Stop(part) => {
@@ -159,7 +164,7 @@ async fn act<H: Drivers>(window: &Window, drivers: &mut H) -> Result<usize, Bad>
     };
     // What does not fit is a mistake of the driver, and the app is not to blame for it.
     Ok(done.and_then(|()| to.finish().ok_or(Refusal::Broken)).unwrap_or_else(|refusal| {
-        let mut to = Writer::new(&mut *room);
+        let mut to = Writer::new(room);
         put_answer(&mut to, Err(refusal));
         to.length()
     }))
@@ -183,9 +188,16 @@ async fn drive<H: Drivers>(
     }
     wanted.begins(&mut window.guard());
     match *wanted {
-        Wanted::KeepSending(KeepSending(part)) => only!(Can::SENDS, drivers.keep_sending(part)),
+        Wanted::KeepSending(KeepSending(part)) => only!(Can::KEEPS, drivers.keep_sending(part)),
         Wanted::Air(ask) => only!(Can::AIR, air(window, drivers, ask, to)),
-        Wanted::Nfc(NfcUse { ask, .. }) => only!(Can::NFC, nfc(window, drivers, ask, to)),
+        Wanted::Nfc(NfcUse { ask, .. }) => {
+            let is_step = matches!(ask, NfcRequest::Send { .. } | NfcRequest::Reset(_));
+            if const { H::CAN.has(Can::NFC_READS) } && is_step {
+                only!(Can::NFC_READS, read(window, drivers, ask, to))
+            } else {
+                only!(Can::NFC, drivers.nfc(ask))
+            }
+        }
         Wanted::Rfid(CoilUse { ask, .. }) => only!(Can::RFID, drivers.rfid(ask)),
         Wanted::ContactKey(ContactUse { ask, .. }) => only!(Can::CONTACT_KEY, drivers.contact_key(ask, to)),
         Wanted::Wired(ask) => only!(Can::WIRED, drivers.wired(ask, to)),
@@ -197,7 +209,8 @@ async fn drive<H: Drivers>(
     Ok(())
 }
 
-async fn nfc(
+/// A step of the reader that the app is.
+async fn read(
     window: &Window,
     drivers: &mut impl Drivers,
     ask: NfcRequest<'_>,
@@ -210,7 +223,7 @@ async fn nfc(
             Step::Send(Send { technology, frame: &frame, gap, listen: Listen { within, receive } })
         }
         NfcRequest::Reset(time) => Step::Reset(time),
-        _ => return drivers.nfc(ask).await,
+        _ => return Err(Refusal::NotPossible),
     };
     let came = drivers.nfc_step(step, &mut heard).await?;
     if let NfcRequest::Send { technology, .. } = ask {

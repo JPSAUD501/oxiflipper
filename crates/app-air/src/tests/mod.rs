@@ -4,12 +4,14 @@
 
 mod device;
 
-use device::{ON, World, ask, endless};
-use oxiflipper_app_air::LONGEST;
+use std::{format, vec::Vec};
+
 use oxiflipper_calls::{OnAir, Row};
-use oxiflipper_kit::{Ban, Lasts, Part, Refusal};
-use oxiflipper_sandbox::Drivers as _;
+use oxiflipper_kit::{Ban, By, Lasts, Part, Refusal};
 use oxiflipper_signal::{Carrier, Pulse};
+
+use self::device::{ON, World, endless};
+use crate::LONGEST;
 
 const LIGHT: Carrier = Carrier { frequency: 38_000, duty: 330_000 };
 
@@ -24,13 +26,13 @@ fn a_signal_in_pieces_goes_out_whole() {
     let all: Vec<Pulse> = (0..300).map(|at| Pulse::new((at % 2 == 0).into(), 300 + at)).collect();
     let pieces: Vec<_> = all.chunks(128).collect();
     world.app(
-        async |hand, world| {
+        async |app, world| {
             for (at, piece) in pieces.iter().enumerate() {
                 assert!(world.plays().is_empty(), "nothing goes out before the last piece");
                 let pulses = Row::new(piece).expect("a row has 128");
                 let goes_on = at + 1 < pieces.len();
                 let what = OnAir::SendPulses { pulses, on: ON, lasts: Lasts::Times(2), goes_on };
-                assert_eq!(ask(hand, what).await, Ok(()));
+                assert_eq!(app.ask(what).await, Ok(()));
             }
         },
         |_, wait| wait(1_000),
@@ -48,9 +50,9 @@ fn a_signal_is_as_long_as_the_app_makes_it_and_ends_where_it_is_late() {
         world.makes.replace(made.clone());
         world.hangs.set(is_late);
         world.app(
-            async |hand, _| {
+            async |app, _| {
                 let what = OnAir::MakeInfrared { carrier: LIGHT, lasts: Lasts::UntilStopped };
-                assert_eq!(ask(hand, what).await, Ok(()));
+                assert_eq!(app.ask(what).await, Ok(()));
             },
             |_, wait| wait(1_000),
         );
@@ -69,11 +71,11 @@ fn back_and_the_lock_end_a_signal_in_the_middle_of_a_pulse() {
     for is_locked in [false, true] {
         let world = World::new();
         world.app(
-            async |hand, _| {
+            async |app, _| {
                 let long = [Pulse::high(500_000), Pulse::low(500_000)];
                 let pulses = Row::new(&long).expect("it is short");
                 let what = OnAir::SendPulses { pulses, on: ON, lasts: Lasts::UntilStopped, goes_on: false };
-                assert_eq!(ask(hand, what).await, Ok(()));
+                assert_eq!(app.ask(what).await, Ok(()));
             },
             |air, wait| {
                 wait(100);
@@ -97,16 +99,16 @@ fn back_and_the_lock_end_a_signal_in_the_middle_of_a_pulse() {
 fn nothing_goes_out_for_longer_than_the_firmware_itself_would() {
     let world = World::new();
     world.app(
-        async |hand, world| {
-            assert_eq!(ask(hand, endless()).await, Ok(()));
+        async |app, world| {
+            assert_eq!(app.ask(endless()).await, Ok(()));
             // It tries again as soon as it can.
             while !world.is_at_rest() || world.log.borrow().is_empty() {
                 world.sleep(100).await;
             }
             let time_up = Err(Refusal::NotAllowed(Ban::Airtime { minutes: 1 }));
-            assert_eq!(ask(hand, endless()).await, time_up);
+            assert_eq!(app.ask(endless()).await, time_up);
             world.sleep(LONGEST).await;
-            assert_eq!(ask(hand, endless()).await, Ok(()));
+            assert_eq!(app.ask(endless()).await, Ok(()));
         },
         |_, wait| wait(LONGEST * 5 / 2),
     );
@@ -120,14 +122,14 @@ fn nothing_goes_out_for_longer_than_the_firmware_itself_would() {
 fn who_needs_the_radio_more_takes_it_and_the_app_hears_so() {
     let world = World::new();
     world.app(
-        async |hand, world| {
-            assert_eq!(ask(hand, endless()).await, Ok(()));
+        async |app, world| {
+            assert_eq!(app.ask(endless()).await, Ok(()));
             while world.log.borrow().is_empty() {
                 world.sleep(10).await;
             }
-            assert!(matches!(ask(hand, OnAir::Listen { on: ON }).await, Err(Refusal::InUse(_))));
+            assert!(matches!(app.ask(OnAir::Listen { on: ON }).await, Err(Refusal::InUse(_))));
             world.bench.want(false);
-            assert_eq!(ask(hand, OnAir::Listen { on: ON }).await, Ok(()));
+            assert_eq!(app.ask(OnAir::Listen { on: ON }).await, Ok(()));
         },
         |_, wait| {
             wait(100);
@@ -156,11 +158,11 @@ fn a_remote_only_sends_a_step_that_is_in_its_file() {
         let world = World::new();
         world.device().card.put("subghz/gate.sub", REMOTE.as_bytes());
         world.app(
-            async |hand, world| {
+            async |app, world| {
                 if !has_room {
                     world.device().card.fail_after(0, oxiflipper_storage::Fault::Damaged);
                 }
-                assert_eq!(ask(hand, press()).await.is_ok(), has_room);
+                assert_eq!(app.ask(press()).await.is_ok(), has_room);
                 let file = world.device().card.file("subghz/gate.sub").expect("it is there");
                 assert_eq!(file != REMOTE.as_bytes(), has_room);
             },
@@ -175,8 +177,8 @@ fn an_app_that_is_slow_to_take_what_it_hears_loses_nothing() {
     let world = World::new();
     let all: Vec<Pulse> = (0..199).map(|at| Pulse::new((at % 2 == 0).into(), 300 + at)).collect();
     world.app(
-        async |hand, _| {
-            assert_eq!(ask(hand, OnAir::ListenRaw { on: ON, silence: 5_000 }).await, Ok(()));
+        async |app, _| {
+            assert_eq!(app.ask(OnAir::ListenRaw { on: ON, silence: 5_000 }).await, Ok(()));
         },
         |air, wait| {
             wait(10);
@@ -200,16 +202,43 @@ fn an_app_that_is_slow_to_take_what_it_hears_loses_nothing() {
 fn the_radio_is_silent_once_the_app_has_stopped_it() {
     let world = World::new();
     world.app(
-        async |hand, world| {
-            assert_eq!(ask(hand, endless()).await, Ok(()));
+        async |app, world| {
+            assert_eq!(app.ask(endless()).await, Ok(()));
             world.sleep(50).await;
-            hand.stop(Part::SubGhz).await;
+            app.stop(Part::SubGhz).await;
             assert!(world.is_at_rest());
         },
         |_, wait| wait(1_000),
     );
     assert_eq!(length(&world.plays().concat_pulses()), 50);
     assert!(world.log.borrow().is_empty(), "it knows that itself");
+}
+
+#[test]
+fn what_an_app_hears_goes_on_after_it_sent_something() {
+    let world = World::new();
+    world.app(
+        async |app, world| {
+            assert_eq!(app.ask(OnAir::ListenRaw { on: ON, silence: 5_000 }).await, Ok(()));
+            let light = app.ask(OnAir::MakeInfrared { carrier: LIGHT, lasts: Lasts::Once }).await;
+            assert_eq!(light, Err(Refusal::InUse(By::App(Part::SubGhz))), "the two share a timer");
+            assert_eq!(app.ask(endless()).await, Ok(()));
+            assert!(!world.device().radio.ear.is_listening());
+            world.sleep(50).await;
+        },
+        |air, wait| {
+            wait(100);
+            air.leave();
+            wait(10);
+            assert!(world.device().radio.ear.is_listening());
+            world.device().radio.ear.give([Pulse::high(700), Pulse::low(300)]);
+            world.device().radio.ear.give_silence();
+            wait(10);
+        },
+    );
+    let log = world.log.borrow();
+    assert_eq!(log[0], "Ended(SubGhz, Stopped)");
+    assert!(log[1].starts_with("Pulses(SubGhz"), "{log:?}");
 }
 
 trait Plays {

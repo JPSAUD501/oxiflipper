@@ -24,8 +24,8 @@ use oxiflipper_design::{
     Touch, Turn, View, cut, is_same_name, step, within,
 };
 use oxiflipper_kit::{
-    About, Answer, App, Ask, Both, Card, Change, End, Group, Language, Origin, Right, Rights, Scene, Step, Stroke,
-    Through, Trouble, Typed, With, name_of, try_again,
+    About, Answer, App, Ask, Both, Card, Change, End, Group, Language, Origin, Part as Hardware, Right, Rights, Scene,
+    Step, Stroke, Through, Trouble, Typed, With, name_of, try_again,
 };
 
 use album::{Album, RATES, Size};
@@ -888,7 +888,7 @@ impl App for IconEdit {
 
     /// It types the picture on a computer.
     const RIGHTS: Rights = Rights::NONE.with(Right::Keyboard);
-    const HAS_LINKS: bool = false;
+    const UNUSED: &'static [Hardware] = &[Hardware::Usb, Hardware::Bluetooth];
 
     const OPENS: &'static [&'static str] = &[".png", ".xbm", ".bmx"];
 

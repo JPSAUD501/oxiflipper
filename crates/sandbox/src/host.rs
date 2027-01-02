@@ -9,7 +9,7 @@ use core::{
 use oxiflipper_calls::{Answer, Event, LONGEST_NAME, Rest};
 use oxiflipper_design::{Line, Turn};
 use oxiflipper_kit::{
-    Battery, Bytes, Clock, Device, End as Typing, Language, Naming, Next as Opens, Right, SAMPLES, Sound, Typed, Units,
+    Battery, Bytes, Clock, Device, End as Typing, Language, Naming, Next as Opens, SAMPLES, Sound, Typed, Units,
     bluetooth::Name,
 };
 use oxiflipper_ports::Errands;
@@ -176,6 +176,9 @@ impl<C: Cage, E: Errands, S: Sound, D: Device + Slots, W: World> Host<'_, '_, '_
         if self.picked == 0 && self.guest.window().poll_comes(cx).is_ready() {
             return Poll::Ready(Due::Hardware);
         }
+        if self.guest.window().types().poll_new(cx).is_ready() {
+            self.visit.types_on();
+        }
         if let Poll::Ready(job) = self.visit.poll_next(cx) {
             return Poll::Ready(Due::Job(job));
         }
@@ -222,6 +225,7 @@ impl<C: Cage, E: Errands, S: Sound, D: Device + Slots, W: World> Host<'_, '_, '_
             Due::Samples(stream) => (Event::Samples, Then::Feeds(stream)),
             Due::Time => return self.go_on(),
             Due::Job(job) => match job {
+                Job::Typed(typed) => (Event::Answered(Answer::Typed(typed)), Then::Hears(From::Answer)),
                 Job::List => return Ok(Does::Looks { has_name: false }),
                 Job::CheckName => return Ok(Does::Looks { has_name: true }),
                 Job::Answer(given) => return self.answer(given),
@@ -248,8 +252,7 @@ impl<C: Cage, E: Errands, S: Sound, D: Device + Slots, W: World> Host<'_, '_, '_
         }
         if self.is_due(self.visit.refusal()) {
             self.visit.take_refusal();
-            let end = if self.guest.home().may(Right::Keyboard) { Typing::Lost } else { Typing::NotAllowed };
-            let typed = Answer::Typed(Typed { end, count: 0, left_out: 0 });
+            let typed = Answer::Typed(Typed { end: Typing::NotAllowed, count: 0, left_out: 0 });
             return self.tell(&Event::Answered(typed), Then::Hears(From::Answer));
         }
         if self.is_due(self.visit.screen.wakes()) {

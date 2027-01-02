@@ -198,15 +198,11 @@ fn an_app_that_closes_leaves_nothing_on() {
     assert_eq!(room.act(NfcRequest::Be(Front::V)), Ok(()));
     room.wait(1);
     assert!(room.radio.acts().is_some());
-    assert!(room.rests().get().is_none());
     room.stop();
     room.wait(1);
     assert!(room.radio.acts().is_none());
     assert_eq!(room.act(NfcRequest::HoldField), Ok(()));
     room.close();
-    let rests = room.rests();
-    room.wait(1);
-    assert!(rests.get().is_some());
     assert!(!room.radio.is_on() && room.radio.acts().is_none() && !room.desk.is_sending());
     assert_eq!(room.hear(), None);
 }

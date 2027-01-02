@@ -30,6 +30,7 @@ use embassy_sync::{
     blocking_mutex::raw::NoopRawMutex,
     mutex::{Mutex, MutexGuard},
 };
+use oxiflipper_calls::put_pin_news;
 use oxiflipper_kit::{By, Ending, Lasts, Leaves, News, Part, Refusal};
 use oxiflipper_ports::{Heard as Pulses, Permit, WakerSlot};
 use oxiflipper_sandbox::{Act, Window, serve};
@@ -98,7 +99,7 @@ impl<'m, H: Host> AppCards<'m, H> {
         let news = async {
             loop {
                 if let Some(news) = window.idle(self.next(room)).await {
-                    window.tell(&news);
+                    window.tell(&news, put_pin_news);
                 }
             }
         };

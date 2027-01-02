@@ -601,7 +601,6 @@ impl App for FlizzerTracker {
     const OPENS: &'static [&'static str] = &[file::SONG, file::INSTRUMENT];
 
     const SCENES: &'static [Scene] = scenes::ALL;
-    const HAS_LINKS: bool = false;
     const FILES: &'static [Shipped] = &[
         Shipped::new("example.fzt", include_bytes!("example.fzt")),
         Shipped::new("help.en.txt", help::ENGLISH.as_bytes()),

@@ -30,6 +30,8 @@
 
 [`app-air`](../../crates/app-air/src/lib.rs) does what an app from the card asks for, over the same ports as a job of our own, and [`app_air.rs`](../../firmware/src/ports/app_air.rs) lends it the hardware. The [sandbox](sandbox.md#what-an-app-may-do) decided before that the app may do it.
 
+**It is a driver for each deed,** because all of them together do not fit beside an app: the light both ways, hearing codes and pulses, packets, sending the rest, and what takes no radio. One of them is in memory at a time. What the app has going on is in [`Air`](../../crates/app-air/src/state.rs), which stays. So an app that listens goes on to listen after it sent something, and what it asks of a driver that is at work is answered by that one. To change between them takes as long as the card needs for some 20 KB, and a raw signal that was not told yet by then is told as one that broke off.
+
 - **It has one of the two at a time, and only until somebody else asks.** The two share a timer. The app keeps the bench while there is something to do, and for a second after that, so that a scan does not take it anew for each strength. Whoever waits for the bench gets it at once, in the middle of a pulse too, and the app hears that it is in use.
 - **One key gives at most 60 seconds on the air,** as the test of the radio in our own screens. For the radio that is a budget: silence gives back as much as it lasts, so a list of signals gets no more than one long one. The rules of the region count beside it.
 - **Back, the panel, the lock and the end of the app stop it at once.** Whoever sends is dropped, and the light or the chip is at rest after it, whatever the app does at that moment. After that nothing goes out before another key.

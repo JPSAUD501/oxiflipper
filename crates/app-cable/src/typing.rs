@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use core::{
+    future::poll_fn,
     hint::black_box,
     task::{Context, Poll},
 };
 
 use oxiflipper_badusb::Layout;
 use oxiflipper_hid::{Key, Keyboard as Keys, Media, Modifiers, Report, Slots};
-use oxiflipper_kit::{End, Nature, Right, STROKES, Stroke, Typed};
+use oxiflipper_kit::{By, End, Refusal, STROKES, Stroke, Through, Typed};
 use oxiflipper_ports::{self as ports, Clock, Keyboard, Me, NotReady, Permit};
-
-use crate::Allowed;
+use oxiflipper_sandbox::{Types, Window};
 
 /// How long it waits for a computer, in milliseconds. Who forgot that they asked does not get it typed an hour later.
 const PATIENCE: u64 = 120_000;
@@ -20,7 +20,7 @@ const SETTLES: u64 = 500;
 /// A text of the app on its way to a computer or a phone, by the cable or by air, for an
 /// [`Ask::Type`](oxiflipper_kit::Ask::Type).
 ///
-/// Whoever runs the app [polls](Self::poll) it, and gives it the strokes when it wants more. Each is wiped once it is
+/// Whoever [types](type_for) for the app polls it, and gives it the strokes when it wants more. Each is wiped once it is
 /// typed, and all of them when this is dropped. Then all keys are up too.
 pub struct Typing<'k> {
     keyboard: ports::Typing<'k>,
@@ -61,30 +61,58 @@ pub enum Step {
     Over(Typed),
 }
 
-/// Why nothing is typed.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub enum NoTyping {
-    /// The answer for the app is [`End::NotAllowed`].
-    NotAllowed,
-    /// The person has to say what to do about somebody who has the cable or the radio.
-    NotReady(NotReady),
+/// The sandbox saw that the person pressed a key for it, before anybody comes to type.
+struct Began;
+impl Permit for Began {}
+
+/// Types what the person of the app behind this window began, tells the window how far it is, and comes back when it is over.
+/// `me` says who the device is there.
+pub async fn type_for(
+    window: &Window,
+    keyboard: &mut dyn Keyboard,
+    me: &dyn Fn(Through) -> Me,
+    clock: &dyn Clock,
+    layout: &Layout,
+) {
+    let desk = window.types();
+    let Some(Types { through, count, takes_over }) = desk.take() else { return };
+    let mut typing = match Typing::begin(keyboard, &Began, &me(through), takes_over, clock, layout, count) {
+        Ok(typing) => typing,
+        Err(NotReady::InUse(by)) => return desk.cannot(Refusal::InUse(By::Other), by.as_str()),
+        Err(NotReady::Failed) => return desk.cannot(Refusal::Broken, ""),
+    };
+    desk.is_called(typing.keyboard.called().as_str());
+    let typed = loop {
+        let step = poll_fn(|cx| match desk.poll_stops(cx) {
+            Poll::Ready(()) => Poll::Ready(None),
+            Poll::Pending => typing.poll(cx).map(Some),
+        });
+        match step.await {
+            Some(Step::Percent(percent)) => desk.is_at(percent),
+            Some(Step::Hungry { from, .. }) => match window.strokes(from, typing.room()).await.map(<[_]>::len) {
+                Some(given) => typing.fed(given),
+                None => break typing.typed,
+            },
+            Some(Step::Over(typed)) => break typed,
+            None => break typing.typed,
+        }
+    };
+    drop(typing);
+    desk.over(typed);
 }
 
 impl<'k> Typing<'k> {
     /// `me` says by which way, and as whom. What the app itself is there has to be over, as it would be in the way. With `takes_over`, which is a yes of the person, whoever has that way has to go.
-    #[expect(clippy::too_many_arguments, reason = "each is of somebody else, and there is one who calls this")]
     pub fn begin(
         keyboard: &'k mut dyn Keyboard,
         permit: &'k impl Permit,
-        allowed: &Allowed,
         me: &Me,
         takes_over: bool,
         clock: &'k dyn Clock,
         layout: &'k Layout,
         count: u32,
-    ) -> Result<Self, NoTyping> {
-        allowed.check(Right::Keyboard, Nature::Sends).map_err(|_| NoTyping::NotAllowed)?;
-        let keyboard = ports::Typing::begin(keyboard, permit, me, takes_over).map_err(NoTyping::NotReady)?;
+    ) -> Result<Self, NotReady> {
+        let keyboard = ports::Typing::begin(keyboard, permit, me, takes_over)?;
         Ok(Self {
             keyboard,
             clock,
@@ -101,11 +129,6 @@ impl<'k> Typing<'k> {
             does: Does::Nothing,
             percent: None,
         })
-    }
-
-    /// How far it came, for when the person ends it.
-    pub const fn stopped(&self) -> Typed {
-        self.typed
     }
 
     /// Where the strokes go that it is hungry for.

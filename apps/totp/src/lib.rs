@@ -31,7 +31,7 @@ use oxiflipper_design::{
 };
 use oxiflipper_kit::{
     About, Answer, App, Ask, Both, Change, End, Fault, Group, Language, License, NoKey, NoRandom, Note, Origin,
-    OtherKey, Pitch, Rgb, Right, Rights, Scene, Stroke, Through, Trouble, With,
+    OtherKey, Part, Pitch, Rgb, Right, Rights, Scene, Stroke, Through, Trouble, With,
 };
 use oxiflipper_qr::Code as Qr;
 use zeroize::Zeroizing;
@@ -974,7 +974,7 @@ impl App for Authenticator {
     /// The lock of the secrets has the number of the chip in it.
     const RIGHTS: Rights = Rights::NONE.with(Right::Keyboard).with(Right::Identity);
 
-    const HAS_LINKS: bool = false;
+    const UNUSED: &'static [Part] = &[Part::Usb, Part::Bluetooth];
 
     const SCENES: &'static [Scene] = scenes::SCENES;
 

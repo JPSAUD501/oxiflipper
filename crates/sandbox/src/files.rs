@@ -3,7 +3,7 @@
 use core::ops::ControlFlow;
 
 use oxiflipper_calls::{Asked, NO_MORE, REQUEST, What, Writer, put_entry, put_reply};
-use oxiflipper_design::{Line, inside, is_same_name};
+use oxiflipper_design::{Line, Text, inside, is_same_name};
 use oxiflipper_kit::{DateTime, Entry, Over, Right, Rights, Space, Trouble, shipped_name};
 use oxiflipper_ports::{Card, Folder, Missed, Path, PlainFiles, ROOM, Saving, Stand};
 use oxiflipper_storage::{Error, File, Place, Stamp};
@@ -17,12 +17,12 @@ use crate::shipped::{Shelf, Shipped};
 /// While it saves, nobody else has the card. That ends with the time that the app has for an event.
 pub struct Home<'c> {
     card: &'c dyn Card,
-    /// From the root of the card: `apps_data/` and what its package says.
-    folder: Line,
+    /// From the root of the card: `apps_data/` and what its package says, of which the list of the mods takes 48 letters.
+    folder: Text<64>,
     rights: Rights,
     /// As the app hears of it. It may always read this one.
     chosen: Option<Line>,
-    shipped: Option<Shipped>,
+    shipped: Option<Shipped<'c>>,
 }
 
 /// What an app has open on the card from one errand to the next.
@@ -73,7 +73,7 @@ impl<'c> Home<'c> {
     /// `folder` is from a [`Card`](oxiflipper_calls::Card), so it is one name. `rights` are those that the person gave.
     /// `chosen` is the file that they opened the app with: `/ext/nfc/Casa.nfc`.
     pub fn new(card: &'c dyn Card, folder: &str, rights: Rights, chosen: Option<&str>) -> Option<Self> {
-        let mut home = Line::of(ALL);
+        let mut home = Text::of(ALL);
         if folder.is_empty() || folder.contains('/') || !home.push_all(folder) {
             return None;
         }
@@ -85,9 +85,8 @@ impl<'c> Home<'c> {
     }
 
     /// Lets the app read what comes with it. `package` is the file that it was loaded from: `/ext/apps/Tools/totp.oxi`.
-    pub fn with_shipped(self, package: &str, shelf: Shelf) -> Option<Self> {
-        let package = Line::whole(from_top(package)?)?;
-        Some(Self { shipped: Some(Shipped { package, shelf }), ..self })
+    pub fn with_shipped(self, package: &'c str, shelf: Shelf) -> Option<Self> {
+        Some(Self { shipped: Some(Shipped { package: from_top(package)?, shelf }), ..self })
     }
 
     /// The whole path of a file that the app wants to have opened next, as [`Did::Open`](oxiflipper_calls::Did::Open) has
@@ -169,9 +168,15 @@ impl<'c> Home<'c> {
         let files = self.files(here);
         let &Asked { what, name, other, at, most, over, bytes, .. } = asked;
         let (mut one, mut two) = (Line::EMPTY, Line::EMPTY);
+        let place = match what {
+            What::List => return self.answer_list(files, name, at, answer),
+            What::Read | What::Size => self.place_to_read(name, &mut one),
+            // Its own folder may be missing too.
+            What::MakeFolder => self.path(name, Some(Right::Write), &mut one),
+            _ => self.place_to_change(name, &mut one),
+        };
         // What the answer has besides that it went well, and in how many bytes.
         let (number, width) = match what {
-            What::List => return self.answer_list(files, name, at, answer),
             What::Read | What::Size if let Some(name) = shipped_name(name) => {
                 let shipped = self.shipped.as_ref().ok_or(Trouble::Gone)?;
                 let (place, size) = shipped.find(files, name)?;
@@ -179,16 +184,16 @@ impl<'c> Home<'c> {
                     (size, 4)
                 } else {
                     let count = usize::try_from(size.saturating_sub(at)).unwrap_or(usize::MAX).min(most.into());
-                    let mut package = files.open(Folder::CARD.path(shipped.package.as_str())?)?;
+                    let mut package = files.open(Folder::CARD.path(shipped.package)?)?;
                     return read(files, &mut package, place + u64::from(at), count, answer);
                 }
             }
             What::Read => {
-                let mut file = files.open(self.place_to_read(name, &mut one)?)?;
+                let mut file = files.open(place?)?;
                 return read(files, &mut file, at.into(), most.into(), answer);
             }
             What::Size => {
-                let info = files.stat(self.place_to_read(name, &mut one)?)?;
+                let info = files.stat(place?)?;
                 if info.is_folder {
                     return Err(Trouble::BadName.into());
                 }
@@ -202,7 +207,7 @@ impl<'c> Home<'c> {
                 return Ok(to.length());
             }
             What::Save => {
-                let place = self.place_to_change(name, &mut one)?;
+                let place = place?;
                 if over == Over::Nothing && files.find(place)?.is_some() {
                     return Err(Trouble::Taken.into());
                 }
@@ -211,7 +216,7 @@ impl<'c> Home<'c> {
                 (0, 0)
             }
             What::Write => {
-                let place = self.place_to_change(name, &mut one)?;
+                let place = place?;
                 let mut file = files.open(place)?;
                 let left = files.stat(place)?.size.saturating_sub(at.into());
                 let count = usize::try_from(left).unwrap_or(usize::MAX).min(bytes.len());
@@ -219,13 +224,13 @@ impl<'c> Home<'c> {
                 (count as u32, 2)
             }
             What::Add => {
-                let (mut file, end) = open_to_add(files, self.place_to_change(name, &mut one)?)?;
+                let (mut file, end) = open_to_add(files, place?)?;
                 files.write(&mut file, end, bytes)?;
                 (0, 0)
             }
             What::AddFrom => {
                 let mut other = files.open(self.place_to_read(other, &mut two)?)?;
-                let (mut file, end) = open_to_add(files, self.place_to_change(name, &mut one)?)?;
+                let (mut file, end) = open_to_add(files, place?)?;
                 let (piece, most, mut done) = (&mut answer[..ROOM], usize::from(most), 0);
                 while done < most {
                     let room = piece.len().min(most - done);
@@ -239,11 +244,11 @@ impl<'c> Home<'c> {
                 (done as u32, 2)
             }
             What::Shorten => {
-                files.shorten(&mut files.open(self.place_to_change(name, &mut one)?)?, at.into())?;
+                files.shorten(&mut files.open(place?)?, at.into())?;
                 (0, 0)
             }
             What::Lengthen => {
-                let place = self.place_to_change(name, &mut one)?;
+                let place = place?;
                 let (mut file, mut left) = match open.grows.take() {
                     Some(grows) => grows,
                     None => (files.open(place)?, PARTS),
@@ -259,7 +264,7 @@ impl<'c> Home<'c> {
                 (up_to(length), 4)
             }
             What::Replace | What::Rename => {
-                let (from, to) = (self.place_to_change(name, &mut one)?, self.place_to_change(other, &mut two)?);
+                let (from, to) = (place?, self.place_to_change(other, &mut two)?);
                 if what == What::Replace {
                     files.replace(from, to)?
                 } else {
@@ -268,12 +273,11 @@ impl<'c> Home<'c> {
                 (0, 0)
             }
             What::Delete => {
-                files.delete(self.place_to_change(name, &mut one)?)?;
+                files.delete(place?)?;
                 (0, 0)
             }
             What::MakeFolder => {
-                // Its own folder may be missing too.
-                let place = self.path(name, Some(Right::Write), &mut one)?;
+                let place = place?;
                 if !place.rest().is_empty() {
                     make_way_to(files, place)?;
                     match files.make_folder(place) {

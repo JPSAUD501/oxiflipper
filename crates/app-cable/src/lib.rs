@@ -7,8 +7,7 @@
 //! control that it carries, and [`AppLeader`] the program that opened it and leads it. [`AppComputer`] has all four, and its
 //! [`Port`] answers a guest of the sandbox.
 //!
-//! - Whether the app may do it is decided before, by the [sandbox](oxiflipper_sandbox). Only for a text to type is it
-//!   decided here, because an app asks that of the person and not of a driver.
+//! - Whether the app may do it is decided before, by the [sandbox](oxiflipper_sandbox).
 //! - No call waits, so an app keeps nobody waiting either. What is to go out waits at a [`Desk`](oxiflipper_usb::Desk), and
 //!   a computer that brings more than the app takes has to wait too.
 //! - An app gets the cable when nobody uses it, or when the person said that whoever does has to go. It never hears who that
@@ -18,7 +17,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-mod allowed;
 mod cable;
 mod computer;
 mod guard;
@@ -30,7 +28,6 @@ mod terminal;
 mod told;
 mod typing;
 
-pub use allowed::Allowed;
 pub use cable::{Cable, Role};
 pub use computer::{AppComputer, Port};
 pub use guard::AppCable;
@@ -39,7 +36,7 @@ pub use place::Place;
 pub use session::{AppSession, SessionDesk};
 pub use terminal::{AppCommands, AppTerminal, TerminalDesk};
 pub use told::Use;
-pub use typing::{NoTyping, Step, Typing};
+pub use typing::{Step, Typing, type_for};
 
 /// The longest text or bytes that come with one of the news.
 pub const NEWS: usize = 1024;

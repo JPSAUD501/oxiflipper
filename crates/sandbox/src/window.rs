@@ -8,21 +8,22 @@ use core::{
 };
 
 use embassy_futures::select::{Either, select};
-use oxiflipper_calls::{Bad, LONGEST_TOLD, REQUEST, Writer, put_answer, put_news, read_pulses, read_strokes};
+use oxiflipper_calls::{Bad, LONGEST_TOLD, PutOwn, Writer, put_answer, put_end, put_news, read_pulses, read_strokes};
 use oxiflipper_design::Line;
-use oxiflipper_kit::{Leaves, Led, MADE, News, Part, Refusal, Rights, STROKES, Stroke, Trouble, signal::Pulse};
+use oxiflipper_kit::{Ending, Leaves, Led, MADE, News, Part, Refusal, Rights, STROKES, Stroke, Trouble, signal::Pulse};
 use oxiflipper_ports::{Stand, WakerSlot};
 
 use crate::{
     drivers::Can,
     files::{Home, Why},
     guard::{Guard, Press},
+    typed::TypeDesk,
 };
 
 /// Between an app and the drivers of the radios, the readers, the cable and the pins. On one side is [`Guest`](crate::Guest),
 /// which passes on what the app wants as the bytes that it is, and on the other whoever [serves](crate::serve) it, reads
 /// them, and decides with what is known here whether the app may. So a firmware only has the code for it while somebody
-/// serves, and may [bring](Self::lacks) it when an app asks for the first of it.
+/// serves, and may [bring](Self::poll_lacks) it when an app asks for the first of it.
 ///
 /// Each side waits in one task. The person may do something from any.
 pub struct Window {
@@ -30,15 +31,17 @@ pub struct Window {
     /// What somebody serves now, and what somebody would bring.
     there: Cell<Can>,
     brings: Cell<Can>,
+    /// Who could do what the app asked for last.
+    wants: Cell<Can>,
     /// Whose turn it is with what the app wants, after the one who has it.
     left: Cell<Can>,
-    /// What the app asked for last, or what it hears, and what goes back.
+    /// What the app asked for last, or the answer to it, or what it hears.
     request: RefCell<[u8; LONGEST_TOLD]>,
     length: Cell<usize>,
-    reply: RefCell<[u8; REQUEST]>,
     /// A file as the app names it, and then where that is.
     file: RefCell<Line>,
     guard: RefCell<Guard>,
+    types: TypeDesk,
     person: Cell<Person>,
     guest: WakerSlot,
     drivers: WakerSlot,
@@ -60,8 +63,8 @@ enum Turn {
     /// The driver wants to know something before it goes on.
     Wonders(Wonders),
     Knows(Knows),
-    /// It is done, and the answer is this long. Otherwise what the app said made no sense.
-    Done(Result<usize, Bad>),
+    /// It is done, and the answer is there. Otherwise what the app said made no sense.
+    Done(Result<(), Bad>),
     /// Something came for the app.
     Comes(Comes),
     /// What the app gave for that.
@@ -102,7 +105,7 @@ pub enum Comes {
 /// What a guest hears of what the app asked for.
 pub(crate) enum Hears {
     Wonders(Wonders),
-    Done(Result<usize, Bad>),
+    Done(Result<(), Bad>),
 }
 
 /// What the person did since the app opened. Whoever has drivers looks for itself what is new of it.
@@ -112,10 +115,19 @@ struct Person {
     /// How often, and how the last time.
     left: (u8, Leaves),
     keys: (u8, bool),
+    /// No key went down since they left.
+    is_away: bool,
 }
 
 impl Person {
-    const NEW: Self = Self { is_locked: false, left: (0, Leaves::Back), keys: (0, false) };
+    const NEW: Self = Self { is_locked: false, left: (0, Leaves::Back), keys: (0, false), is_away: false };
+
+    /// The same for who was not there until now: nothing of what is over, and what still counts as if it was just done.
+    const fn for_new(self) -> Self {
+        let Self { left: (left, how), keys: (keys, _), is_away, .. } = self;
+        let left = (if is_away { left.wrapping_sub(1) } else { left }, how);
+        Self { is_locked: false, left, keys: (keys, false), is_away }
+    }
 }
 
 /// What the person did.
@@ -135,12 +147,13 @@ impl Window {
             turn: Cell::new(Turn::Works),
             there: Cell::new(Can::NOTHING),
             brings: Cell::new(Can::NOTHING),
+            wants: Cell::new(Can::NOTHING),
             left: Cell::new(Can::NOTHING),
             request: RefCell::new([0; _]),
             length: Cell::new(0),
-            reply: RefCell::new([0; _]),
             file: RefCell::new(Line::EMPTY),
             guard: RefCell::new(Guard::new(named, given)),
+            types: TypeDesk::new(),
             person: Cell::new(Person::NEW),
             guest: WakerSlot::new(),
             drivers: WakerSlot::new(),
@@ -150,6 +163,11 @@ impl Window {
     /// One for an app that has nothing to do with the hardware.
     pub const fn shut() -> Self {
         Self::new(Rights::NONE, Rights::NONE)
+    }
+
+    /// Where somebody types for the app what its person began.
+    pub const fn types(&self) -> &TypeDesk {
+        &self.types
     }
 
     /// Under the lock the app gets nothing of the hardware, and what a key began is over but for the 5 V. The drivers hear of
@@ -165,7 +183,7 @@ impl Window {
     /// The same for what else a person does that ends what they have to watch.
     pub fn leaves(&self, how: Leaves) {
         self.guard.borrow_mut().leaves(how);
-        self.acts(|person| person.left = (person.left.0.wrapping_add(1), how));
+        self.acts(|person| (person.left, person.is_away) = ((person.left.0.wrapping_add(1), how), true));
     }
 
     /// The key came up that the app heard of last. What goes on for as long as it is down ends.
@@ -175,7 +193,10 @@ impl Window {
 
     /// The key that the app hears of next goes down, or it came up.
     pub(crate) fn key(&self, is_down: bool) {
-        self.acts(|person| person.keys = (person.keys.0.wrapping_add(1), is_down));
+        self.acts(|person| {
+            person.keys = (person.keys.0.wrapping_add(1), is_down);
+            person.is_away &= !is_down;
+        });
     }
 
     fn acts(&self, act: impl FnOnce(&mut Person)) {
@@ -183,6 +204,23 @@ impl Window {
         act(&mut person);
         self.person.set(person);
         self.drivers.wake();
+    }
+
+    fn passes_to(&self, side: &WakerSlot, message: &[u8], turn: Turn) {
+        self.writes(|to| {
+            to.raw(message);
+            true
+        });
+        self.goes(side, turn);
+    }
+
+    /// Puts something in the place of what was there. False is that it does not cross, and then there is nothing.
+    fn writes(&self, write: impl FnOnce(&mut Writer<'_>) -> bool) -> bool {
+        let mut request = self.request.borrow_mut();
+        let mut to = Writer::new(&mut *request);
+        let length = if write(&mut to) { to.finish() } else { None };
+        self.length.set(length.unwrap_or(0));
+        length.is_some()
     }
 
     /// It is the turn of this side.
@@ -206,10 +244,6 @@ impl Window {
 impl Window {
     pub(crate) fn guard(&self) -> RefMut<'_, Guard> {
         self.guard.borrow_mut()
-    }
-
-    pub(crate) fn reply(&self) -> RefMut<'_, [u8; REQUEST]> {
-        self.reply.borrow_mut()
     }
 
     /// Ready when something came for the app, which is the first thing to do then: to [take](Self::take) it, and to tell the
@@ -244,7 +278,7 @@ impl Window {
         });
         let done = done.await;
         self.turn.set(Turn::Works);
-        done.map(drop)
+        done
     }
 
     /// Passes on a request. False is that nobody is there for it, and nobody would come, which nobody has to when it
@@ -257,15 +291,14 @@ impl Window {
             (Can::NOTHING, brings) => Turn::Lacks(brings),
             (there, _) => Turn::Asks(there),
         };
+        self.wants.set(of);
         self.passes(request, turn);
         true
     }
 
     /// It is no longer than the place for it.
     fn passes(&self, message: &[u8], turn: Turn) {
-        self.request.borrow_mut()[..message.len()].copy_from_slice(message);
-        self.length.set(message.len());
-        self.goes(&self.drivers, turn);
+        self.passes_to(&self.drivers, message, turn);
     }
 
     pub(crate) fn poll_hears(&self, cx: &Context<'_>) -> Poll<Hears> {
@@ -294,8 +327,8 @@ impl Window {
 
 /// The side of the drivers.
 impl Window {
-    /// From here on somebody serves these, for as long as the app is open.
-    pub(crate) fn open(&self, can: Can) {
+    /// From here on somebody serves these, or will in a moment, until they [go](Self::close).
+    pub fn open(&self, can: Can) {
         self.there.set(self.there.get().or(can));
         if let Turn::Lacks(of) = self.turn.get()
             && of.has(can)
@@ -304,21 +337,41 @@ impl Window {
         }
     }
 
-    /// Ready when the app asks for the first of what can do this, which waits for it then. Whoever calls this has its code
-    /// somewhere, and either [serves](crate::serve) the app after it, or says why that [cannot be](Self::cannot). It begins
-    /// to wait before the app runs.
-    pub async fn lacks(&self, can: Can) {
+    /// Nobody serves these any more. What the app waits for from them is as if it had just asked, and this says whether
+    /// there is any.
+    pub fn close(&self, can: Can) -> bool {
+        self.there.set(self.there.get().without(can));
+        let is_at_work = matches!(self.turn.get(), Turn::Asks(_) | Turn::Serves | Turn::Wonders(_) | Turn::Knows(_));
+        let is_lost = is_at_work && self.wants.get().has(can) && !self.there.get().has(self.wants.get());
+        if is_lost {
+            self.goes(&self.drivers, Turn::Lacks(self.wants.get()));
+        }
+        is_lost
+    }
+
+    /// Ready when the app asks for the first of what can do this, which waits for it then, and says what of it. Whoever
+    /// calls this has its code somewhere, and either [serves](crate::serve) the app after it, or says why that
+    /// [cannot be](Self::cannot). It begins to wait before the app runs.
+    pub fn poll_lacks(&self, cx: &Context<'_>, can: Can) -> Poll<Can> {
         self.brings.set(self.brings.get().or(can));
-        poll_fn(|cx| self.poll(&self.drivers, cx, |turn| matches!(turn, Turn::Lacks(of) if of.has(can)).then_some(())))
-            .await;
+        self.poll(&self.drivers, cx, |turn| match turn {
+            Turn::Lacks(of) if of.has(can) => Some(of.and(can)),
+            _ => None,
+        })
+    }
+
+    /// Who is there answers instead of who the app [lacks](Self::poll_lacks), because it is in the way.
+    pub fn gives_to(&self, can: Can) {
+        self.goes(&self.drivers, Turn::Asks(can));
     }
 
     /// The app may ask for it again.
     pub fn cannot(&self, why: Refusal) {
-        let mut to = self.reply.borrow_mut();
-        let mut to = Writer::new(&mut *to);
-        put_answer(&mut to, Err(why));
-        self.goes(&self.guest, Turn::Done(Ok(to.length())));
+        self.writes(|to| {
+            put_answer(to, Err(why));
+            true
+        });
+        self.goes(&self.guest, Turn::Done(Ok(())));
     }
 
     pub(crate) async fn asked(&self, can: Can) {
@@ -332,9 +385,12 @@ impl Window {
         self.turn.set(Turn::Serves);
     }
 
-    pub(crate) fn answers(&self, done: Result<usize, Bad>) {
+    pub(crate) fn answers(&self, done: Result<&[u8], Bad>) {
         match self.left.get() {
-            Can::NOTHING => self.goes(&self.guest, Turn::Done(done)),
+            Can::NOTHING => match done {
+                Ok(answer) => self.passes_to(&self.guest, answer, Turn::Done(Ok(()))),
+                Err(Bad) => self.goes(&self.guest, Turn::Done(Err(Bad))),
+            },
             left => self.goes(&self.drivers, Turn::Asks(left)),
         }
     }
@@ -375,19 +431,29 @@ impl Window {
     }
 
     /// Gives what came to an app that [waits](Self::idle), which hears of it next. Whoever has the drivers gives only what
-    /// it listens to. False is that it does not cross, and then the app hears nothing.
-    pub fn tell(&self, news: &News<'_>) -> bool {
+    /// it listens to. False is that it does not cross, and then the app hears nothing. See [`put_news`] for `own`.
+    pub fn tell(&self, news: &News<'_>, own: PutOwn) -> bool {
         self.guard.borrow_mut().told(news);
-        let length = {
-            let mut request = self.request.borrow_mut();
-            let mut to = Writer::new(&mut *request);
-            if put_news(news, &mut to) { to.finish() } else { None }
-        };
-        let Some(length) = length else { return false };
-        self.length.set(length);
+        if !self.writes(|to| put_news(news, own, to)) {
+            return false;
+        }
         let is_key = matches!(news, News::Led(Led::Press(_) | Led::Tap(_)));
         self.goes(&self.guest, Turn::Comes(Comes::News { is_key }));
         true
+    }
+
+    /// Whether the app has nothing to do, and hears of what comes.
+    pub fn is_idle(&self) -> bool {
+        self.turn.get() == Turn::Waits
+    }
+
+    /// Tells an app that [waits](Self::is_idle) how something ended with a driver that is not there any more.
+    pub fn tell_end(&self, part: Part, end: Result<Ending, Refusal>) {
+        self.writes(|to| {
+            put_end(part, end, to);
+            true
+        });
+        self.goes(&self.guest, Turn::Comes(Comes::News { is_key: false }));
     }
 
     /// Has an app that [waits](Self::idle) make the next pulses of its signal with this part, as many as there is room
@@ -397,19 +463,27 @@ impl Window {
         let most = into.len().min(MADE) as u8;
         self.gives(Comes::Pulses { part, most }).await;
         let pulses = read_pulses(&self.message(), into);
-        self.goes(&self.guest, Turn::Done(pulses.map(|_| 0)));
+        self.goes(&self.guest, Turn::Done(pulses.map(drop)));
         pulses.ok()
     }
 
     /// The same for what is typed from this stroke on, at most [`STROKES`]. Fewer are the last ones. Whoever types them
-    /// wipes each, and besides those the device keeps none.
+    /// wipes each, and besides those the device keeps none. It waits until the app has nothing else to do, and None is also
+    /// that the person [stopped](TypeDesk::poll_stops) it before that.
     pub async fn strokes<'i>(&self, from: u32, into: &'i mut [Stroke]) -> Option<&'i [Stroke]> {
         let most = into.len().min(STROKES) as u8;
+        let goes_on = poll_fn(|cx| match self.types.poll_stops(cx) {
+            Poll::Ready(()) => Poll::Ready(false),
+            Poll::Pending => self.poll(&self.drivers, cx, |turn| (turn == Turn::Waits).then_some(true)),
+        });
+        if !goes_on.await {
+            return None;
+        }
         self.gives(Comes::Strokes { from, most }).await;
         let strokes = read_strokes(&self.message(), into);
         // It may be a password. The compiler may not say that nobody reads this.
         core::hint::black_box(&mut *self.request.borrow_mut()).fill(0);
-        self.goes(&self.guest, Turn::Done(strokes.map(|_| 0)));
+        self.goes(&self.guest, Turn::Done(strokes.map(drop)));
         strokes.ok()
     }
 
@@ -421,7 +495,7 @@ impl Window {
     /// Says what the person does that ends something, or lets it begin, for as long as the app is open. What is over by the
     /// time that it is said is left out. It is the first thing to do, before the app is [served](crate::serve).
     pub async fn watch(&self, act: &mut dyn FnMut(Act)) -> Infallible {
-        let mut seen = Person::NEW;
+        let mut seen = self.person.get().for_new();
         poll_fn(|cx| {
             self.drivers.register(cx.waker());
             let now = self.person.get();

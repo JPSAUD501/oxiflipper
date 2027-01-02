@@ -32,8 +32,8 @@ use oxiflipper_ports::{
     mods::{Next, Refusal, Trouble},
 };
 use oxiflipper_sandbox::{
-    Allowed, Bell, Counters, Done, Door, Drawer, End, Errand, Folder, Guest, Keeper, Listing, Machine, Numbers,
-    Opening, Slots, Sorter, Tally, Visit, World, run,
+    Allowed, Bell, Counters, Done, Door, Drawer, End, Folder, Guest, Job, Keeper, Machine, Numbers, Opening, Slots,
+    Sorter, Tally, Visit, World, run,
 };
 use oxiflipper_services::{battery::Reading, glow, log::Level};
 
@@ -125,13 +125,11 @@ impl Host {
     async fn cage<'s>(&self, seat: &'s mut Seat, opening: &Opening<'_>) -> Result<Cage<'s>, Trouble> {
         let mut block = self.arena.block(opening.memory()).ok_or(TOO_BIG)?;
         let base = block.start().addr().get() as u32;
-        let placed = opening.load(&Worker, block.bytes(), base).await?;
+        let placed = self.around.seldom.load(opening, block.bytes(), base).await.ok_or(TOO_BIG)??;
         Cage::new(seat, block, &placed).ok_or(Trouble::Refused(Refusal::Damaged))
     }
 
     async fn open(&'static self, opening: &Opening<'_>) -> Result<Option<Next>, Trouble> {
-        let mut seat = self.seat.lock().await;
-        let cage = self.cage(&mut seat, opening).await?;
         let mut seed = [0; 32];
         // Without the noise of the chip a game goes on, with numbers that somebody could guess, and a key is not made.
         let mut numbers = self.shared.random.fill(&mut seed).await.is_ok().then(|| Numbers::new(seed));
@@ -139,6 +137,8 @@ impl Host {
         if let Some(numbers) = &mut numbers {
             numbers.fill(&mut start);
         }
+        let mut seat = self.seat.lock().await;
+        let cage = self.cage(&mut seat, opening).await?;
         let Likes { language, turn, .. } = (self.around.likes)();
         let (id, allowed) = (opening.id(), opening.allowed());
         let visit = Kept::new(self.arena, || Visit::new(&self.bell, self, language, turn, opening.rights()));
@@ -274,12 +274,8 @@ impl Machine for &'static Host {
         Kept::new(self.arena, || Sorter::EMPTY)
     }
 
-    fn list(&self, listing: Listing<'_>) -> impl Future<Output = Option<Result<u16, Trouble>>> {
-        self.around.seldom.list(listing)
-    }
-
-    fn errand(&self, errand: Errand<'_>) -> impl Future<Output = Option<Result<Done, Trouble>>> {
-        self.around.seldom.errand(errand)
+    fn errand(&self, job: Job<'_>) -> impl Future<Output = Option<Result<Done, Trouble>>> {
+        self.around.seldom.errand(job)
     }
 
     fn language(&self) -> Language {

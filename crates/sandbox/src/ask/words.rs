@@ -22,6 +22,14 @@ pub(super) struct Words {
     pub hand_over: &'static str,
     pub choose: &'static str,
     pub leave_out: &'static str,
+    pub plug_in: &'static str,
+    pub types_then: &'static str,
+    /// Over the name by which the other side finds the keyboard.
+    pub choose_name: &'static str,
+    pub types: &'static str,
+    pub stop: &'static str,
+    pub cannot_type: &'static str,
+    pub no_part: &'static str,
 }
 
 pub(super) const WORDS: Both<Words> = Both {
@@ -43,6 +51,13 @@ pub(super) const WORDS: Both<Words> = Both {
         hand_over: "Use",
         choose: "Choose",
         leave_out: "Leave out",
+        plug_in: "Plug in the cable",
+        types_then: "It types as soon as it is in",
+        choose_name: "Choose this name",
+        types: "Typing",
+        stop: "Stop",
+        cannot_type: "It cannot type now",
+        no_part: "A part of the firmware is not on the card",
     },
     portuguese: Words {
         save: "Salvar",
@@ -62,5 +77,12 @@ pub(super) const WORDS: Both<Words> = Both {
         hand_over: "Usar",
         choose: "Escolher",
         leave_out: "Tirar",
+        plug_in: "Ligue o cabo",
+        types_then: "Vai digitar assim que ligar",
+        choose_name: "Escolha este nome",
+        types: "Digitando",
+        stop: "Parar",
+        cannot_type: "Não dá para digitar",
+        no_part: "Falta uma parte do firmware no cartão",
     },
 };

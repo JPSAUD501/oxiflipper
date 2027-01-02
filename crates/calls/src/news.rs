@@ -2,12 +2,13 @@
 
 //! What comes of the hardware, as it crosses.
 
-use oxiflipper_kit::{App, Ending, News, Part, Refusal, Right, Rights, hid::Lamps, signal::Pulse};
+use oxiflipper_kit::{App, Ending, News, Part, Refusal, Right, hid::Lamps, signal::Pulse};
 
 use crate::{
     air::AirNews,
     computer::ComputerNews,
     hardware::{Item, ROW, Rest, Row},
+    inside::has,
     nfc::NfcNews,
     wire::{Bad, Writer, crosses_as},
     wires::PinNews,
@@ -66,11 +67,17 @@ crosses_as!(Told<'a> {
     16 => Computer(news),
 });
 
-/// With one of these an app hears pulses that no protocol made.
-const PULSES: Rights = Rights::NONE.with(Right::Radio).with(Right::Card);
+/// Whether it hears pulses that no protocol made.
+const fn hears_pulses<A: App>() -> bool {
+    has::<A>(Part::Infrared) || has::<A>(Part::SubGhz) || has::<A>(Part::Rfid) || has::<A>(Part::ContactKey)
+}
 
-/// Writes what an app is told. False is that it does not cross, or is longer than one row.
-pub fn put_news(news: &News<'_>, to: &mut Writer<'_>) -> bool {
+/// Writes the news that only one part of the hardware has. False is that it is not from there, or is longer than one row.
+pub type PutOwn = fn(News<'_>, &mut Writer<'_>) -> bool;
+
+/// Writes what an app is told. False is that it does not cross, or is longer than one row. What only one part has to tell
+/// is `own`, so that who has a driver has only the code for what that tells.
+pub fn put_news(news: &News<'_>, own: PutOwn, to: &mut Writer<'_>) -> bool {
     to.put(match *news {
         News::Ended(part, ending) => Told::Ended(part, ending),
         News::Lost(part, refusal) => Told::Lost(part, refusal),
@@ -88,31 +95,40 @@ pub fn put_news(news: &News<'_>, to: &mut Writer<'_>) -> bool {
         News::Asleep(part, is_asleep) => Told::Asleep(part, is_asleep),
         News::Room(part, channel) => Told::Room(part, channel),
         News::Typed(letter) => Told::Typed(letter),
-        news => {
-            if let Some(news) = AirNews::of(news) {
-                to.put(Told::Air(Rest::FOLLOWS));
-                to.put(news);
-                return true;
-            }
-            if let Some(news) = NfcNews::of(news) {
-                to.put(Told::Nfc(Rest::FOLLOWS));
-                to.put(news);
-                return true;
-            }
-            if let Some(news) = PinNews::of(news) {
-                to.put(Told::Pins(Rest::FOLLOWS));
-                to.put(news);
-                return true;
-            }
-            if let Some(news) = ComputerNews::of(news) {
-                to.put(Told::Computer(Rest::FOLLOWS));
-                to.put(news);
-                return true;
-            }
-            return false;
-        }
+        news => return own(news, to),
     });
     true
+}
+
+macro_rules! own {
+    ($($put:ident $News:ident $Group:ident)+) => {$(
+        pub fn $put(news: News<'_>, to: &mut Writer<'_>) -> bool {
+            let Some(news) = $News::of(news) else { return false };
+            to.put(Told::$Group(Rest::FOLLOWS));
+            to.put(news);
+            true
+        }
+    )+};
+}
+
+own! {
+    put_air_news AirNews Air
+    put_nfc_news NfcNews Nfc
+    put_pin_news PinNews Pins
+    put_computer_news ComputerNews Computer
+}
+
+/// For a part that has nothing of its own to tell.
+pub fn put_no_news(_: News<'_>, _: &mut Writer<'_>) -> bool {
+    false
+}
+
+/// The same for one that comes from nowhere but the hardware, for whoever has no use for the code of all others.
+pub fn put_end(part: Part, end: Result<Ending, Refusal>, to: &mut Writer<'_>) {
+    match end {
+        Ok(ending) => to.put(Told::Ended(part, ending)),
+        Err(refusal) => to.put(Told::Lost(part, refusal)),
+    }
 }
 
 impl<'a> Told<'a> {
@@ -126,7 +142,7 @@ impl<'a> Told<'a> {
             Self::Bytes(part, channel, bytes) => hear(News::Bytes(part, channel, bytes)),
             Self::Broken(part, channel) => hear(News::Broken(part, channel)),
             Self::Field(part, field) => hear(News::Field(part, field)),
-            Self::Pulses(part, pulses) if const { A::RIGHTS.and(PULSES).bits() != 0 } => {
+            Self::Pulses(part, pulses) if const { hears_pulses::<A>() } => {
                 hear(News::Pulses(part, pulses.copy_to(&mut [Pulse::low(0); Pulse::MOST])))
             }
             Self::Silence(part) => hear(News::Silence(part)),
@@ -134,8 +150,10 @@ impl<'a> Told<'a> {
             Self::Asleep(part, is_asleep) => hear(News::Asleep(part, is_asleep)),
             Self::Room(part, channel) => hear(News::Room(part, channel)),
             Self::Typed(letter) => hear(News::Typed(letter)),
-            Self::Air(news) if const { A::RIGHTS.has(Right::Radio) } => return news.open::<AirNews<'_>>()?.tell(hear),
-            Self::Nfc(news) if const { A::RIGHTS.has(Right::Card) } => news.open::<NfcNews<'_>>()?.tell(hear),
+            Self::Air(news) if const { has::<A>(Part::Infrared) || has::<A>(Part::SubGhz) } => {
+                return news.open::<AirNews<'_>>()?.tell(hear);
+            }
+            Self::Nfc(news) if const { has::<A>(Part::Nfc) } => news.open::<NfcNews<'_>>()?.tell(hear),
             Self::Pins(news) if const { A::RIGHTS.has(Right::Pins) } => news.open::<PinNews<'_>>()?.tell(hear),
             Self::Computer(news) if const { A::RIGHTS.and(ComputerNews::RIGHTS).bits() != 0 || A::IS_LED } => {
                 return Ok(news.open::<ComputerNews<'_>>()?.tell::<A, _>(hear));

@@ -1,21 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::cell::Cell;
-
 use oxiflipper_design::{Keyboard, Line, Text, free_name, is_same_name};
 use oxiflipper_kit::{file_named, name_of};
 
 /// What a name that is typed is for.
 pub(crate) struct Naming {
-    ends: Text<32>,
-    /// The file that has the name now, if there is one.
-    own: Option<Line>,
+    of: Named,
     /// Why there is another name than the one that was typed.
     pub(super) why: Refused,
     /// The person wants to save it, and the card has to say whether it is free.
     pub(super) is_asked: bool,
-    /// How many names like it the card has already.
-    taken: u16,
+}
+
+#[derive(Clone)]
+struct Named {
+    ends: Text<32>,
+    /// The file that has the name now, if there is one.
+    own: Option<Line>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -24,64 +25,59 @@ pub(crate) enum Refused {
     BadName,
 }
 
-/// What a card says of a name that was typed.
-pub(super) enum Checked {
-    /// Whether this file is there decides.
-    Asks(Line),
-    /// The file can have it.
-    Free,
-    /// This is the closest one that it can have, and why.
-    Other(Line, Refused),
+/// A name that was typed, for whoever asks the card.
+pub(crate) struct NewName {
+    of: Named,
+    /// With a line for each letter that a card does not take.
+    name: Line,
+    /// It is as it was typed.
+    is_whole: bool,
 }
 
 impl Naming {
     pub(super) fn new(ends: &str, own: Option<&str>) -> Self {
-        Self { ends: Text::of(ends), own: own.map(Line::of), why: Refused::Taken, is_asked: false, taken: 0 }
+        Self { of: Named { ends: Text::of(ends), own: own.map(Line::of) }, why: Refused::Taken, is_asked: false }
     }
 
-    pub(super) const fn ask(&mut self) {
-        (self.is_asked, self.taken) = (true, 0);
-    }
-
-    /// The file is there, so it will be another one.
-    pub(super) const fn is_taken(&mut self) {
-        self.taken = self.taken.saturating_add(1);
-    }
-
-    /// `is_looked` is that the card does not have the file.
-    pub(super) fn check(&self, typed: &str, is_looked: bool) -> Checked {
+    pub(super) fn wanted(&self, typed: &str) -> NewName {
         let typed = typed.trim();
-        let mut clean = Line::EMPTY;
-        typed.chars().for_each(|letter| _ = clean.push(if is_in_a_name(letter) { letter } else { '-' }));
-        let kept = clean.as_str().trim_end_matches(['.', ' ']);
-        let is_whole = kept == typed && !kept.is_empty();
-        let wanted = if kept.is_empty() { "-" } else { kept };
-        // Whoever makes the names cannot wait for the card, so each one that is taken is counted.
-        let asked = Cell::new(0);
-        let name = free_name(wanted, |_| asked.replace(asked.get() + 1) < self.taken);
-        // None is one that is too long, which the app hears of as it saves.
-        let Some(name) = name else {
-            return if is_whole { Checked::Free } else { Checked::Other(Line::of(wanted), Refused::BadName) };
-        };
-        let (ends, own) = (self.ends.as_str(), self.own.as_ref());
-        let is_own = own.is_some_and(|own| is_same_name(name.as_str(), name_of(own.as_str(), ends)));
-        if !is_looked
-            && !is_own
-            && let Ok(file) = file_named(name.as_str(), ends, own)
-        {
-            return Checked::Asks(file);
+        let mut name = Line::EMPTY;
+        typed.chars().for_each(|letter| _ = name.push(if is_in_a_name(letter) { letter } else { '-' }));
+        while name.as_str().ends_with(['.', ' ']) {
+            name.remove(name.count() - 1);
         }
-        match (is_whole, self.taken) {
-            (true, 0) => Checked::Free,
-            (true, _) => Checked::Other(name, Refused::Taken),
-            (false, _) => Checked::Other(name, Refused::BadName),
+        let is_whole = name.as_str() == typed && !typed.is_empty();
+        if name.as_str().is_empty() {
+            name.push('-');
         }
+        NewName { of: self.of.clone(), name, is_whole }
     }
 
     /// Another name takes the place of the one that was typed, and the person reads why.
     pub(super) fn offer(&mut self, keyboard: &mut Keyboard, name: &str, why: Refused) {
         keyboard.offer(name);
         (self.why, self.is_asked) = (why, false);
+    }
+}
+
+impl NewName {
+    /// The closest one that the file can have, and why it is another one. None is that it can have this one.
+    /// `is_there` asks the card for a file.
+    pub fn other(&self, is_there: &dyn Fn(&str) -> bool) -> Option<(Line, Refused)> {
+        let Named { ends, own } = &self.of;
+        let (wanted, ends, own) = (self.name.as_str(), ends.as_str(), own.as_ref());
+        let is_taken = |name: &str| {
+            let is_own = own.is_some_and(|own| is_same_name(name, name_of(own.as_str(), ends)));
+            !is_own && file_named(name, ends, own).is_ok_and(|file| is_there(file.as_str()))
+        };
+        let why = if self.is_whole { Refused::Taken } else { Refused::BadName };
+        match free_name(wanted, is_taken) {
+            Some(name) if self.is_whole && name.as_str() == wanted => None,
+            Some(name) => Some((name, why)),
+            // It is too long, which the app hears of as it saves.
+            None if self.is_whole => None,
+            None => Some((self.name.clone(), why)),
+        }
     }
 }
 

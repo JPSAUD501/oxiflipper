@@ -8,7 +8,7 @@ use core::{
 };
 
 use embassy_futures::select::{Either3, select3};
-use oxiflipper_calls::{Computer, Writer, answer_computer};
+use oxiflipper_calls::{Computer, Writer, answer_computer, put_computer_news};
 use oxiflipper_kit::{
     Bluetooth, ContactKeys, Hardware, I2c, Infrared, Leader, Leaves, News, Nfc, NoHardware, OneWire, Part, Pins, Power,
     Refusal, Rfid, Serial, Session, Spi, SubGhz, Terminal, Usb,
@@ -53,7 +53,7 @@ impl<C: Cable, T: Terminal + Use, S: Session + Use, L: Leader + Use> AppComputer
             loop {
                 let told = poll_fn(|cx| self.poll_told(cx, into));
                 if let Some(told) = window.idle(told).await {
-                    window.tell(&told.news(into));
+                    window.tell(&told.news(into), put_computer_news);
                 }
             }
         };

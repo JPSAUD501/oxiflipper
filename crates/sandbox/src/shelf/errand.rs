@@ -8,12 +8,11 @@ use super::{
     counter::{Counter, Item, Reply, What},
     grants::Grants,
     index::Index,
+    make::Listing,
     ready::Ready,
 };
 
-/// All that is looked up of the mods and done with them while none is open. Nothing else needs the code for it, so whoever
-/// [has the keeper](super::Machine) may bring that when somebody asks. It is plain code, and takes some kilobytes of the stack
-/// that it stands on.
+/// All that is looked up of the mods and done with them while none is open.
 pub struct Errand<'a> {
     pub(super) card: &'a dyn Card,
     pub(super) clock: &'a dyn Clock,
@@ -29,13 +28,32 @@ pub struct Errand<'a> {
     pub(super) ready: &'a mut Option<Ready>,
 }
 
-/// What comes of an [`Errand`].
+/// What [the keeper](super::Keeper) only needs now and then, which whoever [has it](super::Machine) may bring then. It is
+/// plain code, and takes some kilobytes of the stack that it stands on.
+pub enum Job<'a> {
+    List(Listing<'a>),
+    Errand(Errand<'a>),
+}
+
+impl Job<'_> {
+    pub fn perform(self, here: &dyn Here) -> Result<Done, Trouble> {
+        match self {
+            Self::List(listing) => listing.make(here).map(Done::Listed),
+            Self::Errand(errand) if errand.is_deed() => errand.work(here),
+            Self::Errand(errand) => errand.look(here),
+        }
+    }
+}
+
+/// What comes of a [`Job`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Done {
     /// The counter has the answer.
     Answered,
     /// It is known which one is to open now.
     Ready,
+    /// The list is made, with so many.
+    Listed(u16),
     /// The list is of another state of the folder, which this tells from others. It is made first, and then somebody asks the
     /// same again.
     Unlisted([u8; 32]),
@@ -59,9 +77,5 @@ impl Errand<'_> {
     /// all others.
     pub fn is_deed(&self) -> bool {
         !matches!(self.counter.question().what, What::Folders | What::List { .. } | What::Open | What::Explain(_))
-    }
-
-    pub fn perform(self, here: &dyn Here) -> Result<Done, Trouble> {
-        if self.is_deed() { self.work(here) } else { self.look(here) }
     }
 }

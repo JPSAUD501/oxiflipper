@@ -5,9 +5,9 @@ use core::{
     task::{Context, Poll},
 };
 
-use oxiflipper_calls::{Answer, Did};
+use oxiflipper_calls::{Answer, Asks, Did};
 use oxiflipper_design::{Content, Key, Line, Signal, Touch, Turn, View};
-use oxiflipper_kit::{Bytes, Language, Leaves, Rights};
+use oxiflipper_kit::{Bytes, Language, Leaves, Rights, Typed};
 use oxiflipper_ports::{Stand, WakerSlot};
 use oxiflipper_ui::{
     Change, Device, End as Until, Language as Spoken, Nature, Says, Settings, Shown,
@@ -20,6 +20,7 @@ use crate::{
     files::Home,
     guest::Screen,
     host::World,
+    typed::{Stage, Types},
     window::Window,
 };
 
@@ -115,6 +116,7 @@ enum Pressed {
 pub(crate) enum Job {
     Leave,
     Answer(Given),
+    Typed(Typed),
     Pause,
     Touch {
         touch: Touch,
@@ -193,6 +195,7 @@ impl<'w> Visit<'w> {
 
     /// The person closes it, or is somewhere else now. It has two seconds to save.
     pub fn close(&self, now: u32) {
+        self.window.types().stop();
         self.change(|state| {
             state.closing.get_or_insert(Closing::Since(now));
         });
@@ -219,6 +222,7 @@ impl<'w> Visit<'w> {
 
     /// Something of the shell is over the screen now.
     pub fn cover(&self) {
+        self.window.types().stop();
         self.change(|state| {
             if !state.is_covered {
                 (state.is_covered, state.must_pause) = (true, state.is_open);
@@ -245,7 +249,7 @@ impl<'w> Visit<'w> {
         }
         let state = self.state.borrow();
         match &state.asking {
-            Some(asking) => asking.show(self.drawer, to, state.language),
+            Some(asking) => asking.show(self.drawer, self.window.types(), to, state.language),
             None => {
                 if !self.screen.show(&mut |view| to.view("app", view)) {
                     to.view("app", &View::new("", Content::Loading("")));
@@ -275,8 +279,9 @@ impl<'w> Visit<'w> {
             }
             let State { asking, turn, .. } = state;
             if let Some(asking) = asking {
-                if !asking.is_waiting() {
-                    return asking.touch(self.drawer, touch, is_ok, *turn, now);
+                let types = self.window.types();
+                if !asking.is_waiting(types) {
+                    return asking.touch(self.drawer, types, touch, is_ok, *turn, now);
                 }
                 if is_back {
                     asking.leave();
@@ -368,6 +373,11 @@ impl<'w> Visit<'w> {
         if let Some(given) = state.asking.as_ref().and_then(|asking| asking.given) {
             return Some(Job::Answer(given));
         }
+        if let Some(typed) = self.window.types().take_typed()
+            && state.asking.as_ref().is_some_and(Asking::types)
+        {
+            return Some(Job::Typed(typed));
+        }
         if core::mem::take(&mut state.must_pause) {
             return Some(Job::Pause);
         }
@@ -431,9 +441,20 @@ impl<'w> Visit<'w> {
                 Change::Stay
             }
             Did::Ask(wish) => {
-                state.asking = Asking::new(wish, self.drawer, &world.clock());
-                state.refusal = state.asking.is_none().then(|| world.time().wrapping_add(REFUSAL));
-                if state.asking.is_some() { Change::Opened } else { Change::Returned }
+                let types = self.window.types();
+                let is_let = match wish.kind {
+                    Asks::Type(through) => {
+                        let count = wish.numbers[2].cast_unsigned();
+                        !state.is_covered && types.wants(Types { through, count, takes_over: false })
+                    }
+                    _ => true,
+                };
+                if !is_let || !matches!(wish.kind, Asks::Type(_)) {
+                    types.stop();
+                }
+                state.asking = is_let.then(|| Asking::new(&wish, self.drawer, &world.clock()));
+                state.refusal = (!is_let).then(|| world.time().wrapping_add(REFUSAL));
+                if is_let { Change::Opened } else { Change::Returned }
             }
             Did::Refused(_) if is_corrected => Change::Corrected,
             // The person sees the question.
@@ -479,6 +500,14 @@ impl<'w> Visit<'w> {
         self.shell.ring();
     }
 
+    /// What is typed for the app went on, or cannot.
+    pub(crate) fn types_on(&self) {
+        let is_other = matches!(self.window.types().stage(), Stage::Cannot(_));
+        let change = if is_other { Change::Opened } else { Change::Progress };
+        self.state.borrow_mut().news.add(change, false, false);
+        self.shell.ring();
+    }
+
     /// When the app hears that it may not type.
     pub(crate) fn refusal(&self) -> Option<u32> {
         self.state.borrow().refusal
@@ -512,15 +541,20 @@ impl<'w> Visit<'w> {
         }
     }
 
-    /// Asks the card for one name like the one that was typed. As long as they are taken there is more to ask, unless the
-    /// person went back meanwhile.
+    /// Asks the card for the name that was typed, and as long as they are taken for others like it, unless the person went
+    /// back meanwhile.
     pub(crate) fn look_for_name(&self, home: &Home<'_>, here: Stand<'_>) {
-        let check = |was_there| self.state.borrow_mut().asking.as_mut().map(|asking| asking.check_name(was_there));
-        let mut checked = check(None);
-        if let Some((Some(file), _)) = &checked {
-            checked = check(Some(home.has(here, file.as_str())));
-        }
-        if let Some((_, true)) = checked {
+        let asking = |act: &mut dyn FnMut(&mut Asking)| _ = self.state.borrow_mut().asking.as_mut().map(act);
+        let (mut name, mut is_other) = (None, false);
+        asking(&mut |asking| name = asking.new_name());
+        let Some(name) = name else { return };
+        let mut other = name.other(&|file| {
+            let mut is_asked = false;
+            asking(&mut |asking| is_asked = asking.has_name());
+            is_asked && home.has(here, file)
+        });
+        asking(&mut |asking| is_other = asking.is_named(other.take()));
+        if is_other {
             self.answers(Change::Corrected);
         }
     }

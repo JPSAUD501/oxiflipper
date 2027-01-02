@@ -28,6 +28,7 @@ mod secrets;
 mod serve;
 mod shelf;
 mod shipped;
+mod typed;
 mod visit;
 mod window;
 
@@ -37,8 +38,8 @@ pub use apart::apart;
 pub use ask::{Drawer, Folder};
 pub use bell::Bell;
 pub use beside::{Beside, Door, Game, catch_up};
-pub use cage::{Access, Cage, Left, Placed};
-pub use cover::{REGIONS, Region, cover, grain};
+pub use cage::{Cage, Gets, Left, Placed};
+pub use cover::{Access, REGIONS, Region};
 pub use drivers::{Can, Drivers};
 pub use fault::Fault;
 pub use files::{Home, trouble};
@@ -48,7 +49,8 @@ pub use package::{Allowed, Checked, Head, Loading, Package, Refusal, Sizes, Sour
 pub use random::Numbers;
 pub use secrets::{Kept, Secret, Slots, Unmade, Vault, make_secret, own_key};
 pub use serve::serve;
-pub use shelf::{Counter, Counters, Done, Errand, Keeper, Listing, Machine, Opening, Sorter, Tally};
+pub use shelf::{Counter, Counters, Done, Errand, Job, Keeper, Listing, Machine, Opening, Sorter, Tally};
 pub use shipped::{List, Listed, Shelf};
+pub use typed::{Stage, TypeDesk, Types};
 pub use visit::Visit;
 pub use window::{Act, Comes, Window};

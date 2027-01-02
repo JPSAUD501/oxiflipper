@@ -10,11 +10,11 @@ use std::{
     task::{Context, Poll, Waker},
 };
 
-use oxiflipper_app_cable::{Allowed, NoTyping, Step, Typing};
+use oxiflipper_app_cable::{Step, Typing};
 use oxiflipper_badusb::Layout;
 use oxiflipper_design::Text;
 use oxiflipper_hid::{Key, Keyboard as Keys, Lamps, Modifiers, Name, Report, UsbIdentity};
-use oxiflipper_kit::{End, Right, Rights, STROKES, Stroke, Typed};
+use oxiflipper_kit::{End, STROKES, Stroke, Typed};
 use oxiflipper_ports::{Gone, Keyboard, Me, NotReady, Permit};
 use oxiflipper_pretend::{Device, Tasks};
 
@@ -71,23 +71,16 @@ fn is_there(computer: &RefCell<Computer>, since: Option<u64>) {
     computer.waiting.drain(..).for_each(Waker::wake);
 }
 
-fn allowed(has_key: bool) -> Allowed {
-    let rights = Rights::NONE.with(Right::Keyboard);
-    let mut allowed = Allowed::new(rights, rights);
-    allowed.set_key(has_key);
-    allowed
-}
-
 /// As whoever runs the app does it.
 async fn types(
     computer: &RefCell<Computer>,
     device: &Device,
     strokes: &[Stroke],
     count: u32,
-) -> Result<Typed, NoTyping> {
+) -> Result<Typed, NotReady> {
     let mut wire = Wire(computer);
     let me = Me::Cable(UsbIdentity::default());
-    let mut typing = Typing::begin(&mut wire, &Yes, &allowed(true), &me, false, &device.clock, &Layout::US, count)?;
+    let mut typing = Typing::begin(&mut wire, &Yes, &me, false, &device.clock, &Layout::US, count)?;
     let mut last = 0;
     loop {
         match poll_fn(|cx| typing.poll(cx)).await {
@@ -171,14 +164,11 @@ fn a_text_does_not_go_on_at_another_computer() {
 }
 
 #[test]
-fn nothing_is_typed_by_itself_or_in_the_place_of_another() {
+fn nothing_is_typed_in_the_place_of_another_without_a_yes() {
     let (device, computer) = (Device::new(), RefCell::new(Computer { is_used: true, ..Computer::default() }));
     let mut wire = Wire(&computer);
     let me = Me::Cable(UsbIdentity::default());
-    let mut begin = |has_key, takes_over| {
-        Typing::begin(&mut wire, &Yes, &allowed(has_key), &me, takes_over, &device.clock, &Layout::US, 1).err()
-    };
-    assert_eq!(begin(false, true), Some(NoTyping::NotAllowed));
-    assert_eq!(begin(true, false), Some(NoTyping::NotReady(NotReady::InUse(Text::of("oxi")))));
-    assert_eq!(begin(true, true), None);
+    let mut begin = |takes_over| Typing::begin(&mut wire, &Yes, &me, takes_over, &device.clock, &Layout::US, 1).err();
+    assert_eq!(begin(false), Some(NotReady::InUse(Text::of("oxi"))));
+    assert_eq!(begin(true), None);
 }

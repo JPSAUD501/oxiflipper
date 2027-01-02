@@ -144,9 +144,10 @@ impl Sizes {
     pub fn place(&self) -> Option<(Placed, Layout)> {
         let all_data = [self.stack, DESK as u32, self.data, self.zeros].into_iter().try_fold(0, u32::checked_add)?;
         let (for_code, for_data) = (grain(self.code)?, grain(all_data)?);
-        let code = 0..self.code.next_multiple_of(for_code);
-        let start = code.end.next_multiple_of(for_data);
-        let data = start..start + all_data.next_multiple_of(for_data);
+        let (code, size) = (0..self.code.next_multiple_of(for_code), all_data.next_multiple_of(for_data));
+        // It begins where its own regions let it, in what those of the code have too much, as long as it ends after them.
+        let start = self.code.next_multiple_of(for_data).max(code.end.saturating_sub(size).next_multiple_of(for_data));
+        let data = start..start + size;
         let desk = data.end - self.zeros - self.data - DESK as u32;
         let layout = Layout::from_size_align(data.end as usize, for_code.max(for_data) as usize).ok()?;
         Some((Placed { entry: 1, code, stack: data.start..desk, desk: desk..desk + DESK as u32, data }, layout))

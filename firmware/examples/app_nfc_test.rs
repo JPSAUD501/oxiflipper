@@ -27,7 +27,7 @@ use embassy_futures::{
 use embassy_stm32::{interrupt, interrupt::InterruptExt};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::{Instant, Timer};
-use oxiflipper_app_nfc::Desk;
+use oxiflipper_app_nfc::{Desk, Reads, Tag};
 use oxiflipper_calls::{Event, LONGEST_CARD};
 use oxiflipper_design::{Content, Key, Line, Touch, Turn};
 use oxiflipper_kit::{
@@ -36,7 +36,7 @@ use oxiflipper_kit::{
 };
 use oxiflipper_parts::keys::Contacts;
 use oxiflipper_ports::{Files, Folder, Pool};
-use oxiflipper_sandbox::{End, Guest, Home, Now, Screen, Slots, Window};
+use oxiflipper_sandbox::{Can, End, Guest, Home, Now, Screen, Slots, Window};
 use oxiflipper_storage::Error;
 
 #[path = "../src/arena.rs"]
@@ -142,7 +142,7 @@ use bench::Bench;
 use board::Board;
 use cage::{Cage, Seat};
 use keys::Keys;
-use ports::clock::Ticking;
+use ports::{clock::Ticking, near};
 use shared::Shared;
 use signals::Rings;
 use turns::Turns;
@@ -398,9 +398,15 @@ impl Stage {
     async fn play<T>(&mut self, name: &str, play: impl AsyncFnOnce(Opened<'_>) -> T) -> T {
         let desk = Desk::new();
         let Desks { app: own, look } = &mut *self.desks;
-        let rings = Rings::again(self.rings);
-        let serving = pin!(ports::app_nfc::serve(&desk, self.bench, rings, self.pool));
-        REPORT.serves.store((size_of_val(&*serving) + size_of::<Desk>()) as u32, Relaxed);
+        let mut rings = Rings::again(self.rings);
+        let (reads, tag) = (Reads::new(&desk), Tag::new(&desk));
+        // All of it is in the firmware of this trial, so both sides are there.
+        let work = async |bench: &mut Bench| {
+            reads.work(&mut near::Reads::new(bench)).await;
+            tag.work(&mut near::Antenna::new(near::Parts::new(bench, rings.reborrow(), self.pool))).await;
+        };
+        let serving = pin!(ports::app_nfc::serve(&desk, Can::NFC, self.bench, work));
+        REPORT.serves.store((size_of_val(&*serving) + size_of::<Desk>() + size_of::<Tag<'_>>()) as u32, Relaxed);
         let (screen, bench) = (self.screen, self.bench);
         let app = async {
             let mut room = [0; LONGEST_CARD];
@@ -421,11 +427,16 @@ impl Stage {
             let files = Files::new(look.card());
             let mut room = Frame::new();
             let app = play(Opened { guest, window, desk: &desk, files, file, screen, bench });
-            let value = match select(desk.serve(window, &mut room), app).await {
+            let both = async {
+                match select(tag.serve(window, &mut room), reads.serve(window)).await {
+                    Either::First(never) | Either::Second(never) => never,
+                }
+            };
+            let value = match select(both, app).await {
                 Either::First(never) => match never {},
                 Either::Second(value) => value,
             };
-            desk.rests().await;
+            desk.close().await;
             REPORT.waited.fetch_max(WAITED.load(Relaxed), Relaxed);
             value
         };

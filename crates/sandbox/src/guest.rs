@@ -3,22 +3,21 @@
 use core::{cell::RefCell, future::poll_fn};
 
 use oxiflipper_calls::{
-    Asked, BLOCKS, Bad, Beats, Call, Called, DESK, Did, Event, LONGEST_FACTS, LONGEST_NAME, LONGEST_SAMPLES,
-    LONGEST_TOLD, REQUEST, Said, Tune, What, Writer, put_answer, put_reply, read_facts, read_samples, show,
+    Asked, Asks, BLOCKS, Bad, Beats, Call, Called, DESK, Did, Event, LONGEST_FACTS, LONGEST_NAME, LONGEST_SAMPLES,
+    LONGEST_TOLD, REQUEST, Said, Tune, What, Wish, Writer, put_answer, put_reply, read_facts, read_samples, show,
 };
 use oxiflipper_design::{Canvas, Edit, Frame, Key, Line, Moment, Scroll, Signal, Text, Touch, Turn, View};
 use oxiflipper_kit::{
     Battery, Block, Clock, Crypt, Device, LONGEST_LOG, Language, LogLevel, NOTES, Naming, Next, NoKey, Note, Refusal,
-    Rgb, SAMPLES, SLOTS, Sound, Trouble, Units, bluetooth::Name, shipped_name,
+    Rgb, Right, SAMPLES, SLOTS, Sound, Trouble, Units, bluetooth::Name, shipped_name,
 };
-use oxiflipper_ports::{Errands, Saving, Stand, Stop};
-use oxiflipper_storage::Error;
+use oxiflipper_ports::{Errands, Missed, Saving, Stand, Stop, Stopped};
 
 use crate::{
-    cage::{Cage, Left},
+    cage::{Cage, Gets, Left},
     drivers::Can,
     fault::Fault,
-    files::{Home, Open, Why, trouble},
+    files::{Home, Open, Why},
     guard::Press,
     secrets::Slots,
     window::{Hears, Window, Wonders},
@@ -311,10 +310,10 @@ impl<'s, 'c, C: Cage, E: Errands, S: Sound, D: Device + Slots> Guest<'s, 'c, C, 
     }
 
     async fn talk(&mut self, length: usize) -> Result<usize, End> {
-        let (mut left, mut open) = (self.cage.call(length).await, Open::default());
+        let (mut with, mut length, mut open) = (Gets::Event, length, Open::default());
         let errands = self.errands;
         loop {
-            let length = match came_out(left)? {
+            length = match came_out(self.cage.run(with, length).await)? {
                 Came::Ended(length) if open.saves.is_none() => return Ok(length),
                 Came::Ended(_) => return Err(End::Nonsense),
                 Came::Asks(length) => length,
@@ -330,55 +329,46 @@ impl<'s, 'c, C: Cage, E: Errands, S: Sound, D: Device + Slots> Guest<'s, 'c, C, 
                 return Err(End::Nonsense);
             }
             let given = match who {
-                Who::Device => serve(sound, device, &asked, answer).map_err(|Bad| End::Nonsense)?,
-                Who::Card => {
-                    let mut given = Ok(0);
+                Who::Device => serve(sound, device, &asked, answer),
+                Who::Driver(can) if window.ask(can, asked.what == What::Stop, message) => loop {
+                    match poll_fn(|cx| window.poll_hears(cx)).await {
+                        Hears::Done(done) => {
+                            let said = window.message();
+                            answer[..said.len()].copy_from_slice(&said);
+                            break done.map(|()| said.len());
+                        }
+                        Hears::Wonders(Wonders::Press) => window.pressed(self.told.press(self.screen)),
+                        Hears::Wonders(Wonders::Place { is_written }) => {
+                            errand(errands, &mut |here| window.placed(here, home, is_written)).await;
+                        }
+                    }
+                },
+                Who::Driver(_) => {
+                    let is_end = asked.what == What::Stop;
+                    let mut to = Writer::new(answer);
+                    put_answer(&mut to, if is_end { Ok(()) } else { Err(Refusal::NotPossible) });
+                    Ok(to.length())
+                }
+                Who::Card | Who::Saving | Who::Chip => {
+                    let mut given = Err(Bad);
                     while {
-                        errand(errands, &mut |here| given = home.order(here, &asked, &mut open, answer)).await;
+                        let work = &mut |here: Stand<'_>| {
+                            let done = match who {
+                                Who::Card => home.order(here, &asked, &mut open, answer),
+                                Who::Saving => save(here, &asked, &mut open.saves).map(|()| reply(answer, Ok(()))),
+                                _ => return given = crypt(here, device, &asked, answer),
+                            };
+                            given = Ok(done.unwrap_or_else(|Why(trouble)| reply(answer, Err(trouble))));
+                        };
+                        errand(errands, work).await;
                         open.grows.is_some()
                     } {}
-                    given.unwrap_or_else(|Why(trouble)| reply(answer, Err(trouble)))
-                }
-                Who::Saving => {
-                    let done = match (&mut open.saves, asked.what) {
-                        (Some(saving), What::Piece) => saving.write(asked.bytes).await,
-                        _ => finish(open.saves.take()).await,
-                    };
-                    if done.is_err() {
-                        open.saves = None;
-                    }
-                    reply(answer, done.map_err(trouble))
-                }
-                Who::Chip => {
-                    let mut given = Err(Bad);
-                    errand(errands, &mut |here| given = crypt(here, device, &asked, answer)).await;
-                    given.map_err(|Bad| End::Nonsense)?
-                }
-                Who::Driver(can) => {
-                    if window.ask(can, asked.what == What::Stop, message) {
-                        loop {
-                            match poll_fn(|cx| window.poll_hears(cx)).await {
-                                Hears::Done(done) => {
-                                    let length = done.map_err(|Bad| End::Nonsense)?;
-                                    answer[..length].copy_from_slice(&window.reply()[..length]);
-                                    break length;
-                                }
-                                Hears::Wonders(Wonders::Press) => window.pressed(self.told.press(self.screen)),
-                                Hears::Wonders(Wonders::Place { is_written }) => {
-                                    errand(errands, &mut |here| window.placed(here, home, is_written)).await;
-                                }
-                            }
-                        }
-                    } else {
-                        let is_end = asked.what == What::Stop;
-                        let mut to = Writer::new(answer);
-                        put_answer(&mut to, if is_end { Ok(()) } else { Err(Refusal::NotPossible) });
-                        to.length()
-                    }
+                    given
                 }
             };
+            let given = given.map_err(|Bad| End::Nonsense)?;
             desk.copy_within(REQUEST..REQUEST + given, 0);
-            left = self.cage.go_on(given).await;
+            (with, length) = (Gets::Answer, given);
         }
     }
 
@@ -411,7 +401,11 @@ impl<'s, 'c, C: Cage, E: Errands, S: Sound, D: Device + Slots> Guest<'s, 'c, C, 
         if is_press {
             self.window.key(false);
         }
+        let (may_type, told) = (self.home.may(Right::Keyboard), self.told);
+        let types = self.window.types();
         let taken = self.given(length, DESK).and_then(|given| {
+            // The picture that the key was for is gone after this.
+            types.allow(may_type && asks_to_type(given) && told.press(screen).sends);
             let mut last = screen.0.borrow_mut();
             let did = last.take(given, time).map_err(|Bad| End::Nonsense)?;
             hear(match did {
@@ -481,12 +475,19 @@ pub(crate) async fn errand<E: Errands>(errands: &E, work: &mut dyn FnMut(Stand<'
     errands.run(&Stop::new(), work).await;
 }
 
-/// All of it is on the card, or nothing.
-async fn finish(saving: Option<Saving<'_>>) -> Result<(), Error> {
-    match saving {
-        Some(saving) => saving.finish().await,
-        None => Ok(()),
+/// What belongs to a file that is saved. All of it is on the card in the end, or nothing.
+fn save(here: Stand<'_>, asked: &Asked<'_>, saves: &mut Option<Saving<'_>>) -> Result<(), Why> {
+    let Some(mut saving) = saves.take() else { return Ok(()) };
+    if asked.what == What::Keep {
+        return Ok(here.wait(saving.finish()).map_err(|Stopped| Missed::Stopped)??);
     }
+    here.wait(saving.write(asked.bytes)).map_err(|Stopped| Missed::Stopped)??;
+    *saves = Some(saving);
+    Ok(())
+}
+
+fn asks_to_type(given: &[u8]) -> bool {
+    matches!(Said::read(given), Ok(Said { did: Did::Ask(Wish { kind: Asks::Type(_), .. }), .. }))
 }
 
 /// An app came out by itself and goes on. It wrote so many bytes on the desk.
@@ -544,9 +545,9 @@ fn who(window: &Window, asked: &Asked<'_>) -> Result<Who, Bad> {
             window.guard().stop(part);
             Can::of(part)
         }
-        What::KeepSending => Can::of(asked.rest.open()?).and(Can::SENDS),
-        What::OnAir => Can::AIR,
-        What::Nfc => Can::NFC,
+        What::KeepSending => Can::of(asked.rest.open()?).and(Can::KEEPS),
+        What::OnAir => Can::on_air(asked.rest.reader().take()?)?,
+        What::Nfc => Can::on_nfc(asked.rest.reader().take()?)?,
         What::Rfid => Can::RFID,
         What::ContactKey => Can::CONTACT_KEY,
         What::OneWire => Can::ONE_WIRE,

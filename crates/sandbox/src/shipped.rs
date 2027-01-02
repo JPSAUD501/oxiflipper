@@ -67,16 +67,16 @@ pub struct Shelf(pub(crate) Range<u64>);
 /// The files that come with an app, in the package that it was opened from.
 ///
 /// Whatever the list says, nothing but that one file is read, and nobody but the app gets what is in it.
-pub(crate) struct Shipped {
+pub(crate) struct Shipped<'c> {
     /// From the root of the card.
-    pub package: Line,
+    pub package: &'c str,
     pub shelf: Shelf,
 }
 
-impl Shipped {
+impl Shipped<'_> {
     /// Gives each file, with where it begins in the package.
     fn each(&self, files: PlainFiles<'_>, hear: &mut dyn FnMut(Listed<'_>, u64) -> ControlFlow<()>) -> Result<(), Why> {
-        let mut package = files.open(Folder::CARD.path(self.package.as_str())?)?;
+        let mut package = files.open(Folder::CARD.path(self.package)?)?;
         let Range { start, end } = self.shelf.0;
         let (mut at, mut place) = (start + List::LENGTH as u64, end);
         while at < end {

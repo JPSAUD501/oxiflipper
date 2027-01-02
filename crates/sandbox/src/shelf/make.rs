@@ -105,8 +105,7 @@ pub struct Listing<'l> {
 }
 
 impl Listing<'_> {
-    /// Reads the start of each package, and writes the list in the order of the names. It takes some kilobytes of the stack
-    /// that it stands on.
+    /// Reads the start of each package, writes the list in the order of the names, and says how many are in it.
     pub fn make(self, here: &dyn Here) -> Result<u16, Trouble> {
         let never = Stop::new();
         let files = PlainFiles::new(self.card, Stand::new(here, &never));

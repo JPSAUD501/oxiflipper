@@ -5,10 +5,10 @@
 
 use core::{alloc::Layout, convert::Infallible, future::pending};
 
-use oxiflipper_ports::{Here, mods::Trouble};
-use oxiflipper_sandbox::{Done, Errand, Listing, Window};
+use oxiflipper_ports::mods::Trouble;
+use oxiflipper_sandbox::{Done, Job, Opening, Placed, Window};
 
-use crate::{arena::Arena, stand::Stack};
+use crate::{arena::Arena, errand::Worker, stand::Stack};
 
 /// What an errand with the mods needs of a stack, in words. It is too much for the stack of all others, and can take
 /// seconds.
@@ -25,16 +25,13 @@ impl Seldom {
         pending().await
     }
 
-    async fn stand<T>(&self, work: impl FnOnce(&dyn Here) -> T) -> Option<T> {
+    /// Puts an app in its memory, which begins at `base`.
+    pub async fn load(&self, opening: &Opening<'_>, into: &mut [u8], base: u32) -> Option<Result<Placed, Trouble>> {
+        Some(opening.load(&Worker, into, base).await)
+    }
+
+    pub async fn errand(&self, job: Job<'_>) -> Option<Result<Done, Trouble>> {
         let mut block = self.arena.block(Layout::new::<Stack<SIZE>>())?;
-        Some(Stack::<SIZE>::place(block.bytes())?.run(work).await)
-    }
-
-    pub async fn list(&self, listing: Listing<'_>) -> Option<Result<u16, Trouble>> {
-        self.stand(|here| listing.make(here)).await
-    }
-
-    pub async fn errand(&self, errand: Errand<'_>) -> Option<Result<Done, Trouble>> {
-        self.stand(|here| errand.perform(here)).await
+        Some(Stack::<SIZE>::place(block.bytes())?.run(|here| job.perform(here)).await)
     }
 }

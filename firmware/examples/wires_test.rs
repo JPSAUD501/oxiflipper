@@ -11,8 +11,9 @@
 
 use core::{
     alloc::Layout,
+    convert::Infallible,
     fmt::Write,
-    future::{Future, pending},
+    future::{Future, pending, poll_fn},
     pin::{Pin, pin},
     sync::atomic::{AtomicU32, Ordering::Relaxed},
     task::{Context, Poll},
@@ -228,10 +229,26 @@ piece!(Wires, "app-wires.piece", owns "firmware/src/ports/app_wires.rs");
 // wakers of the executor.
 unsafe impl Piece for Wires {
     type Job<'j> = Open<'j>;
-    type Done = ();
+    type Done = drivers::Ended;
 
-    async fn perform(Open { window, shared, arena }: Self::Job<'_>) {
-        let Err(why) = drivers::wires("Wires", window, shared, arena).await;
+    async fn perform(Open { window, shared, arena }: Self::Job<'_>) -> drivers::Ended {
+        drivers::wires("Wires", window, shared, arena).await.into()
+    }
+}
+
+/// Brings the driver when the app asks for the first of the pins, and it is there until the app is gone.
+async fn bring(open: Open<'_>, keeper: &'static Keeper) -> Infallible {
+    let Open { window, arena, .. } = open;
+    loop {
+        poll_fn(|cx| window.poll_lacks(cx, Can::WIRED)).await;
+        let why = match piece::load::<Wires>(arena, keeper).await {
+            Ok(code) => {
+                let drivers::Ended(why) = code.perform(open).await;
+                window.close(Can::WIRED);
+                why
+            }
+            Err(why) => drivers::unread(why),
+        };
         window.cannot(why);
     }
 }
@@ -317,7 +334,7 @@ async fn front(shared: &'static Shared, card: board::Card, mut seat: Seat) {
                     let mut guest = Guest::new(cage, home, &errand::Worker, Nothing, Nothing, screen, &window);
                     let open = Open { window: &window, shared, arena };
                     // Each of these is some kilobytes, so it stays where it was made.
-                    let brings = pin!(drivers::bring::<Wires, _>(&window, Can::WIRED, (arena, keeper), open));
+                    let brings = pin!(bring(open, keeper));
                     let work = pin!(work(&mut guest, screen, arena, &mut console, &mut said));
                     select(brings, work).await;
                 }

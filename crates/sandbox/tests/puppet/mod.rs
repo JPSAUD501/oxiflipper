@@ -10,18 +10,20 @@ use std::{
 };
 
 use oxiflipper_calls::{Call, Called, Crosses, DESK, Did, Event, LONGEST_NAME, Reader, Request, Writer};
-use oxiflipper_design::Turn;
+use oxiflipper_design::{Action, Turn};
 use oxiflipper_kit::{
     self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, LogLevel, Naming, NoRandom, Note, Order, Rgb, Sound,
     Units, bluetooth::Name,
 };
 use oxiflipper_pretend::{Clock as Hand, Served};
-use oxiflipper_sandbox::{Cage, Drawer, End, Folder, Guest, Home, Left, Now, Screen, Slots, Window, World};
+use oxiflipper_sandbox::{Cage, Drawer, End, Folder, Gets, Guest, Home, Left, Now, Screen, Slots, Window, World};
 
 /// What the app does with an event.
 #[derive(Clone)]
 pub enum Does {
     Says(Did<'static>),
+    /// The same, and on the picture OK sends something.
+    Offers(Did<'static>),
     /// The same, and from now on each key is for a game, or not.
     Plays(Did<'static>, bool),
     /// It wants to be woken at this time.
@@ -49,8 +51,9 @@ impl Puppet {
     }
 
     async fn do_it(&mut self, does: Does) -> Left {
+        let action = matches!(does, Does::Offers(_)).then(|| Action::press("Send").sends());
         let (did, wakes) = match does {
-            Does::Says(did) => (did, None),
+            Does::Says(did) | Does::Offers(did) => (did, None),
             Does::Plays(did, is_playing) => {
                 self.is_playing = is_playing;
                 (did, None)
@@ -80,11 +83,12 @@ impl Puppet {
         to.put(false);
         to.put(wakes);
         to.put(None::<u8>);
-        // A page with a word, and nothing else that a screen can have.
-        to.put(false);
+        // A page with a word, and nothing else that a screen can have. What is sent has a name.
+        to.put(action.is_some());
         to.put("Title");
         to.put(false);
-        [None::<u8>; 6].into_iter().for_each(|part| to.put(part));
+        to.put(action);
+        [None::<u8>; 5].into_iter().for_each(|part| to.put(part));
         to.put(5_u8);
         to.put("Word");
         left(Call::Next, to.length())
@@ -112,12 +116,10 @@ impl Cage for Asks<'_> {
         &mut self.desk
     }
 
-    async fn call(&mut self, _: usize) -> Left {
-        self.next()
-    }
-
-    async fn go_on(&mut self, length: usize) -> Left {
-        self.answers.push(self.desk[..length].to_vec());
+    async fn run(&mut self, with: Gets, length: usize) -> Left {
+        if let Gets::Answer = with {
+            self.answers.push(self.desk[..length].to_vec());
+        }
         self.next()
     }
 }
@@ -147,17 +149,15 @@ impl Cage for Puppet {
         &mut self.desk
     }
 
-    async fn call(&mut self, length: usize) -> Left {
-        let does = {
-            let called = Called::read(&mut Reader::new(&self.desk[..length])).expect("the firmware says it right");
-            (self.act)(&called.event)
+    async fn run(&mut self, with: Gets, length: usize) -> Left {
+        let does = match with {
+            Gets::Event => {
+                let called = Called::read(&mut Reader::new(&self.desk[..length])).expect("the firmware says it right");
+                (self.act)(&called.event)
+            }
+            Gets::Answer => self.then.take().expect("it asked for something"),
         };
         self.do_it(does).await
-    }
-
-    async fn go_on(&mut self, _: usize) -> Left {
-        let then = self.then.take().expect("it asked for something");
-        self.do_it(then).await
     }
 }
 

@@ -36,7 +36,7 @@ use oxiflipper_kit::{
 use oxiflipper_ports::{Desk, Slot, serve};
 use oxiflipper_pretend::{Device, Served, Tasks};
 use oxiflipper_sandbox::{
-    Cage, Can, Comes, Drivers, End, Fault, Guest, Home, Left, Now, Screen, Slots, Window, serve as serve_app,
+    Cage, Can, Comes, Drivers, End, Fault, Gets, Guest, Home, Left, Now, Screen, Slots, Window, serve as serve_app,
 };
 use oxiflipper_storage::Storage;
 
@@ -116,11 +116,7 @@ impl Cage for Script {
         &mut self.desk
     }
 
-    async fn call(&mut self, length: usize) -> Left {
-        self.next(length)
-    }
-
-    async fn go_on(&mut self, length: usize) -> Left {
+    async fn run(&mut self, _: Gets, length: usize) -> Left {
         self.next(length)
     }
 }
@@ -136,13 +132,7 @@ impl Cage for Restless {
         &mut self.0.desk
     }
 
-    async fn call(&mut self, length: usize) -> Left {
-        let left = self.0.next(length);
-        self.0.is_restless = false;
-        left
-    }
-
-    async fn go_on(&mut self, length: usize) -> Left {
+    async fn run(&mut self, _: Gets, length: usize) -> Left {
         let left = self.0.next(length);
         self.0.is_restless = false;
         left
@@ -867,10 +857,7 @@ fn an_app_that_is_over_stays_over() {
         fn desk(&mut self) -> &mut [u8] {
             &mut self.0
         }
-        async fn call(&mut self, _: usize) -> Left {
-            pending().await
-        }
-        async fn go_on(&mut self, _: usize) -> Left {
+        async fn run(&mut self, _: Gets, _: usize) -> Left {
             pending().await
         }
     }
@@ -1010,10 +997,11 @@ fn the_hardware_answers_and_the_app_goes_on() {
     let broken = expects(Err(Refusal::Broken), ask(OnBluetooth::Forget));
     let steps = vec![ask(OnBluetooth::Forget), broken, refused(says(Did::Stay, None))];
     let mut guest = Guest::new(script(steps), room.home(), &room.served, Mute, Mute, &screen, window);
+    let lacks = || poll_fn(|cx| window.poll_lacks(cx, Can::BLUETOOTH));
     let brings = async {
-        window.lacks(Can::BLUETOOTH).await;
+        lacks().await;
         window.cannot(Refusal::Broken);
-        window.lacks(Can::BLUETOOTH).await;
+        lacks().await;
         serve_app(window, &mut Idle).await
     };
     let app = async { select(brings, tell(&mut guest, Event::Wake, NOW, |_| ())).await };

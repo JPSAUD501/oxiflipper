@@ -3,7 +3,7 @@
 use core::{cell::RefCell, convert::Infallible, future::poll_fn};
 
 use embassy_futures::select::{Either3, select3};
-use oxiflipper_calls::{OnBluetooth, Writer, answer_bluetooth};
+use oxiflipper_calls::{OnBluetooth, Writer, answer_bluetooth, put_no_news};
 use oxiflipper_kit::{Part, Refusal};
 use oxiflipper_sandbox::{Act, Can, Drivers, Window, serve};
 
@@ -40,7 +40,7 @@ impl<R: Radio> AppBluetooth<'_, R> {
             loop {
                 let next = poll_fn(|cx| bluetooth.borrow_mut().next(cx));
                 if let Some(told) = window.idle(next).await {
-                    window.tell(&bluetooth.borrow().news(told));
+                    window.tell(&bluetooth.borrow().news(told), put_no_news);
                 }
             }
         };

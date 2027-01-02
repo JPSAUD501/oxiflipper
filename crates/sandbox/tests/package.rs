@@ -13,10 +13,11 @@ use oxiflipper_modules::Moves;
 use oxiflipper_ports::{Desk, Missed, Slot, Unkept, serve};
 use oxiflipper_pretend::{Device, Served, Tasks};
 use oxiflipper_sandbox::{
-    Allowed, Checked, Head, Home, Kept, List, Listed, Loading, Package, Placed, Refusal, Secret, Sizes, Source, Vault,
-    load, own_key,
+    Access, Allowed, Checked, Head, Home, Kept, List, Listed, Loading, Package, Placed, Refusal, Region, Secret, Sizes,
+    Source, Vault, load, own_key,
 };
 use oxiflipper_storage::Storage;
+use proptest::prelude::*;
 use puppet::answers;
 
 const BASE: u32 = 0x2001_0000;
@@ -134,7 +135,40 @@ fn a_package_is_put_in_its_place() {
     expected[data..data + DATA.len()].copy_from_slice(&DATA);
     assert_eq!(memory, expected, "and nothing is left of what was there before");
     let covers = placed.regions(BASE).expect("the memory protection can cover it");
-    assert!(covers.iter().flatten().count() >= 2);
+    assert!(covers.iter().filter(|region| !region.is_empty()).count() >= 2);
+}
+
+proptest! {
+    /// The chip takes the region with the highest number where two have the same byte.
+    #[test]
+    fn an_app_writes_no_code_and_runs_no_data(code in 1_u32..14_000, stack in 64_u32..2_000, data in 0_u32..3_000, at in 0_u32..3) {
+        let sizes = Sizes { code: code * 8, stack: stack * 8, data: data * 4 / 8 * 8, zeros: data * 4 / 8 * 8, moves: 0 };
+        let (placed, layout) = sizes.place().expect("it is small");
+        let base = 0x2000_E000_u32.next_multiple_of(layout.align() as u32) + at * layout.align() as u32;
+        let regions = placed.regions(base).expect("the memory protection can cover it");
+        let access = |at: u32| {
+            let has = |region: &Region| {
+                (region.start..region.start + region.size).contains(&at)
+                    && region.left_out >> ((at - region.start) / (region.size / 8)) & 1 == 0
+            };
+            regions.iter().rfind(|region| has(region)).map(|region| region.access)
+        };
+        let end = layout.size() as u32;
+        prop_assert!(placed.data.start >= sizes.code && placed.data.end == end);
+        prop_assert!(placed.stack.len() as u32 >= sizes.stack);
+        for byte in (0..end).step_by(32) {
+            let expected = match byte {
+                _ if byte >= placed.data.start => Some(Access::Data),
+                _ if byte < placed.code.end => Some(Access::Code),
+                // What is left between them belongs to nobody.
+                _ => None,
+            };
+            prop_assert_eq!(access(base + byte), expected, "{:#x}", byte);
+        }
+        for outside in [base - 1, base - 1024, base + end, base + end + 1024, base + end + 9000] {
+            prop_assert_eq!(access(outside), None, "{:#x}", outside);
+        }
+    }
 }
 
 #[test]

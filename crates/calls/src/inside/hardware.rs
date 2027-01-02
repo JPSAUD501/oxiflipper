@@ -22,10 +22,24 @@ pub(super) struct Outer<'a, 'f, A> {
     app: PhantomData<A>,
 }
 
-/// Whether the app names a right that lets it use this.
-const fn has<A: App>(part: Part) -> bool {
-    let is_link = matches!(part, Part::Usb | Part::Bluetooth);
-    A::RIGHTS.and(part.rights()).bits() != 0 && (A::HAS_LINKS || !is_link)
+/// Whether the app names a right that lets it use this, and does not say that it has no use for it.
+pub(crate) const fn has<A: App>(part: Part) -> bool {
+    let (mut unused, mut at) = (false, 0);
+    while at < A::UNUSED.len() {
+        unused |= A::UNUSED[at] as u8 == part as u8;
+        at += 1;
+    }
+    A::RIGHTS.and(part.rights()).bits() != 0 && !unused
+}
+
+/// Whether there is anything of the hardware that it uses.
+pub(crate) const fn has_any<A: App>() -> bool {
+    let (mut any, mut at) = (A::RIGHTS.has(Right::Internet), 0);
+    while at < Part::ALL.len() {
+        any |= has::<A>(Part::ALL[at]);
+        at += 1;
+    }
+    any
 }
 
 impl<'a, 'f, A> Outer<'a, 'f, A> {

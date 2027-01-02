@@ -10,6 +10,7 @@ mod file;
 mod grants;
 mod index;
 mod keep;
+mod load;
 mod look;
 mod make;
 mod old;
@@ -34,7 +35,7 @@ use oxiflipper_ports::{
 use oxiflipper_storage::Error;
 
 pub use counter::{Counter, Counters};
-pub use errand::{Done, Errand};
+pub use errand::{Done, Errand, Job};
 pub use make::{Listing, Sorter};
 pub use opening::Opening;
 pub use ready::Ready;
@@ -63,12 +64,9 @@ pub trait Machine: Door + Clone {
     /// Memory to put the list in order, while no mod is open. It is [`Sorter::EMPTY`]. None is that something else has it.
     fn room(&self) -> Option<Self::Room<'_>>;
 
-    /// Ends with what [`Listing::make`] says. It is seldom that somebody needs the code for it. None is that there is no
-    /// memory for it.
-    fn list(&self, listing: Listing<'_>) -> impl Future<Output = Option<Result<u16, Trouble>>>;
-
-    /// The same for [`Errand::perform`], which is each time that a person looks at the list or opens something.
-    fn errand(&self, errand: Errand<'_>) -> impl Future<Output = Option<Result<Done, Trouble>>>;
+    /// Ends with what [`Job::perform`] says, which is each time that a person looks at the list or opens something. None is
+    /// that there is no memory for it.
+    fn errand(&self, job: Job<'_>) -> impl Future<Output = Option<Result<Done, Trouble>>>;
 
     fn language(&self) -> Language;
 
@@ -232,17 +230,21 @@ impl<'a, M: Machine> Keeper<'a, M> {
                 from,
                 ready,
             };
-            match self.machine.errand(errand).await.unwrap_or(Err(Trouble::NoRoom))? {
-                Done::Unlisted(digest) => self.make_list(&digest).await?,
+            let digest = match perform(&self.machine, Job::Errand(errand)).await? {
+                Done::Unlisted(digest) => digest,
                 done => return Ok(done),
-            }
+            };
+            let mut sorter = self.machine.room().ok_or(Trouble::NoRoom)?;
+            let language = self.machine.language();
+            let listing = Listing { card: self.card, language, sorter: &mut sorter, digest: &digest };
+            let Done::Listed(count) = perform(&self.machine, Job::List(listing)).await? else {
+                return Err(Trouble::Failed);
+            };
+            self.index.is_new(count);
         }
     }
+}
 
-    async fn make_list(&mut self, digest: &[u8; 32]) -> Result<(), Trouble> {
-        let mut sorter = self.machine.room().ok_or(Trouble::NoRoom)?;
-        let listing = Listing { card: self.card, language: self.machine.language(), sorter: &mut sorter, digest };
-        self.index.is_new(self.machine.list(listing).await.unwrap_or(Err(Trouble::NoRoom))?);
-        Ok(())
-    }
+async fn perform(machine: &impl Machine, job: Job<'_>) -> Result<Done, Trouble> {
+    machine.errand(job).await.unwrap_or(Err(Trouble::NoRoom))
 }
