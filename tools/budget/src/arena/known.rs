@@ -49,10 +49,7 @@ pub const ALONE: &[Known] = &[
         why: "The part that learns and the one that edits are large, with a work beside them.",
         cases: &["infrared-edit", "infrared-learn"],
     },
-    Known {
-        why: "The window of an archive is beside the largest part of the files.",
-        cases: &["files-unpack"],
-    },
+    Known { why: "The window of an archive is beside the largest part of the files.", cases: &["files-unpack"] },
     Known {
         why: "The 34 KB to read a package are beside the whole code of the screens.",
         cases: &["update", "update-install"],
