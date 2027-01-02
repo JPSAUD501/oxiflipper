@@ -42,6 +42,8 @@ FONTS = ("Primary", 6), ("Secondary", 5), ("BigNumbers", 10), ("Keyboard", 11)
 CODE = "oxiflipper/parts/theme.piece"
 OTHER = 12_000
 """What is open beside the code at two of four choices, in bytes."""
+NO_CODE = b"its code is not on the card"
+"""What the log says of it, in the words of crates/theme."""
 
 
 class Wrong(Exception):
@@ -207,7 +209,7 @@ def try_other_files(device: Device, card: Path, flash: bytes, code: bytes) -> No
     ):
         make_card(card, file)
         with device.start(flash, card) as trial:
-            report = until(trial, lambda report: trial.find(b"NoCode(Missing)") and report.taken_room in (0, OTHER))
+            report = until(trial, lambda report: trial.find(NO_CODE) and report.taken_room in (0, OTHER))
             if report.runs or report.taken or report.now != report.ours:
                 raise Wrong(f"code {what} did something: {report}")
         print(f"ok  code {what}: it does not run, and its memory is free again")
