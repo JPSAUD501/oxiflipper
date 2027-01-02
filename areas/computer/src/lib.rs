@@ -24,7 +24,9 @@ use oxiflipper_design::{
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 use oxiflipper_ui::{
     Area, Around, At, Both, Card, CardTrouble, Change, Choice, Deed, Entry, Nature, Returned, Route, Says, Shown,
-    Sight, Spot, Stays, Step, Target, Title, To, Told, Words, words::common,
+    Sight, Spot, Stays, Step, Target, Title, To, Told, Words,
+    packed::{Names, packed},
+    words::common,
 };
 
 use crate::{acting::Acting, on::On, settings::turned};
@@ -96,15 +98,15 @@ impl Choice for Remote {
         Self::AppleMusic,
     ];
 
-    const KEYS: &'static [&'static str] = &{
-        let mut keys = [""; Self::ALL.len()];
+    const KEYS: Names = Names::of(packed!(Names::write, {
+        let mut keys = [""; Remote::ALL.len()];
         let mut at = 0;
         while at < keys.len() {
             keys[at] = ENTRIES[at].name;
             at += 1;
         }
         keys
-    };
+    }));
 
     const WORDS: &'static [Both] = &{
         let mut words = [Both("", ""); Self::ALL.len()];

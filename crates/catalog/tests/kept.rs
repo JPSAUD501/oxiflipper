@@ -54,7 +54,7 @@ fn every_value_of_every_setting_comes_back_and_all_of_them_have_room() {
     new().each_setting(&mut |group, setting| {
         let mut values: Vec<String> = match setting.kind {
             Kind::Switch => vec!["on".into(), "off".into()],
-            Kind::Choice(names) => names.iter().map(|key| (*key).to_owned()).collect(),
+            Kind::Choice(names) => names.iter().map(str::to_owned).collect(),
             Kind::Number { least, most, step } => {
                 let some = ((most - least) / step / 50).max(7);
                 (least..=most).step_by((step * some) as usize).chain([most]).map(|number| number.to_string()).collect()

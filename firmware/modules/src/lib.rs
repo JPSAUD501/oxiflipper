@@ -32,7 +32,6 @@ use cortex_m as _;
 
 pub use entry::{Begun, Errand, Head, Job, Line, Part, Told, Works, ended};
 pub use known::{OwnStack, Stacks};
-pub use list::Listed;
 pub use marked::{Lent, Marked, Seen};
 
 parts! {

@@ -69,7 +69,7 @@ fn as_it_is<T>(place: &'static T) -> &'static T {
 
 /// All that this firmware loads from the card, with the modules that it was built with.
 #[allow(dead_code, reason = "only the one that installs updates puts back what was lost")]
-pub fn needed(modules: Manifest) -> Needed {
+pub fn needed(modules: &'static Manifest) -> Needed {
     unsafe extern "C" {
         #[link_name = "_pieces_start"]
         static START: u32;
@@ -80,7 +80,7 @@ pub fn needed(modules: Manifest) -> Needed {
     // SAFETY: memory.x puts the records of the pieces there, one after the other, and nothing else. The compiler does not know
     // what they say, as it never saw these.
     let pieces = unsafe { slice::from_raw_parts(start, end.offset_from_unsigned(start)) };
-    Needed { modules, build: *as_it_is(&BUILD), pieces }
+    Needed { modules, pieces }
 }
 
 /// The start of a piece, which is the start of its image too.
@@ -212,7 +212,7 @@ fn read(
     keeper: &'static Keeper,
     here: Stand<'_>,
 ) -> Result<Code, Refusal<Error>> {
-    let Record { listed, work } = as_it_is(record);
+    let Record { name, listed, work } = as_it_is(record);
     if listed.image() == 0 {
         return Err(Refusal::Unknown);
     }
@@ -222,12 +222,12 @@ fn read(
     let (whole, place) = whole.map_err(|_| Refusal::NoRoom)?;
 
     let mut card = OnCard::take(keeper, here).map_err(Refusal::Unread)?;
-    let mut file = card.open(FOLDER, listed.name).map_err(Refusal::Unread)?;
+    let mut file = card.open(FOLDER, name).map_err(Refusal::Unread)?;
     let mut block = arena.block_beside(whole).ok_or(Refusal::NoRoom)?;
     let start = block.start().addr().get() as u32;
-    let manifest = Manifest { build: *as_it_is(&BUILD), lent: &[], modules: &[] };
+    let manifest = Manifest { build: *as_it_is(&BUILD), ..Manifest::NONE };
     read_code(&manifest, listed, &mut file, block.bytes(), start)?;
-    let noted = Noted::new(listed, start);
+    let noted = Noted::new(listed, name, start);
     Ok(Code { _noted: noted, block, place })
 }
 

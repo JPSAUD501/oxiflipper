@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_hash::Sha256;
+use core::ptr;
 
-/// Where the modules and the pieces are on the card. Each is there by its name, which ends with `.mod` or `.piece`.
+use oxiflipper_hash::Sha256;
+use oxiflipper_packed::{Names, Pack, Rows};
+
+/// Where the modules and the pieces are on the card. Each is there by its name, which ends with [`END`] or `.piece`.
 pub const FOLDER: &str = "oxiflipper/parts";
+/// How the name of a file with a module ends. The [`Manifest`] has all names without it.
+pub const END: &str = ".mod";
 
 /// How a module starts, whatever build it is of.
 const MARK: [u8; 8] = *b"OXIFLIP\0";
@@ -46,23 +51,67 @@ pub struct Manifest {
     /// The addresses of the functions that the firmware lends, by the number that the modules have for them.
     pub lent: &'static [u32],
     pub modules: &'static [Listed],
+    /// What each of these is called, in the same order.
+    pub names: Names,
+    /// The modules of each [`Group`], as [`Group::write`] has them.
+    pub groups: Rows,
+}
+
+/// Modules that are known by their number: the parts of an area, or those with the commands of the cable.
+pub struct Group {
+    pub name: &'static str,
+    /// The file of each, by its number.
+    pub files: &'static [&'static str],
+}
+
+impl Group {
+    /// The name, how many there are, and the place of each in the [`Manifest`], counted from the one before it. All are
+    /// counted from 1, and one that was not made has 0.
+    pub const fn write<const ROOM: usize>(&self, names: Names, to: &mut Pack<ROOM>) {
+        to.text(self.name);
+        to.count(self.files.len() as u32);
+        let (mut before, mut at) = (0, 0);
+        while at < self.files.len() {
+            let place = place_of(names, self.files[at]);
+            to.number(place - before);
+            (before, at) = (place, at + 1);
+        }
+    }
+}
+
+const fn place_of(mut names: Names, file: &str) -> i32 {
+    const fn is_start(name: &[u8], file: &[u8]) -> bool {
+        let mut at = 0;
+        while at < name.len() && at < file.len() && name[at] == file[at] {
+            at += 1;
+        }
+        at == name.len() && file.len() == at + END.len()
+    }
+    let mut place = 1;
+    while let Some(name) = names.pop() {
+        if is_start(name.as_bytes(), file.as_bytes()) {
+            return place;
+        }
+        place += 1;
+    }
+    0
 }
 
 /// One module. The file is a header, the image and the [moves](crate::Moves). What else the module needs in memory is not
 /// in the file, because it starts as zeros.
 ///
-/// The flash has one for each of some two hundred files, so it is as short as it can be.
+/// The flash has one for each of some two hundred files, so it is as short as it can be, and the names are
+/// [beside them](Manifest::names).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(C)]
 pub struct Listed {
-    pub name: &'static str,
     sum: Sum,
     lengths: Lengths,
 }
 
 /// The first half of a SHA-256. Nobody makes another file with the same one by chance, nor with all the computers there
 /// are.
-type Sum = [u8; 16];
+pub type Sum = [u8; 16];
 
 /// What a [`Listed`] says of a file, in the bytes that it has for that. All in its file begins at a multiple of four bytes,
 /// so what can be long counts those.
@@ -97,8 +146,34 @@ impl Lengths {
 }
 
 impl Manifest {
+    /// Of a firmware that was built without any.
+    pub const NONE: Self =
+        Self { build: Build([0; 16]), lent: &[], modules: &[], names: Names::NONE, groups: Rows::NONE };
+
     pub fn find(&self, name: &str) -> Option<&'static Listed> {
-        self.modules.iter().find(|listed| listed.name == name)
+        self.modules.get(self.names.place(name)?)
+    }
+
+    /// The one with this number in a group.
+    pub fn in_group(&self, group: &str, number: u8) -> Option<&'static Listed> {
+        let mut groups = self.groups;
+        while !groups.is_over() {
+            let (is_it, count) = (groups.text() == group, groups.count());
+            let mut place = 0;
+            for at in 0..count {
+                place += groups.number();
+                if is_it && at == u32::from(number) {
+                    return self.modules.get(usize::try_from(place - 1).ok()?);
+                }
+            }
+        }
+        None
+    }
+
+    /// What one of these is called. It is empty for any other.
+    pub fn name(&self, listed: &'static Listed) -> &'static str {
+        let place = self.modules.iter().position(|one| ptr::eq(one, listed));
+        place.and_then(|place| self.names.get(place)).unwrap_or_default()
     }
 }
 
@@ -106,6 +181,8 @@ impl Manifest {
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
 pub struct Record {
+    /// All of it, with its end.
+    pub name: &'static str,
     /// All of its numbers are 0 until `cargo firmware` wrote them, and then nothing is loaded.
     pub listed: Listed,
     /// How many bytes the errand takes while it goes on.
@@ -114,7 +191,7 @@ pub struct Record {
 
 impl Record {
     pub const fn empty(name: &'static str) -> Self {
-        Self { listed: Listed { name, sum: [0; 16], lengths: Lengths::NONE }, work: 0 }
+        Self { name, listed: Listed { sum: [0; 16], lengths: Lengths::NONE }, work: 0 }
     }
 
     /// What `cargo firmware` writes into the finished firmware behind the name, in the order of the fields.
@@ -122,7 +199,7 @@ impl Record {
         let Lengths { image, cold, zeros, moves } = lengths;
         let mut bytes = [0; 28];
         let (sum, numbers) = bytes.split_at_mut(size_of::<Sum>());
-        sum.copy_from_slice(&hash[..size_of::<Sum>()]);
+        sum.copy_from_slice(&Listed::sum(hash));
         let places = numbers.as_chunks_mut().0;
         places.iter_mut().zip([image, cold, zeros, moves]).for_each(|(place, number)| *place = number.to_le_bytes());
         numbers[size_of::<Lengths>()..].copy_from_slice(&work.to_le_bytes());
@@ -142,33 +219,31 @@ impl Record {
 /// All that a firmware loads from the card. It is whole when each of these is there, exactly as it is listed.
 #[derive(Clone, Copy, Debug)]
 pub struct Needed {
-    pub modules: Manifest,
-    /// What the pieces have in common with the firmware that they were cut out of. The modules were made before that.
-    pub build: Build,
+    pub modules: &'static Manifest,
     pub pieces: &'static [Record],
 }
 
 impl Needed {
     /// Of a firmware that has everything in its flash.
-    pub const NOTHING: Self = Self {
-        modules: Manifest { build: Build([0; 16]), lent: &[], modules: &[] },
-        build: Build([0; 16]),
-        pieces: &[],
-    };
+    pub const NOTHING: Self = Self { modules: &Manifest::NONE, pieces: &[] };
 
-    /// Each file, with the build that its header names.
-    pub fn files(&self) -> impl Iterator<Item = (Build, &'static Listed)> {
-        let (modules, pieces) = (self.modules.build, self.build);
-        let modules = self.modules.modules.iter().map(move |listed| (modules, listed));
-        modules.chain(self.pieces.iter().map(move |piece| (pieces, &piece.listed)))
+    /// Each file, and the two halves of its name.
+    pub fn files(&self) -> impl Iterator<Item = ([&'static str; 2], &'static Listed)> {
+        let modules = self.modules.names.iter().map(|name| [name, END]).zip(self.modules.modules);
+        modules.chain(self.pieces.iter().map(|piece| ([piece.name, ""], &piece.listed)))
     }
 }
 
 impl Listed {
     /// The hash is the SHA-256 of the whole file.
-    pub const fn new(name: &'static str, hash: &[u8; 32], lengths: Lengths) -> Self {
-        let [sum, _] = hash.as_chunks().0 else { return Record::empty(name).listed };
-        Self { name, sum: *sum, lengths }
+    pub const fn new(hash: &[u8; 32], lengths: Lengths) -> Self {
+        Self { sum: Self::sum(hash), lengths }
+    }
+
+    /// What is kept of the hash of a file.
+    pub const fn sum(hash: &[u8; 32]) -> Sum {
+        let Some(sum) = hash.first_chunk() else { panic!("half of a sum is there") };
+        *sum
     }
 
     /// Whether a file with this SHA-256 is the one that this firmware was made with.

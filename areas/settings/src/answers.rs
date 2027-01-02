@@ -206,7 +206,7 @@ fn keep<A: App>(shell: &mut Shell<A>, alarms: &Alarms) -> Result<(), ProblemCode
     let (mut before, mut after, mut is_changed) = ([0; MOST], [0; MOST], false);
     shell.settings.alarms.numbers(&mut before);
     alarms.numbers(&mut after);
-    for (at, row) in Alarms::TABLE.rows.iter().enumerate().filter(|(at, _)| before[*at] != after[*at]) {
+    for (at, row) in Alarms::TABLE.rows().enumerate().filter(|(at, _)| before[*at] != after[*at]) {
         let mut room = Text::EMPTY;
         let after = row.kind.say(Plain::Number(after[at]), &mut room);
         set(shell, Key::from_format(format_args!("{ALARMS}.{}", row.key)).as_str(), Some(after))?;

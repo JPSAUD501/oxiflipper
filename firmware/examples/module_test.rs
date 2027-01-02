@@ -76,7 +76,7 @@ mod made {
 }
 
 /// Those that the trial opens. The flash has no room for all that there are.
-static FILES: [(&str, &[u8]); 3] = [file("badusb.mod"), file("badusb-script.mod"), file("pins.mod")];
+static FILES: [(&str, &[u8]); 3] = [file("badusb"), file("badusb-script"), file("pins")];
 
 /// It is empty when `cargo modules` did not build this.
 const fn file(name: &'static str) -> (&'static str, &'static [u8]) {
@@ -205,7 +205,7 @@ async fn load(arena: &'static Arena, what: &'static str, file: &mut Stored) -> R
     let mut block = arena.block_for(part).ok_or(Refusal::NoRoom)?;
     let (bytes, base) = <&Arena as Ground>::bytes(&mut block);
     errand(|here| read(&made::MANIFEST, part, &mut Paced(here, file), bytes, base)).await?;
-    Ok(arena.begin(part, block))
+    Ok(arena.begin(part, what, block))
 }
 
 /// A file that is there at once, however much of it is asked for, and may be damaged.
@@ -274,7 +274,7 @@ async fn refuse(arena: &'static Arena, found: &mut Findings) {
     let what = defmt::unwrap!(opened().next());
     let file = || Stored::new(what);
     let length = file().file.len();
-    found.check("a part that this build does not have", refusal(arena, "nowhere.mod", file()).await, 1);
+    found.check("a part that this build does not have", refusal(arena, "nowhere", file()).await, 1);
     let mut longest = Duration::MIN;
     for what in opened() {
         let mut code = u32::MAX;

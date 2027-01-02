@@ -565,9 +565,9 @@ pub(crate) fn change(settings: &mut Device, name: &str, steps: i32) {
         next = match setting.kind {
             Kind::Switch => Text::of(if setting.now == "on" { "off" } else { "on" }),
             Kind::Choice(keys) => {
-                let now = keys.iter().position(|key| *key == setting.now).unwrap_or(0) as i32;
+                let now = keys.place(setting.now).unwrap_or(0) as i32;
                 let next = (now + steps).rem_euclid(keys.len().max(1) as i32) as usize;
-                Text::of(keys.get(next).copied().unwrap_or(setting.now))
+                Text::of(keys.get(next).unwrap_or(setting.now))
             }
             Kind::Number { least, most, step } => {
                 let now: i32 = setting.now.parse().unwrap_or(least);

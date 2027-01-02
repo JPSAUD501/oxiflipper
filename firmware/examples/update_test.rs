@@ -182,7 +182,7 @@ use beside::{beside, beyond};
 use board::Board;
 use in_flash::{InFlash, in_flash};
 use keys::Keys;
-use oxiflipper_modules::{Build, Manifest};
+use oxiflipper_modules::Manifest;
 use piece::{Piece, load, piece};
 use placed::Placed;
 use platform::ending;
@@ -385,11 +385,8 @@ fn updates(
     let machine: &Machine =
         defmt::unwrap!(singleton!(: Machine = Machine::new(identity, store, keeper, shared.bluetooth, arena, shared)));
     let own = Own { store, chosen: &Settled };
-    (defmt::unwrap!(singleton!(: Updates = Updates::new(machine, own, arena, piece::needed(NO_PARTS)))), machine)
+    (defmt::unwrap!(singleton!(: Updates = Updates::new(machine, own, arena, piece::needed(&Manifest::NONE)))), machine)
 }
-
-/// All of its code is in the flash, but for the piece.
-const NO_PARTS: Manifest = Manifest { build: Build([0; 16]), lent: &[], modules: &[] };
 
 struct Errand;
 piece!(Errand, "trial.piece", owns "firmware/examples/trial/asks.rs");

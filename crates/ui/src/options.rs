@@ -3,7 +3,10 @@
 //! The settings, of the device and of each area. The screen, a program and the file where they are kept all go through the
 //! same definition: what a setting is called, what can be said for it, when it counts, and who may change it.
 
+use core::iter;
+
 use oxiflipper_design::Text;
+use oxiflipper_packed::{Names, Pack, Rows};
 use oxiflipper_stays::Stays;
 
 use crate::{
@@ -59,8 +62,8 @@ impl Words {
     /// What the person reads for a value, or the value as it is where it has no words.
     pub fn value<'a>(&self, kind: Kind, value: &'a str, language: Language) -> &'a str {
         let Kind::Choice(keys) = kind else { return value };
-        let words = keys.iter().zip(self.values).find(|(key, _)| **key == value);
-        words.map_or(value, |(_, words)| words.of(language))
+        let words = keys.place(value).and_then(|place| self.values.get(place));
+        words.map_or(value, |words| words.of(language))
     }
 }
 
@@ -70,7 +73,7 @@ pub enum Kind {
     /// "on" or "off".
     Switch,
     /// One of a few, by its key.
-    Choice(&'static [&'static str]),
+    Choice(Names),
     Number {
         least: i32,
         most: i32,
@@ -98,7 +101,7 @@ impl Kind {
             Self::Switch if text == "on" => 1,
             Self::Switch if text == "off" => 0,
             Self::Switch => return None,
-            Self::Choice(keys) => keys.iter().position(|key| *key == text)? as i32,
+            Self::Choice(keys) => keys.place(text)? as i32,
             Self::Number { least, most, step } => {
                 let is_one = |number: &i32| (least..=most).contains(number) && (number - least) % step == 0;
                 text.parse().ok().filter(is_one)?
@@ -124,7 +127,7 @@ impl Kind {
         *room = Text::EMPTY;
         match self {
             Self::Switch => return if number == 0 { "off" } else { "on" },
-            Self::Choice(keys) => return keys.get(number as usize).copied().unwrap_or_default(),
+            Self::Choice(keys) => return keys.get(number as usize).unwrap_or_default(),
             Self::Color => {
                 room.push('#');
                 digits(number.cast_unsigned(), 16, 6, room);
@@ -193,7 +196,7 @@ pub trait Choice: Copy + PartialEq + 'static {
     const ALL: &'static [Self];
 
     /// The key of each, in the order of [`Choice::ALL`].
-    const KEYS: &'static [&'static str];
+    const KEYS: Names;
 
     /// What the person reads for each, in the same order.
     const WORDS: &'static [Both];
@@ -210,7 +213,7 @@ pub trait Choice: Copy + PartialEq + 'static {
 
     /// The same in every language: "as_heard".
     fn key(self) -> &'static str {
-        Self::KEYS.get(self.place()).copied().unwrap_or_default()
+        Self::KEYS.get(self.place()).unwrap_or_default()
     }
 
     /// What the person reads.
@@ -239,7 +242,7 @@ macro_rules! choice {
     ($name:ident { $($one:ident = $key:literal $words:expr),* $(,)? }) => {
         impl $crate::Choice for $name {
             const ALL: &'static [Self] = &[$(Self::$one),*];
-            const KEYS: &'static [&'static str] = &[$($key),*];
+            const KEYS: $crate::packed::Names = $crate::packed::names![$($key),*];
             const WORDS: &'static [$crate::Both] = &[$($words),*];
 
             fn place(self) -> usize {
@@ -381,33 +384,197 @@ pub enum Unset {
 #[derive(Clone, Copy, Debug)]
 pub struct Row {
     pub key: &'static str,
-    pub kind: &'static Kind,
+    pub kind: Kind,
     /// Only the person may change it, and this is what a question says for it.
     pub asks: Option<&'static Words>,
     pub counts: Counts,
+    /// The [`Setting::page`], where that is not the one of its group.
+    pub page: Option<&'static str>,
 }
 
-/// The settings of a group, before there is a value. They are at most [`MOST`].
-pub struct Table {
-    pub page: Page,
-    pub rows: &'static [Row],
-}
+impl Row {
+    /// For anybody, at once, and on the page of its group.
+    pub const fn new(key: &'static str, kind: Kind) -> Self {
+        Self { key, kind, asks: None, counts: Counts::AtOnce, page: None }
+    }
 
-/// The [`Setting::page`] of the settings of a group.
-#[derive(Clone, Copy, Debug)]
-pub enum Page {
-    One(&'static str),
-    /// Each has its own.
-    Each(&'static [&'static str]),
-}
-
-impl Page {
-    fn of(self, at: usize) -> &'static str {
-        match self {
-            Self::One(page) => page,
-            Self::Each(pages) => pages.get(at).copied().unwrap_or_default(),
+    /// As [`Table::pop`] reads it.
+    #[doc(hidden)]
+    pub const fn write<const ROOM: usize>(&self, to: &mut Pack<ROOM>) {
+        let marks = Marks { asks: self.asks.is_some(), has_page: self.page.is_some(), counts: self.counts };
+        to.text(self.key);
+        to.count(marks.count() * Kind::WAYS + self.kind.way());
+        self.kind.write(to);
+        if let Some(page) = self.page {
+            to.text(page);
         }
     }
+}
+
+/// What a row says with one number, beside its [`Kind`].
+struct Marks {
+    asks: bool,
+    has_page: bool,
+    counts: Counts,
+}
+
+impl Marks {
+    const fn count(self) -> u32 {
+        (self.counts as u32) << 2 | (self.has_page as u32) << 1 | self.asks as u32
+    }
+
+    const fn of(count: u32) -> Self {
+        let counts = match count >> 2 {
+            0 => Counts::AtOnce,
+            1 => Counts::NextConnection,
+            _ => Counts::NextStart,
+        };
+        Self { asks: count & 1 != 0, has_page: count & 2 != 0, counts }
+    }
+}
+
+impl Kind {
+    const WAYS: u32 = 5;
+
+    const fn way(&self) -> u32 {
+        match self {
+            Self::Switch => 0,
+            Self::Choice(_) => 1,
+            Self::Number { .. } => 2,
+            Self::Text { .. } => 3,
+            Self::Color => 4,
+        }
+    }
+
+    const fn write<const ROOM: usize>(&self, to: &mut Pack<ROOM>) {
+        match *self {
+            Self::Switch | Self::Color => {}
+            Self::Choice(keys) => to.rows(keys.rows()),
+            Self::Number { least, most, step } => {
+                to.number(least);
+                to.number(most);
+                to.number(step);
+            }
+            Self::Text { least, most } => {
+                to.count(least as u32);
+                to.count(most as u32);
+            }
+        }
+    }
+
+    /// What [`Kind::write`] wrote for the one with this [`Kind::way`].
+    const fn of(way: u32, from: &mut Rows) -> Self {
+        match way {
+            0 => Self::Switch,
+            1 => Self::Choice(Names::of(from.rows())),
+            2 => Self::Number { least: from.number(), most: from.number(), step: from.number() },
+            3 => Self::Text { least: from.count() as usize, most: from.count() as usize },
+            _ => Self::Color,
+        }
+    }
+}
+
+/// The settings of a group, before there is a value. They are at most [`MOST`]. [`table!`](crate::table) makes one of a
+/// list of [`Row`]s, and [`Table::pop`] gives them back one after the other.
+#[derive(Clone, Copy)]
+pub struct Table {
+    /// The [`Setting::page`] of each that has none of its own.
+    page: &'static str,
+    rows: Rows,
+    /// The [`Row::asks`] of those that have one.
+    asks: &'static [Words],
+}
+
+impl Table {
+    pub const EMPTY: Self = Self::of("", Rows::NONE, &[]);
+
+    #[doc(hidden)]
+    pub const fn of(page: &'static str, rows: Rows, asks: &'static [Words]) -> Self {
+        Self { page, rows, asks }
+    }
+
+    /// How many of these only the person may change.
+    #[doc(hidden)]
+    pub const fn count_asks(rows: &[Row]) -> usize {
+        let (mut count, mut at) = (0, 0);
+        while at < rows.len() {
+            count += rows[at].asks.is_some() as usize;
+            at += 1;
+        }
+        count
+    }
+
+    #[doc(hidden)]
+    pub const fn asks<const COUNT: usize>(rows: &[Row]) -> [Words; COUNT] {
+        let (mut asks, mut count, mut at) = ([Words::of(Both("", "")); COUNT], 0, 0);
+        while at < rows.len() {
+            if let Some(words) = rows[at].asks {
+                asks[count] = *words;
+                count += 1;
+            }
+            at += 1;
+        }
+        asks
+    }
+
+    pub const fn len(mut self) -> usize {
+        let mut count = 0;
+        while self.pop().is_some() {
+            count += 1;
+        }
+        count
+    }
+
+    pub const fn is_empty(self) -> bool {
+        self.rows.is_over()
+    }
+
+    /// Takes the first row off the table.
+    #[inline(never)]
+    pub const fn pop(&mut self) -> Option<Row> {
+        if self.rows.is_over() {
+            return None;
+        }
+        let (key, count) = (self.rows.text(), self.rows.count());
+        let kind = Kind::of(count % Kind::WAYS, &mut self.rows);
+        let Marks { asks, has_page, counts } = Marks::of(count / Kind::WAYS);
+        let page = if has_page { self.rows.text() } else { self.page };
+        let asks = match self.asks.split_first() {
+            Some((words, left)) if asks => {
+                self.asks = left;
+                Some(words)
+            }
+            _ => None,
+        };
+        Some(Row { key, kind, asks, counts, page: Some(page) })
+    }
+
+    pub fn rows(mut self) -> impl Iterator<Item = Row> {
+        iter::from_fn(move || self.pop())
+    }
+
+    /// The row in this place.
+    pub const fn row(mut self, place: usize) -> Option<Row> {
+        let mut at = 0;
+        while let Some(row) = self.pop() {
+            if at == place {
+                return Some(row);
+            }
+            at += 1;
+        }
+        None
+    }
+}
+
+/// Makes the [`Table`](crate::options::Table) of a page and a constant list of [`Row`](crate::options::Row)s.
+#[macro_export]
+macro_rules! table {
+    ($page:expr, $rows:expr) => {{
+        const ROWS: &[$crate::options::Row] = &$rows;
+        const ASKS: &[$crate::options::Words] =
+            &$crate::options::Table::asks::<{ $crate::options::Table::count_asks(ROWS) }>(ROWS);
+        $crate::options::Table::of($page, $crate::packed::packed!($crate::options::Row::write, ROWS), ASKS)
+    }};
 }
 
 /// How many settings a group has at most.
@@ -513,7 +680,7 @@ pub const fn table_of<S, O: Described>(_: fn(&S) -> &O) -> &'static Table {
 /// [`Described::WORDS`] of a field.
 #[doc(hidden)]
 pub const fn words_of<S, O: Described>(_: fn(&S) -> &O) -> &'static [Words] {
-    assert!(O::WORDS.len() == O::TABLE.rows.len(), "each setting has its words");
+    assert!(O::WORDS.len() == O::TABLE.len(), "each setting has its words");
     O::WORDS
 }
 
@@ -548,11 +715,11 @@ fn set(table: &Table, all: &mut dyn Grouped, place: (usize, usize), to: Option<&
     if numbers[at] == NOT_HERE {
         return Err(Unset::NotFound);
     }
-    let row = &table.rows[at];
-    if row.asks.is_some() && by != By::Person {
-        return Err(Unset::OnlyForPerson(table.page.of(at)));
+    let Row { kind, asks, page, .. } = table.row(at).ok_or(Unset::NotFound)?;
+    if asks.is_some() && by != By::Person {
+        return Err(Unset::OnlyForPerson(page.unwrap_or_default()));
     }
-    let to = match (to, row.kind) {
+    let to = match (to, kind) {
         (Some(text), kind) => kind.read(text),
         (None, Kind::Text { .. }) => Some(Plain::Text(all.new_text(group, at))),
         (None, _) => {
@@ -571,7 +738,7 @@ fn set(table: &Table, all: &mut dyn Grouped, place: (usize, usize), to: Option<&
             numbers[at] == number
         }
     };
-    if is_set { Ok(()) } else { Err(Unset::Invalid(*row.kind)) }
+    if is_set { Ok(()) } else { Err(Unset::Invalid(kind)) }
 }
 
 /// Where a setting is: its group in the list, and its row in the table of that.
@@ -586,11 +753,10 @@ impl Place {
     pub const fn of<L: Listed>(name: &str) -> Self {
         let mut group = 0;
         while group < L::GROUPS.len() {
-            let (of, rows) = (L::GROUPS[group].name, L::GROUPS[group].table.rows);
-            let mut row = 0;
-            while row < rows.len() {
-                if is_called(name.as_bytes(), of.as_bytes(), rows[row].key.as_bytes()) {
-                    return Self { group: group as u8, row: row as u8 };
+            let (of, mut table, mut row) = (L::GROUPS[group].name, *L::GROUPS[group].table, 0);
+            while let Some(Row { key, .. }) = table.pop() {
+                if is_called(name.as_bytes(), of.as_bytes(), key.as_bytes()) {
+                    return Self { group: group as u8, row };
                 }
                 row += 1;
             }
@@ -599,8 +765,11 @@ impl Place {
         panic!("there is no such setting")
     }
 
-    pub const fn kind<L: Listed>(self) -> &'static Kind {
-        L::GROUPS[self.group as usize].table.rows[self.row as usize].kind
+    pub const fn kind<L: Listed>(self) -> Kind {
+        match L::GROUPS[self.group as usize].table.row(self.row as usize) {
+            Some(row) => row.kind,
+            None => panic!("there is no such setting"),
+        }
     }
 
     /// What it is now, where it is no text: see [`Plain::Number`].
@@ -615,7 +784,7 @@ impl Place {
         let (group, mut numbers) = (usize::from(self.group), [0; MOST]);
         all.numbers(group, &mut numbers);
         let number = &mut numbers[usize::from(self.row)];
-        *number = match *self.kind::<G>() {
+        *number = match self.kind::<G>() {
             Kind::Switch => i32::from(*number == 0),
             Kind::Choice(keys) => (*number + steps).rem_euclid(keys.len() as i32),
             Kind::Number { least, most, step } => number.saturating_add(steps * step).clamp(least, most),
@@ -647,7 +816,7 @@ const fn is_called(name: &[u8], group: &[u8], key: &[u8]) -> bool {
 fn place_of(list: &[Group], name: &str) -> Option<(usize, usize)> {
     let (wanted, key) = name.split_once('.')?;
     let group = list.iter().position(|group| group.name == wanted)?;
-    Some((group, list[group].table.rows.iter().position(|row| row.key == key)?))
+    Some((group, list[group].table.rows().position(|row| row.key == key)?))
 }
 
 /// Gives the settings of a group that the device has, or only this one.
@@ -661,7 +830,7 @@ fn tell(
     let (mut numbers, mut new) = ([0; MOST], [0; MOST]);
     all.numbers(group, &mut numbers);
     all.new_numbers(group, &mut new);
-    for (at, &Row { key, kind, asks, counts }) in of.table.rows.iter().enumerate() {
+    for (at, Row { key, kind, asks, counts, page }) in of.table.rows().enumerate() {
         if numbers[at] == NOT_HERE || only.is_some_and(|only| only != at) {
             continue;
         }
@@ -671,8 +840,8 @@ fn tell(
         };
         let (mut room, mut first_room) = (Text::EMPTY, Text::EMPTY);
         let (now, first) = (kind.say(plain, &mut room), kind.say(first, &mut first_room));
-        let (page, is_only_for_person) = (of.table.page.of(at), asks.is_some());
-        give(of.name, &Setting { key, kind: *kind, is_only_for_person, asks, page, counts, now, plain, first });
+        let (page, is_only_for_person) = (page.unwrap_or_default(), asks.is_some());
+        give(of.name, &Setting { key, kind, is_only_for_person, asks, page, counts, now, plain, first });
     }
 }
 
@@ -752,7 +921,7 @@ pub struct NoOptions;
 
 impl NoOptions {
     /// For whatever is kept in the place of the settings of an area that has none.
-    pub const TABLE: &'static Table = &Table { page: Page::One(""), rows: &[] };
+    pub const TABLE: &'static Table = &Table::EMPTY;
 }
 
 impl Described for NoOptions {
@@ -849,15 +1018,13 @@ macro_rules! options {
         }
 
         impl $crate::options::Described for $name {
-            const TABLE: &'static $crate::options::Table = &$crate::options::Table {
-                page: $crate::options::Page::One(Self::PAGE),
-                rows: &[$($crate::options::Row {
-                    key: stringify!($field),
-                    kind: &<$kind as $crate::options::Value>::KIND,
-                    asks: $crate::options!(@asks $kind, $words, $($mark)*),
-                    counts: $crate::options!(@counts $($mark)*),
-                }),*],
-            };
+            const TABLE: &'static $crate::options::Table = &$crate::table!($name::PAGE, [$($crate::options::Row {
+                key: stringify!($field),
+                kind: <$kind as $crate::options::Value>::KIND,
+                asks: $crate::options!(@asks $kind, $words, $($mark)*),
+                counts: $crate::options!(@counts $($mark)*),
+                page: None,
+            }),*]);
 
             const WORDS: &'static [$crate::options::Words] = &[$($crate::options!(@words $kind, $words)),*];
 

@@ -12,7 +12,8 @@ use crate::{
     choice, groups,
     lock::{Code, Tries},
     options,
-    options::{Counts, Described, Kind, NOT_HERE, Number, Numbers, Options, Page, Row, Table, Value, Words},
+    options::{Described, Kind, NOT_HERE, Number, Numbers, Options, Row, Table, Value, Words},
+    table,
     words::{self, Both, Language, common},
 };
 
@@ -445,15 +446,15 @@ choice!(Turn {
 
 /// What every screen is shown with.
 impl Described for Settings {
-    const TABLE: &'static Table = &Table {
-        page: Page::Each(&["settings.language", "settings.display", "settings.display", "settings.sound"]),
-        rows: &[
-            of_device("language", &Language::KIND),
-            of_device("grip", &Turn::KIND),
-            of_device("left_handed", &Kind::Switch),
-            of_device("sound", &Kind::Switch),
-        ],
-    };
+    const TABLE: &'static Table = &table!(
+        "settings.display",
+        [
+            Row { page: Some("settings.language"), ..Row::new("language", Language::KIND) },
+            Row::new("grip", Turn::KIND),
+            Row::new("left_handed", Kind::Switch),
+            Row { page: Some("settings.sound"), ..Row::new("sound", Kind::Switch) },
+        ]
+    );
 
     const WORDS: &'static [Words] = &[
         Words { of: words::LANGUAGE, values: <Language as Value>::WORDS },
@@ -464,10 +465,6 @@ impl Described for Settings {
 
     const NEW: &'static NewDevice = &NewDevice;
     type New = NewDevice;
-}
-
-const fn of_device(key: &'static str, kind: &'static Kind) -> Row {
-    Row { key, kind, asks: None, counts: Counts::AtOnce }
 }
 
 /// By the places in [`Described::TABLE`].

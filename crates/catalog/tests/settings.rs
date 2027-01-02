@@ -638,7 +638,7 @@ fn a_program_changes_all_but_what_only_the_person_may() {
         let other = match setting.kind {
             Kind::Switch => if setting.now == "on" { "off" } else { "on" }.to_owned(),
             Kind::Choice(names) => {
-                let mut keys = names.iter().copied();
+                let mut keys = names.iter();
                 keys.find(|key| *key != setting.now).expect("there are two").to_owned()
             }
             Kind::Number { least, most, .. } => {

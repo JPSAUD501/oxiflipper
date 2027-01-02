@@ -85,6 +85,11 @@ impl<const ROOM: usize> Pack<ROOM> {
         }
     }
 
+    /// Rows of their own in the place of one thing of a row.
+    pub const fn rows(&mut self, rows: Rows) {
+        self.text(rows.0);
+    }
+
     const fn put(&mut self, byte: u8) {
         if self.length < ROOM {
             self.bytes[self.length] = byte;
@@ -161,6 +166,11 @@ impl Rows {
     pub const fn text(&mut self) -> &'static str {
         let length = self.count() as usize;
         self.take(length)
+    }
+
+    /// See [`Pack::rows`].
+    pub const fn rows(&mut self) -> Rows {
+        Self(self.text())
     }
 
     const fn take(&mut self, length: usize) -> &'static str {

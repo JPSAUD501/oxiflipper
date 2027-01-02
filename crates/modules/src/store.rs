@@ -35,8 +35,8 @@ pub trait Ground: 'static {
     fn block_for(&self, part: &'static Listed) -> Option<Self::Block>;
     /// All of a block, and the address of its first byte.
     fn bytes(block: &mut Self::Block) -> (&mut [u8], u32);
-    /// Every byte of the part is there, and is the right one.
-    fn begin(&self, part: &'static Listed, block: Self::Block) -> Self::Code;
+    /// Every byte of the part with this name is there, and is the right one.
+    fn begin(&self, part: &'static Listed, name: &'static str, block: Self::Block) -> Self::Code;
     /// Whether there is any other clone of it.
     fn is_used(code: &Self::Code) -> bool;
 }
@@ -45,8 +45,8 @@ pub trait Ground: 'static {
 pub trait Files {
     type Error;
 
-    /// The file of a part, from its first byte on.
-    fn part(&mut self, part: &'static Listed) -> Result<impl Source<Error = Self::Error>, Self::Error>;
+    /// The file of the part with this name, from its first byte on.
+    fn part(&mut self, name: &str) -> Result<impl Source<Error = Self::Error>, Self::Error>;
 
     /// The same of what the area with this number knows.
     fn area(&mut self, area: usize) -> Result<impl Source<Error = Self::Error>, Self::Error>;
@@ -295,8 +295,9 @@ impl<G: Ground, E> Store<G, E> {
         Self { ground, manifest, inside: RefCell::new(inside), wish: Cell::new(Wish::Wanted) }
     }
 
-    pub fn find(&self, name: &str) -> Option<&'static Listed> {
-        self.manifest.find(name)
+    /// See [`Manifest::in_group`].
+    pub fn find(&self, group: &str, number: u8) -> Option<&'static Listed> {
+        self.manifest.in_group(group, number)
     }
 
     /// The code of a part. What came is kept at least until something else needs its memory.
@@ -514,11 +515,11 @@ impl<G: Ground, E> Store<G, E> {
         files: &mut impl Files<Error = E>,
         is_wanted: &dyn Fn() -> bool,
     ) -> Result<G::Code, Refusal<E>> {
-        let mut block = block;
-        let file = files.part(part).map_err(Refusal::Unread)?;
+        let (mut block, name) = (block, self.manifest.name(part));
+        let file = files.part(name).map_err(Refusal::Unread)?;
         let (bytes, base) = G::bytes(&mut block);
         read(self.manifest, part, &mut Wanted { file, is_wanted }, bytes, base)?;
-        Ok(self.ground.begin(part, block))
+        Ok(self.ground.begin(part, name, block))
     }
 
     #[inline(never)]

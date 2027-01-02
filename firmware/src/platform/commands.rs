@@ -19,7 +19,7 @@ use embassy_futures::{
 };
 use oxiflipper_cc1101::Law;
 use oxiflipper_console::Effect;
-use oxiflipper_firmware_modules::commands::{self as modules, Kit, Serves, Visit};
+use oxiflipper_firmware_modules::commands::{self as modules, File, Kit, Serves, Visit};
 use oxiflipper_modules::Refusal;
 use oxiflipper_operations::{
     Absent, Calls, Family, UnpackDrivers, Unpacking, UpdateDrivers, Wanted, serve_device, serve_files, serve_updates,
@@ -210,9 +210,9 @@ impl Ready {
 }
 
 impl Code {
-    async fn ready(self, file: &str) -> Result<Ready, Absent> {
+    async fn ready(self, file: File) -> Result<Ready, Absent> {
         let shelves = &self.shelves.0;
-        let part = shelves.find(file).ok_or(Absent::NoFile)?;
+        let part = shelves.find(File::GROUP, file.number()).ok_or(Absent::NoFile)?;
         let loaded: Loaded = errand(|here| {
             shelves.code_beside(part, || {
                 let files = here.wait(files::turn(self.keeper)).map_err(gone)??;
