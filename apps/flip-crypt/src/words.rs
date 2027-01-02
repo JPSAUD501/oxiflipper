@@ -12,7 +12,6 @@ pub struct Words {
     /// In the order of `Group::ALL`.
     pub groups: [&'static str; 3],
     pub about: &'static str,
-    pub all_about: &'static str,
     pub open: &'static str,
     pub read: &'static str,
     pub learn: &'static str,
@@ -155,14 +154,6 @@ pub const WORDS: Both<Words> = Both {
         title: "FlipCrypt",
         groups: ["Ciphers", "Hashes", "Encodings"],
         about: "About",
-        all_about: "A cipher hides a text, and its key brings it back.\n\
-            A hash gives any text a number as long as all others. There is no way back, but the same text always has the \
-            same one.\n\
-            An encoding writes a text with other signs. It has no key, so it hides nothing.\n\
-            Learn tells the story of each one. This app is for that: do not trust it with a real secret.\n\
-            The text and the keys stay when you go from one to another, until you leave the app. A result is only on the \
-            SD card when you save it, and From a file opens it again.\n\
-            It follows FlipCrypt by Tyl3rA.",
         open: "Open",
         read: "Read",
         learn: "Learn",
@@ -227,14 +218,6 @@ pub const WORDS: Both<Words> = Both {
         title: "FlipCrypt",
         groups: ["Cifras", "Hashes", "Códigos"],
         about: "Sobre",
-        all_about: "Uma cifra esconde um texto, e a chave dela o traz de volta.\n\
-            Um hash dá a qualquer texto um número do mesmo tamanho que os outros. Não há volta, mas o mesmo texto sempre \
-            tem o mesmo.\n\
-            Um código escreve um texto com outros sinais. Não tem chave, então não esconde nada.\n\
-            Aprender conta a história de cada um. Este app é para isso: não confie a ele um segredo de verdade.\n\
-            O texto e as chaves ficam quando você vai de um para outro, até sair do app. Um resultado só vai para o \
-            cartão SD quando você salva, e Do cartão o abre de novo.\n\
-            Segue o FlipCrypt de Tyl3rA.",
         open: "Abrir",
         read: "Ler",
         learn: "Aprender",
