@@ -4,6 +4,7 @@
 //! and what goes on beside it. The areas whose works are in the flash are called at the end.
 
 use core::{
+    cell::Cell,
     future::pending,
     marker::PhantomData,
     mem::MaybeUninit,
@@ -24,7 +25,8 @@ use oxiflipper_firmware_modules::{
 };
 use oxiflipper_packages::Asker;
 use oxiflipper_ports::{
-    Card, Files, ImageSlot, Images, Keys, Permit as Allows, Sender, Sheet, Slot, Stop, codes::Cipher, serve_image,
+    Card, Files, ImageSlot, Images, Keys, Permit as Allows, Sender, Sheet, Slot, Stop, codes::Cipher, mods::Mods,
+    serve_image,
 };
 use oxiflipper_storage::sd;
 use oxiflipper_ui::{
@@ -273,7 +275,6 @@ fn on_card<'j>(doing: Doing<'j>, running: &'j Running<'_>, order: &'j Order<Work
     ports! {
         Computer => computer(card, order.by);
         Mine => mine(card);
-        Mods => mods();
         Find => find(card);
         Settings => settings(card);
         Connection => connection();
@@ -293,6 +294,7 @@ fn on_card<'j>(doing: Doing<'j>, running: &'j Running<'_>, order: &'j Order<Work
         Rfid => rfid(doing, card);
         Ibutton => ibutton(doing, card, order.place.opening);
         Files => files(doing, card);
+        Mods => mods(doing, order, running);
         Badusb => badusb(doing, card);
         Login => login(doing, card);
         Pins => pins(doing, card);
@@ -626,8 +628,22 @@ async fn five_volts(
     oxiflipper_area_pins::keep_five_volts(&mut power, permit, stop, &Ticking, &tell).await.into()
 }
 
-fn mods(world: &'static World) -> ModsPorts<'static> {
-    ModsPorts { shelf: world.mods }
+/// The part says what an app is and whether it may open. It is gone by the time that one does.
+async fn mods(doing: Doing<'_>, order: &Order<Work>, running: &Running<'_>) -> Ending {
+    let (Some(work), shelf) = (doing.work::<area::Mods>(), doing.world.mods) else { return NO_ROOM };
+    let opens = Cell::new(None);
+    let ending = doing.go::<area::Mods>(ModsPorts { shelf, opens: &opens }).await;
+    let Some(key) = opens.take().filter(|_| ending == Ending::Done) else { return ending };
+    let mut shelves = Mods::new(shelf);
+    let ended = running.stop().race(|| work.opens(&key, &mut shelves)).await;
+    match ended.unwrap_or(Err(Ending::Stopped)) {
+        Ok(None) => Ending::Done,
+        Ok(Some(found)) => {
+            Tell::new(&order.work.telling::<area::Mods>(running.tell())).fact(found).await;
+            Ending::Done
+        }
+        Err(ending) => ending,
+    }
 }
 
 /// The device sends by itself, and whoever has the shell ends it.

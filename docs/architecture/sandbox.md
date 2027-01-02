@@ -192,6 +192,8 @@ What it cannot say, from the ARMv7-M Architecture Reference Manual (DDI 0403E.e)
 
 ## How much memory an app gets
 
+**While an app is open, the code of the screens is not in memory.** The part with the list of apps and its work take about as much as a middle app, and the two do not fit in the arena together. So that part ends once it knows that the app may open, the firmware opens the app, and before the app gets its memory [`Passage`](../../crates/sandbox/src/passage.rs) asks the shell for that of the screens. What their areas know stays. When the app is gone, the code of the screen that is on comes back first, and then that screen hears how the app ended, so nothing of it is lost when the card is out just then. What the person opens meanwhile, from the quick panel, closes the app when there is no room for both. A program is told that there is none, unless it was a program that opened the app and nobody touched it since.
+
 **All that an app needs is in memory while it is open:** its code, its constants, what it keeps, the room that it asked for, its stack and its desk. Together that is at most 112 KB, so that a module of the firmware fits beside it. `cargo apps` prints what each takes and fails when one takes more. The few that do are in a list in [`apps.rs`](../../tools/modules/src/bin/apps.rs) with how much they may take, and that list only gets shorter.
 
 **Nobody says how much stack an app gets.** [`packages.rs`](../../tools/modules/src/packages.rs) counts it in the instructions: the deepest way from the start, twice the deepest function that is only called through a pointer, what a panic takes, and 1,024 bytes over that. In a run of the scenes of all apps on an emulated core none came closer than 752 bytes to the count without those 1,024.

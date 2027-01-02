@@ -170,18 +170,46 @@ impl Work {
         permit: Option<&dyn Permit>,
         tell: &mut dyn FnMut(Told<Found>),
     ) -> Ending {
-        match self.end(mods, permit, tell).await {
-            Ok(()) => Ending::Done,
-            Err(trouble) => Ending::Failed(code(trouble)),
+        match self.begin(mods, permit, tell).await {
+            Ok(Some(key)) => match self.opens(&key, mods).await {
+                Ok(found) => {
+                    found.into_iter().for_each(|found| tell(Told::Found(found)));
+                    Ending::Done
+                }
+                Err(ending) => ending,
+            },
+            Ok(None) => Ending::Done,
+            Err(ending) => ending,
         }
     }
 
-    async fn end(
+    /// All of it but to open a mod, which goes on with [`Work::opens`] when this gives the key of one. In between, whoever
+    /// does it can let go of what only this needs, because a mod takes most of the memory.
+    pub async fn begin(
         &self,
         mods: &mut Mods<'_>,
         permit: Option<&dyn Permit>,
         tell: &mut dyn FnMut(Told<Found>),
-    ) -> Result<(), Trouble> {
+    ) -> Result<Option<Key>, Ending> {
+        self.does(mods, permit, tell).await.map_err(|trouble| Ending::Failed(code(trouble)))
+    }
+
+    /// Goes on until the mod with this key closes, and gives the last thing to tell.
+    pub async fn opens(&self, key: &Key, mods: &mut Mods<'_>) -> Result<Option<Found>, Ending> {
+        let file = if let Self::Open { file, .. } = self { file.as_ref().map(Line::as_str) } else { None };
+        match mods.open(key, file).await {
+            Ok(next) => Ok(next.map(Found::Next)),
+            Err(Trouble::Unsigned) => Ok(Some(Found::Asks(Asks::ToTrust))),
+            Err(trouble) => refused(trouble).map(Some).map_err(|trouble| Ending::Failed(code(trouble))),
+        }
+    }
+
+    async fn does(
+        &self,
+        mods: &mut Mods<'_>,
+        permit: Option<&dyn Permit>,
+        tell: &mut dyn FnMut(Told<Found>),
+    ) -> Result<Option<Key>, Trouble> {
         match self {
             Self::Groups => {
                 let each = &mut |folder: &str| {
@@ -207,13 +235,11 @@ impl Work {
                 let about = mods.about(what.which()).await?;
                 tell(Told::Found(Found::About(about)));
             }
-            Self::Open { what, file, how } => {
-                let found = match open(mods, what, file.as_ref().map(Line::as_str), *how, tell).await {
-                    Ok(None) => return Ok(()),
-                    Ok(Some(asks)) => Found::Asks(asks),
-                    Err(Trouble::NotFound) => Found::Refused(Refusal::Gone),
-                    Err(Trouble::Refused(refusal)) => Found::Refused(refusal),
-                    Err(trouble) => return Err(trouble),
+            Self::Open { what, how, .. } => {
+                let found = match may_open(mods, what, *how, tell).await {
+                    Ok(Ok(key)) => return Ok(Some(key)),
+                    Ok(Err(asks)) => Found::Asks(asks),
+                    Err(trouble) => refused(trouble)?,
                 };
                 tell(Told::Found(found));
             }
@@ -238,18 +264,26 @@ impl Work {
                 tell(Told::Found(Found::Deleted(number)));
             }
         }
-        Ok(())
+        Ok(None)
     }
 }
 
-/// Gives what the person has to answer first, or nothing when it was open and closed again.
-async fn open(
+/// What its screen says itself of a mod that does not open.
+fn refused(trouble: Trouble) -> Result<Found, Trouble> {
+    match trouble {
+        Trouble::NotFound => Ok(Found::Refused(Refusal::Gone)),
+        Trouble::Refused(refusal) => Ok(Found::Refused(refusal)),
+        trouble => Err(trouble),
+    }
+}
+
+/// Gives the key of the mod, or what the person has to answer first.
+async fn may_open(
     mods: &mut Mods<'_>,
     what: &What,
-    file: Option<&str>,
     how: How,
     tell: &mut dyn FnMut(Told<Found>),
-) -> Result<Option<Asks>, Trouble> {
+) -> Result<Result<Key, Asks>, Trouble> {
     let about = mods.about(what.which()).await?;
     let (key, trust, transmits, refused) = (about.key.clone(), about.trust, about.transmits, about.refused);
     tell(Told::Found(Found::About(about)));
@@ -259,27 +293,19 @@ async fn open(
     match how {
         How::Trusted => mods.trust(&key, Kin::Another).await?,
         How::Newer => match mods.trust(&key, Kin::Newer).await {
-            Ok(()) if transmits => return Ok(Some(Asks::ToTransmit)),
+            Ok(()) if transmits => return Ok(Err(Asks::ToTransmit)),
             Ok(()) => {}
-            Err(Trouble::Unsigned) => return Ok(Some(Asks::ToTrust)),
+            Err(Trouble::Unsigned) => return Ok(Err(Asks::ToTrust)),
             Err(trouble) => return Err(trouble),
         },
-        How::Asking if trust == Trust::Unknown => return Ok(Some(Asks::ToTrust)),
-        How::Asking if transmits => return Ok(Some(Asks::ToTransmit)),
+        How::Asking if trust == Trust::Unknown => return Ok(Err(Asks::ToTrust)),
+        How::Asking if transmits => return Ok(Err(Asks::ToTransmit)),
         How::Asking | How::Told => {}
     }
     if how != How::Asking {
         tell(Told::Found(Found::Answered));
     }
-    match mods.open(&key, file).await {
-        Err(Trouble::Unsigned) => Ok(Some(Asks::ToTrust)),
-        ended => {
-            if let Some(next) = ended? {
-                tell(Told::Found(Found::Next(next)));
-            }
-            Ok(None)
-        }
-    }
+    Ok(Ok(key))
 }
 
 /// The same for a person and for a program.

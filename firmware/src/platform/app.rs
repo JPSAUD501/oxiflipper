@@ -32,8 +32,8 @@ use oxiflipper_ports::{
     mods::{Next, Refusal, Trouble},
 };
 use oxiflipper_sandbox::{
-    Allowed, Bell, Counters, Done, Door, Drawer, End, Folder, Guest, Job, Keeper, Machine, Numbers, Opening, Slots,
-    Sorter, Tally, Visit, World, run,
+    Allowed, Bell, Counters, Done, Door, Drawer, End, Folder, Guest, Job, Keeper, Machine, Numbers, Opening, Passage,
+    Slots, Sorter, Tally, Visit, World, run,
 };
 use oxiflipper_services::{battery::Reading, glow, log::Level};
 
@@ -105,6 +105,7 @@ pub(crate) struct Host {
     visit: Cell<Option<NonNull<Visit<'static>>>>,
     folder: RefCell<Option<Kept<Folder>>>,
     bell: Bell,
+    passage: Passage,
 }
 
 impl Host {
@@ -118,6 +119,7 @@ impl Host {
             visit: Cell::new(None),
             folder: RefCell::new(None),
             bell: Bell::new(),
+            passage: Passage::new(),
         }
     }
 
@@ -223,6 +225,10 @@ impl Door for &'static Host {
         // SAFETY: `Opened` takes it away before the visit ends, and that is in a task, which cannot go on during this.
         self.visit.get().map(|visit| act(unsafe { visit.as_ref() }))
     }
+
+    fn passage(&self) -> Option<&Passage> {
+        Some(&self.passage)
+    }
 }
 
 impl Drawer for Host {
@@ -287,9 +293,20 @@ impl Machine for &'static Host {
     }
 
     async fn run(&self, opening: &Opening<'_>) -> Result<Option<Next>, Trouble> {
+        // What only reads a file for the screen that is on leaves that its code.
+        let lent = match opening.explains() {
+            Some(_) => None,
+            None => Some(self.passage.lent(&self.bell).await),
+        };
         // It is only there meanwhile, or nobody else would ever have its memory.
-        let mut work = Kept::beside(self.arena, || self.open(opening)).ok_or(TOO_BIG)?;
-        work.pinned().await
+        let end = match Kept::beside(self.arena, || self.open(opening)) {
+            Some(mut work) => work.pinned().await,
+            None => Err(TOO_BIG),
+        };
+        if let Some(lent) = lent {
+            lent.back().await;
+        }
+        end
     }
 }
 
