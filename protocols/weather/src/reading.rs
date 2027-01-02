@@ -71,299 +71,260 @@ impl Model {
 /// What each step of the wind gauge of an E6016 stands for, in millimeters per second. From rtl_433.
 const EMOS_WIND: u32 = 295;
 
+/// Where a message has its values: how many bits come after each, and how many it has.
+#[derive(Clone, Copy)]
+struct Layout {
+    id: (u8, u8),
+    /// And whether the battery is low when it is set.
+    battery: (u8, bool),
+    /// And the number of the first channel.
+    channel: (u8, u8, u8),
+    pressed: Option<u8>,
+    degrees: Degrees,
+    percent: (u8, u8),
+}
+
+/// Twelve bits with a temperature, in tenths of a degree.
+#[derive(Clone, Copy)]
+enum Degrees {
+    No,
+    Celsius(u8),
+    /// With what is added so that no temperature is below zero, here and in the next one.
+    CelsiusOver(u8, i16),
+    FahrenheitOver(u8, i16),
+}
+
+const NONE: (u8, u8) = (0, 0);
+
+/// For a sensor that has some of its values in a way of its own, this has the others. Where they are not where upstream
+/// looks for them, they are where rtl_433 does.
+const fn layout(sensor: Sensor) -> Layout {
+    use Degrees::{Celsius, CelsiusOver, FahrenheitOver, No};
+    const fn of(
+        id: (u8, u8),
+        battery: (u8, bool),
+        channel: (u8, u8, u8),
+        pressed: Option<u8>,
+        degrees: Degrees,
+        percent: (u8, u8),
+    ) -> Layout {
+        Layout { id, battery, channel, pressed, degrees, percent }
+    }
+    match sensor {
+        Sensor::Infactory => of((32, 8), (26, true), (0, 2, 0), Some(27), FahrenheitOver(12, 900), NONE),
+        Sensor::ThermoProTx4 => of((25, 8), (24, true), (21, 2, 1), Some(23), Celsius(9), (1, 8)),
+        Sensor::NexusTh => of((28, 8), (27, false), (24, 2, 1), None, Celsius(12), NONE),
+        Sensor::GtWt02 => of((29, 8), (28, true), (25, 2, 1), Some(27), Celsius(13), NONE),
+        Sensor::GtWt03 => of((33, 8), (24, true), (21, 2, 1), Some(23), Celsius(9), NONE),
+        Sensor::Acurite606Tx => of((24, 8), (23, false), (0, 0, 0), None, Celsius(8), NONE),
+        Sensor::Acurite609Txc => of((32, 8), (31, true), (0, 0, 0), None, Celsius(16), (8, 8)),
+        Sensor::Acurite986 => of(NONE, (14, true), (15, 1, 1), None, No, NONE),
+        Sensor::LacrosseTx => of(NONE, (0, false), (0, 0, 0), None, No, NONE),
+        Sensor::Tx141ThBv2 => of((32, 8), (31, true), (28, 2, 1), Some(30), CelsiusOver(16, 500), (8, 8)),
+        Sensor::Oregon2 => of((16, 16), (2, true), (0, 0, 0), None, No, NONE),
+        Sensor::Oregon3 => of((16, 16), (2, true), (12, 4, 0), None, No, NONE),
+        Sensor::Acurite592Txr => of((40, 14), (38, false), (54, 2, 0), None, No, (24, 7)),
+        Sensor::AmbientWeather => of((32, 8), (31, true), (28, 3, 1), None, FahrenheitOver(16, 400), (8, 8)),
+        Sensor::SolightTe44 => of((28, 8), (27, false), (24, 2, 1), None, Celsius(12), NONE),
+        // Upstream takes the first bits of the id for all of it, and one of the others for the battery.
+        Sensor::AuriolHg06061 => of((29, 8), (28, false), (25, 2, 1), None, Celsius(13), (1, 7)),
+        // Turned around. The two bits above the id change as time goes by, and then comes the channel. The battery is from
+        // rtl_433, and upstream takes a bit of the temperature for it.
+        Sensor::OregonV1 => of((0, 4), (23, true), (6, 2, 1), None, No, NONE),
+        Sensor::Tx8300 => of((12, 7), (22, true), (20, 2, 0), None, No, NONE),
+        Sensor::WendoxW6726 => of((24, 5), (6, true), (0, 0, 0), None, No, NONE),
+        Sensor::AuriolAhfl => of((34, 8), (33, false), (30, 2, 1), Some(32), Celsius(18), (11, 7)),
+        Sensor::KedsumTh => of((32, 10), (31, false), (28, 2, 1), None, No, NONE),
+        // Upstream takes a bit of the sum for the battery. The id is in the part that is not kept.
+        Sensor::EmosE601x => of(NONE, (2, false), (36, 2, 1), None, Celsius(24), (16, 8)),
+        Sensor::Acurite5n1 => of((48, 14), (46, false), (62, 2, 0), None, No, (8, 7)),
+        Sensor::Bresser3ch => of((32, 8), (31, true), (28, 2, 0), Some(30), FahrenheitOver(16, 900), (8, 8)),
+        Sensor::VaunoEn8822c => of((34, 8), (6, true), (30, 2, 1), None, Celsius(18), (11, 7)),
+        // Turned around.
+        Sensor::Bl999 => of(NONE, (8, true), (0, 0, 0), None, Celsius(12), NONE),
+    }
+}
+
+static LAYOUTS: [Layout; Sensor::ALL.len()] = {
+    let mut layouts = [layout(Sensor::Infactory); _];
+    let mut at = 0;
+    while at < layouts.len() {
+        layouts[at] = layout(Sensor::ALL[at]);
+        at += 1;
+    }
+    layouts
+};
+/// The older message of a [`Sensor::Bresser3ch`], which stands in for the other one on stations that do not know it.
+static OLDER_BRESSER: Layout = Layout {
+    id: (28, 8),
+    battery: (24, true),
+    channel: (0, 0, 0),
+    pressed: Some(25),
+    degrees: Degrees::Celsius(12),
+    percent: (0, 8),
+};
+
+/// The bits of a message.
+#[derive(Clone, Copy)]
+struct Message(u64);
+
+impl Message {
+    // A shift of 64 bits is ten instructions, and there are fifty of them.
+    #[inline(never)]
+    fn number(self, (place, count): (u8, u8)) -> u32 {
+        (self.0 >> place) as u32 & ((1 << count) - 1)
+    }
+
+    fn digit(self, place: u8) -> u32 {
+        self.number((place, 4))
+    }
+
+    fn is_set(self, place: u8) -> bool {
+        self.number((place, 1)) != 0
+    }
+
+    /// The decimal digits at these places.
+    fn decimal(self, places: [u8; 3]) -> i16 {
+        places.into_iter().fold(0, |number, place| number * 10 + self.digit(place)) as i16
+    }
+}
+
+fn percent(percent: u32) -> Option<u8> {
+    u8::try_from(percent).ok().filter(|percent| *percent <= 100)
+}
+
+const fn low_if(is_low: bool) -> Option<Battery> {
+    Some(if is_low { Battery::Low } else { Battery::Fine })
+}
+
 impl Reading {
-    /// The values of a message. Where they are not where upstream looks for them, they are where rtl_433 does.
+    /// The values of a message.
     ///
     /// An [`Sensor::EmosE601x`] has its id in the part that is not kept, so that one is 0.
     pub(crate) fn of(sensor: Sensor, bits: u8, data: u64, more: Option<More>) -> Self {
         // Upstream leaves old bits above some messages.
         let data = if bits < 64 { data & ((1 << bits) - 1) } else { data };
-        let number = |place: u32, count: u32| (data >> place & ((1 << count) - 1)) as u32;
-        let digit = |place: u32| number(place, 4);
-        let is_set = |place: u32| data >> place & 1 != 0;
-        let channel = |place: u32, count: u32| Some(number(place, count) as u8);
-        let channel_from_one = |place: u32, count: u32| Some(number(place, count) as u8 + 1);
-        let low_if = |is_low: bool| Some(if is_low { Battery::Low } else { Battery::Fine });
-        let celsius = |place: u32| Some(twos_complement(data >> place));
-        let fahrenheit = |tenths: u32, zero: i16| Some(Temperature::from_fahrenheit(tenths as i16 - zero));
-        let percent = |percent: u32| u8::try_from(percent).ok().filter(|percent| *percent <= 100);
-        let nothing = Self {
+        let message = Message(match sensor {
+            Sensor::Tx141ThBv2 => data >> (bits - 40),
+            Sensor::OregonV1 => (data as u32).reverse_bits().into(),
+            Sensor::Bl999 => turned_bl999(data),
+            _ => data,
+        });
+        let is_older = sensor == Sensor::Bresser3ch && bits == 36;
+        let layout = if is_older { &OLDER_BRESSER } else { &LAYOUTS[sensor as usize] };
+        let (battery, is_low) = layout.battery;
+        let (place, count, first) = layout.channel;
+        let degrees = |place| message.number((place, 12)) as i16;
+        let mut said = Self {
             sensor,
             bits,
             data,
-            id: 0,
-            battery: None,
-            channel: None,
-            is_pressed: None,
-            temperature: None,
-            humidity: None,
+            id: message.number(layout.id),
+            battery: low_if(message.is_set(battery) == is_low),
+            channel: (count > 0).then(|| message.number((place, count)) as u8 + first),
+            is_pressed: layout.pressed.map(|place| message.is_set(place)),
+            temperature: match layout.degrees {
+                Degrees::No => None,
+                Degrees::Celsius(place) => Some(Temperature::from_celsius(degrees(place) << 4 >> 4)),
+                Degrees::CelsiusOver(place, zero) => Some(Temperature::from_celsius(degrees(place) - zero)),
+                Degrees::FahrenheitOver(place, zero) => Some(Temperature::from_fahrenheit(degrees(place) - zero)),
+            },
+            humidity: if layout.percent.1 > 0 { percent(message.number(layout.percent)) } else { None },
             more: None,
         };
+        // What is left is in no other sensor.
+        let signed =
+            |is_below: bool, tenths: i16| Some(Temperature::from_celsius(if is_below { -tenths } else { tenths }));
         match sensor {
-            Sensor::Infactory => Self {
-                id: number(32, 8),
-                battery: low_if(is_set(26)),
-                channel: channel(0, 2),
-                is_pressed: Some(is_set(27)),
-                temperature: fahrenheit(number(12, 12), 900),
-                humidity: percent(digit(8) * 10 + digit(4)),
-                ..nothing
-            },
-            Sensor::ThermoProTx4 => Self {
-                id: number(25, 8),
-                battery: low_if(is_set(24)),
-                channel: channel_from_one(21, 2),
-                is_pressed: Some(is_set(23)),
-                temperature: celsius(9),
-                humidity: percent(number(1, 8)),
-                ..nothing
-            },
-            Sensor::NexusTh => Self {
-                id: number(28, 8),
-                battery: low_if(!is_set(27)),
-                channel: channel_from_one(24, 2),
-                temperature: celsius(12),
-                // The sensors without a gauge for it say 0.
-                humidity: (number(0, 8) != 0).then(|| number(0, 8).clamp(20, 95) as u8),
-                ..nothing
-            },
-            Sensor::GtWt02 => Self {
-                id: number(29, 8),
-                battery: low_if(is_set(28)),
-                channel: channel_from_one(25, 2),
-                is_pressed: Some(is_set(27)),
-                temperature: celsius(13),
-                // It says 10 below 20 %, and 110 above 90 %.
-                humidity: match number(6, 7) {
-                    0..=10 => Some(0),
-                    91.. => Some(100),
-                    between => percent(between),
-                },
-                ..nothing
-            },
-            Sensor::GtWt03 => Self {
-                id: number(33, 8),
-                battery: low_if(is_set(24)),
-                channel: channel_from_one(21, 2),
-                is_pressed: Some(is_set(23)),
-                temperature: celsius(9),
-                humidity: match number(25, 8) {
-                    0..=10 => Some(0),
-                    96.. => Some(100),
-                    between => percent(between),
-                },
-                ..nothing
-            },
-            Sensor::Acurite606Tx => {
-                Self { id: number(24, 8), battery: low_if(!is_set(23)), temperature: celsius(8), ..nothing }
+            Sensor::Infactory => said.humidity = percent(message.digit(8) * 10 + message.digit(4)),
+            // The sensors without a gauge for it say 0.
+            Sensor::NexusTh => {
+                let humidity = message.number((0, 8));
+                said.humidity = (humidity != 0).then(|| humidity.clamp(20, 95) as u8);
             }
-            Sensor::Acurite609Txc => Self {
-                id: number(32, 8),
-                battery: low_if(is_set(31)),
-                temperature: celsius(16),
-                humidity: percent(number(8, 8)),
-                ..nothing
-            },
+            // Both say 10 below 20 %, and 110 above what they can measure.
+            Sensor::GtWt02 => said.humidity = between(message.number((6, 7)), 90),
+            Sensor::GtWt03 => said.humidity = between(message.number((25, 8)), 95),
             Sensor::Acurite986 => {
-                let [first, second, degrees] = [24, 16, 32].map(|place| (number(place, 8) as u8).reverse_bits());
-                let degrees = i16::from(degrees & 0x7F) * if degrees & 0x80 != 0 { -1 } else { 1 };
-                Self {
-                    id: u16::from_be_bytes([first, second]).into(),
-                    battery: low_if(is_set(14)),
-                    channel: channel_from_one(15, 1),
-                    temperature: Some(Temperature::from_fahrenheit(degrees * 10)),
-                    ..nothing
-                }
+                let [first, second, degrees] =
+                    [24, 16, 32].map(|place| message.number((place, 8)).reverse_bits() >> 24);
+                let tenths = (degrees & 0x7F) as i16 * 10;
+                said.id = first << 8 | second;
+                said.temperature =
+                    Some(Temperature::from_fahrenheit(if degrees & 0x80 != 0 { -tenths } else { tenths }));
             }
             Sensor::LacrosseTx => {
-                let tenths = digit(20) * 100 + digit(16) * 10 + digit(12);
-                let is_humidity = digit(32) != 0;
-                Self {
-                    id: digit(28) << 3 | digit(24) >> 1,
-                    temperature: (!is_humidity).then(|| Temperature::from_celsius(tenths as i16 - 500)),
-                    humidity: percent(tenths / 10).filter(|_| is_humidity),
-                    ..nothing
-                }
-            }
-            Sensor::Tx141ThBv2 => {
-                let extra = u32::from(bits) - 40;
-                Self {
-                    id: number(32 + extra, 8),
-                    battery: low_if(is_set(31 + extra)),
-                    channel: channel_from_one(28 + extra, 2),
-                    is_pressed: Some(is_set(30 + extra)),
-                    temperature: Some(Temperature::from_celsius(number(16 + extra, 12) as i16 - 500)),
-                    humidity: percent(number(8 + extra, 8)),
-                    ..nothing
+                said.id = message.digit(28) << 3 | message.digit(24) >> 1;
+                said.battery = None;
+                let tenths = message.decimal([20, 16, 12]);
+                if message.digit(32) == 0 {
+                    said.temperature = Some(Temperature::from_celsius(tenths - 500));
+                } else {
+                    said.humidity = percent(tenths as u32 / 10);
                 }
             }
             Sensor::Oregon2 | Sensor::Oregon3 => {
-                let id = number(16, 16);
-                let model = Model::of(sensor, id as u16);
-                let more = more.filter(|more| model.is_some_and(|model| model.bits() == more.bits));
-                let values = more.map_or(0, |more| more.data >> 8);
-                let (temperature, humidity) = match model.filter(|_| more.is_some()) {
-                    None => (None, None),
-                    Some(Model::Temperature) => (Some(turned_temperature(values)), None),
-                    Some(Model::TemperatureAndHumidity) => {
-                        (Some(turned_temperature(values >> 8)), percent(turned_number(values)))
-                    }
-                    Some(Model::Version3) => {
-                        (Some(turned_temperature(values >> 12)), percent(turned_number(values >> 4)))
-                    }
-                };
-                let position = if digit(12) == 0 { 1 } else { digit(12).ilog2() as u8 + 1 };
-                Self {
-                    id,
-                    battery: low_if(is_set(2)),
-                    channel: if sensor == Sensor::Oregon2 { Some(position) } else { channel(12, 4) },
-                    temperature,
-                    humidity,
-                    more,
-                    ..nothing
+                if sensor == Sensor::Oregon2 {
+                    // One bit for each of them, and the first one also when there is none.
+                    said.channel = Some((message.digit(12) | 1).ilog2() as u8 + 1);
+                }
+                if let Some(model) = Model::of(sensor, said.id as u16)
+                    && let Some(more) = more.filter(|more| more.bits == model.bits())
+                {
+                    let values = more.data >> 8;
+                    let (degrees, humidity) = match model {
+                        Model::Temperature => (values, None),
+                        Model::TemperatureAndHumidity => (values >> 8, Some(values)),
+                        Model::Version3 => (values >> 12, Some(values >> 4)),
+                    };
+                    // Tenths, ones and tens of a degree, and then a digit whose highest bit says that it is below zero.
+                    let degrees = Message(degrees);
+                    said.temperature = signed(degrees.is_set(3), degrees.decimal([4, 8, 12]));
+                    // Two decimal digits, the lowest one first.
+                    let digits = humidity.map(Message);
+                    said.humidity = digits.and_then(|digits| percent(digits.digit(0) * 10 + digits.digit(4)));
+                    said.more = Some(more);
                 }
             }
-            Sensor::Acurite592Txr => Self {
-                id: number(40, 14),
-                battery: low_if(!is_set(38)),
-                channel: Some(acurite_channel(number(54, 2))),
-                temperature: Some(Temperature::from_celsius((number(16, 5) << 7 | number(8, 7)) as i16 - 1000)),
-                humidity: percent(number(24, 7)),
-                ..nothing
-            },
-            Sensor::Acurite5n1 => Self {
-                id: number(48, 14),
-                battery: low_if(!is_set(46)),
-                channel: Some(acurite_channel(number(62, 2))),
-                temperature: fahrenheit(number(24, 4) << 7 | number(16, 7), 400),
-                humidity: percent(number(8, 7)),
-                ..nothing
-            },
-            Sensor::AmbientWeather => Self {
-                id: number(32, 8),
-                battery: low_if(is_set(31)),
-                channel: channel_from_one(28, 3),
-                temperature: fahrenheit(number(16, 12), 400),
-                humidity: percent(number(8, 8)),
-                ..nothing
-            },
-            Sensor::SolightTe44 => Self {
-                id: number(28, 8),
-                battery: low_if(!is_set(27)),
-                channel: channel_from_one(24, 2),
-                temperature: celsius(12),
-                ..nothing
-            },
-            Sensor::AuriolHg06061 => Self {
-                // Upstream takes the first bits of the id for all of it, and one of the others for the battery.
-                id: number(29, 8),
-                battery: low_if(!is_set(28)),
-                channel: channel_from_one(25, 2),
-                temperature: celsius(13),
-                humidity: percent(number(1, 7)),
-                ..nothing
-            },
-            Sensor::OregonV1 => {
-                let turned = (data as u32).reverse_bits();
-                let tenths = sum_of_places(turned >> 8);
-                Self {
-                    // The two bits above change as time goes by, and then comes the channel.
-                    id: turned & 0xF,
-                    // From rtl_433. Upstream takes a bit of the temperature for it.
-                    battery: low_if(turned >> 23 & 1 != 0),
-                    channel: Some((turned >> 6 & 3) as u8 + 1),
-                    temperature: Some(Temperature::from_celsius(if turned >> 21 & 1 != 0 { -tenths } else { tenths })),
-                    ..nothing
-                }
+            Sensor::Acurite592Txr | Sensor::Acurite5n1 => {
+                // The four ways to set the switch of a sensor of Acurite: C, none, B and A.
+                said.channel = said.channel.map(|switch| [3, 0, 2, 1][usize::from(switch % 4)]);
+                said.temperature = Some(if sensor == Sensor::Acurite5n1 {
+                    let tenths = message.digit(24) << 7 | message.number((16, 7));
+                    Temperature::from_fahrenheit(tenths as i16 - 400)
+                } else {
+                    let tenths = message.number((16, 5)) << 7 | message.number((8, 7));
+                    Temperature::from_celsius(tenths as i16 - 1000)
+                });
             }
+            Sensor::OregonV1 => said.temperature = signed(message.is_set(21), message.decimal([16, 12, 8])),
             Sensor::Tx8300 => {
-                let tenths = (digit(8) * 100 + digit(4) * 10 + digit(0)) as i16;
-                let has_humidity = digit(28) <= 9 && digit(24) <= 9;
-                Self {
-                    id: number(12, 7),
-                    battery: low_if(number(22, 2) != 0),
-                    channel: channel(20, 2),
-                    temperature: Some(Temperature::from_celsius(if is_set(19) { -tenths } else { tenths })),
-                    humidity: percent(digit(28) * 10 + digit(24)).filter(|_| has_humidity),
-                    ..nothing
-                }
+                said.battery = low_if(message.number((22, 2)) != 0);
+                said.temperature = signed(message.is_set(19), message.decimal([8, 4, 0]));
+                let [tens, ones] = [28, 24].map(|place| message.digit(place));
+                said.humidity = percent(tens * 10 + ones).filter(|_| tens <= 9 && ones <= 9);
             }
             Sensor::WendoxW6726 => {
-                let raw = number(14, 9) as i16;
-                let tenths = if is_set(23) { raw + 12 } else { raw - 500 };
-                Self {
-                    id: number(24, 5),
-                    battery: low_if(is_set(6)),
-                    temperature: Some(Temperature::from_celsius(tenths.clamp(-500, 700))),
-                    ..nothing
-                }
+                let raw = message.number((14, 9)) as i16;
+                let tenths = if message.is_set(23) { raw + 12 } else { raw - 500 };
+                said.temperature = Some(Temperature::from_celsius(tenths.clamp(-500, 700)));
             }
-            Sensor::AuriolAhfl => Self {
-                id: number(34, 8),
-                battery: low_if(!is_set(33)),
-                channel: channel_from_one(30, 2),
-                is_pressed: Some(is_set(32)),
-                temperature: celsius(18),
-                humidity: percent(number(11, 7)),
-                ..nothing
-            },
-            Sensor::KedsumTh => Self {
-                id: number(32, 10),
+            Sensor::KedsumTh => {
                 // 2 is fine, 1 is weak and 0 is empty.
-                battery: low_if(number(30, 2) != 2),
-                channel: channel_from_one(28, 2),
-                temperature: fahrenheit(digit(16) << 8 | digit(20) << 4 | digit(24), 900),
-                humidity: percent(digit(8) << 4 | digit(12)),
-                ..nothing
-            },
-            Sensor::EmosE601x => Self {
-                // Upstream takes a bit of the sum for it.
-                battery: low_if(!is_set(2)),
-                channel: channel_from_one(36, 2),
-                temperature: celsius(24),
-                humidity: percent(number(16, 8)),
-                ..nothing
-            },
-            // The older message, which stands in for the other one on stations that do not know it.
-            Sensor::Bresser3ch if bits == 36 => Self {
-                id: number(28, 8),
-                battery: low_if(is_set(24)),
-                channel: Some((number(26, 1) << 1 | number(27, 1)) as u8),
-                is_pressed: Some(is_set(25)),
-                temperature: celsius(12),
-                humidity: percent(number(0, 8)),
-                ..nothing
-            },
-            Sensor::Bresser3ch => Self {
-                id: number(32, 8),
-                battery: low_if(is_set(31)),
-                channel: channel(28, 2),
-                is_pressed: Some(is_set(30)),
-                temperature: fahrenheit(number(16, 12), 900),
-                humidity: percent(number(8, 8)),
-                ..nothing
-            },
-            Sensor::VaunoEn8822c => Self {
-                id: number(34, 8),
-                battery: low_if(is_set(6)),
-                channel: channel_from_one(30, 2),
-                temperature: celsius(18),
-                humidity: percent(number(11, 7)),
-                ..nothing
-            },
-            Sensor::Bl999 => {
-                let turned = turned_bl999(data);
-                let number = |place: u32, count: u32| (turned >> place & ((1 << count) - 1)) as u32;
-                Self {
-                    id: number(0, 4) << 4 | number(4, 4),
-                    battery: low_if(number(8, 1) != 0),
-                    channel: Some((number(4, 1) << 1 | number(5, 1)) as u8),
-                    temperature: Some(twos_complement(turned >> 12)),
-                    humidity: 100_u8.checked_sub((number(24, 8) as i8).unsigned_abs()),
-                    ..nothing
-                }
+                said.battery = low_if(message.number((30, 2)) != 2);
+                let tenths = message.digit(16) << 8 | message.digit(20) << 4 | message.digit(24);
+                said.temperature = Some(Temperature::from_fahrenheit(tenths as i16 - 900));
+                said.humidity = percent(message.digit(8) << 4 | message.digit(12));
             }
+            Sensor::Bresser3ch if is_older => said.channel = Some(swapped(message, 26)),
+            Sensor::Bl999 => {
+                said.id = message.digit(0) << 4 | message.digit(4);
+                said.channel = Some(swapped(message, 4));
+                said.humidity = 100_u8.checked_sub((message.number((24, 8)) as i8).unsigned_abs());
+            }
+            _ => {}
         }
+        said
     }
 
     /// The part of this that its message does not have, as one number, for whoever keeps many readings in little room.
@@ -426,14 +387,18 @@ impl Reading {
     }
 }
 
-/// The four ways to set the switch of a sensor of Acurite: C, none, B and A.
-fn acurite_channel(switch: u32) -> u8 {
-    match switch {
-        0 => 3,
-        1 => 0,
-        2 => 2,
-        _ => 1,
-    }
+/// A percentage that is 0 or 100 when it is outside of what the sensor can measure.
+fn between(said: u32, most: u32) -> Option<u8> {
+    Some(match said {
+        0..=10 => 0,
+        _ if said > most => 100,
+        _ => said as u8,
+    })
+}
+
+/// Two bits, the lowest one first.
+fn swapped(message: Message, place: u8) -> u8 {
+    u8::from(message.is_set(place)) << 1 | u8::from(message.is_set(place + 1))
 }
 
 /// In millimeters per second. A turn of the cups is 0.8278 km/h, and the slowest wind that turns them is 1 km/h more.
@@ -441,22 +406,6 @@ fn acurite_channel(switch: u32) -> u8 {
 fn wind_of_5n1(data: u64) -> u32 {
     let turns = (data >> 32 & 0x1F) << 3 | data >> 28 & 0x7;
     if turns > 0 { (turns as u32 * 8278 + 10_000) / 36 } else { 0 }
-}
-
-/// Three decimal digits of a number, the lowest one lowest.
-fn sum_of_places(number: u32) -> i16 {
-    ((number >> 8 & 0xF) * 100 + (number >> 4 & 0xF) * 10 + (number & 0xF)) as i16
-}
-
-/// Two decimal digits, the lowest one first.
-fn turned_number(digits: u64) -> u32 {
-    ((digits & 0xF) * 10 + (digits >> 4 & 0xF)) as u32
-}
-
-/// Tenths, ones and tens of a degree, and then a digit whose highest bit says that it is below zero.
-fn turned_temperature(digits: u64) -> Temperature {
-    let tenths = ((digits >> 4 & 0xF) * 100 + (digits >> 8 & 0xF) * 10 + (digits >> 12 & 0xF)) as i16;
-    Temperature::from_celsius(if digits & 0x8 != 0 { -tenths } else { tenths })
 }
 
 /// A message of a BL999, which sends the lowest bit of each number first, turned around.
