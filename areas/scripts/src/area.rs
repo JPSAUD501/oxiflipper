@@ -46,6 +46,7 @@ impl Area for Scripts {
     ];
     const ENDS_ELSEWHERE: &'static [Operation] = &[Operation::ScriptRun, Operation::ScriptTry];
     const ANSWERS: &'static [Operation] = &[Operation::ScriptOutput];
+    const DOES: &'static [Operation] = &[Operation::ScriptList, Operation::ScriptCheck, Operation::ScriptEnd];
     type Options = Options;
     type Work = Work;
     type Found = Found;

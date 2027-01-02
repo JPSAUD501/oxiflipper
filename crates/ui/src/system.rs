@@ -17,7 +17,7 @@ use crate::{
     beside::{Beside, Lasted, Lasting},
     cases::{Cases, OfAll, Shapes, sort},
     favorites::Favorites,
-    gate::{About, Gate, Happens, Of},
+    gate::{About, Does, Gate, Happens, Of},
     guests::{Arrival, Guest, Posed},
     leads::{Leads, Resident},
     loading::{Came, Lead, Loading, What, without_code},
@@ -1596,6 +1596,7 @@ impl<R: Registry, M: Memory> App for System<R, M> {
     }
 
     fn does(&mut self, request: &Request<'_>, device: &mut Device<'_>) -> Option<Result<Ticket, ProblemCode>> {
+        // A broken request leads nowhere, whatever it is for, and [`App::ask`] says so at once.
         let part = Self::LEADS.operation(request).ok()?;
         // One goes on at a time, and whoever does it still asks for its work.
         let is_free = self.asked.is_none();
@@ -1800,6 +1801,11 @@ pub fn lasting_in<A: Area>(area: u8, beside: Beside, options: &A::Options) -> Op
     Some((area, what, about))
 }
 
+/// Whether an area is asked what it does without a screen. One that says it does nothing is only asked to check that.
+const fn is_asked<A: Area>() -> bool {
+    cfg!(debug_assertions) || !A::DOES.is_empty()
+}
+
 #[doc(hidden)]
 pub fn does_in<A: Area, C: Cases>(
     request: &Request<'_>,
@@ -1813,13 +1819,33 @@ pub fn does_in<A: Area, C: Cases>(
         C::give::<A, sort::Work>(work, give);
         about
     }
-    let Ok(request) = request.read_for::<Of<A>>() else { return Some(Err(ProblemCode::Invalid)) };
+    if const { !is_asked::<A>() } {
+        return None;
+    }
+    debug_assert!(
+        request.operation().is_some_and(|one| A::DOES.contains(&one))
+            || !request.read_for::<Of<A>>().is_ok_and(|request| A::does(&request, around).is_some()),
+        "{}: `DOES` does not have {:?}",
+        A::CARD.name,
+        request.operation()
+    );
+    let Ok(request) = request.read_for::<Does<A>>() else { return Some(Err(ProblemCode::Invalid)) };
     Some(A::does(&request, around)?.map(|work| gives::<A, C>(work, give)))
 }
 
 #[doc(hidden)]
 pub fn gave_in<A: Area, C: Cases>(found: C::Seen<'_>) -> Option<Written<JobFound<'_>>> {
-    Some(A::gave(C::look::<A, sort::Found>(found)?)?.by::<Of<A>>())
+    if const { !is_asked::<A>() } {
+        return None;
+    }
+    let gave = A::gave(C::look::<A, sort::Found>(found)?)?;
+    debug_assert!(
+        gave.operation().is_none_or(|one| A::DOES.contains(&one)),
+        "{}: `DOES` does not have {:?}, which it found",
+        A::CARD.name,
+        gave.operation()
+    );
+    Some(gave.by::<Does<A>>())
 }
 
 /// The registry of the areas, one line for each: the first screen of the device, and then the others in the order of the

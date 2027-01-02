@@ -699,6 +699,7 @@ impl Area for Find {
         operations: &[Operation::FindRead, Operation::FindStart, Operation::FindStop, Operation::FindSave],
         guests: &[],
     };
+    const DOES: &'static [Operation] = &[Operation::FindSave];
     type Options = Options;
     type Work = Work;
     type Found = Found;

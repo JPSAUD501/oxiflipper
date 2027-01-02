@@ -3,7 +3,7 @@
 //! What goes on beside a screen, what changes while it goes on, and a card that is not as the work needs it.
 
 use oxiflipper_design::{Cue, Key, Signal};
-use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request, SignalSend, SignalSendResult, TagRead};
+use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request, SignalSend, TagRead, TagReadResult};
 use oxiflipper_ui::{BadCard, Beside, By, Ending, Order, SdCard, Ticket, Told};
 
 use super::stand_in::{
@@ -359,7 +359,10 @@ fn an_operation_without_a_screen_leaves_what_is_open() {
     assert_eq!(ask(&mut desk, 2), Err(ProblemCode::Busy));
     desk.tell(1, Told::Found(4));
     desk.tell(1, Told::Over(Ending::Done));
-    assert_eq!(desk.device.shell.found_by(1).message, JobFound::SignalSend(SignalSendResult { sent: 4 }));
+    assert_eq!(
+        desk.device.shell.found_by(1).message,
+        JobFound::TagRead(TagReadResult { count: 4, ..TagReadResult::default() })
+    );
 
     assert!(ask(&mut desk, 3).is_ok());
     desk.device.press(Key::Back);

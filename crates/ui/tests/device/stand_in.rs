@@ -7,9 +7,7 @@ use oxiflipper_design::{
     Action, Axis, Content, HOLD, Icon, Key, Line, List, Message, Name, Pad, Picture, Question, Row, Side, Signal, Text,
     Touch, View, step,
 };
-use oxiflipper_protocol::oxi::{
-    Effect, JobFound, Operation, ProblemCode, Request, SignalSendResult, TagReadTechnology,
-};
+use oxiflipper_protocol::oxi::{Effect, JobFound, Operation, ProblemCode, Request, TagReadResult, TagReadTechnology};
 use oxiflipper_ui::{
     Answer, Area, Around, Arrival, At, Beside, Both, Card, CardTrouble, Change, Door, End, Ending, Errand, ErrandKind,
     Guest, Kinds, Language, Lasting, Lead, Nature, Needs, NoOptions, NoWork, Order, Posed, Rank, Returned, Route, Says,
@@ -904,6 +902,7 @@ pub mod radio {
     impl Area for Radio {
         const CARD: Card = Card { operations: &[Operation::TagRead, Operation::SignalSend], ..card("radio") };
         const LEADS: &'static [(Lead, u8)] = &[(Lead::Tag(TagReadTechnology::Nfc), 0)];
+        const DOES: &'static [Operation] = &[Operation::TagRead];
         type Options = Options;
         type Work = Work;
         /// How many.
@@ -1059,7 +1058,7 @@ pub mod radio {
         }
 
         fn gave(found: &u32) -> Option<JobFound<'_>> {
-            Some(JobFound::SignalSend(SignalSendResult { sent: *found }))
+            Some(JobFound::TagRead(TagReadResult { count: *found, ..TagReadResult::default() }))
         }
 
         fn is_unsaved(&self) -> bool {

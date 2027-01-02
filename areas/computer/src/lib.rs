@@ -353,6 +353,7 @@ impl Area for Computer {
         ],
         guests: &[],
     };
+    const DOES: &'static [Operation] = &[Operation::ComputerRead];
     type Options = Options;
     type Work = Work;
     type Found = Found;
