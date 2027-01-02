@@ -20,8 +20,8 @@ use oxiflipper_storage::Info;
 use oxiflipper_trash::{Kept, Measured, archive_end, is_in, join, split};
 use oxiflipper_ui::{
     Answer, Area, Around, Arrival, At, Beside, Both, Card, CardTrouble, Change, Choice, Door, End, Ending, Entry,
-    Errand, ErrandKind, Kinds, Lasted, Lasting, Lead, Nature, Pick, Posed, Returned, Route, Says, Shown, Sight, Spot, Stays,
-    Step, Target, Thing, Title, To, Told, Whole, Wrong,
+    Errand, ErrandKind, Kinds, Lasted, Lasting, Lead, Nature, Pick, Posed, Returned, Route, Says, Shown, Sight, Spot,
+    Stays, Step, Target, Thing, Title, To, Told, Whole, Wrong,
     settings::{Order, PathShown},
     words::{card, common},
 };

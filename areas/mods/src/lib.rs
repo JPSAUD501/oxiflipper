@@ -23,7 +23,8 @@ use oxiflipper_ports::mods::{Delete, Installed, Key, Listed, ModName, Next, Refu
 use oxiflipper_protocol::oxi::{AppDeleteResult, AppInstallResult, JobFound, Operation, ProblemCode, Request};
 use oxiflipper_ui::{
     Answer, Area, Around, At, Card, CardTrouble, Change, Deed, End, Ending, Entry, Errand, ErrandKind, Favorites,
-    Kinds, Lead, Nature, NoOptions, Posed, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, To, Told, Window, Wrong,
+    Kinds, Lead, Nature, NoOptions, Posed, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, To, Told, Window,
+    Wrong,
 };
 
 pub use groups::Among;

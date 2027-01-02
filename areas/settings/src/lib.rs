@@ -13,8 +13,8 @@ use oxiflipper_ports::machine::{CardIs, Facts, Power, Speeds, Start, Trouble};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{
-    Area, At, Card, CardProblem, Change, Code, Door, End, Ending, Entry, Language, Lead, Nature, NoOptions, Posed, Returned,
-    Route, Says, SdCard, Settings as Device, Shown, Sight, Spot, Stays, Step, To, Told, Whole, Wish, Words,
+    Area, At, Card, CardProblem, Change, Code, Door, End, Ending, Entry, Language, Lead, Nature, NoOptions, Posed,
+    Returned, Route, Says, SdCard, Settings as Device, Shown, Sight, Spot, Stays, Step, To, Told, Whole, Wish, Words,
     settings::{Alarm, Alarms, DateOrder, Days, OwnName},
 };
 
@@ -33,11 +33,10 @@ mod ringer;
 mod rows;
 mod say;
 mod show;
-mod unkept;
 mod words;
 mod work;
 
-pub use guests::{ASKS, Asks as CardAsks, UNREADABLE, not_saved, wiped};
+pub use guests::{ASKS, Asks as CardAsks, UNKEPT, UNREADABLE, not_saved, wiped};
 
 use agent::Wanted;
 pub use answers::answer;
@@ -50,7 +49,6 @@ use plain::{PLAIN, Plain, Small};
 pub use ringer::Ringer;
 use rows::{Item, Named, Page, Seen};
 use say::short;
-pub use unkept::UNKEPT;
 use words::*;
 pub use work::{Found, Topic, Work, look, restart, run};
 
@@ -972,7 +970,7 @@ impl Area for Settings {
         &guests::ASKS,
         &guests::UNREADABLE,
         &guests::NOT_SAVED,
-        &UNKEPT,
+        &guests::UNKEPT,
     ];
     const PARTS: u8 = 3;
     const RESIDENT: Option<u8> = Some(PLAIN);

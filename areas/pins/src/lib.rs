@@ -12,8 +12,8 @@
 use oxiflipper_design::{Icon, Touch, step};
 use oxiflipper_protocol::oxi::{Effect, Operation, ProblemCode};
 use oxiflipper_ui::{
-    Area, Around, Arrival, Beside, Card, Change, Ending, Entry, Lasted, Lasting, Lead, NewNames, Posed, Route, Shown, Sight,
-    Stays, Step, To, Told, Work as _,
+    Area, Around, Arrival, Beside, Card, Change, Ending, Entry, Lasted, Lasting, Lead, NewNames, Posed, Route, Shown,
+    Sight, Stays, Step, To, Told, Work as _,
 };
 
 mod baud;

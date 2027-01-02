@@ -8,8 +8,8 @@ use oxiflipper_design::{Icon, Key, Line, Picture, Signal, Text, Touch, system::c
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_shortcuts::{Place, find, label};
 use oxiflipper_ui::{
-    Area, Around, Arrow, At, Backdrop, Beside, Card, Change, End, Ending, Entry, Nature, NoOptions, Now, Posed, Returned,
-    Route, Says, SdCard, Settings, Shown, Sight, Spot, Stays, Step, Target, To, Told,
+    Area, Around, Arrow, At, Backdrop, Beside, Card, Change, End, Ending, Entry, Nature, NoOptions, Now, Posed,
+    Returned, Route, Says, SdCard, Settings, Shown, Sight, Spot, Stays, Step, Target, To, Told,
     settings::{HomeRows, OpensOn},
 };
 
@@ -348,7 +348,7 @@ impl Area for Home {
         operations: &[],
         guests: &[],
     };
-    const GUESTS: &'static [&'static dyn Posed] = 
+    const GUESTS: &'static [&'static dyn Posed] =
         &[&BATTERY_LOW, &BATTERY_EMPTY, &CRASH, &ALARM, &OTHER_VERSION, &NO_KEYS, &FIRST, &BIRTHDAY];
     type Options = NoOptions;
     type Work = Work;

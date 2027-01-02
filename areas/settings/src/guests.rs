@@ -8,35 +8,53 @@ use oxiflipper_ports::machine::Trouble;
 use oxiflipper_protocol::oxi::{Operation, ProblemCode};
 use oxiflipper_storage::Error;
 use oxiflipper_ui::{
-    Arrival, Both, Everything, Guest, Language, Now, Posed, Rank, Shown, Sign, Spot, card_code,
+    Arrival, Both, Everything, Guest, Language, Note, Now, Posed, Rank, Shown, Sign, Spot, card_code,
     options::{Kind, Setting},
 };
 use oxiflipper_whole::Wiped;
 
 use crate::{
     always::*,
-    asked::{FORMATS, Over, RESETS, WIPES, all_of_it},
-    say::Short,
+    asked::{Asked, FORMATS, Over, RESETS, WIPES, all_of_it},
 };
 
-type Notice = oxiflipper_ui::Note<Always>;
-
-/// Each is the same question as the one of the page, with who wants it on it.
-pub(crate) enum Erases {
-    /// The number of the arrival is how many kilobytes are on it, when that is known.
-    Card,
-    Settings,
-    Everything,
+/// The same question as the one of the page, with who wants it on it.
+pub(crate) struct Erases {
+    question: &'static Asked<Always>,
+    screen: &'static str,
+    /// What goes, where whoever lets this come does not know how it is called. Without words it is the device.
+    thing: Option<Always>,
+    /// Without any it is how much there is, when the number of the arrival says how many kilobytes that are.
+    words: Option<Always>,
+    operation: Operation,
 }
 
-pub(crate) static CARD_FORMAT: Erases = Erases::Card;
-pub(crate) static RESET: Erases = Erases::Settings;
-pub(crate) static WIPE: Erases = Erases::Everything;
+pub(crate) static CARD_FORMAT: Erases = Erases {
+    question: &FORMATS,
+    screen: "card.format.asked",
+    thing: Some(CARD),
+    words: None,
+    operation: Operation::CardFormat,
+};
+pub(crate) static RESET: Erases = Erases {
+    question: &RESETS,
+    screen: "reset.asked",
+    thing: None,
+    words: Some(THE_SD_CARD_STAYS),
+    operation: Operation::DeviceReset,
+};
+pub(crate) static WIPE: Erases = Erases {
+    question: &WIPES,
+    screen: "wipe.asked",
+    thing: None,
+    words: Some(THE_SD_CARD_GOES_TOO),
+    operation: Operation::DeviceWipe,
+};
 
 /// The question for the same thing, when who wants it has other words for it than ours: an old message, or a command that
 /// was typed. There is none for any other operation, or when the name does not fit.
 pub fn question(operation: Operation, by: &str) -> Option<Arrival> {
-    let guest = [&CARD_FORMAT, &RESET, &WIPE].into_iter().find(|guest| guest.operation() == Some(operation))?;
+    let guest = [&CARD_FORMAT, &RESET, &WIPE].into_iter().find(|guest| guest.operation == operation)?;
     Arrival::new(guest).from(by)
 }
 
@@ -54,52 +72,106 @@ impl Guest for Erases {
     }
 
     fn show(&self, arrival: &Arrival, selected: usize, to: &mut Shown<'_>, language: Language) {
-        // Whoever lets it come may not know what it is called.
-        let or =
-            |without: &'static str| if arrival.thing.as_str().is_empty() { without } else { arrival.thing.as_str() };
-        let size = match arrival.number {
-            0 => Short::default(),
-            kilobytes => all_of_it(kilobytes.into(), language),
+        let size;
+        let words = match self.words {
+            Some(words) => words.of(language),
+            None if arrival.number == 0 => "",
+            None => {
+                size = all_of_it(arrival.number.into(), language);
+                size.as_str()
+            }
         };
-        let (question, screen, thing, words) = match self {
-            Self::Card => (&FORMATS, "card.format.asked", or(CARD.of(language)), size.as_str()),
-            Self::Settings => (&RESETS, "reset.asked", or("Flipper"), THE_SD_CARD_STAYS.of(language)),
-            Self::Everything => (&WIPES, "wipe.asked", or("Flipper"), THE_SD_CARD_GOES_TOO.of(language)),
+        let thing = match arrival.thing.as_str() {
+            "" => self.thing.map_or("Flipper", |thing| thing.of(language)),
+            thing => thing,
         };
-        question.show(screen, &Over { thing, words, by: arrival.who.as_str() }, selected, to, language);
+        self.question.show(self.screen, &Over { thing, words, by: arrival.who.as_str() }, selected, to, language);
     }
 
     fn operation(&self) -> Option<Operation> {
-        Some(match self {
-            Self::Card => Operation::CardFormat,
-            Self::Settings => Operation::DeviceReset,
-            Self::Everything => Operation::DeviceWipe,
-        })
+        Some(self.operation)
     }
 }
 
 impl Posed for Erases {
     fn scene(&'static self) -> Arrival {
-        let (thing, number) = match self {
-            Self::Card => ("CARTAO", 19_500_000),
-            Self::Settings | Self::Everything => ("Xamo", 0),
-        };
+        let (thing, number) = if self.thing.is_some() { ("CARTAO", 19_500_000) } else { ("Xamo", 0) };
         let arrival = Arrival::new(self).with(number);
         let named = arrival.clone().from("Claude").and_then(|arrival| arrival.about(thing));
         named.unwrap_or(arrival)
     }
 }
 
-/// How an erase of everything went. The device started again since, so it is told over the first screen that there is.
-pub(crate) enum Erased {
-    Whole,
-    NotTheCard,
-    Halfway,
+/// Something that is only told. The device goes on with what it has.
+pub struct Tells {
+    note: Note<Always>,
+    signal: Signal,
+    /// What it says in the place of its usual words when the number of the arrival is one of these.
+    reasons: &'static [(u32, Always)],
+    /// The screen that OK opens. There the person is asked again before anything is deleted.
+    opens: Option<&'static str>,
+    /// Under the only row, which is OK, it says where the file is that the arrival is about.
+    has_path: bool,
 }
 
-pub(crate) static WIPED: Erased = Erased::Whole;
-pub(crate) static NOT_THE_CARD: Erased = Erased::NotTheCard;
-pub(crate) static HALF_WIPED: Erased = Erased::Halfway;
+const fn failed(note: Note<Always>) -> Tells {
+    Tells { note, signal: Signal::Failed, reasons: &[], opens: None, has_path: false }
+}
+
+// How an erase of everything went. The device started again since, so it is told over the first screen that there is.
+pub(crate) static WIPED: Tells = Tells {
+    signal: Signal::Done,
+    reasons: &[(Wiped::ButTheCard(Trouble::NoCard).word(), THERE_WAS_NO_CARD)],
+    ..failed(Note::new("wiped", Sign::Icon(Icon::Check), DELETE_ALL, ALL_DELETED, NOTHING_WAS_LEFT).ok(GOT_IT))
+};
+pub(crate) static NOT_THE_CARD: Tells = Tells {
+    reasons: &[
+        (Wiped::ButTheCard(Trouble::OtherCard).word(), IT_WAS_ANOTHER),
+        (Wiped::ButTheCard(Trouble::InUse).word(), IT_WAS_IN_USE),
+        (Wiped::ButTheCard(Trouble::Locked).word(), CARD_LOCKED),
+    ],
+    opens: Some("settings.card.format"),
+    ..failed(
+        Note::new("wiped.not-the-card", Sign::Icon(Icon::SdCard), DELETE_ALL, ALL_BUT_THE_CARD, DID_NOT_LET_GO)
+            .ok(FORMAT)
+            .back(CLOSE),
+    )
+};
+pub(crate) static HALF_WIPED: Tells = Tells {
+    opens: Some("settings.wipe"),
+    ..failed(
+        Note::new("wiped.halfway", Sign::Icon(Icon::Warning), DELETE_ALL, NOT_ALL_OF_IT, MAY_STILL_BE_THERE)
+            .ok(TRY_AGAIN)
+            .back(CLOSE),
+    )
+};
+/// A file of settings could not be read, so it has another name now. It is about where the file is.
+pub static UNREADABLE: Tells = Tells {
+    has_path: true,
+    ..failed(
+        Note::new("card.unreadable", Sign::Icon(Icon::File), CARD, SETTINGS_NOT_READ, KEPT_THE_FILE)
+            .ok(GOT_IT)
+            .more(SEE_WHERE),
+    )
+};
+/// The card did not take a change of the favorites, the menu or the arrows: see [`not_saved`].
+pub(crate) static NOT_SAVED: Tells = Tells {
+    reasons: &[
+        (ProblemCode::NoCard as u32, CARD_MISSING),
+        (ProblemCode::CardUnreadable as u32, CARD_NOT_READ),
+        // The lists have room, so it is the card that has none.
+        (ProblemCode::Full as u32, CARD_FULL),
+        (ProblemCode::CardLocked as u32, CARD_LOCKED),
+        (ProblemCode::Protected as u32, CARD_LOCKED),
+    ],
+    ..failed(Note::new("home.refused", Sign::Icon(Icon::Warning), HOME, DID_NOT_SAVE, FAILED).ok(GOT_IT))
+};
+/// The device could not keep something in its own memory: a setting, the passcode or who paired. What it was makes no
+/// difference to what the person can do, so there is one for all.
+pub static UNKEPT: Tells = Tells {
+    signal: Signal::Attention,
+    ..failed(Note::new("unkept", Sign::Icon(Icon::Warning), MEMORY, NOT_KEPT, LAST_CHANGE_IS_LOST).harmless(CLOSE))
+};
 
 /// What to tell once, after a start that comes after an erase of everything.
 pub fn wiped(how: Wiped) -> Arrival {
@@ -112,7 +184,13 @@ pub fn wiped(how: Wiped) -> Arrival {
     Arrival::new(guest).with(how.word())
 }
 
-impl Guest for Erased {
+/// What to tell when the card refuses a change of these lists, which is after the person saw it changed. It is with the
+/// error of whoever keeps them.
+pub fn not_saved(why: Error) -> Arrival {
+    Arrival::new(&NOT_SAVED).with(card_code(why) as u32)
+}
+
+impl Guest for Tells {
     fn area(&self) -> &'static str {
         "settings"
     }
@@ -122,61 +200,45 @@ impl Guest for Erased {
     }
 
     fn signal(&self) -> Signal {
-        if let Self::Whole = self { Signal::Done } else { Signal::Failed }
+        self.signal
     }
 
     fn show(&self, arrival: &Arrival, _: usize, to: &mut Shown<'_>, language: Language) {
-        let why = match Wiped::read(arrival.number) {
-            Some(Wiped::ButTheCard(why)) => Some(why),
-            _ => None,
-        };
-        let notice = match self {
-            Self::Whole => {
-                let body = if why.is_some() { THERE_WAS_NO_CARD } else { NOTHING_WAS_LEFT };
-                Notice::new("wiped", Sign::Icon(Icon::Check), DELETE_ALL, ALL_DELETED, body).ok(GOT_IT)
-            }
-            Self::NotTheCard => {
-                let body = match why {
-                    Some(Trouble::OtherCard) => IT_WAS_ANOTHER,
-                    Some(Trouble::InUse) => IT_WAS_IN_USE,
-                    Some(Trouble::Locked) => CARD_LOCKED,
-                    _ => DID_NOT_LET_GO,
-                };
-                let notice =
-                    Notice::new("wiped.not-the-card", Sign::Icon(Icon::SdCard), DELETE_ALL, ALL_BUT_THE_CARD, body);
-                notice.ok(FORMAT).back(CLOSE)
-            }
-            Self::Halfway => {
-                let notice = Notice::new(
-                    "wiped.halfway",
-                    Sign::Icon(Icon::Warning),
-                    DELETE_ALL,
-                    NOT_ALL_OF_IT,
-                    MAY_STILL_BE_THERE,
-                );
-                notice.ok(TRY_AGAIN).back(CLOSE)
-            }
-        };
-        notice.show(&Now::default(), to, language);
+        let reason = self.reasons.iter().find(|(number, _)| *number == arrival.number);
+        let now = Now { body: reason.map(|(_, words)| words.of(language)), ..Now::default() };
+        self.note.show(&now, to, language);
     }
 
-    /// The question of the page, so nothing is deleted without another yes.
     fn opens(&self, _: &Arrival) -> Option<Spot> {
-        match self {
-            Self::Whole => None,
-            Self::NotTheCard => Some(Spot::new("settings.card.format")),
-            Self::Halfway => Some(Spot::new("settings.wipe")),
-        }
+        self.opens.map(Spot::new)
+    }
+
+    fn details(&self) -> Option<usize> {
+        self.has_path.then_some(1)
+    }
+
+    fn show_details(
+        &self,
+        arrival: &Arrival,
+        scroll: &Scroll,
+        _: Everything<'_>,
+        to: &mut Shown<'_>,
+        language: Language,
+    ) {
+        let facts = [Fact::new(NOW_IN.of(language), arrival.thing.as_str())];
+        let details = Details { facts: &facts, scroll };
+        to.view("card.unreadable.where", &View::new(SETTINGS_NOT_READ.of(language), Content::Details(details)));
     }
 }
 
-impl Posed for Erased {
+impl Posed for Tells {
     fn scene(&'static self) -> Arrival {
-        wiped(match self {
-            Self::Whole => Wiped::Whole,
-            Self::NotTheCard => Wiped::ButTheCard(Trouble::Locked),
-            Self::Halfway => Wiped::Halfway,
-        })
+        let arrival = Arrival::new(self);
+        match self.reasons.last() {
+            Some((number, _)) if self.signal == Signal::Failed => arrival.with(*number),
+            _ if self.has_path => arrival.clone().about("/ext/badusb/.badkb.settings.old1").unwrap_or(arrival),
+            _ => arrival,
+        }
     }
 }
 
@@ -268,90 +330,4 @@ fn said<'a>(setting: &Setting<'_>, value: &'a str, language: Language) -> Fact<'
         kind => words.value(kind, value, language),
     };
     Fact::new(words.of.of(language), value)
-}
-
-/// A file of settings could not be read, so it has another name now, and the device goes on with what it has. It is about
-/// where the file is.
-pub static UNREADABLE: Told = Told::Unreadable;
-/// The card did not take a change of the favorites, the menu or the arrows: see [`not_saved`].
-pub(crate) static NOT_SAVED: Told = Told::NotSaved;
-
-pub enum Told {
-    Unreadable,
-    NotSaved,
-}
-
-/// What to tell when the card refuses a change of these lists, which is after the person saw it changed. It is with the
-/// error of whoever keeps them.
-pub fn not_saved(why: Error) -> Arrival {
-    Arrival::new(&NOT_SAVED).with(card_code(why) as u32)
-}
-
-impl Guest for Told {
-    fn area(&self) -> &'static str {
-        "settings"
-    }
-
-    fn rank(&self) -> Rank {
-        Rank::Notice
-    }
-
-    fn signal(&self) -> Signal {
-        Signal::Failed
-    }
-
-    fn show(&self, arrival: &Arrival, _: usize, to: &mut Shown<'_>, language: Language) {
-        match self {
-            Self::Unreadable => {
-                let notice =
-                    Notice::new("card.unreadable", Sign::Icon(Icon::File), CARD, SETTINGS_NOT_READ, KEPT_THE_FILE);
-                notice.ok(GOT_IT).more(SEE_WHERE).show(&Now::default(), to, language);
-            }
-            Self::NotSaved => {
-                let reasons = [
-                    (ProblemCode::NoCard, CARD_MISSING),
-                    (ProblemCode::CardUnreadable, CARD_NOT_READ),
-                    // The lists have room, so it is the card that has none.
-                    (ProblemCode::Full, CARD_FULL),
-                    (ProblemCode::CardLocked, CARD_LOCKED),
-                    (ProblemCode::Protected, CARD_LOCKED),
-                ];
-                let why = reasons.into_iter().find(|(code, _)| *code as u32 == arrival.number);
-                let body = why.map_or(FAILED, |(_, words)| words);
-                let notice =
-                    Notice::new("home.refused", Sign::Icon(Icon::Warning), HOME, DID_NOT_SAVE, body).ok(GOT_IT);
-                notice.show(&Now::default(), to, language);
-            }
-        }
-    }
-
-    /// Under the only row, which is OK.
-    fn details(&self) -> Option<usize> {
-        if let Self::Unreadable = self { Some(1) } else { None }
-    }
-
-    fn show_details(
-        &self,
-        arrival: &Arrival,
-        scroll: &Scroll,
-        _: Everything<'_>,
-        to: &mut Shown<'_>,
-        language: Language,
-    ) {
-        let facts = [Fact::new(NOW_IN.of(language), arrival.thing.as_str())];
-        let details = Details { facts: &facts, scroll };
-        to.view("card.unreadable.where", &View::new(SETTINGS_NOT_READ.of(language), Content::Details(details)));
-    }
-}
-
-impl Posed for Told {
-    fn scene(&'static self) -> Arrival {
-        match self {
-            Self::Unreadable => {
-                let path = "/ext/badusb/.badkb.settings.old1";
-                Arrival::new(self).about(path).unwrap_or_else(|| Arrival::new(self))
-            }
-            Self::NotSaved => not_saved(Error::Protected),
-        }
-    }
 }

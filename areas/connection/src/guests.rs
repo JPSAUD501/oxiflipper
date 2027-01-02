@@ -4,13 +4,15 @@
 //! and hears from the shell what the person said: a no ends the pairing or the connection, and does not only close the
 //! screen.
 
+use core::ptr;
+
 use oxiflipper_design::{
     Action, Content, Cue, Icon, Label, Message, Name, Picture, Progress, Question, Signal, Text, View,
     system::{Prompt, Who},
 };
 use oxiflipper_ports::LinkWay;
 use oxiflipper_protocol::oxi::Operation;
-use oxiflipper_ui::{Arrival, Both, Guest, Language, Note, Now, REFUSED_FOR, Posed, Rank, Shown, Sign, Spot};
+use oxiflipper_ui::{Arrival, Both, Guest, Language, Note, Now, Posed, REFUSED_FOR, Rank, Shown, Sign, Spot};
 
 use crate::always::*;
 
@@ -82,24 +84,25 @@ pub enum Coming<'a> {
 impl Coming<'_> {
     /// There is none when a name does not fit.
     pub fn arrival(self) -> Option<Arrival> {
-        let of = |visit: &'static Visit, name: &str| Arrival::new(visit).from(name);
-        match self {
-            Self::Code { name, code } => Some(of(&Visit::Code, name)?.with(code)),
-            Self::Compare { name, code } => Some(of(&Visit::Compare, name)?.with(code)),
-            Self::Pair { name, digits, is_known: false } => Some(of(&Visit::Pair, name)?.with(digits)),
-            Self::Pair { name, digits, is_known: true } => Some(of(&Visit::PairAgain, name)?.with(digits)),
-            Self::Old => of(&Visit::Old, ""),
-            Self::Paired { name } => of(&Visit::Paired, name),
-            Self::LetIn { name } => of(&Visit::LetIn, name),
-            Self::Allowed => of(&Visit::Allowed, ""),
-            Self::NotPaired => of(&Visit::NotPaired, ""),
-            Self::NoRoom => of(&Visit::NoRoom, ""),
-            Self::PairingsLost => of(&Visit::PairingsLost, ""),
-            Self::Stopped { name } => Some(of(&Visit::Stopped, name)?.with(REFUSED_FOR / 1000)),
-            Self::ConnectionLost { name, way } => Some(of(&Visit::ConnectionLost, name)?.with(number(way))),
-            Self::Forget { by, name } => of(&Visit::Forget, by)?.about(name),
-            Self::ForgetAll { by, count } => Some(of(&Visit::Forget, by)?.with(count)),
-        }
+        let (visit, who, number) = match self {
+            Self::Code { name, code } => (&CODE, name, code),
+            Self::Compare { name, code } => (&COMPARE, name, code),
+            Self::Pair { name, digits, is_known: false } => (&PAIR_IT, name, digits),
+            Self::Pair { name, digits, is_known: true } => (&PAIR_IT_AGAIN, name, digits),
+            Self::Old => (&OLD, "", 0),
+            Self::Paired { name } => (&IS_PAIRED, name, 0),
+            Self::LetIn { name } => (&LET_IN, name, 0),
+            Self::Allowed => (&IS_ALLOWED, "", 0),
+            Self::NotPaired => (&DID_NOT_PAIR, "", 0),
+            Self::NoRoom => (&FULL, "", 0),
+            Self::PairingsLost => (&PAIRINGS_LOST, "", 0),
+            Self::Stopped { name } => (&IS_STOPPED, name, REFUSED_FOR / 1000),
+            Self::ConnectionLost { name, way } => (&LINK_LOST, name, number(way)),
+            Self::Forget { by, .. } => (&FORGETS, by, 0),
+            Self::ForgetAll { by, count } => (&FORGETS, by, count),
+        };
+        let thing = if let Self::Forget { name, .. } = self { name } else { "" };
+        Some(Arrival::new(visit).from(who)?.about(thing)?.with(number))
     }
 }
 
@@ -114,64 +117,124 @@ const fn icon(number: u32) -> Icon {
     if number == 0 { Icon::Usb } else { Icon::Bluetooth }
 }
 
-/// The screens of [`Coming`].
-pub(crate) enum Visit {
-    Code,
-    Compare,
-    Pair,
-    PairAgain,
-    Old,
-    Paired,
-    LetIn,
-    Allowed,
-    NotPaired,
-    NoRoom,
-    PairingsLost,
-    Stopped,
-    ConnectionLost,
-    Forget,
+/// A screen of [`Coming`].
+pub(crate) struct Visit {
+    says: What,
+    signal: Signal,
+    /// In milliseconds, or 0 until somebody read it.
+    lasts: u32,
+    /// What the number of the arrival is for.
+    number: Number,
+    /// See [`Guest::pairs`].
+    pairs: bool,
 }
 
-pub(crate) const VISITS: &[&dyn Posed] = &[
-    &Visit::Code,
-    &Visit::Compare,
-    &Visit::Pair,
-    &Visit::PairAgain,
-    &Visit::Old,
-    &Visit::Paired,
-    &Visit::LetIn,
-    &Visit::Allowed,
-    &Visit::NotPaired,
-    &Visit::NoRoom,
-    &Visit::PairingsLost,
-    &Acting::WAITS,
-    &Acting::USES_NFC,
-    &Visit::Stopped,
-    &Visit::ConnectionLost,
-    &Visit::Forget,
-];
+enum What {
+    Tells(Note<Always>),
+    /// A question, by its name, about who wants it and what that means.
+    Asks(&'static str, By, Always),
+    /// The thing that goes, or how many.
+    AsksToForget,
+}
 
-type Notice = Note<Always>;
+#[derive(Clone, Copy)]
+enum By {
+    Device,
+    Program,
+    Cable,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Number {
+    Nothing,
+    /// They are the picture, or in the question.
+    Digits,
+    /// The seconds that it still stands. What it says is over then.
+    Left,
+    /// The link that ended, which is the picture.
+    Way,
+}
+
+const fn tells(signal: Signal, note: Note<Always>) -> Visit {
+    Visit { says: What::Tells(note), signal, lasts: 0, number: Number::Nothing, pairs: false }
+}
+
+const fn asks(says: What, lasts: u32) -> Visit {
+    Visit { says, signal: Signal::Attention, lasts, number: Number::Digits, pairs: false }
+}
 
 const CHECK: Sign = Sign::Icon(Icon::Check);
 const WARNING: Sign = Sign::Icon(Icon::Warning);
+/// The phone gives up then.
+const THE_PHONE_WAITS: u32 = 30_000;
+const A_MINUTE: u32 = 60_000;
 
-/// Its picture is the digits.
-static CODE: Notice = Note::new("code", Sign::Icon(Icon::Bluetooth), NEW_DEVICE, TYPE_IT, ON_THE_PHONE).back(CANCEL);
-static IS_PAIRED: Notice = Note::new("done", CHECK, NEW_DEVICE, PAIRED, NOTHING_MORE);
-static LET_IN: Notice = Note::new("done.program", CHECK, COMPUTER, PAIRED, HOW_TO_STOP).ok(GOT_IT);
-static IS_ALLOWED: Notice = Note::new("done.cable", CHECK, COMPUTER, ALLOWED, NOTHING_MORE);
-static DID_NOT_PAIR: Notice = Note::new("failed", WARNING, BLUETOOTH, NOT_PAIRED, TRY_AGAIN_THERE).ok(CLOSE);
-static FULL: Notice = Note::new("failed.full", WARNING, BLUETOOTH, NO_ROOM, FORGET_ONE).ok(OPEN);
-static PAIRINGS_LOST: Notice = Note::new("failed.lost", WARNING, BLUETOOTH, LOST, PAIR_AGAIN).ok(CLOSE);
+static CODE: Visit = Visit {
+    lasts: THE_PHONE_WAITS,
+    number: Number::Digits,
+    pairs: true,
+    ..tells(
+        Signal::Attention,
+        Note::new("code", Sign::Icon(Icon::Bluetooth), NEW_DEVICE, TYPE_IT, ON_THE_PHONE).back(CANCEL),
+    )
+};
+static COMPARE: Visit = Visit { pairs: true, ..asks(What::Asks("compare", By::Device, SAME_DIGITS), THE_PHONE_WAITS) };
+static PAIR_IT: Visit = asks(What::Asks("pair", By::Program, FOR_GOOD), A_MINUTE);
+static PAIR_IT_AGAIN: Visit = asks(What::Asks("pair.again", By::Program, IN_ITS_PLACE), A_MINUTE);
+static OLD: Visit = asks(What::Asks("old", By::Cable, UNTIL_UNPLUGGED), A_MINUTE);
+static IS_PAIRED: Visit =
+    Visit { lasts: 1_000, ..tells(Signal::Done, Note::new("done", CHECK, NEW_DEVICE, PAIRED, NOTHING_MORE)) };
+static LET_IN: Visit = tells(Signal::Done, Note::new("done.program", CHECK, COMPUTER, PAIRED, HOW_TO_STOP).ok(GOT_IT));
+static IS_ALLOWED: Visit =
+    Visit { lasts: 1_000, ..tells(Signal::Done, Note::new("done.cable", CHECK, COMPUTER, ALLOWED, NOTHING_MORE)) };
+/// What says that it did not work is for the same wait, which goes on.
+static DID_NOT_PAIR: Visit = Visit {
+    pairs: true,
+    ..tells(Signal::Failed, Note::new("failed", WARNING, BLUETOOTH, NOT_PAIRED, TRY_AGAIN_THERE).ok(CLOSE))
+};
+static FULL: Visit = Visit {
+    pairs: true,
+    ..tells(Signal::Failed, Note::new("failed.full", WARNING, BLUETOOTH, NO_ROOM, FORGET_ONE).ok(OPEN))
+};
+static PAIRINGS_LOST: Visit =
+    tells(Signal::Failed, Note::new("failed.lost", WARNING, BLUETOOTH, LOST, PAIR_AGAIN).ok(CLOSE));
 /// It says when that is over. Whoever wants it gone for good does not have to look for it.
-static IS_STOPPED: Notice =
-    Note::new("stopped", Sign::Icon(Icon::Stop), COMPUTER, STOPPED, NOTHING_MORE).ok(GOT_IT).more(FORGET);
-/// Its picture is the link that ended.
-static LINK_LOST: Notice =
-    Note::new("acting.lost", Sign::Icon(Icon::Usb), COMPUTER, CONNECTION_LOST, NOTHING_MORE).ok(CLOSE);
+static IS_STOPPED: Visit = Visit {
+    lasts: REFUSED_FOR,
+    number: Number::Left,
+    ..tells(
+        Signal::Attention,
+        Note::new("stopped", Sign::Icon(Icon::Stop), COMPUTER, STOPPED, NOTHING_MORE).ok(GOT_IT).more(FORGET),
+    )
+};
+static LINK_LOST: Visit = Visit {
+    number: Number::Way,
+    ..tells(
+        Signal::Failed,
+        Note::new("acting.lost", Sign::Icon(Icon::Usb), COMPUTER, CONNECTION_LOST, NOTHING_MORE).ok(CLOSE),
+    )
+};
+pub(crate) static FORGETS: Visit = asks(What::AsksToForget, A_MINUTE);
 
-/// The thing that goes, or how many.
+pub(crate) const VISITS: &[&dyn Posed] = &[
+    &CODE,
+    &COMPARE,
+    &PAIR_IT,
+    &PAIR_IT_AGAIN,
+    &OLD,
+    &IS_PAIRED,
+    &LET_IN,
+    &IS_ALLOWED,
+    &DID_NOT_PAIR,
+    &FULL,
+    &PAIRINGS_LOST,
+    &Acting::WAITS,
+    &Acting::USES_NFC,
+    &IS_STOPPED,
+    &LINK_LOST,
+    &FORGETS,
+];
+
 fn show_forget(arrival: &Arrival, selected: usize, to: &mut Shown<'_>, language: Language) {
     let say = |words: Always| words.of(language);
     let all = paired(arrival.number as usize, [ONE_PAIRED, MANY_PAIRED], language);
@@ -191,116 +254,90 @@ impl Guest for Visit {
     }
 
     fn rank(&self) -> Rank {
-        match self {
-            Self::Compare | Self::Pair | Self::PairAgain | Self::Old | Self::Forget => Rank::Question,
-            _ => Rank::Notice,
-        }
+        if let What::Tells(_) = self.says { Rank::Notice } else { Rank::Question }
     }
 
     fn lasts(&self) -> Option<u32> {
-        match self {
-            // The phone gives up then.
-            Self::Code | Self::Compare => Some(30_000),
-            Self::Pair | Self::PairAgain | Self::Old | Self::Forget => Some(60_000),
-            Self::Paired | Self::Allowed => Some(1_000),
-            // What it says is over when it may act again.
-            Self::Stopped => Some(REFUSED_FOR),
-            Self::LetIn | Self::NotPaired | Self::NoRoom | Self::PairingsLost | Self::ConnectionLost => None,
-        }
+        Some(self.lasts).filter(|lasts| *lasts > 0)
     }
 
     fn signal(&self) -> Signal {
-        match self {
-            Self::Paired | Self::LetIn | Self::Allowed => Signal::Done,
-            Self::NotPaired | Self::NoRoom | Self::PairingsLost | Self::ConnectionLost => Signal::Failed,
-            _ => Signal::Attention,
-        }
+        self.signal
     }
 
     fn counts_down(&self) -> bool {
-        matches!(self, Self::Stopped)
+        self.number == Number::Left
     }
 
     fn cue(&self) -> Option<Cue> {
-        matches!(self, Self::Paired).then_some(Cue::Paired)
+        ptr::eq(self, &IS_PAIRED).then_some(Cue::Paired)
     }
 
     fn count(&self) -> usize {
-        if matches!(self, Self::Forget) { 2 } else { 1 }
+        if let What::AsksToForget = self.says { 2 } else { 1 }
     }
 
     fn show(&self, arrival: &Arrival, selected: usize, to: &mut Shown<'_>, language: Language) {
         let say = |words: Always| words.of(language);
         let (who, number) = (arrival.who.as_str(), arrival.number);
-        let digits = match self {
-            Self::Pair | Self::PairAgain => Text::from_format(format_args!("{number:04}")),
+        let digits = match self.says {
+            What::Asks(_, By::Program, _) => Text::from_format(format_args!("{number:04}")),
             _ => Text::<8>::from_format(format_args!("{:03} {:03}", number / 1000 % 1000, number % 1000)),
         };
         let digits = digits.as_str();
-        let mut ask = |screen, who, what, yes| {
-            to.prompt(screen, &Prompt { who, what: say(what), no: say(NO), yes });
+        let note = match &self.says {
+            What::Tells(note) => note,
+            What::AsksToForget => return show_forget(arrival, selected, to, language),
+            What::Asks(screen, by, what) => {
+                let (who, yes) = match by {
+                    By::Device => {
+                        let who = Who::Device { name: name_or(who, NEW_DEVICE, language), digits };
+                        (who, Action::press(say(PAIR)).commits())
+                    }
+                    By::Program => {
+                        let who = Who::Program { name: name_or(who, COMPUTER, language), digits };
+                        (who, Action::hold(say(ALLOW)))
+                    }
+                    By::Cable => (Who::Cable(say(BY_CABLE)), Action::press(say(ALLOW)).commits()),
+                };
+                return to.prompt(screen, &Prompt { who, what: say(*what), no: say(NO), yes });
+            }
         };
-        let program = || Who::Program { name: name_or(who, COMPUTER, language), digits };
-
         // It has the name of whoever it is about, where that is known.
         let mut now = Now { title: (!who.is_empty()).then(|| Name(who).into()), ..Now::default() };
         let again;
-        let note = match self {
-            Self::Compare => {
-                let who = Who::Device { name: name_or(who, NEW_DEVICE, language), digits };
-                return ask("compare", who, SAME_DIGITS, Action::press(say(PAIR)).commits());
-            }
-            Self::Pair => return ask("pair", program(), FOR_GOOD, Action::hold(say(ALLOW))),
-            Self::PairAgain => return ask("pair.again", program(), IN_ITS_PLACE, Action::hold(say(ALLOW))),
-            Self::Old => {
-                let yes = Action::press(say(ALLOW)).commits();
-                return ask("old", Who::Cable(say(BY_CABLE)), UNTIL_UNPLUGGED, yes);
-            }
-            Self::Forget => return show_forget(arrival, selected, to, language),
-            Self::Code => {
-                now.picture = Some(Picture::Number(digits));
-                &CODE
-            }
-            Self::Paired => &IS_PAIRED,
-            Self::LetIn => &LET_IN,
-            Self::Allowed => &IS_ALLOWED,
-            Self::NotPaired => &DID_NOT_PAIR,
-            Self::NoRoom => &FULL,
-            Self::PairingsLost => &PAIRINGS_LOST,
-            Self::Stopped => {
+        match self.number {
+            Number::Nothing => {}
+            Number::Digits => now.picture = Some(Picture::Number(digits)),
+            Number::Way => now.picture = Some(Picture::Icon(icon(number))),
+            Number::Left => {
                 again = again_in(number, language);
                 now.body = Some(again.as_str());
                 now.progress = Some(Progress::Paused((number * 100_000 / REFUSED_FOR).min(100) as u8));
-                &IS_STOPPED
             }
-            Self::ConnectionLost => {
-                now.picture = Some(Picture::Icon(icon(number)));
-                &LINK_LOST
-            }
-        };
+        }
         note.show(&now, to, language);
     }
 
     fn more(&self, arrival: &Arrival) -> Option<Spot> {
         let about = oxiflipper_design::Line::of(arrival.who.as_str());
-        matches!(self, Self::Stopped).then(|| Spot::new("connection.forget").about(about))
+        self.counts_down().then(|| Spot::new("connection.forget").about(about))
     }
 
     fn opens(&self, _: &Arrival) -> Option<Spot> {
-        matches!(self, Self::NoRoom).then(|| Spot::new(crate::NAME))
+        ptr::eq(self, &FULL).then(|| Spot::new(crate::NAME))
     }
 
     fn is_followed(&self) -> bool {
         self.rank() == Rank::Question
     }
 
-    /// What says that it did not work is for the same wait, which goes on.
     fn pairs(&self) -> bool {
-        matches!(self, Self::Code | Self::Compare | Self::NotPaired | Self::NoRoom)
+        self.pairs
     }
 
     fn operation(&self) -> Option<Operation> {
-        matches!(self, Self::Forget).then_some(Operation::ConnectionForget)
+        matches!(self.says, What::AsksToForget).then_some(Operation::ConnectionForget)
     }
 }
 
@@ -308,23 +345,19 @@ impl Posed for Visit {
     fn scene(&'static self) -> Arrival {
         const PHONE: &str = "Pixel da Ana";
         const PROGRAM: &str = "claude-pc";
-        let coming = match self {
-            Self::Code => Coming::Code { name: "", code: 48_213 },
-            Self::Compare => Coming::Compare { name: PHONE, code: 48_213 },
-            Self::Pair => Coming::Pair { name: PROGRAM, digits: 4821, is_known: false },
-            Self::PairAgain => Coming::Pair { name: PROGRAM, digits: 4821, is_known: true },
-            Self::Old => Coming::Old,
-            Self::Paired => Coming::Paired { name: PHONE },
-            Self::LetIn => Coming::LetIn { name: PROGRAM },
-            Self::Allowed => Coming::Allowed,
-            Self::NotPaired => Coming::NotPaired,
-            Self::NoRoom => Coming::NoRoom,
-            Self::PairingsLost => Coming::PairingsLost,
-            Self::Stopped => Coming::Stopped { name: PROGRAM },
-            Self::ConnectionLost => Coming::ConnectionLost { name: PHONE, way: LinkWay::Bluetooth },
-            Self::Forget => Coming::Forget { by: PROGRAM, name: PHONE },
-        };
-        coming.arrival().unwrap_or_else(|| Arrival::new(self))
+        let scenes = [
+            Coming::Code { name: "", code: 48_213 },
+            Coming::Compare { name: PHONE, code: 48_213 },
+            Coming::Pair { name: PROGRAM, digits: 4821, is_known: false },
+            Coming::Pair { name: PROGRAM, digits: 4821, is_known: true },
+            Coming::Paired { name: PHONE },
+            Coming::LetIn { name: PROGRAM },
+            Coming::Stopped { name: PROGRAM },
+            Coming::ConnectionLost { name: PHONE, way: LinkWay::Bluetooth },
+            Coming::Forget { by: PROGRAM, name: PHONE },
+        ];
+        let mut arrivals = scenes.into_iter().filter_map(Coming::arrival);
+        arrivals.find(|arrival| ptr::addr_eq(arrival.guest(), self)).unwrap_or_else(|| Arrival::new(self))
     }
 }
 
