@@ -134,6 +134,14 @@ fn what_an_area_offers_opens_by_its_name() {
     }
 }
 
+#[test]
+fn every_place_is_in_an_area() {
+    for place in oxiflipper_shortcuts::places() {
+        let area = place.screen.split('.').next();
+        assert!(System::cards().any(|card| Some(card.name()) == area), "{} leads to {}", place.name, place.screen);
+    }
+}
+
 /// What a program is told that OK does is what OK does.
 #[test]
 fn a_program_reads_what_the_person_sees() {

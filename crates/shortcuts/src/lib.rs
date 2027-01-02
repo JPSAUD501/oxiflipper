@@ -53,7 +53,8 @@ impl Place {
         to.text(self.name);
         self.words.write(to);
         to.count(self.icon as u32);
-        to.text(if self.name.len() == self.screen.len() { "" } else { self.screen });
+        let is_same = self.name.as_bytes().eq_ignore_ascii_case(self.screen.as_bytes());
+        to.text(if is_same { "" } else { self.screen });
     }
 
     const fn read(rows: &mut Rows) -> Self {
