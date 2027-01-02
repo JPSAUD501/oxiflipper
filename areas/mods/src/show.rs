@@ -145,14 +145,14 @@ impl Mods {
     }
 
     /// The name of the mod, or ours while nobody knows it.
-    fn title<'a>(&'a self, sight: &Seen<'_>) -> Label<'a> {
+    fn title<'a>(&'a self, sight: &Seen<'a>) -> Label<'a> {
         match self.name.as_str() {
             "" => sight.say(MODS).into(),
             name => Name(name).into(),
         }
     }
 
-    fn list_title<'a>(&'a self, sight: &Seen<'_>) -> Label<'a> {
+    fn list_title<'a>(&'a self, sight: &Seen<'a>) -> Label<'a> {
         match self.among.called() {
             Called::Ours(words) => sight.say(words).into(),
             Called::Theirs(name) => Name(name).into(),
@@ -296,12 +296,12 @@ fn with_icon(listed: &Listed, show: impl FnOnce(Pictured<'_>)) {
     }
 }
 
-fn message<'a>(icon: Icon, heading: Both, body: Both, sight: &Seen<'_>) -> Content<'a> {
+fn message<'a>(icon: Icon, heading: Both, body: Both, sight: &Seen<'a>) -> Content<'a> {
     let (heading, body) = (sight.say(heading), sight.say(body));
     Content::Message(Message { picture: Picture::Icon(icon), heading, body, progress: None })
 }
 
-fn working<'a>(name: &'a str, heading: Both, percent: Option<u8>, sight: &Seen<'_>) -> View<'a> {
+fn working<'a>(name: &'a str, heading: Both, percent: Option<u8>, sight: &Seen<'a>) -> View<'a> {
     let progress = Some(percent.map_or(Progress::Unknown, Progress::Known));
     let heading = sight.say(heading);
     let message = Message { picture: Picture::Icon(Icon::Mod), heading, body: "", progress };

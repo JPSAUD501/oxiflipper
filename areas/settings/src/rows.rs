@@ -755,7 +755,7 @@ impl Rows<'_> {
         self.sight.favorites.row(&self.page.target()).is_some()
     }
 
-    fn off(&self) -> &'static str {
+    fn off(&self) -> &str {
         self.sight.say(if self.is_short { OFF_SHORT } else { OFF })
     }
 
@@ -948,7 +948,7 @@ impl Rows<'_> {
     }
 
     /// Gives it, with the note when there is one, and with the short name where the whole one has no room.
-    fn finish(&self, item: Item, mut row: Row<'_>, show: &mut dyn FnMut(Row<'_>)) {
+    fn finish<'r>(&'r self, item: Item, mut row: Row<'r>, show: &mut dyn FnMut(Row<'_>)) {
         if let Some(short) = short_name(item).filter(|_| self.is_short) {
             row.name = self.sight.say(short).into();
         }

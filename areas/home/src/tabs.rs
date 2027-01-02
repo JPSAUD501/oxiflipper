@@ -353,12 +353,14 @@ impl Home {
         let has = |screen: &str| sight.has(screen);
         let plan = self.plan(sight.card(), self.kept(sight.card(), sight.favorites), &has);
         let (instead, count) = (plan.instead, plan.count());
-        let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match self.leads(&plan, at, &has) {
-            Some(Leads::Fixed(fixed, screen)) => {
-                FIXED[fixed].show(screen.is_some(), at == within(self.selected(), count), sight, show);
-            }
-            Some(Leads::To(entry)) => self.show_row(&entry, sight, show),
-            None => show(Row::coming()),
+        let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
+            sight.lend(|sight| match self.leads(&plan, at, &has) {
+                Some(Leads::Fixed(fixed, screen)) => {
+                    FIXED[fixed].show(screen.is_some(), at == within(self.selected(), count), sight, show);
+                }
+                Some(Leads::To(entry)) => self.show_row(&entry, sight, show),
+                None => show(Row::coming()),
+            });
         };
         let does = match instead {
             Instead::Nothing if count == 0 && matches!(self.tab, Tab::Favorites | Tab::More) => Some(ADD),
@@ -366,10 +368,10 @@ impl Home {
             _ => None,
         };
         let content = match instead.says() {
-            Some(remark) => Content::Message(remark.message(sight.language())),
+            Some(remark) => Content::Message(remark.message(sight.voice())),
             None if instead == Instead::Loading => Content::Loading(sight.say(OPENING)),
             None => {
-                let empty = Some(NOTHING[self.tab as usize].message(sight.language()));
+                let empty = Some(NOTHING[self.tab as usize].message(sight.voice()));
                 Content::List(Rows { count, selected: self.selected(), row: &row, empty })
             }
         };

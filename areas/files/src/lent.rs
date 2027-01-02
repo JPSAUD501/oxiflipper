@@ -11,7 +11,7 @@ use oxiflipper_ports::disk::{End, Passed, State, User};
 use oxiflipper_protocol::oxi::{DiskLendResult, DiskLendResultState, ProblemCode};
 use oxiflipper_trash::split;
 use oxiflipper_ui::{
-    Arrival, Both, Ending, Guest, Language, Lasting, NoOptions, Posed, Rank, Says, Shown, Stays, Told,
+    Arrival, Both, Ending, Guest, Lasting, NoOptions, Posed, Rank, Says, Shown, Stays, Told,
     options::{self, Described, Numbers, Table},
     words::{card, common},
 };
@@ -25,7 +25,7 @@ use crate::{
 /// In milliseconds. Assumed: a computer writes what it holds back within a few seconds.
 const STILL_WRITES: u32 = 3_000;
 
-oxiflipper_ui::words! {
+oxiflipper_ui::always! {
     enum Said {
         PLUG_IN = Both("Plug in the cable", "Ligue o cabo"),
         WAITS = Both("Waiting for the computer", "Esperando o PC"),
@@ -268,8 +268,9 @@ impl Lent {
         }
     }
 
-    pub fn show(&self, how: How, to: &mut Shown<'_>, language: Language) {
-        let say = |words: Said| words.of(language);
+    pub fn show(&self, how: How, to: &mut Shown<'_>) {
+        let voice = to.voice();
+        let say = |words: Said| voice.say(words);
         let title = Name(split(self.path.as_str()).1);
         let message = |picture, (heading, body): (Said, Said)| {
             Content::Message(Message { picture, heading: say(heading), body: say(body), progress: None })
@@ -336,12 +337,13 @@ impl Guest for Notice {
         Rank::Notice
     }
 
-    fn show(&self, arrival: &Arrival, _: usize, to: &mut Shown<'_>, language: Language) {
+    fn show(&self, arrival: &Arrival, _: usize, to: &mut Shown<'_>) {
+        let voice = to.voice();
         let over = Over::ALL.get(arrival.number as usize).copied().unwrap_or(Over::Unplugged);
         let (heading, body) = over.words();
-        let (heading, body) = (heading.of(language), body.of(language));
+        let (heading, body) = (voice.say(heading), voice.say(body));
         let content = Content::Message(Message { picture: Picture::Icon(over.icon()), heading, body, progress: None });
-        let action = Some(Action::press(CLOSE.of(language)));
+        let action = Some(Action::press(voice.say(CLOSE)));
         to.view("lent-over", &View { action, ..View::new(Name(arrival.thing.as_str()), content) });
     }
 }

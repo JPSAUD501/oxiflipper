@@ -6,7 +6,7 @@
 
 use crate::words::{self, Both, card, common};
 
-crate::words! {
+crate::always! {
     pub(crate) enum Own {
         OPENING = common::OPENING,
         OPEN = common::OPEN,

@@ -486,7 +486,7 @@ impl Look {
     }
 
     /// The theme by its name. The original has ours.
-    fn title<'a>(theme: &'a ThemeName, sight: &Sight<'_, NoOptions>) -> Label<'a> {
+    fn title<'a>(theme: &'a ThemeName, sight: &Sight<'a, NoOptions>) -> Label<'a> {
         match theme.as_str() {
             "" => sight.say(ORIGINAL).into(),
             name => Name(name).into(),

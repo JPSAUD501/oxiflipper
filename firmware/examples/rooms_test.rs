@@ -43,8 +43,8 @@ use oxiflipper_ports::{Files, Stop, mods};
 use oxiflipper_protocol::oxi::ScreenContent;
 use oxiflipper_storage::Error;
 use oxiflipper_ui::{
-    Arrival, Cases as _, Ending, Guest, Language, Order, Rank, SdCard, Settings, Shell, Shown, Spot, Told,
-    settings::LockAfter, sort,
+    Arrival, Cases as _, Ending, Guest, Order, Rank, SdCard, Settings, Shell, Shown, Spot, Told, settings::LockAfter,
+    sort,
 };
 use oxiflipper_update::UNTOLD;
 use panic_probe as _;
@@ -215,7 +215,7 @@ impl Guest for Guide {
         Rank::Notice
     }
 
-    fn show(&self, _: &Arrival, _: usize, to: &mut Shown<'_>, _: Language) {
+    fn show(&self, _: &Arrival, _: usize, to: &mut Shown<'_>) {
         let message = Message { picture: Picture::Icon(Icon::Warning), heading: "Go there", body: "", progress: None };
         to.view("", &View { action: Some(Action::press("Go")), ..View::new("Guide", Content::Message(message)) });
     }

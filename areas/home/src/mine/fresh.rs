@@ -257,7 +257,7 @@ impl Fresh {
                 };
                 let has_more = *outcome != Outcome::Done && sight.has(DONE_PAGE);
                 let note = note.ok(if has_more { DETAILS } else { GOT_IT });
-                note.show(&Now { title: Some(title.into()), ..Now::default() }, to, sight.language());
+                note.show(&Now { title: Some(title.into()), ..Now::default() }, to);
             }
             Page::Slide { slides, .. } => {
                 let Some(read) = read else { return };

@@ -12,6 +12,7 @@ use crate::{
     guests::Arrival,
     sdcard::SdCard,
     settings::Settings,
+    words::Voice,
 };
 
 /// What a screen can say of the device, besides its settings.
@@ -23,6 +24,7 @@ pub struct Known<'a> {
     pub card: Option<SdCard>,
     /// What goes on beside the screen that is shown.
     pub goes: Goes,
+    pub voice: Voice<'a>,
     pub home: &'a AtHome,
 }
 
@@ -158,6 +160,11 @@ impl<'a> Shown<'a> {
 
     pub const fn known(&self) -> Known<'a> {
         self.known
+    }
+
+    /// For what the picture says. It does not borrow this, so the words can be shown with it.
+    pub const fn voice(&self) -> Voice<'a> {
+        self.known.voice
     }
 
     /// For a [`Guest`](crate::Guest) that counts down: how much of its time is left, as its picture shows it.

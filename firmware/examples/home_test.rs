@@ -39,7 +39,7 @@ use oxiflipper_rescue::Mode;
 use oxiflipper_services::{Text, calendar::Stamp};
 use oxiflipper_storage::{Error, Place};
 use oxiflipper_ui::{
-    Arrival, Arrow, AtHome, Deed, Group, Guest, Language, Rank, Settings, Shell, Shown, Target, settings::LockAfter,
+    Arrival, Arrow, AtHome, Deed, Group, Guest, Rank, Settings, Shell, Shown, Target, settings::LockAfter,
 };
 
 #[path = "../src/arena.rs"]
@@ -215,7 +215,7 @@ impl Guest for Made {
         Rank::Notice
     }
 
-    fn show(&self, _: &Arrival, _: usize, to: &mut Shown<'_>, _: Language) {
+    fn show(&self, _: &Arrival, _: usize, to: &mut Shown<'_>) {
         set(&DRAWN, self.0);
         let content = Message { picture: Picture::Icon(Icon::Warning), heading: self.0, body: "", progress: None };
         to.view(self.0, &View { action: Some(Action::press("Yes")), ..View::new("Test", Content::Message(content)) });

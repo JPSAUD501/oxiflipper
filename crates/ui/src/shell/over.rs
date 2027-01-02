@@ -11,7 +11,7 @@ use crate::{
     area::Spot,
     guests::{Arrival, Next, Rank, Reply},
     settings::ModsSend,
-    shown::{Eye, Seen, Shown},
+    shown::{Eye, Known, Seen, Shown},
     work::{By, Permit, Work as _, is_same},
 };
 
@@ -290,13 +290,8 @@ impl<A: App> Shell<A> {
     }
 
     #[inline(never)]
-    pub(super) fn show_guest(&self, eye: &mut dyn Eye) {
-        self.guests.show(
-            &|give| self.each_setting(give),
-            &mut Shown::to(eye, self.known()),
-            self.settings.language,
-            self.now,
-        );
+    pub(super) fn show_guest(&self, eye: &mut dyn Eye, known: Known<'_>) {
+        self.guests.show(&|give| self.each_setting(give), &mut Shown::to(eye, known), self.now);
     }
 
     /// Turns it off, if it can. Nothing comes back from this.

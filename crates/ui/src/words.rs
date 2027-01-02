@@ -4,7 +4,7 @@
 //! warning, because each is a constant of its own.
 
 use oxiflipper_design::{Text, Turn};
-use oxiflipper_packed::{Pack, Rows};
+use oxiflipper_packed::{Letters, Pack, Room, Rows, Texts};
 use oxiflipper_stays::Stays;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
@@ -55,14 +55,40 @@ impl Both {
     }
 }
 
-/// Words that are ours, in the language of the person: [`Both`], or a name from a [`words!`](crate::words!) list.
+/// Says words in the language of the person. What the firmware says itself lies there in pairs of letters, and a picture
+/// has a room where they are whole for as long as it is shown.
+#[derive(Clone, Copy)]
+pub struct Voice<'a> {
+    pub language: Language,
+    room: &'a dyn Room,
+}
+
+impl<'a> Voice<'a> {
+    /// For all words of one picture, without the rows of its list. What takes the most is a question with all its keys.
+    pub const ROOM: usize = 384;
+
+    pub const fn new(language: Language, room: &'a dyn Room) -> Self {
+        Self { language, room }
+    }
+
+    pub fn say(self, words: impl Spoken) -> &'a str {
+        words.within(self)
+    }
+
+    /// For one row of a list, which comes as often as the list wants to know of it: its words are gone after it.
+    pub fn lend(self, mut to: impl FnMut(Voice<'_>)) {
+        self.room.lend(&mut |room| to(Voice { room, ..self }));
+    }
+}
+
+/// Words that are ours: [`Both`], or a name from a [`words!`](crate::words!) or an [`always!`](crate::always!) list.
 pub trait Spoken {
-    fn within(self, language: Language) -> &'static str;
+    fn within(self, voice: Voice<'_>) -> &str;
 }
 
 impl Spoken for Both {
-    fn within(self, language: Language) -> &'static str {
-        self.of(language)
+    fn within(self, voice: Voice<'_>) -> &str {
+        self.of(voice.language)
     }
 }
 
@@ -73,10 +99,14 @@ pub struct Words([Text<80>; 2]);
 
 impl<Said: Spoken + Copy> From<Said> for Words {
     fn from(words: Said) -> Self {
-        let kept = Language::ALL.map(|language| Text::of(words.within(language)));
-        debug_assert!(kept[0].as_str() == words.within(Language::English), "it is too long to keep");
-        debug_assert!(kept[1].as_str() == words.within(Language::Portuguese), "it is too long to keep");
-        Self(kept)
+        Self(Language::ALL.map(|language| {
+            let mut letters = [0; 120];
+            let room = Letters::new(&mut letters);
+            let words = words.within(Voice::new(language, &room));
+            let kept = Text::of(words);
+            debug_assert!(kept.as_str() == words, "it is too long to keep");
+            kept
+        }))
     }
 }
 
@@ -192,8 +222,83 @@ macro_rules! words {
         }
 
         impl $crate::words::Spoken for $Word {
-            fn within(self, language: $crate::Language) -> &'static str {
-                self.of(language)
+            fn within(self, voice: $crate::Voice<'_>) -> &str {
+                self.of(voice.language)
+            }
+        }
+    };
+}
+
+/// All texts of an [`always!`](crate::always!) list, where an empty one in the second language is the same as in English.
+#[doc(hidden)]
+pub const fn flat<const TEXTS: usize>(words: &[Both]) -> [&'static str; TEXTS] {
+    let (mut texts, mut at) = ([""; TEXTS], 0);
+    while at < words.len() {
+        let Both(english, portuguese) = words[at];
+        assert!(!portuguese.is_empty() || english.is_empty(), "nothing for the second would be read as the first");
+        texts[2 * at] = english;
+        texts[2 * at + 1] = if is_same(words[at]) { "" } else { portuguese };
+        at += 1;
+    }
+    texts
+}
+
+#[doc(hidden)]
+#[inline(never)]
+pub fn read<'a>(texts: &Texts, at: usize, voice: Voice<'a>) -> &'a str {
+    let (english, portuguese) = (2 * at, 2 * at + 1);
+    let is_english = voice.language == Language::English || texts.is_empty_at(portuguese);
+    voice.room.read(texts, if is_english { english } else { portuguese })
+}
+
+/// The same as [`words!`](crate::words!), for what is in the firmware and never on the card: the words lie in pairs of
+/// letters, which takes half, and a [`Voice`] says them.
+///
+/// ```
+/// use oxiflipper_ui::{Both, Language, Voice, always, packed::Letters, words::common};
+///
+/// always! {
+///     enum Always {
+///         OPEN = common::OPEN,
+///         STATE = Both("State", "Estado"),
+///     }
+/// }
+///
+/// let mut letters = [0; 32];
+/// let room = Letters::new(&mut letters);
+/// let voice = Voice::new(Language::Portuguese, &room);
+/// assert_eq!([voice.say(OPEN), voice.say(STATE)], ["Abrir", "Estado"]);
+/// ```
+#[macro_export]
+macro_rules! always {
+    ($(#[$about:meta])* $vis:vis enum $Word:ident { $($(#[$note:meta])* $NAME:ident = $words:expr,)+ }) => {
+        $(#[$about])*
+        #[allow(non_camel_case_types, clippy::upper_case_acronyms)]
+        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        $vis enum $Word {
+            $($(#[$note])* $NAME,)+
+        }
+        #[allow(unused_imports)]
+        $vis use $Word::*;
+
+        impl $Word {
+            const ALL: &'static [$crate::Both] = &[$($words),+];
+
+            /// For what wants a [`Both`], and only in a constant: elsewhere it brings the words with it as they are.
+            #[allow(dead_code)]
+            $vis const fn both(self) -> $crate::Both {
+                Self::ALL[self as usize]
+            }
+        }
+
+        impl $crate::words::Spoken for $Word {
+            #[inline(never)]
+            fn within(self, voice: $crate::Voice<'_>) -> &str {
+                static TEXTS: $crate::packed::Texts = $crate::packed::texts!(
+                    $crate::pairs::PAIRS,
+                    $crate::words::flat::<{ 2 * $Word::ALL.len() }>($Word::ALL)
+                );
+                $crate::words::read(&TEXTS, self as usize, voice)
             }
         }
     };

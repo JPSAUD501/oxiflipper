@@ -3,7 +3,7 @@
 //! A question before something that does not come back, for the person here and for one that a program asked for.
 
 use oxiflipper_design::{Action, Content, Icon, Name, Question, View};
-use oxiflipper_ui::{Language, Shown, words::Spoken};
+use oxiflipper_ui::{Shown, Voice, words::Spoken};
 
 use crate::{
     always::*,
@@ -30,8 +30,9 @@ pub(crate) struct Over<'a> {
 }
 
 impl<W: Spoken + Copy> Asked<W> {
-    pub fn show(&self, screen: &'static str, over: &Over<'_>, selected: usize, to: &mut Shown<'_>, language: Language) {
-        let say = |words: W| words.within(language);
+    pub fn show(&self, screen: &'static str, over: &Over<'_>, selected: usize, to: &mut Shown<'_>) {
+        let voice = to.voice();
+        let say = |words: W| voice.say(words);
         let answers = [Action::press(say(self.no)), Action::press(say(self.yes)).commits()];
         let Over { thing, words, by } = *over;
         let question = Question { icon: self.icon, thing: Name(thing), words, by, answers: &answers, selected };
@@ -40,6 +41,6 @@ impl<W: Spoken + Copy> Asked<W> {
 }
 
 /// All of a card, as the question says it.
-pub(crate) fn all_of_it(kilobytes: u64, language: Language) -> Short {
-    short!("{}: {}", ALL_OF_IT_GOES.of(language), say::size(kilobytes, language).as_str())
+pub(crate) fn all_of_it(kilobytes: u64, voice: Voice<'_>) -> Short {
+    short!("{}: {}", voice.say(ALL_OF_IT_GOES), say::size(kilobytes, voice.language).as_str())
 }

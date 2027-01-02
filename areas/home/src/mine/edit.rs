@@ -388,7 +388,7 @@ impl Mine {
             Page::Rows => match self.nothing_to_edit(sight.card()) {
                 Some(content) => {
                     let content = match content {
-                        Some(remark) => Content::Message(remark.message(language)),
+                        Some(remark) => Content::Message(remark.message(sight.voice())),
                         None => Content::Loading(sight.say(OPENING)),
                     };
                     to.view(what.name(), &View::new(sight.say(what.title()), content));

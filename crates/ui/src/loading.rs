@@ -14,7 +14,7 @@ use crate::{
     own::*,
     sdcard::SdCard,
     shown::{Notice, Shown},
-    words::Language,
+    words::Voice,
 };
 
 /// For how long nothing says so, in milliseconds. Most parts are there by then, and a picture that only flashes makes a
@@ -190,9 +190,9 @@ impl Loading {
         card: Option<SdCard>,
         can_repair: bool,
         can_leave: bool,
-        language: Language,
+        voice: Voice<'_>,
     ) {
-        let say = |words: Own| words.of(language);
+        let say = |words: Own| voice.say(words);
         let to = &mut to.of("opening");
         let Some(trouble) = self.trouble(card) else {
             return to.plain("", title, &Content::Loading(say(OPENING)));

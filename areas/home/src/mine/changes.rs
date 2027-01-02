@@ -55,7 +55,7 @@ impl Door<Mine> for Changes {
             _ => {
                 if let Some(note) = area.note(sight) {
                     let title = Some(area.name_of(sight.language()));
-                    note.show(&Now { title, ..Now::default() }, to, sight.language());
+                    note.show(&Now { title, ..Now::default() }, to);
                 }
             }
         }

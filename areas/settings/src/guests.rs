@@ -8,7 +8,7 @@ use oxiflipper_ports::machine::Trouble;
 use oxiflipper_protocol::oxi::{Operation, ProblemCode};
 use oxiflipper_storage::Error;
 use oxiflipper_ui::{
-    Arrival, Everything, Guest, Language, Note, Now, Posed, Rank, Shown, Sign, Spot, card_code,
+    Arrival, Everything, Guest, Language, Note, Now, Posed, Rank, Shown, Sign, Spot, Voice, card_code,
     options::{Kind, Setting},
 };
 use oxiflipper_whole::Wiped;
@@ -71,21 +71,22 @@ impl Guest for Erases {
         2
     }
 
-    fn show(&self, arrival: &Arrival, selected: usize, to: &mut Shown<'_>, language: Language) {
+    fn show(&self, arrival: &Arrival, selected: usize, to: &mut Shown<'_>) {
+        let voice = to.voice();
         let size;
         let words = match self.words {
-            Some(words) => words.of(language),
+            Some(words) => voice.say(words),
             None if arrival.number == 0 => "",
             None => {
-                size = all_of_it(arrival.number.into(), language);
+                size = all_of_it(arrival.number.into(), voice);
                 size.as_str()
             }
         };
         let thing = match arrival.thing.as_str() {
-            "" => self.thing.map_or("Flipper", |thing| thing.of(language)),
+            "" => self.thing.map_or("Flipper", |thing| voice.say(thing)),
             thing => thing,
         };
-        self.question.show(self.screen, &Over { thing, words, by: arrival.who.as_str() }, selected, to, language);
+        self.question.show(self.screen, &Over { thing, words, by: arrival.who.as_str() }, selected, to);
     }
 
     fn operation(&self) -> Option<Operation> {
@@ -203,10 +204,11 @@ impl Guest for Tells {
         self.signal
     }
 
-    fn show(&self, arrival: &Arrival, _: usize, to: &mut Shown<'_>, language: Language) {
+    fn show(&self, arrival: &Arrival, _: usize, to: &mut Shown<'_>) {
+        let voice = to.voice();
         let reason = self.reasons.iter().find(|(number, _)| *number == arrival.number);
-        let now = Now { body: reason.map(|(_, words)| words.of(language)), ..Now::default() };
-        self.note.show(&now, to, language);
+        let now = Now { body: reason.map(|(_, words)| voice.say(*words)), ..Now::default() };
+        self.note.show(&now, to);
     }
 
     fn opens(&self, _: &Arrival) -> Option<Spot> {
@@ -217,17 +219,11 @@ impl Guest for Tells {
         self.has_path.then_some(1)
     }
 
-    fn show_details(
-        &self,
-        arrival: &Arrival,
-        scroll: &Scroll,
-        _: Everything<'_>,
-        to: &mut Shown<'_>,
-        language: Language,
-    ) {
-        let facts = [Fact::new(NOW_IN.of(language), arrival.thing.as_str())];
+    fn show_details(&self, arrival: &Arrival, scroll: &Scroll, _: Everything<'_>, to: &mut Shown<'_>) {
+        let voice = to.voice();
+        let facts = [Fact::new(voice.say(NOW_IN), arrival.thing.as_str())];
         let details = Details { facts: &facts, scroll };
-        to.plain("card.unreadable.where", SETTINGS_NOT_READ.of(language), &Content::Details(details));
+        to.plain("card.unreadable.where", voice.say(SETTINGS_NOT_READ), &Content::Details(details));
     }
 }
 
@@ -269,13 +265,14 @@ impl Guest for Asks {
         Some(1)
     }
 
-    fn done(&self, language: Language) -> &'static str {
-        IN_USE.of(language)
+    fn done<'a>(&self, voice: Voice<'a>) -> &'a str {
+        voice.say(IN_USE)
     }
 
-    fn show(&self, arrival: &Arrival, selected: usize, to: &mut Shown<'_>, language: Language) {
-        let say = |words: Always| words.of(language);
-        let what: Text<48> = match (arrival.number, language) {
+    fn show(&self, arrival: &Arrival, selected: usize, to: &mut Shown<'_>) {
+        let voice = to.voice();
+        let say = |words: Always| voice.say(words);
+        let what: Text<48> = match (arrival.number, voice.language) {
             (1, _) => Text::of(say(USE_THE_ONE)),
             (count, Language::English) => Text::from_format(format_args!("Use the {count} that came with it?")),
             (count, Language::Portuguese) => Text::from_format(format_args!("Usar os {count} que vieram nele?")),
@@ -286,27 +283,21 @@ impl Guest for Asks {
         to.plain("card.asks", say(SETTINGS_ON_CARD), &Content::Question(question));
     }
 
-    fn show_details(
-        &self,
-        arrival: &Arrival,
-        scroll: &Scroll,
-        everything: Everything<'_>,
-        to: &mut Shown<'_>,
-        language: Language,
-    ) {
+    fn show_details(&self, arrival: &Arrival, scroll: &Scroll, everything: Everything<'_>, to: &mut Shown<'_>) {
+        let voice = to.voice();
         let mut facts = [Fact::new("", ""); Arrival::MOST_SETTINGS];
         let mut count = 0;
         for (fact, (name, value)) in facts.iter_mut().zip(arrival.settings()) {
             *fact = Fact::new("?", value);
             everything(&mut |group, setting| {
                 if name.split_once('.') == Some((group, setting.key)) {
-                    *fact = said(setting, value, language);
+                    *fact = said(setting, value, voice);
                 }
             });
             count += 1;
         }
         let details = Details { facts: &facts[..count], scroll };
-        to.plain("card.asks.details", DETAILS.of(language), &Content::Details(details));
+        to.plain("card.asks.details", voice.say(DETAILS), &Content::Details(details));
     }
 }
 
@@ -321,13 +312,13 @@ impl Posed for Asks {
 }
 
 /// A value of the card as the page of the setting says it. What the setting cannot be is said as it is.
-fn said<'a>(setting: &Setting<'_>, value: &'a str, language: Language) -> Fact<'a> {
+fn said<'a>(setting: &Setting<'_>, value: &'a str, voice: Voice<'a>) -> Fact<'a> {
     let Some(words) = setting.asks else { return Fact::new("?", value) };
     let value = match setting.kind {
-        Kind::Switch if value == "on" => IS_ON.of(language),
-        Kind::Switch if value == "off" => OFF.of(language),
-        Kind::Text { .. } if value.is_empty() => ORIGINAL.of(language),
-        kind => words.value(kind, value, language),
+        Kind::Switch if value == "on" => voice.say(IS_ON),
+        Kind::Switch if value == "off" => voice.say(OFF),
+        Kind::Text { .. } if value.is_empty() => voice.say(ORIGINAL),
+        kind => words.value(kind, value, voice.language),
     };
-    Fact::new(words.of.of(language), value)
+    Fact::new(words.of.of(voice.language), value)
 }

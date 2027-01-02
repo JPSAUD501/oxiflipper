@@ -5,11 +5,11 @@
 
 use oxiflipper_design::Text;
 use oxiflipper_ui::{
-    Both, Language,
+    Both, Voice,
     words::{Spoken, common},
 };
 
-oxiflipper_ui::words! {
+oxiflipper_ui::always! {
     pub(crate) enum Always {
         KEEP = common::KEEP,
         STOP = common::STOP,
@@ -59,12 +59,12 @@ oxiflipper_ui::words! {
 }
 
 /// What it calls itself, or our word for one that did not say it.
-pub fn name_or(name: &str, ours: impl Spoken, language: Language) -> &str {
-    if name.is_empty() { ours.within(language) } else { name }
+pub fn name_or<'a>(name: &'a str, ours: impl Spoken, voice: Voice<'a>) -> &'a str {
+    if name.is_empty() { voice.say(ours) } else { name }
 }
 
 /// How many "Forget all" is about, in the place of a name.
-pub fn paired(count: usize, [one, many]: [impl Spoken; 2], language: Language) -> Text<24> {
+pub fn paired(count: usize, [one, many]: [impl Spoken; 2], voice: Voice<'_>) -> Text<24> {
     let words = if count == 1 { one } else { many };
-    Text::from_format(format_args!("{count} {}", words.within(language)))
+    Text::from_format(format_args!("{count} {}", voice.say(words)))
 }

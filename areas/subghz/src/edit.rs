@@ -431,7 +431,7 @@ impl Subghz {
         to: &mut Shown<'_>,
         sight: &Sight<'_, Options>,
     ) {
-        let mut all: [(&'static str, Value); 24] = from_fn(|_| ("", Value::default()));
+        let mut all: [(&str, Value); 24] = from_fn(|_| ("", Value::default()));
         let mut count = 0;
         let mut tell = |words: Both, value: Value| {
             if let Some(place) = all.get_mut(count) {

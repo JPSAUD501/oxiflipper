@@ -8,7 +8,7 @@ use oxiflipper_design::{
 };
 use oxiflipper_ports::machine::{CardIs, Speeds, Start, Trouble};
 use oxiflipper_ui::{
-    Language, Now, Settings as Device, Shown, Sight, Sign, Spoken,
+    Now, Settings as Device, Shown, Sight, Sign, Spoken, Voice,
     options::NoOptions,
     settings::{Alarm, Hours},
 };
@@ -124,11 +124,11 @@ pub(crate) fn read(dial: &Dial) -> Option<Alarm> {
 /// Names, each with what is known of it, so many at once as a screen has.
 pub(crate) fn facts<'a, W: Spoken + Copy, const COUNT: usize>(
     known: &[(W, &'a str)],
-    language: Language,
+    voice: Voice<'a>,
 ) -> [Fact<'a>; COUNT] {
     let mut facts = [Fact::new("", ""); COUNT];
     for (fact, (name, value)) in facts.iter_mut().zip(known) {
-        *fact = Fact::new(name.within(language), value);
+        *fact = Fact::new(voice.say(*name), value);
     }
     facts
 }
@@ -158,7 +158,7 @@ fn show_card(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<'
         (SERIAL, serial.as_str()),
         (MADE_IN, made.as_str()),
     ];
-    details("card.details", title, &facts::<_, 9>(&all, language), scroll, to);
+    details("card.details", title, &facts::<_, 9>(&all, to.voice()), scroll, to);
 }
 
 fn show_speeds(speeds: &Speeds, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
@@ -193,9 +193,9 @@ fn show_keyboard(keyboard: &Keyboard, to: &mut Shown<'_>, sight: &Sight<'_, NoOp
 
 impl Settings {
     pub(crate) fn show_screen(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-        let (say, language) = (|words| sight.say(words), sight.language());
+        let say = |words| sight.say(words);
         if let Some(lack) = self.lack() {
-            return lack.notice().show(&Now::default(), to, language);
+            return lack.notice().show(&Now::default(), to);
         }
         let (notice, percent) = match &self.screen {
             Screen::List(page, item) => return self.show_list(*page, *item, to, sight),
@@ -248,13 +248,13 @@ impl Settings {
                 Err(start) => return restart::show_failed(start, to, sight),
             },
             Screen::Guide => (&WHAT_IT_IS, None),
-            Screen::Saved => return IS_SAVED.show(&Now::default(), to, language),
-            Screen::Removed => return IS_REMOVED.show(&Now::default(), to, language),
+            Screen::Saved => return IS_SAVED.show(&Now::default(), to),
+            Screen::Removed => return IS_REMOVED.show(&Now::default(), to),
             // Other parts have these.
             Screen::Plain(_) | Screen::Battery(_) | Screen::About(_) => return,
         };
         let progress = percent.map(Progress::Known);
-        notice.show(&Now { progress, ..Now::default() }, to, language);
+        notice.show(&Now { progress, ..Now::default() }, to);
     }
 
     fn show_list(&self, page: Page, item: crate::Item, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
@@ -290,7 +290,7 @@ impl Settings {
     }
 
     fn show_question(&self, asks: &Asks, selected: usize, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-        let (settings, language) = (sight.settings, sight.language());
+        let settings = sight.settings;
         let say = |words| sight.say(words);
         let thing = name(settings, &self.known);
         let text;
@@ -304,22 +304,22 @@ impl Settings {
             Asks::Format => {
                 let over = match &self.known.card {
                     Some(CardIs::InUse(card)) => {
-                        text = all_of_it(card.kilobytes - card.free_kilobytes.min(card.kilobytes), language);
+                        text = all_of_it(card.kilobytes - card.free_kilobytes.min(card.kilobytes), sight.voice());
                         Over { thing: card.name.as_str(), words: text.as_str(), by: "" }
                     }
                     Some(CardIs::NotRead) => Over { thing: say(CARD), ..Over::default() },
                     _ => return to.view("card.format", &View::new(say(FORMAT), Content::Loading(say(READING)))),
                 };
-                return FORMATS.show("card.format", &over, selected, to, language);
+                return FORMATS.show("card.format", &over, selected, to);
             }
             Asks::Reset => {
                 let over = Over { thing, words: say(ALL_BUT_CARD), by: "" };
-                return RESETS.show("reset", &over, selected, to, language);
+                return RESETS.show("reset", &over, selected, to);
             }
             Asks::Wipe => {
                 let has_no_card = self.known.card == Some(CardIs::None);
                 let words = say(if has_no_card { ALL_WITHOUT_CARD } else { ALL_AND_CARD });
-                return WIPES.show("wipe", &Over { thing, words, by: "" }, selected, to, language);
+                return WIPES.show("wipe", &Over { thing, words, by: "" }, selected, to);
             }
             Asks::Usb => (&OPENS_USB, "lock.link", Over { thing: say(USB), words: say(WORKS_WHILE_LOCKED), by: "" }),
             Asks::Bluetooth => {
@@ -329,6 +329,6 @@ impl Settings {
                 (&ERASES_AFTER_TEN, "lock.erase", Over { thing: say(CARD_AND_ALL), ..Over::default() })
             }
         };
-        question.show(screen, &over, selected, to, language);
+        question.show(screen, &over, selected, to);
     }
 }

@@ -166,7 +166,7 @@ impl Subghz {
     fn show_places(&self, about: About, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let title = self.title_of(about, sight);
         let there = self.facts().and_then(|opened| opened.place);
-        let mut all: [(&'static str, Value); 4] = from_fn(|_| ("", Value::default()));
+        let mut all: [(&str, Value); 4] = from_fn(|_| ("", Value::default()));
         let mut count = 0;
         let mut tell = |words: Both, value: Value| {
             if let Some(place) = all.get_mut(count) {

@@ -7,7 +7,7 @@ use oxiflipper_design::{Line, Text};
 use oxiflipper_packages::words as package;
 use oxiflipper_ui::{Both, Language, words::common};
 
-oxiflipper_ui::words! {
+oxiflipper_ui::always! {
     pub(crate) enum Word {
         TITLE = Both("SD card", "Cartão SD"),
         ENDED = Both("How it ended", "Como terminou"),

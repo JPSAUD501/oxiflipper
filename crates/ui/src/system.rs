@@ -1400,10 +1400,10 @@ impl<R: Registry, M: Memory> App for System<R, M> {
             let title =
                 R::CARDS.get(usize::from(loading.part.area)).map_or("", |card| card.title().of(settings.language));
             let (can_repair, can_leave) = (self.can_repair(loading), self.can_leave(loading));
-            return loading.show(to, title, self.card, can_repair, can_leave, settings.language);
+            return loading.show(to, title, self.card, can_repair, can_leave, to.voice());
         }
         match self.stand() {
-            Some(stand) => stand.show(to, self.top().card().title(), self.card, R::CARDS, settings.language),
+            Some(stand) => stand.show(to, self.top().card().title(), self.card, R::CARDS, to.voice()),
             None => self.top().show(to, &self.options, settings, favorites),
         }
     }

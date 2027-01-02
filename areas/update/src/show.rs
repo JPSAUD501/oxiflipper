@@ -36,7 +36,7 @@ impl Update {
         let title = say(UPDATE);
         let stop = Some(say(common::STOP));
         let right = self.has_more().then(|| Action::press(say(MORE)));
-        let view = |icon, heading: Both, body: &'static str| View::new(title, message(icon, say(heading), body));
+        let view = |icon, heading: Both, body| View::new(title, message(icon, say(heading), body));
         let close = Some(Action::press(say(CLOSE)));
         let trash = self.trash_key(sight.has(crate::TRASH), sight.card());
         match &self.screen {
@@ -174,7 +174,7 @@ impl Update {
         let package = self.chosen.as_ref();
         let name = package.map_or("", |package| package.name.as_str());
         // Without a title there is room for all that a person wants to know when something went wrong.
-        let view = |icon, heading: Both, body: &'static str| View::new("", message(icon, say(heading), body));
+        let view = |icon, heading: Both, body| View::new("", message(icon, say(heading), body));
         let trash = self.trash_key(sight.has(crate::TRASH), sight.card());
         match &self.screen {
             Screen::Unknown { selected } => {

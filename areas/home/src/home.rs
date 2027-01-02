@@ -325,7 +325,7 @@ impl Home {
             },
             None => Now::default(),
         };
-        note.show(&now, to, sight.language());
+        note.show(&now, to);
     }
 }
 
@@ -425,7 +425,7 @@ impl Area for Home {
             Screen::Problem { is_too_many } => {
                 let note = if *is_too_many { &notes::TOO_MANY_OPEN } else { &notes::NOT_HERE };
                 let title = self.about.as_ref().map(|target| label(target, sight.language()));
-                note.show(&Now { title, ..Now::default() }, to, sight.language());
+                note.show(&Now { title, ..Now::default() }, to);
             }
         }
         if let Some(since) = self.came {

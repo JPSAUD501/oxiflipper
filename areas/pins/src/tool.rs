@@ -94,13 +94,13 @@ pub(crate) fn is_upright(sight: &Sight<'_, Options>) -> bool {
 
 /// Where the wires go, while a tool looks for what is on them. When the display lies down there is no room for more, so
 /// there the title says that it looks.
-pub(crate) fn wires<'a>(wires: Wires<'a>, is_looking: bool, sight: &Sight<'_, Options>) -> Message<'a> {
+pub(crate) fn wires<'a>(wires: Wires<'a>, is_looking: bool, sight: &Sight<'a, Options>) -> Message<'a> {
     let heading = if is_looking && is_upright(sight) { sight.say(words::LOOKING) } else { "" };
     let progress = is_looking.then_some(Progress::Unknown);
     Message { picture: Picture::Pins(wires), heading, body: "", progress }
 }
 
-pub(crate) fn change<'a>(sight: &Sight<'_, Options>, sends: bool) -> Action<'a> {
+pub(crate) fn change<'a>(sight: &Sight<'a, Options>, sends: bool) -> Action<'a> {
     guarded(Action::press(sight.say(common::CHANGE)), sends)
 }
 

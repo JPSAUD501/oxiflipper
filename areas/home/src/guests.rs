@@ -168,14 +168,15 @@ impl Guest for Notice {
         self.signal
     }
 
-    fn show(&self, arrival: &Arrival, _: usize, to: &mut Shown<'_>, language: Language) {
+    fn show(&self, arrival: &Arrival, _: usize, to: &mut Shown<'_>) {
+        let voice = to.voice();
         let (mut note, mut now, number) = (self.note, Now::default(), arrival.number);
         let (words, date);
         match self.kind {
             Kind::BatteryLow => {
                 now.picture = Some(Picture::Large(&NEARLY_EMPTY));
                 if number > 0 {
-                    words = say_left(language, number);
+                    words = say_left(voice.language, number);
                     now.heading = Some(words.as_str());
                 }
             }
@@ -183,29 +184,29 @@ impl Guest for Notice {
                 (now.picture, now.progress) = (Some(Picture::Large(&NEARLY_EMPTY)), to.left());
             }
             Kind::Crash if !number.is_multiple_of(2) => {
-                now.body = (number > 2).then(|| HUNG.of(language));
+                now.body = (number > 2).then(|| voice.say(HUNG));
             }
             Kind::Crash => {
-                now.body = Some(NOT_KEPT.of(language));
+                now.body = Some(voice.say(NOT_KEPT));
                 note.more = None;
             }
             Kind::Alarm => {
-                date = to.known().condition.and_then(|condition| condition.date).map(|date| date.say(language));
+                date = to.known().condition.and_then(|condition| condition.date).map(|date| date.say(voice.language));
                 now.title = date.as_ref().map(|date| date.as_str().into());
                 now.picture = Some(Picture::Number(arrival.thing.as_str()));
             }
             Kind::First => {
                 let (icon, heading, body) = First::ALL[(number as usize).min(First::ALL.len() - 1)].says();
                 now.picture = Some(Picture::Act(Act::Balances(icon)));
-                (now.heading, now.body) = (Some(heading.of(language)), Some(body.of(language)));
+                (now.heading, now.body) = (Some(voice.say(heading)), Some(voice.say(body)));
             }
             Kind::Birthday => {
-                words = say_years(language, number);
+                words = say_years(voice.language, number);
                 now.body = Some(words.as_str());
             }
             Kind::OtherVersion | Kind::NoKeys => {}
         }
-        note.show(&now, to, language);
+        note.show(&now, to);
     }
 
     fn more(&self, arrival: &Arrival) -> Option<Spot> {

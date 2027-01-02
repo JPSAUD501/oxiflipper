@@ -4,7 +4,7 @@
 
 use oxiflipper_design::{Action, Content, Icon, Name, Question};
 use oxiflipper_protocol::oxi::Operation;
-use oxiflipper_ui::{Arrival, Guest, Language, Posed, Rank, Shown, words::common};
+use oxiflipper_ui::{Arrival, Guest, Posed, Rank, Shown, words::common};
 
 use crate::words::{A_MINUTE, INSTALL, INSTALL_THIS};
 
@@ -26,7 +26,8 @@ impl Guest for Installs {
         2
     }
 
-    fn show(&self, arrival: &Arrival, selected: usize, to: &mut Shown<'_>, language: Language) {
+    fn show(&self, arrival: &Arrival, selected: usize, to: &mut Shown<'_>) {
+        let language = to.voice().language;
         let answers = [Action::press(common::NO.of(language)), Action::press(INSTALL.of(language)).commits()];
         let question = Question {
             icon: Icon::Update,

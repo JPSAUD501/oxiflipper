@@ -1246,7 +1246,7 @@ impl Guest for Comes {
         self.answers.len()
     }
 
-    fn show(&self, arrival: &Arrival, selected: usize, to: &mut Shown<'_>, _: Language) {
+    fn show(&self, arrival: &Arrival, selected: usize, to: &mut Shown<'_>) {
         let answers = self.answers.iter().map(|answer| Action::press(answer).commits()).collect::<Vec<_>>();
         let (thing, by) = (Name(arrival.thing.as_str()), arrival.who.as_str());
         let question = Question { icon: Icon::Warning, thing, words: "", by, answers: &answers, selected };

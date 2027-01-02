@@ -28,7 +28,7 @@ use crate::{
     sdcard::{CardTrouble, SdCard},
     settings::Settings,
     shown::{Known, Shown},
-    words::{Both, Language, Spoken, Words},
+    words::{Both, Language, Spoken, Voice, Words},
     work::{NoWork, Told, Work},
 };
 
@@ -483,8 +483,17 @@ impl<'a, O> Sight<'a, O> {
     }
 
     /// In the language of the person.
-    pub fn say(&self, words: impl Spoken) -> &'static str {
-        words.within(self.settings.language)
+    pub fn say(&self, words: impl Spoken) -> &'a str {
+        words.within(self.known.voice)
+    }
+
+    pub const fn voice(&self) -> Voice<'a> {
+        self.known.voice
+    }
+
+    /// For one row of a list: see [`Voice::lend`].
+    pub fn lend(&self, mut to: impl FnMut(&Sight<'_, O>)) {
+        self.known.voice.lend(|voice| to(&Sight { known: Known { voice, ..self.known }, ..*self }));
     }
 
     pub const fn language(&self) -> Language {

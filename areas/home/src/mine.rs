@@ -328,7 +328,7 @@ impl Mine {
             body: if is_out { Some(sight.say(CARD_MISSING)) } else { body.as_ref().map(|body| body.as_str()) },
             progress: percent.filter(|_| !is_out).map(Progress::Paused),
         };
-        note.show(&now, to, language);
+        note.show(&now, to);
     }
 
     /// The name of what the screen is about. It is ours for a place.

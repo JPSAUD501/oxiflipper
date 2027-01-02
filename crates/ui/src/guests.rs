@@ -16,7 +16,7 @@ use crate::{
     options::Setting,
     own,
     shown::{Notice, Shown},
-    words::Language,
+    words::Voice,
 };
 
 /// How much it matters, from less to more. When several wait, the one that matters most comes first, and then the one that
@@ -94,7 +94,7 @@ pub trait Guest: Sync {
     }
 
     /// Shows it once, as an area shows a screen. What the yes does says so: it `commits`, or it `sends`.
-    fn show(&self, arrival: &Arrival, selected: usize, to: &mut Shown<'_>, language: Language);
+    fn show(&self, arrival: &Arrival, selected: usize, to: &mut Shown<'_>);
 
     /// Where a yes leads, for all but an alarm. The key that said it opens that screen and begins what it does there, as in any list. Without
     /// one, whoever let this come does what is to be done, and the display says [`Guest::done`] for a moment.
@@ -115,11 +115,11 @@ pub trait Guest: Sync {
     }
 
     /// What that row shows. Back leads to the question again.
-    fn show_details(&self, _: &Arrival, _: &Scroll, _: Everything<'_>, _: &mut Shown<'_>, _: Language) {}
+    fn show_details(&self, _: &Arrival, _: &Scroll, _: Everything<'_>, _: &mut Shown<'_>) {}
 
     /// What is said after the yes to a question.
-    fn done(&self, language: Language) -> &'static str {
-        own::ALLOWED.of(language)
+    fn done<'a>(&self, voice: Voice<'a>) -> &'a str {
+        voice.say(own::ALLOWED)
     }
 
     /// Whoever asked says what came of the yes, with a screen of its own, because a yes alone does not do it: the phone
@@ -477,15 +477,16 @@ impl Guests {
         })
     }
 
-    pub fn show(&self, everything: Everything<'_>, to: &mut Shown<'_>, language: Language, now: u32) {
+    pub fn show(&self, everything: Everything<'_>, to: &mut Shown<'_>, now: u32) {
         let Some((on, arrival, since)) = self.here_since() else { return };
         let to = &mut to.of_guest(arrival, since, now);
-        let say = |words: own::Own| words.of(language);
+        let voice = to.voice();
+        let say = |words: own::Own| voice.say(words);
         let close = Some(Action::press(say(own::CLOSE)));
         let (name, icon, heading, body, action) = match on.stage {
-            Stage::Asks { selected } => return arrival.guest.show(arrival, selected, to, language),
-            Stage::Details => return arrival.guest.show_details(arrival, &self.scroll, everything, to, language),
-            Stage::Done => ("done", Icon::Check, arrival.guest.done(language), "", None),
+            Stage::Asks { selected } => return arrival.guest.show(arrival, selected, to),
+            Stage::Details => return arrival.guest.show_details(arrival, &self.scroll, everything, to),
+            Stage::Done => ("done", Icon::Check, arrival.guest.done(voice), "", None),
             Stage::Expired => ("expired", Icon::Clock, say(own::EXPIRED), "", close),
             Stage::NotDone { is_full: true } => {
                 ("failed", Icon::Warning, say(own::TOO_MANY), say(own::GO_BACK_A_FEW), close)

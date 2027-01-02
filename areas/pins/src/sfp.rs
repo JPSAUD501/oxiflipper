@@ -330,9 +330,9 @@ impl Sfp {
             }
         };
         if self.is_out {
-            give(sight.say(words::MODULE), sight.say(TAKEN_OUT));
+            give(words::MODULE.of(sight.language()), sight.say(TAKEN_OUT));
         }
-        module.facts(&|words| sight.say(words), &mut give);
+        module.facts(&|words| words.of(sight.language()), &mut give);
         let facts: [Fact<'_>; FACTS] = core::array::from_fn(|at| {
             let (name, value) = &facts[at];
             Fact::new(name, value.as_str())

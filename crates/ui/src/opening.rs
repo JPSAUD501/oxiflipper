@@ -9,7 +9,7 @@ use crate::{
     app::Change,
     own::*,
     shown::{Eye, Notice, plain},
-    words::Language,
+    words::Voice,
 };
 
 /// Why a mod does not open, or is not open any more.
@@ -187,21 +187,21 @@ impl Opening {
     }
 
     #[inline(never)]
-    pub fn show(&self, to: &mut dyn Eye, language: Language) {
+    pub fn show(&self, to: &mut dyn Eye, voice: Voice<'_>) {
+        let say = |words: Own| voice.say(words);
         let title = Name(self.name.as_str());
         match &self.stage {
             Stage::Loading => {
-                plain("", "app.loading", title.into(), &Content::Loading(OPENING.of(language)), to);
+                plain("", "app.loading", title.into(), &Content::Loading(say(OPENING)), to);
             }
             Stage::Problem { problem, details: None } => {
                 let (heading, body, does) = problem.reason.seen();
-                let (picture, heading, body) = (Picture::Icon(Icon::Warning), heading.of(language), body.of(language));
-                let action = does.map(|(words, _)| Action::press(words.of(language)));
-                let more = Some(DETAILS.of(language));
+                let (picture, heading, body) = (Picture::Icon(Icon::Warning), say(heading), say(body));
+                let action = does.map(|(words, _)| Action::press(say(words)));
+                let more = Some(say(DETAILS));
                 Notice { action, more, ..Notice::new(title, picture, heading, body) }.show("", "app.problem", to);
             }
             Stage::Problem { problem, details: Some(scroll) } => {
-                let say = |words: Own| words.of(language);
                 let all = [
                     Fact::new(say(REASON), say(problem.reason.words())),
                     Fact::new(say(ERROR), problem.reason.code()),

@@ -8,7 +8,7 @@ use oxiflipper_ui::{
     words::{self, card, common},
 };
 
-oxiflipper_ui::words! {
+oxiflipper_ui::always! {
     pub(crate) enum Always {
         CARD = card::TITLE,
         CARD_SHORT = Both("SD card", "Cartão"),

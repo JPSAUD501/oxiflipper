@@ -21,7 +21,7 @@ use oxiflipper_design::{Act, Action, Content, Icon, Label, Message, Picture, Pro
 
 use crate::{
     shown::Shown,
-    words::{Language, Spoken},
+    words::{Spoken, Voice},
 };
 
 /// A picture that needs nothing that is only known later.
@@ -52,8 +52,8 @@ pub struct Remark<Word> {
 }
 
 impl<Word: Spoken + Copy> Remark<Word> {
-    pub fn message(&self, language: Language) -> Message<'static> {
-        let [heading, body] = [self.heading, self.body].map(|words| words.within(language));
+    pub fn message<'a>(&self, voice: Voice<'a>) -> Message<'a> {
+        let [heading, body] = [self.heading, self.body].map(|words| voice.say(words));
         Message { picture: self.sign.picture(), heading, body, progress: None }
     }
 }
@@ -136,20 +136,21 @@ impl<Word: Copy> Note<Word> {
 }
 
 impl<Word: Spoken + Copy> Note<Word> {
-    pub fn show(&self, now: &Now<'_>, to: &mut Shown<'_>, language: Language) {
-        let say = |words: Option<Word>| words.map(|words| words.within(language));
-        let ok = self.ok.map(|(words, counts)| (words.within(language), counts));
+    pub fn show(&self, now: &Now<'_>, to: &mut Shown<'_>) {
+        let voice = to.voice();
+        let say = |words: Option<Word>| words.map(|words| voice.say(words));
+        let ok = self.ok.map(|(words, counts)| (voice.say(words), counts));
         let keys = [self.right, self.back, self.more].map(say);
-        put(self.name, say(self.title), &self.remark.message(language), ok, keys, now, to);
+        put(self.name, say(self.title), &self.remark.message(voice), ok, keys, now, to);
     }
 }
 
 fn put(
     name: &'static str,
-    title: Option<&'static str>,
-    message: &Message<'static>,
-    ok: Option<(&'static str, Counts)>,
-    [right, back, more]: [Option<&'static str>; 3],
+    title: Option<&str>,
+    message: &Message<'_>,
+    ok: Option<(&str, Counts)>,
+    [right, back, more]: [Option<&str>; 3],
     now: &Now<'_>,
     to: &mut Shown<'_>,
 ) {

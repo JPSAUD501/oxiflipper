@@ -4,7 +4,7 @@
 
 use oxiflipper_design::{Action, Content, Icon, Name, Picture, Question, Signal, View};
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Arrival, Both, Guest, Language, Posed, Rank, Shown, Sight, Spot, Stays, words::common};
+use oxiflipper_ui::{Arrival, Both, Guest, Posed, Rank, Shown, Sight, Spot, Stays, words::common};
 
 use crate::{
     naming::Naming,
@@ -114,7 +114,8 @@ impl Guest for LostPower {
         Signal::Failed
     }
 
-    fn show(&self, arrival: &Arrival, _: usize, to: &mut Shown<'_>, language: Language) {
+    fn show(&self, arrival: &Arrival, _: usize, to: &mut Shown<'_>) {
+        let language = to.voice().language;
         let fault = Self::FAULTS.get(arrival.number as usize).copied().unwrap_or(Fault::TooMuchCurrent);
         let content = message(Picture::Icon(Icon::Warning), NO_POWER.of(language), why(fault).of(language));
         let action = Some(Action::press(common::OPEN.of(language)));

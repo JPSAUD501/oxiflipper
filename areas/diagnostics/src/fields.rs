@@ -57,7 +57,7 @@ fn ended(ending: Ending) -> Change {
     }
 }
 
-fn turn(is_on: bool, sight: &Sight<'_, Options>) -> Option<Action<'static>> {
+fn turn<'a>(is_on: bool, sight: &Sight<'a, Options>) -> Option<Action<'a>> {
     Some(if is_on { Action::press(sight.say(TURN_OFF)) } else { Action::press(sight.say(TURN_ON)).sends() })
 }
 

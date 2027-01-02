@@ -14,7 +14,7 @@ use crate::{
     leads::PackedCard,
     own::*,
     shown::{Notice, Shown},
-    words::{Both, Language, Words},
+    words::{Both, Language, Voice, Words},
 };
 
 /// How the card is, as whoever has it says with [`Shell::sd_card`](crate::Shell::sd_card).
@@ -246,15 +246,8 @@ impl Stand {
     }
 
     #[inline(never)]
-    pub fn show(
-        &self,
-        to: &mut Shown<'_>,
-        title: Both,
-        card: Option<SdCard>,
-        cards: &[PackedCard],
-        language: Language,
-    ) {
-        let say = |words: Own| words.of(language);
+    pub fn show(&self, to: &mut Shown<'_>, title: Both, card: Option<SdCard>, cards: &[PackedCard], voice: Voice<'_>) {
+        let say = |words: Own| voice.say(words);
         let to = &mut to.of("sdcard");
         if let Some(step) = self.details {
             let step = match step {
@@ -266,11 +259,12 @@ impl Stand {
             let details = Details { facts, scroll: &Scroll::default() };
             return to.plain("details", say(CARD), &Content::Details(details));
         }
-        let title = self.trouble.title.as_ref().map_or(title.of(language).into(), |title| title.label(language));
+        let title =
+            self.trouble.title.as_ref().map_or(title.of(voice.language).into(), |title| title.label(voice.language));
         let [ok, down] = self.leads(card, cards);
         let needed;
         let put_one_in = self.trouble.put_one_in.as_ref();
-        let put_one_in = put_one_in.map_or(say(PUT_ONE_IN), |words| words.of(language));
+        let put_one_in = put_one_in.map_or(say(PUT_ONE_IN), |words| words.of(voice.language));
         let (name, heading, body) = match self.looks(card) {
             Looks::Reading => return to.plain("reading", title, &Content::Loading(say(READING))),
             Looks::Missing => ("missing", NO_CARD, put_one_in),
@@ -281,7 +275,7 @@ impl Stand {
                 ("full", FULL, say(if has_trash { EMPTY_IT } else { DELETE_FIRST }))
             }
             Looks::Full(Some(bytes)) => {
-                needed = more_room(bytes, language);
+                needed = more_room(bytes, voice.language);
                 ("full", FULL, needed.as_str())
             }
             Looks::FolderFull => ("folder-full", FOLDER_FULL, say(DELETE_IN_IT)),
