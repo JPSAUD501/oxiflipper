@@ -73,11 +73,12 @@ impl<'s> Stand<'s> {
             {
                 done = Some(one);
             }
-            has_more = has_more && beside();
             if has_more {
+                has_more = beside();
                 cx.waker().wake_by_ref();
+                return Poll::Pending;
             }
-            if has_more || done.is_none() { Poll::Pending } else { Poll::Ready(()) }
+            if done.is_some() { Poll::Ready(()) } else { Poll::Pending }
         })?;
         done.ok_or(Stopped)
     }

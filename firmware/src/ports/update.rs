@@ -40,7 +40,7 @@ impl Updates {
         }
     }
 
-    /// The 37 KB to read a package or a copy of the settings. None while something else has the memory.
+    /// The 34 KB to read a package or a copy of the settings. None while something else has the memory.
     pub fn space(&self) -> Option<Kept<Workspace>> {
         Kept::new(self.arena, || const { Workspace::new() })
     }
