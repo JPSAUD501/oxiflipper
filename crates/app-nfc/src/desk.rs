@@ -331,7 +331,8 @@ impl Desk {
         self.begin_anew(false);
     }
 
-    fn ask(&self, mail: Mail) -> Result<(), Refusal> {
+    /// Puts a step on the desk, for who [waits](Self::came_of_it) for it then.
+    pub(crate) fn ask(&self, mail: Mail) -> Result<(), Refusal> {
         let mut state = self.state();
         let is_reader = match state.begun {
             Some(does) => does == Does::Reads,
@@ -346,8 +347,8 @@ impl Desk {
         Ok(())
     }
 
-    /// Puts a step on the desk and waits for what comes of it. Nobody answers it any more once this is dropped.
-    pub(crate) async fn step(&self, mail: Mail) -> Result<(Came, Frame), Refusal> {
+    /// What comes of the step. Nobody answers it any more once this is dropped.
+    pub(crate) async fn came_of_it(&self, then: &mut dyn FnMut(Came, &Frame)) -> Result<(), Refusal> {
         struct Asked<'d>(&'d Desk);
 
         impl Drop for Asked<'_> {
@@ -356,17 +357,14 @@ impl Desk {
             }
         }
 
-        self.ask(mail)?;
         let _asked = Asked(self);
         poll_fn(|cx| {
             self.app.register(cx.waker());
-            let mut state = self.state();
-            match mem::replace(&mut state.mail, Mail::Nothing) {
-                Mail::Came(came) => Poll::Ready(came),
-                mail => {
-                    state.mail = mail;
-                    Poll::Pending
+            match &self.state().mail {
+                Mail::Came(came) => {
+                    Poll::Ready(came.as_ref().map(|(came, frame)| then(*came, frame)).map_err(|why| *why))
                 }
+                _ => Poll::Pending,
             }
         })
         .await

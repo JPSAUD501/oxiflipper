@@ -8,7 +8,7 @@ use oxiflipper_calls::{Call, Did, Event, NfcRequest, Reader, Request, Rest, Wave
 use oxiflipper_design::{Action, Fact};
 use oxiflipper_kit::{
     Ban, Came, Refusal, Right, Rights,
-    nfc::{self, Cycles, Frame, Receive, Step as Does, Technology},
+    nfc::{self, Cycles, Frame, Receive, Technology},
 };
 use oxiflipper_sandbox::{Drivers, End, Guest, Screen, Window};
 
@@ -30,11 +30,17 @@ impl Drivers for Echo<'_> {
         Ok(())
     }
 
-    async fn nfc_step(&mut self, step: Does<'_>, into: &mut Frame) -> Result<Came, Refusal> {
+    async fn nfc_step(&mut self, ask: NfcRequest<'_>, then: &mut dyn FnMut(Came, &Frame)) -> Result<(), Refusal> {
         self.0.borrow_mut().push("step");
-        let Does::Send(send) = step else { return Ok(Came::Silence) };
-        into.clone_from(send.frame);
-        Ok(Came::Collision { at: 3 })
+        let mut said = Frame::new();
+        let came = if let NfcRequest::Send { frame, .. } = ask {
+            frame.put_in(&mut said);
+            Came::Collision { at: 3 }
+        } else {
+            Came::Silence
+        };
+        then(came, &said);
+        Ok(())
     }
 }
 

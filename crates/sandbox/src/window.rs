@@ -411,10 +411,10 @@ impl Window {
     }
 
     /// Where the file is on the card for which the app has this name.
-    pub(crate) async fn place(&self, name: &str, is_written: bool) -> Result<Line, Trouble> {
+    pub(crate) async fn place(&self, name: &str, is_written: bool) -> Result<Ref<'_, Line>, Trouble> {
         *self.file.borrow_mut() = Line::whole(name).ok_or(Trouble::BadName)?;
         match self.wonders(Wonders::Place { is_written }).await {
-            Knows::Place(place) => place.map(|()| self.file.borrow().clone()),
+            Knows::Place(place) => place.map(|()| self.file.borrow()),
             Knows::Press(_) => Err(Trouble::Gone),
         }
     }

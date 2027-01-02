@@ -45,7 +45,7 @@ mod nfc;
 
 /// Has these drivers there while the app does something.
 async fn with<T>(window: &Window, mut drivers: impl Drivers, work: impl Future<Output = T>) -> T {
-    match select(serve_app(window, &mut drivers), work).await {
+    match select(serve_app(window, &mut drivers, &mut [0; REQUEST]), work).await {
         Either::First(never) => match never {},
         Either::Second(done) => done,
     }
@@ -1002,7 +1002,7 @@ fn the_hardware_answers_and_the_app_goes_on() {
         lacks().await;
         window.cannot(Refusal::Broken);
         lacks().await;
-        serve_app(window, &mut Idle).await
+        serve_app(window, &mut Idle, &mut [0; REQUEST]).await
     };
     let app = async { select(brings, tell(&mut guest, Event::Wake, NOW, |_| ())).await };
     assert!(matches!(room.run(app), Either::Second(Ok(()))));

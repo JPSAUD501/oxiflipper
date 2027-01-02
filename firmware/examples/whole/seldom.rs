@@ -6,6 +6,7 @@
 
 use core::{
     alloc::Layout,
+    cell::RefCell,
     cell::{Cell, OnceCell},
     convert::Infallible,
     future::{Future as _, poll_fn},
@@ -13,11 +14,14 @@ use core::{
     task::{Context, Poll},
 };
 
-use embassy_futures::select::{Either, select};
+use embassy_futures::{
+    join::join,
+    select::{Either, select},
+};
 use oxiflipper_app_air::{
     Air, Comes, Desk as AirDesk, Hears, Knows, Light, Long, Packets, Sends, Short, Tools, part_of,
 };
-use oxiflipper_app_bluetooth::Who;
+use oxiflipper_app_bluetooth::{AppBluetooth, Who};
 use oxiflipper_app_cable::{AppComputer, AppLeader, NEWS, type_for};
 use oxiflipper_app_cards::{AppCards, Memory, Room as CardsRoom};
 use oxiflipper_app_nfc::{Desk, Reads, Tag};
@@ -25,13 +29,13 @@ use oxiflipper_hid::{Name, Pairing, UsbIdentity};
 use oxiflipper_kit::{Refusal, Through, nfc::Frame};
 use oxiflipper_modules::Refusal as Unused;
 use oxiflipper_ports::{Files, Me, codes::Settings, mods::Trouble};
-use oxiflipper_sandbox::{Can, Done, Job, Opening, Placed, Window, serve};
+use oxiflipper_sandbox::{Can, Done, Job, Opening, Placed, Window};
 use oxiflipper_storage::Error;
 
 use crate::{
     arena::Arena,
     bench::Bench,
-    drivers::{self, Driven, Ended, NO_ROOM, both},
+    drivers::{self, Driven, Ended, NO_ROOM},
     errand::Worker,
     handed,
     kept::Kept,
@@ -438,7 +442,7 @@ async fn knows(app: App<'_>) -> Driven {
     let mut settings = Kept::new(arena, Settings::default).ok_or(NO_ROOM)?;
     let asked = Asked { law: country.law(), choices: handed() };
     let mut card = handed::<OwnDesk>();
-    match serve(app.window, &mut Knows::new(air, &asked, Files::new(card.card()), &mut settings)).await {}
+    match Knows::new(air, &asked, Files::new(card.card()), &mut settings).serve(app.window).await {}
 }
 
 async fn cards(App { name, window, seldom, .. }: App<'_>) -> Driven {
@@ -449,7 +453,7 @@ async fn cards(App { name, window, seldom, .. }: App<'_>) -> Driven {
     let device = Device::new(name, shared, unsafe { edges.lend() });
     let cards = AppCards::new(device, &mut memory);
     let mut room = CardsRoom::new();
-    both(cards.serve(window, &mut room), cards.keep()).await
+    match join(cards.serve(window, &mut room), cards.keep()).await.0 {}
 }
 
 async fn tag(App { window, seldom, nfc, .. }: App<'_>) -> Driven {
@@ -460,14 +464,14 @@ async fn tag(App { window, seldom, nfc, .. }: App<'_>) -> Driven {
     let work = async |bench: &mut Bench| {
         tag.work(&mut near::Antenna::new(near::Parts::new(bench, rings.reborrow(), random))).await;
     };
-    both(tag.serve(window, &mut frame), app_nfc::serve(desk, Can::NFC_TAG, &shared.bench, work)).await
+    match join(tag.serve(window, &mut frame), app_nfc::serve(desk, Can::NFC_TAG, &shared.bench, work)).await.0 {}
 }
 
 async fn reads(App { window, seldom, nfc, .. }: App<'_>) -> Driven {
     let desk = nfc.get().ok_or(NO_ROOM)?;
     let reads = Reads::new(desk);
     let work = async |bench: &mut Bench| reads.work(&mut near::Reads::new(bench)).await;
-    both(reads.serve(window), app_nfc::serve(desk, Can::NFC_READS, &seldom.world.shared.bench, work)).await
+    match join(reads.serve(window), app_nfc::serve(desk, Can::NFC_READS, &seldom.world.shared.bench, work)).await.0 {}
 }
 
 async fn wires(App { name, window, seldom, .. }: App<'_>) -> Driven {
@@ -486,7 +490,8 @@ async fn computer(App { name, window, seldom, .. }: App<'_>) -> Driven {
 
 async fn bluetooth(App { name, window, seldom, .. }: App<'_>) -> Driven {
     let who = Who { device: handed(), folder: handed(), name, named: handed(), given: handed() };
-    match app_bluetooth::open(seldom.world.roles, who).serve(window).await {}
+    let bluetooth = RefCell::new(app_bluetooth::open(seldom.world.roles, who));
+    match AppBluetooth::serve(&bluetooth, window).await {}
 }
 
 /// It is gone when that is typed, and comes again for the next.

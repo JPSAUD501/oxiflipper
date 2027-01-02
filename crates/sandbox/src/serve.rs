@@ -8,14 +8,13 @@ use core::{
 };
 
 use oxiflipper_calls::{
-    Bad, Computer, NfcRequest, OnAir, OnBluetooth, REQUEST, Reader, Request, UsbRoleBytes, Wave, Ways, WireUse, Wired,
-    Writer, put_answer,
+    Bad, Computer, NfcRequest, OnAir, OnBluetooth, Reader, Request, UsbRoleBytes, Wave, Ways, WireUse, Wired, Writer,
+    put_answer,
 };
-use oxiflipper_design::Line;
 use oxiflipper_kit::{
     Came, Part, Refusal, UsbRole,
     ibutton::Changes,
-    nfc::{Frame, Listen, Send, Step, Weight},
+    nfc::{Frame, Weight},
 };
 
 use crate::{
@@ -44,14 +43,19 @@ macro_rules! only {
     }};
 }
 
+/// Room for the answers of drivers that only say yes or no.
+pub const YES_OR_NO: usize = 16;
+
 /// Does what the app behind this window asks these drivers for, when it may. It goes on for as long as the app is open.
-pub async fn serve<H: Drivers>(window: &Window, drivers: &mut H) -> Infallible {
+///
+/// `room` is for the longest answer that these drivers give, which is at most
+/// [`REQUEST`](oxiflipper_calls::REQUEST), and at least [`YES_OR_NO`]. One that is longer is [broken](Refusal::Broken).
+pub async fn serve<H: Drivers>(window: &Window, drivers: &mut H, room: &mut [u8]) -> Infallible {
     window.open(H::CAN);
-    let mut answer = [0; REQUEST];
     loop {
         window.asked(H::CAN).await;
-        let done = act(window, drivers, &mut answer).await;
-        window.answers(done.map(|length| &answer[..length]));
+        let done = act(window, drivers, room).await;
+        window.answers(done.map(|length| &room[..length]));
     }
 }
 
@@ -145,7 +149,7 @@ fn asked(message: &[u8]) -> Result<Request<'_>, Bad> {
 
 /// How long the answer is. Otherwise what the app said makes no sense.
 #[expect(clippy::await_holding_refcell_ref, reason = "only who has the turn looks at it")]
-async fn act<H: Drivers>(window: &Window, drivers: &mut H, room: &mut [u8; REQUEST]) -> Result<usize, Bad> {
+async fn act<H: Drivers>(window: &Window, drivers: &mut H, room: &mut [u8]) -> Result<usize, Bad> {
     let message = window.message();
     let mut to = Writer::new(room);
     put_answer(&mut to, Ok(()));
@@ -216,52 +220,41 @@ async fn read(
     ask: NfcRequest<'_>,
     to: &mut Writer<'_>,
 ) -> Result<(), Refusal> {
-    let (mut frame, mut heard) = (Frame::new(), Frame::new());
-    let step = match ask {
-        NfcRequest::Send { technology, frame: wave, gap, within, receive } => {
+    let mut then = |came, heard: &Frame| {
+        if let NfcRequest::Send { technology, frame: wave, .. } = ask {
+            let mut frame = Frame::new();
             wave.put_in(&mut frame);
-            Step::Send(Send { technology, frame: &frame, gap, listen: Listen { within, receive } })
+            window.guard().tag.heard(technology, &frame, heard);
         }
-        NfcRequest::Reset(time) => Step::Reset(time),
-        _ => return Err(Refusal::NotPossible),
+        let wave = match came {
+            Came::Frame | Came::Collision { .. } => Wave::new(heard),
+            came => return to.put(came),
+        };
+        // None is that more came than a frame can have.
+        to.put(if wave.is_some() { came } else { Came::Broken });
+        if let Some(wave) = wave {
+            to.put(wave);
+        }
     };
-    let came = drivers.nfc_step(step, &mut heard).await?;
-    if let NfcRequest::Send { technology, .. } = ask {
-        window.guard().tag.heard(technology, &frame, &heard);
-    }
-    match came {
-        Came::Frame | Came::Collision { .. } => match Wave::new(&heard) {
-            Some(wave) => {
-                to.put(came);
-                to.put(wave);
-            }
-            // More came than a frame can have.
-            None => to.put(Came::Broken),
-        },
-        came => to.put(came),
-    }
-    Ok(())
+    drivers.nfc_step(ask, &mut then).await
 }
 
-/// Where the file is on the card for which the app has this name.
-async fn place<'w>(window: &Window, name: &str, is_written: bool, whole: &'w mut Line) -> Result<&'w str, Refusal> {
-    *whole = window.place(name, is_written).await.map_err(Refusal::File)?;
-    Ok(whole.as_str())
-}
-
+#[expect(clippy::await_holding_refcell_ref, reason = "only who has the turn looks at it")]
 async fn air(
     window: &Window,
     drivers: &mut impl Drivers,
     mut ask: OnAir<'_>,
     to: &mut Writer<'_>,
 ) -> Result<(), Refusal> {
-    let whole = &mut Line::default();
+    let place;
     if let OnAir::SendFile { file, .. } | OnAir::PressFile { file, .. } | OnAir::Buttons { file } = &mut ask {
-        *file = place(window, file, false, whole).await?;
+        place = window.place(file, false).await.map_err(Refusal::File)?;
+        *file = place.as_str();
     }
     drivers.air(ask, to).await
 }
 
+#[expect(clippy::await_holding_refcell_ref, reason = "only who has the turn looks at it")]
 async fn computer(
     window: &Window,
     drivers: &mut impl Drivers,
@@ -270,8 +263,7 @@ async fn computer(
 ) -> Result<(), Refusal> {
     let Computer::Be(role) = ask else { return drivers.computer(ask, to).await };
     let Some((file, is_read_only, identity)) = role.disk() else { return drivers.computer(ask, to).await };
-    let whole = &mut Line::default();
-    let file = place(window, file, !is_read_only, whole).await?;
-    let role = UsbRole::Disk { file, is_read_only, identity: &identity };
+    let place = window.place(file, !is_read_only).await.map_err(Refusal::File)?;
+    let role = UsbRole::Disk { file: place.as_str(), is_read_only, identity: &identity };
     drivers.computer(Computer::Be(UsbRoleBytes::Given(&role)), to).await
 }

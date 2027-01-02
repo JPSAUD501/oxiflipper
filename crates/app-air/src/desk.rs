@@ -7,7 +7,7 @@ use oxiflipper_calls::{OnAir, Writer, put_air_news};
 use oxiflipper_infrared::{Raw, Signal};
 use oxiflipper_kit::{Ban, By, MADE, News, Part, Radio, Refusal, Sent};
 use oxiflipper_ports::{Antenna, Clock, WakerSlot};
-use oxiflipper_sandbox::{Act, Can, Drivers, Window, serve};
+use oxiflipper_sandbox::{Act, Can, Drivers, Window, YES_OR_NO, serve};
 use oxiflipper_signal::{Carrier, Pulse};
 
 use crate::{
@@ -122,8 +122,8 @@ impl<'d> Desk<'d> {
                 }
             }
         };
-        let mut hand = Hand::<D>::new(self);
-        match select3(window.watch(&mut person), serve(window, &mut hand), news).await {
+        let (mut hand, mut room) = (Hand::<D>::new(self), [0; YES_OR_NO]);
+        match select3(window.watch(&mut person), serve(window, &mut hand, &mut room), news).await {
             Either3::First(never) | Either3::Second(never) | Either3::Third(never) => never,
         }
     }

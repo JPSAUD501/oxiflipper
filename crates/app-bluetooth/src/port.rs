@@ -3,7 +3,7 @@
 use core::{cell::RefCell, convert::Infallible, future::poll_fn};
 
 use embassy_futures::select::{Either3, select3};
-use oxiflipper_calls::{OnBluetooth, Writer, answer_bluetooth, put_no_news};
+use oxiflipper_calls::{OnBluetooth, REQUEST, Writer, answer_bluetooth, put_no_news};
 use oxiflipper_kit::{Part, Refusal};
 use oxiflipper_sandbox::{Act, Can, Drivers, Window, serve};
 
@@ -29,8 +29,7 @@ impl<R: Radio> Drivers for Port<'_, '_, R> {
 
 impl<R: Radio> AppBluetooth<'_, R> {
     /// Does what the app behind this window asks for, and tells it what comes of it, for as long as the app is open.
-    pub async fn serve(self, window: &Window) -> Infallible {
-        let bluetooth = &RefCell::new(self);
+    pub async fn serve(bluetooth: &RefCell<Self>, window: &Window) -> Infallible {
         let mut person = |act| match act {
             Act::Locks(is_locked) => bluetooth.borrow_mut().set_locked(is_locked),
             Act::Leaves(how) => bluetooth.borrow_mut().leave(how),
@@ -44,8 +43,8 @@ impl<R: Radio> AppBluetooth<'_, R> {
                 }
             }
         };
-        let mut port = Port(bluetooth);
-        match select3(window.watch(&mut person), serve(window, &mut port), news).await {
+        let (mut port, mut room) = (Port(bluetooth), [0; REQUEST]);
+        match select3(window.watch(&mut person), serve(window, &mut port, &mut room), news).await {
             Either3::First(never) | Either3::Second(never) | Either3::Third(never) => never,
         }
     }

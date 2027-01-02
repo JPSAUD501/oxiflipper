@@ -8,7 +8,7 @@ use core::{
 };
 
 use embassy_futures::select::{Either3, select3};
-use oxiflipper_calls::{Computer, Writer, answer_computer, put_computer_news};
+use oxiflipper_calls::{Computer, REQUEST, Writer, answer_computer, put_computer_news};
 use oxiflipper_kit::{
     Bluetooth, ContactKeys, Hardware, I2c, Infrared, Leader, Leaves, News, Nfc, NoHardware, OneWire, Part, Pins, Power,
     Refusal, Rfid, Serial, Session, Spi, SubGhz, Terminal, Usb,
@@ -57,8 +57,8 @@ impl<C: Cable, T: Terminal + Use, S: Session + Use, L: Leader + Use> AppComputer
                 }
             }
         };
-        let mut port = self.port();
-        match select3(window.watch(&mut person), serve(window, &mut port), news).await {
+        let (mut port, mut room) = (self.port(), [0; REQUEST]);
+        match select3(window.watch(&mut person), serve(window, &mut port, &mut room), news).await {
             Either3::First(never) | Either3::Second(never) | Either3::Third(never) => never,
         }
     }

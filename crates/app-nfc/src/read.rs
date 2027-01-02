@@ -10,16 +10,19 @@ use embassy_futures::select::{Either, Either3, select, select3};
 use oxiflipper_calls::{NfcRequest, put_nfc_news};
 use oxiflipper_kit::{
     Came, Part, Refusal,
-    nfc::{Frame, Heard, Reader, Send, Step, Technology},
+    nfc::{Frame, Heard, Listen, Reader, Send, Step, Technology, frame::LONGEST_FRAME},
 };
 use oxiflipper_ports::{Field as _, NearFault, Reach};
-use oxiflipper_sandbox::{Can, Drivers, Window, serve};
+use oxiflipper_sandbox::{Can, Drivers, Window, YES_OR_NO, serve};
 
 use crate::{
     Desk, Said,
     desk::{Does, Job, Listens, Mail, Say},
     signs::Sign,
 };
+
+/// The longest answer has a frame with the odd bit of each of its bytes, and little else.
+const ANSWER: usize = LONGEST_FRAME + LONGEST_FRAME / 8 + YES_OR_NO;
 
 /// The device as a reader, or as one that only looks for cards or for the field of another reader.
 #[derive(Clone, Copy)]
@@ -40,8 +43,8 @@ impl<'d> Reads<'d> {
                 }
             }
         };
-        let mut port = self;
-        match select3(desk.watches(window), serve(window, &mut port), news).await {
+        let (mut port, mut room) = (self, [0; ANSWER]);
+        match select3(desk.watches(window), serve(window, &mut port, &mut room), news).await {
             Either3::First(never) | Either3::Second(never) | Either3::Third(never) => never,
         }
     }
@@ -104,20 +107,21 @@ impl Drivers for Reads<'_> {
         }
     }
 
-    async fn nfc_step(&mut self, step: Step<'_>, into: &mut Frame) -> Result<Came, Refusal> {
-        let mail = match step {
-            Step::Send(send) => Mail::Say(Say {
-                technology: send.technology,
-                frame: send.frame.clone(),
-                gap: send.gap,
-                listen: send.listen,
-            }),
-            Step::Reset(time) => Mail::TurnOff(time),
-            Step::Wait(_) | Step::Over => return Ok(Came::Silence),
-        };
-        let (came, frame) = self.0.step(mail).await?;
-        into.clone_from(&frame);
-        Ok(came)
+    async fn nfc_step(&mut self, ask: NfcRequest<'_>, then: &mut dyn FnMut(Came, &Frame)) -> Result<(), Refusal> {
+        self.0.ask(mail(ask)?)?;
+        self.0.came_of_it(then).await
+    }
+}
+
+fn mail(ask: NfcRequest<'_>) -> Result<Mail, Refusal> {
+    match ask {
+        NfcRequest::Send { technology, frame: wave, gap, within, receive } => {
+            let mut frame = Frame::new();
+            wave.put_in(&mut frame);
+            Ok(Mail::Say(Say { technology, frame, gap, listen: Listen { within, receive } }))
+        }
+        NfcRequest::Reset(time) => Ok(Mail::TurnOff(time)),
+        _ => Err(Refusal::NotPossible),
     }
 }
 

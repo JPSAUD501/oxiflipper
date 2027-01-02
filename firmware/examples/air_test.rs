@@ -36,7 +36,7 @@ use oxiflipper_kit::{
 };
 use oxiflipper_parts::{identity, keys::Contacts};
 use oxiflipper_ports::{Antenna, Card, Files, Limits, codes::Settings};
-use oxiflipper_sandbox::{Can, End, Guest, Home, Now, Screen, Slots, Window, serve};
+use oxiflipper_sandbox::{Can, End, Guest, Home, Now, Screen, Slots, Window};
 
 #[path = "../src/arena.rs"]
 mod arena;
@@ -477,7 +477,7 @@ impl Place<'_> {
             },
             async {
                 let (mut settings, files) = (Settings::default(), Files::new(other_card));
-                serve(window, &mut Knows::new(air, &*asked, files, &mut settings)).await
+                Knows::new(air, &*asked, files, &mut settings).serve(window).await
             },
         )
         .await;

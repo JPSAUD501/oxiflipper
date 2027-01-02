@@ -1,15 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use core::convert::Infallible;
+
 use oxiflipper_calls::{OnAir, Writer};
 use oxiflipper_kit::{Band, Frequency, Refusal, Region};
-use oxiflipper_ports::codes::{Name, Settings};
+use oxiflipper_ports::codes::{Name, Registers, Settings};
 use oxiflipper_ports::{self as ports, Files, Limits};
-use oxiflipper_sandbox::{Can, Drivers};
+use oxiflipper_sandbox::{Can, Drivers, Window, YES_OR_NO, serve};
 
 use crate::{Air, Rules, card, parts::Trouble};
 
 /// What the radio gives at most, in dBm (datasheet of the CC1101).
 const MOST_POWER: u8 = 12;
+
+/// The longest answer has the name and the registers of a preset, each with its length.
+const ANSWER: usize = Name::LONGEST + Registers::LONGEST + 2 * size_of::<u32>() + YES_OR_NO;
 
 const _: () = assert!(ports::Region::BANDS == Region::BANDS);
 
@@ -27,6 +32,11 @@ impl<'k, 'p> Knows<'k, 'p> {
     /// Nothing of what is in `settings` counts.
     pub const fn new(air: &'k Air, rules: &'k dyn Rules, files: Files<'p>, settings: &'k mut Settings) -> Self {
         Self { air, rules, files, settings, is_read: false }
+    }
+
+    /// Does what the app behind this window asks for. It goes on beside the one with the hardware.
+    pub async fn serve(&mut self, window: &Window) -> Infallible {
+        serve(window, self, &mut [0; ANSWER]).await
     }
 
     /// The band of the region, or only this frequency where the person lets the device go beyond that.

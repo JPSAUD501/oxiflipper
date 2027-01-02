@@ -16,7 +16,7 @@ use oxiflipper_calls::{NfcRequest, Wave};
 use oxiflipper_kit::{
     Came, News, Part, Refusal,
     nfc::{
-        Card, Frame, Front, Heard as Answered, Reader, Send, Step, Technology,
+        Card, Frame, Front, Heard as Answered, Listen, Reader, Send, Step, Technology,
         air::{Harm, meet},
     },
 };
@@ -251,14 +251,25 @@ impl Sides {
 
     async fn step(&self, step: Step<'_>, into: &mut Frame) -> Result<Came, Refusal> {
         let _turn = self.turn.lock().await;
-        match step {
-            Step::Send(Send { technology, frame, gap, listen }) if self.desk.answers(Can::NFC_ASKS) == Can::NFC_TAG => {
-                let (frame, within) = (Wave::new(frame).expect("it is not cut"), listen.within);
-                let request = NfcRequest::Send { technology, frame, gap, within, receive: listen.receive };
-                (&self.tag).nfc(request).await.map(|()| Came::Silence)
+        let ask = match step {
+            Step::Send(Send { technology, frame, gap, listen: Listen { within, receive } }) => {
+                let frame = Wave::new(frame).expect("it is not cut");
+                NfcRequest::Send { technology, frame, gap, within, receive }
             }
-            step => Reads::new(self.desk).nfc_step(step, into).await,
+            Step::Reset(time) => NfcRequest::Reset(time),
+            Step::Wait(_) | Step::Over => return Ok(Came::Silence),
+        };
+        let mut result = Came::Silence;
+        if self.desk.answers(Can::NFC_ASKS) == Can::NFC_TAG {
+            (&self.tag).nfc(ask).await?;
+        } else {
+            let mut then = |came, frame: &Frame| {
+                result = came;
+                into.clone_from(frame);
+            };
+            Reads::new(self.desk).nfc_step(ask, &mut then).await?;
         }
+        Ok(result)
     }
 }
 

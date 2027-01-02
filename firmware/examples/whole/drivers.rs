@@ -3,7 +3,7 @@
 //! What every driver of the hardware for an app has to say, and the one for the pins, which `wires_test` brings from the card
 //! too.
 
-use core::{convert::Infallible, future::Future};
+use core::convert::Infallible;
 
 use embassy_futures::join::join;
 use oxiflipper_kit::{Missing, Refusal};
@@ -45,13 +45,8 @@ pub fn unread(why: Unused<Error>) -> Refusal {
     }
 }
 
-/// The drivers of one kind never end while the app is open.
-pub async fn both(one: impl Future<Output = Infallible>, other: impl Future<Output = Infallible>) -> Driven {
-    match join(one, other).await.0 {}
-}
-
 pub async fn wires(name: &str, window: &Window, shared: &'static Shared, arena: &'static Arena) -> Driven {
     let wires = AppWires::new(name, shared, arena);
     let mut room = Room::Empty;
-    both(wires.serve(window, &mut room), wires.keep()).await
+    match join(wires.serve(window, &mut room), wires.keep()).await.0 {}
 }

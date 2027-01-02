@@ -3,10 +3,7 @@
 use core::future::Future;
 
 use oxiflipper_calls::{Bad, Computer, KeyUse, NfcRequest, OnAir, OnBluetooth, RfidUse, WireUse, Wired, Writer};
-use oxiflipper_kit::{
-    Came, Part, Refusal,
-    nfc::{Frame, Step},
-};
+use oxiflipper_kit::{Came, Part, Refusal, nfc::Frame};
 
 /// Which questions of an app get to the [`Drivers`]. All others are [not possible](Refusal::NotPossible), whatever is in
 /// them, and the code that reads them is not with who serves.
@@ -149,7 +146,7 @@ impl Can {
 /// A file in a message is a whole path from the root of the card, as [`Files::place`](crate::Files::place) gives it, and one
 /// that the app may have.
 ///
-/// What an answer has besides, as each message says, goes into `to`, which has room for the longest.
+/// What an answer has besides, as each message says, goes into `to`.
 pub trait Drivers {
     const CAN: Can = Can::ALL;
 
@@ -177,8 +174,13 @@ pub trait Drivers {
         async { Err(Refusal::NotPossible) }
     }
 
-    /// [`NfcRequest::Send`] and [`NfcRequest::Reset`]. The step is one that [is done](Came::is_done).
-    fn nfc_step(&mut self, _step: Step<'_>, _into: &mut Frame) -> impl Future<Output = Result<Came, Refusal>> {
+    /// [`NfcRequest::Send`] and [`NfcRequest::Reset`]. The step is one that [is done](Came::is_done), and `then` hears what
+    /// came of it, with the frame where there is one.
+    fn nfc_step(
+        &mut self,
+        _ask: NfcRequest<'_>,
+        _then: &mut dyn FnMut(Came, &Frame),
+    ) -> impl Future<Output = Result<(), Refusal>> {
         async { Err(Refusal::NotPossible) }
     }
 
