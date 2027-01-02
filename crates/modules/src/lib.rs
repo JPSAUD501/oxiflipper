@@ -10,6 +10,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod bytes;
 mod callers;
 mod file;
 mod lent;
@@ -18,9 +19,10 @@ mod moves;
 mod shelf;
 mod store;
 
+pub use bytes::{Bytes, Unfilled, fill};
 pub use callers::callers;
-pub use file::{ALIGN, Build, FOLDER, HEADER, Listed, Manifest, Needed, Record, Version, header, origin};
-pub use load::{Bytes, Refusal, Unfilled, fill, read};
+pub use file::{ALIGN, Build, FOLDER, HEADER, Lengths, Listed, Manifest, Needed, Record, Version, header, origin};
+pub use load::{Beside, Refusal, Source, read};
 pub use moves::{Mover, Moves, NotAMove};
 pub use shelf::Shelf;
-pub use store::{Away, Both, Files, Ground, Lack, Store, Trouble};
+pub use store::{Away, Both, Files, Ground, Lack, Store, Task, Trouble};

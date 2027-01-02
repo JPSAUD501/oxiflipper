@@ -146,6 +146,8 @@ mod slips;
 #[path = "../src/speaker.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod speaker;
+#[path = "../src/stand.rs"]
+mod stand;
 #[path = "../src/strip.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod strip;

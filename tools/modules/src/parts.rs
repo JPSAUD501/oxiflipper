@@ -21,7 +21,7 @@ use std::{
 
 use object::{Object, ObjectSymbol, read::elf::ElfFile32};
 use oxiflipper_hash::sha256;
-use oxiflipper_modules::{Build, HEADER, Version, header};
+use oxiflipper_modules::{Build, HEADER, Lengths, Version, header};
 
 use crate::{
     Program, TARGET, Workspace, hex,
@@ -85,6 +85,12 @@ impl Part {
     /// Its name without what every file of a part ends with.
     pub fn stem(&self) -> &str {
         self.name.trim_end_matches(END)
+    }
+
+    /// For the list that the firmware has.
+    pub fn lengths(&self) -> Result<Lengths, String> {
+        let lengths = Lengths::new(self.image, self.cold, self.zeros, self.moves);
+        lengths.ok_or_else(|| format!("the list of the firmware has no room for how long {} is", self.name))
     }
 
     /// How many bytes its file has, also before there is one.
@@ -200,6 +206,7 @@ impl Workspace {
         for (mut part, body) in made {
             part.file = [&header(build, numbers)[..], &body].concat();
             part.hash = sha256(&[&part.file]);
+            part.lengths()?;
             let Part { name, file, hash, image, cold, zeros, moves, work, .. } = &part;
             writeln!(manifest, "module {name} {} {image} {cold} {zeros} {moves} {work}", hex(hash))?;
             write(&folder.join(name), file)?;

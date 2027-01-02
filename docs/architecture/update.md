@@ -9,7 +9,7 @@ How a firmware takes the place of another one, and what the device does when tha
 | 0 to 5, 24 KB | The **resident part**. It runs first, every time, and starts the firmware, the updater of the card or the recovery | Only an installation that comes from another firmware |
 | 6 and 7 | The **journal**: what was being done to the firmware | The resident part and the updater |
 | 8 to 203, 784 KB | The firmware | The updater |
-| 204 to 208, 20 KB | The letters and icons that the person chose | Nobody yet |
+| 204 to 208, 20 KB | The letters and icons that the person chose | The firmware, once the person [chose some](packs.md#prepared-once-and-kept-in-the-flash), and no update of ours |
 | 209 to 214, 24 KB | The [store](#the-store), with what has to outlive a restart and an update | The firmware, and no update of ours |
 | 215 and up | ST's radio stack, and what ST keeps there | Nobody here |
 
@@ -83,7 +83,7 @@ It is loaded to the start of the RAM and started there, in the way that Momentum
 
 **The updater of another firmware is never started.** Its last part would write the option bytes and ST's radio stack. Our updater reads the package of the other firmware and writes its flash itself. What comes after that is up to the other firmware, which does it when it starts: it brings back the settings that we saved for it and puts its files on the card. A copy of our updater stays in `update/.updater`, because the package of another firmware has none that could go on after a cut.
 
-**Its code does not wait.** `async` functions as large as an installation cost 14 KB of flash and 50 KB of stack more here, where nothing else runs. What the firmware calls too is still `async`: the check of a package, the files and the settings. It reaches the card through the trait [`Files`](../../crates/update/src/card.rs), because the updater has the card for itself and an area of the firmware shares it with everything else.
+**Its code does not wait.** `async` functions as large as an installation cost 14 KB of flash and 50 KB of stack more here, where nothing else runs. In the firmware the same code [waits on a stack](waiting.md). It reaches the card through the trait [`Files`](../../crates/update/src/card.rs), because the updater has the card for itself and an area of the firmware shares it with everything else.
 
 ## What is never written
 
@@ -177,9 +177,10 @@ Two areas ask for one: `areas/update`, and `areas/parts` for [what is missing on
 
 ## The parts on the card
 
-Most areas are [modules](modules.md) on the SD card, and a card that is new, was formatted or comes from another version does not have them. [`areas/parts`](../../areas/parts/src/lib.rs) is what the person gets then instead of NFC, and it has to work with nothing on the card, so it always lies in the flash. It is written against a [port](../../crates/ports/src/parts.rs). Nothing on the device fills that yet, and no entry leads there.
+Most areas are [modules](modules.md) on the SD card, and a card that is new, was formatted or comes from another version does not have them. [`areas/parts`](../../areas/parts/src/lib.rs) is what the person gets then instead of NFC. Its screens that say exactly what is wrong are such a module too. What puts the parts back has to work with nothing on the card, so that is always in the flash ([`bare.rs`](../../areas/parts/src/bare.rs), [`mend.rs`](../../areas/parts/src/mend.rs)). When not even the screens of this area are there, it shows its own, which say less and lead to the same place.
 
-- **It installs the package of the version in use once more.** The updater puts files on the card already, and it goes on after a cut. A second way to unpack them here would cost flash that an area in the flash does not have.
+- **What is in the flash looks no further than it has to.** It stops at the first part that is not there, and only the module goes through all of them and tells a program how each one is.
+- **It installs the package of the version in use once more.** The updater puts files on the card already, and it goes on after a cut. A second way to unpack them would have to be in the flash too.
 - **It does not read the whole package first,** as `areas/update` does. The updater checks it before it changes anything, and the code for the check would have to be in the flash as well. So a package that is damaged is only found after the restart, and the screen says it then.
 - **The package of this version goes before any other.** With only another version on the card it offers that one, and says that the Flipper changes to it.
 - **After the restart** it looks at the parts again, and trusts that more than what the updater wrote. When all are there, one key opens the screen that the person wanted. It does not open by itself, because nothing opens over what the person sees without a key.
@@ -187,7 +188,7 @@ Most areas are [modules](modules.md) on the SD card, and a card that is new, was
 - **No code to scan for where the package is.** It is copied to the card with a computer, which does not read a code from this display, and what draws one costs flash. The steps say the address, and stay to be read while the card is out.
 - **A paired agent** has the same with `parts.list` and `parts.repair`. A repair needs what an installation needs.
 
-`update/.asked` tells the first start after a restart which of the two areas to open: `screen_after` in `crates/packages` gives its name.
+`update/.asked` tells the first start after a restart which of the two areas to open.
 
 ## The recovery
 

@@ -25,6 +25,13 @@ pub trait Here {
     fn ask(&self, stop: &Stop, card: &dyn Card, ask: &mut Ask<'_>, opened: Option<&mut File>) -> Result<(), Missed>;
 }
 
+/// Whoever has one such stack for all that is short. See the firmware's `errand`.
+#[allow(async_fn_in_trait, reason = "the device has one core and one executor, so no future is ever sent")]
+pub trait Errands {
+    /// Runs this there when it is its turn, until it is over or `stop` says so.
+    async fn run<T>(&self, stop: &Stop, work: impl FnOnce(Stand<'_>) -> T) -> T;
+}
+
 /// Where a job stands, and what tells it to stop.
 #[derive(Clone, Copy)]
 pub struct Stand<'s> {
@@ -53,6 +60,25 @@ impl<'s> Stand<'s> {
     pub fn wait<F: Future>(self, future: F) -> Result<F::Output, Stopped> {
         let (mut future, mut done) = (pin!(future), None);
         self.stands(&mut |cx| future.as_mut().poll(cx).map(|one| done = Some(one)))?;
+        done.ok_or(Stopped)
+    }
+
+    /// Waits for something, and does something else meanwhile: that is called until it has no more to do, and the others get
+    /// a turn after each time.
+    pub fn wait_beside<F: Future>(self, future: F, beside: &mut dyn FnMut() -> bool) -> Result<F::Output, Stopped> {
+        let (mut future, mut done, mut has_more) = (pin!(future), None, true);
+        self.stands(&mut |cx| {
+            if done.is_none()
+                && let Poll::Ready(one) = future.as_mut().poll(cx)
+            {
+                done = Some(one);
+            }
+            has_more = has_more && beside();
+            if has_more {
+                cx.waker().wake_by_ref();
+            }
+            if has_more || done.is_none() { Poll::Pending } else { Poll::Ready(()) }
+        })?;
         done.ok_or(Stopped)
     }
 

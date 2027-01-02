@@ -3371,6 +3371,7 @@ dependencies = [
  "oxiflipper-area-look",
  "oxiflipper-area-mods",
  "oxiflipper-area-nfc",
+ "oxiflipper-area-parts",
  "oxiflipper-area-pins",
  "oxiflipper-area-rfid",
  "oxiflipper-area-scripts",
@@ -3401,6 +3402,20 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-modules",
  "oxiflipper-nfc",
+ "oxiflipper-ports",
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-firmware-parts"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "oxiflipper-app",
+ "oxiflipper-area-parts",
+ "oxiflipper-design",
+ "oxiflipper-modules",
+ "oxiflipper-packages",
  "oxiflipper-ports",
  "oxiflipper-ui",
 ]
@@ -4068,6 +4083,8 @@ version = "0.1.0"
 dependencies = [
  "embassy-futures",
  "oxiflipper-hash",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
  "proptest",
 ]
 

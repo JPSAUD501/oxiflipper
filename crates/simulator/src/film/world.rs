@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
 use std::ops::ControlFlow;
 use std::path::Path;
+use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
 use oxiflipper_animations::{self as animations, Piece, Tools as PlayTools};
@@ -22,7 +23,7 @@ use oxiflipper_area_look::{self as look, Bench};
 use oxiflipper_area_rfid as rfid;
 use oxiflipper_area_settings as settings;
 use oxiflipper_area_subghz as subghz;
-use oxiflipper_area_update as update;
+use oxiflipper_area_update::{self as update, Doing};
 use oxiflipper_bundle::{Parts, image, updater};
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_codes::{Code, Codes as _, Extra, Pace, Protocol, Saying, Secret};
@@ -32,11 +33,11 @@ use oxiflipper_infrared::{Message, Signal};
 use oxiflipper_modules::Needed;
 use oxiflipper_packages::{Asker, Own, Ports as PackagePorts};
 use oxiflipper_ports::{
-    self as ports, Charge, Clock as _, Desk, Files, ImageSlot, Permit as Lets, Slot,
+    self as ports, Charge, Clock as _, Desk, Files, Here, ImageSlot, Permit as Lets, Slot, Stand,
     machine::Deed,
     mods::{self, Mods},
 };
-use oxiflipper_pretend::{self as pretend, HeldKey, Tasks, ThemePages, ThemeShop, serve_with_images};
+use oxiflipper_pretend::{self as pretend, HeldKey, Tasks, ThemePages, ThemeShop, serve_with_images, standing};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_rescue::{PAGE, Page};
 use oxiflipper_rfid::Card;
@@ -139,11 +140,11 @@ pub struct Room {
 
 impl Room {
     /// With everything on the card that is in this folder.
-    pub fn new(card: &Path) -> Result<Self, String> {
+    pub fn new(card: &Path) -> Result<&'static Self, String> {
         let device = pretend::Device::new();
         device.clock.set_date(NOW);
         put(&device.card, card, "")?;
-        Ok(Self {
+        Ok(Box::leak(Box::new(Self {
             wardrobe: Wardrobe::new(device.theme_pages.clone(), ThemeName::default()),
             device,
             desks: [const { Desk::new() }; 4],
@@ -155,7 +156,7 @@ impl Room {
             mounted: RefCell::default(),
             names: Cell::new(NewNames::START),
             light: Cell::default(),
-        })
+        })))
     }
 
     /// Reads what the shell wants to know of a card.
@@ -174,11 +175,11 @@ impl Room {
     }
 
     /// The task that has the drivers.
-    async fn work(&self) {
+    async fn work(&'static self) {
         let mut memory = Box::new(Memory::new());
         loop {
             let (running, Todo { order, part, mut held }) = self.jobs.next().await;
-            let place = order.place;
+            let (running, place) = (Rc::new(running), order.place);
             let work = || self.does(order, part, held.as_mut(), &running, &mut memory);
             let ending = running.run(&self.device.clock, work).await;
             self.ending.set(ending);
@@ -187,11 +188,11 @@ impl Room {
     }
 
     async fn does(
-        &self,
+        &'static self,
         order: Order<Work>,
         part: u8,
         held: Option<&mut Held>,
-        running: &oxiflipper_app::Running<'_, Todo, Fact, 4>,
+        running: &Rc<oxiflipper_app::Running<'static, Todo, Fact, 4>>,
         memory: &mut Memory,
     ) -> Ending {
         let pretend::Device { clock, battery, machine, random, .. } = &self.device;
@@ -300,13 +301,17 @@ impl Room {
                 done.map_or(Ending::Stopped, ended)
             }
             (Work::Update(work), _) => {
-                let store = &self.device.store;
-                let own = Own { store, chosen: store };
-                let ports = PackagePorts { card: desk, clock, battery, machine, needed: Needed::NOTHING, own };
-                let program = permit.as_ref().and_then(|permit| permit.program()).map(|name| name.as_str());
-                let permit = permit.as_ref().map(|permit| permit as &dyn Lets);
-                let asker = Asker { permit, program };
-                update::work(&work, ports, asker, &mut memory.space, stop, &running.tell()).await
+                let job = running.clone();
+                let works = move |here: &dyn Here| {
+                    let store = &self.device.store;
+                    let own = Own { store, chosen: store };
+                    let ports = PackagePorts { card: desk, clock, battery, machine, needed: Needed::NOTHING, own };
+                    let program = permit.as_ref().and_then(|permit| permit.program()).map(|name| name.as_str());
+                    let permit = permit.as_ref().map(|permit| permit as &dyn Lets);
+                    let (here, tell, asker) = (Stand::new(here, job.stop()), &job.tell(), Asker { permit, program });
+                    update::work(&work, Doing { ports, asker, here, tell }, &mut Box::new(Workspace::new()))
+                };
+                standing(works).await
             }
             (Work::Settings(work), _) => {
                 let mut tell = |told: Told<_>| {
@@ -326,7 +331,6 @@ struct Memory {
     window: [u8; WINDOW],
     shelf: Shelf,
     bench: Bench,
-    space: Workspace,
     stage: animations::Bench,
     codes: Engine,
     ears: Listener,
@@ -338,7 +342,6 @@ impl Memory {
             window: [0; WINDOW],
             shelf: Shelf::default(),
             bench: Bench::default(),
-            space: Workspace::default(),
             stage: animations::Bench::default(),
             codes: Engine::default(),
             ears: Listener::default(),
@@ -371,11 +374,11 @@ pub enum Restart {
     Install,
 }
 
-pub struct World<'r> {
-    room: &'r Room,
+pub struct World {
+    room: &'static Room,
     /// What the screens are drawn with.
     worn: Option<Theme<'static>>,
-    tasks: Tasks<'r>,
+    tasks: Tasks<'static>,
     /// How many works there were.
     jobs: u32,
     /// The change of the favorites that is written now.
@@ -394,8 +397,8 @@ pub struct World<'r> {
     pub undone: BTreeSet<String>,
 }
 
-impl<'r> World<'r> {
-    pub fn new(room: &'r Room) -> Self {
+impl World {
+    pub fn new(room: &'static Room) -> Self {
         let mut world = Self {
             room,
             worn: None,

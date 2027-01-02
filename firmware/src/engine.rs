@@ -21,7 +21,7 @@ use core::{alloc::Layout, ptr::NonNull};
 
 use oxiflipper_area_scripts::engine::{Chore, Chores, Extra, Library, Machine, Modules, Reads, Runs};
 use oxiflipper_firmware_script::{Brings, Head};
-use oxiflipper_modules::{ALIGN, Bytes, Listed, Manifest, Refusal, read};
+use oxiflipper_modules::{ALIGN, Listed, Manifest, Refusal, Source, read};
 use oxiflipper_ports::{Stand, Stopped};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_script::{Classes, Code, Language, Loaded, Object, Part, shrink};
@@ -46,11 +46,16 @@ const CHORE: usize = 2 * 1024;
 const EXTRAS: usize = 16;
 
 /// Where the files of the engine and of its library are.
-#[allow(async_fn_in_trait, reason = "the device has one core and one executor, so no future is ever sent")]
 pub trait Shelf {
-    type File: Bytes;
+    type Error;
 
-    async fn open(&self, listed: &'static Listed) -> Result<Self::File, ProblemCode>;
+    /// Opens one, and lends it to whoever reads it.
+    fn open<T>(
+        &self,
+        here: Stand<'_>,
+        listed: &'static Listed,
+        reads: impl FnOnce(&mut dyn Source<Error = Self::Error>) -> T,
+    ) -> Result<T, ProblemCode>;
 }
 
 /// The module that reads files in a language.
@@ -110,11 +115,7 @@ impl<F: Shelf> Files<F> {
     fn load(&self, here: Stand<'_>, listed: &'static Listed, place: &mut Block<'_>) -> Result<Noted, ProblemCode> {
         let start = place.start();
         let into = place.bytes().get_mut(..listed.room()).ok_or(ProblemCode::Full)?;
-        here.wait(async {
-            let mut file = self.shelf.open(listed).await?;
-            read_code(self.manifest, listed, &mut file, into, start).await.map_err(problem)
-        })
-        .map_err(stopped)??;
+        self.shelf.open(here, listed, |file| read_code(self.manifest, listed, file, into, start))?.map_err(problem)?;
         // SAFETY: the module is there now.
         unsafe { head(place) }.tell_panics_to(panicked);
         Ok(Noted::new(listed, start.addr().get() as u32))
@@ -193,12 +194,8 @@ impl<F: Shelf> Library for &Files<F> {
 
     fn read(&mut self, here: Stand<'_>, part: Part, into: &mut [u8]) -> Result<(), ProblemCode> {
         let listed = self.find(part.file())?;
-        here.wait(async {
-            let mut file = self.shelf.open(listed).await?;
-            // It has no address in it, so it is all the same where it is.
-            read(self.manifest, listed, &mut file, into, 0).await.map_err(problem)
-        })
-        .map_err(stopped)?
+        // It has no address in it, so it is all the same where it is.
+        self.shelf.open(here, listed, |file| read(self.manifest, listed, file, into, 0))?.map_err(problem)
     }
 }
 

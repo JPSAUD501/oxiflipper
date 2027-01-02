@@ -276,7 +276,9 @@ impl Placed {
     /// The image as the loader leaves it at this address, but for the functions of the firmware, whose numbers stay.
     pub fn moved(&self, base: u32) -> Result<Vec<u8>, String> {
         let mut image = self.image.clone();
-        let mut mover = Mover::new(base, Some);
+        // More than the firmware lends, each with its number in the place of its address.
+        let numbers: Vec<u32> = (0..1024).collect();
+        let mut mover = Mover::new(base, &numbers);
         for word in self.moves.as_chunks().0 {
             mover
                 .feed(u16::from_le_bytes(*word), &mut image)

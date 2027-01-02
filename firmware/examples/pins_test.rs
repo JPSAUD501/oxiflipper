@@ -148,6 +148,8 @@ mod sleep;
 mod slips;
 #[path = "../src/speaker.rs"]
 mod speaker;
+#[path = "../src/stand.rs"]
+mod stand;
 #[path = "../src/strip.rs"]
 mod strip;
 #[path = "../src/time.rs"]
@@ -727,7 +729,7 @@ impl Device {
                         }
                         ScreenContent::Unknown => count = 0,
                     }
-                    Ok(())
+                    fmt::Result::Ok(())
                 })?;
             }
             Ok(())

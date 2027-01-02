@@ -3,27 +3,23 @@
 //! The scripts: the engine of the area, over the arena and the parts on the card. The two halves that read and run a
 //! script are parts too, so nothing of them is counted here.
 
-use core::fmt::Write as _;
-
 use embassy_futures::select::{Either3, select3};
-use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use oxiflipper_app::{Changes, Tell};
 use oxiflipper_area_scripts::{
     Found, Scripts,
     engine::{Console, Drivers, Engine, PATHS, Ports},
 };
-use oxiflipper_card::Files as OnCard;
-use oxiflipper_design::Text;
-use oxiflipper_modules::{Bytes, FOLDER, Listed};
+use oxiflipper_modules::{FOLDER, Listed, Source};
 use oxiflipper_ports::{Card, Files, ImageSlot, Permit as Allows, Sheet, Stand, Stop};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_script::Device;
-use oxiflipper_storage::{Error, File};
+use oxiflipper_storage::Error;
 use oxiflipper_ui::{Ending, Order, Permit};
 
 use crate::{
-    card::{Keeper, Socket},
+    card::Keeper,
     engine::{InArena, Shelf},
+    from_card::OnCard,
     handed,
     made::MANIFEST,
     people::World,
@@ -48,31 +44,18 @@ static DEVICE: Device = Device { random: handed, now: handed, ahead: |_| handed(
 /// The files of the engine and of the library, on the card.
 struct Parts(&'static Keeper);
 
-struct OnePart {
-    files: OnCard<'static, CriticalSectionRawMutex, Socket>,
-    file: File,
-    at: u64,
-}
-
-impl Bytes for OnePart {
+impl Shelf for Parts {
     type Error = Error;
 
-    async fn read(&mut self, into: &mut [u8]) -> Result<usize, Error> {
-        let count = self.files.read(&mut self.file, self.at, into).await?;
-        self.at += count as u64;
-        Ok(count)
-    }
-}
-
-impl Shelf for Parts {
-    type File = OnePart;
-
-    async fn open(&self, listed: &'static Listed) -> Result<OnePart, ProblemCode> {
-        let mut path = Text::<48>::default();
-        _ = path.write_str(FOLDER).and_then(|()| path.write_char('/')).and_then(|()| path.write_str(listed.name));
-        let mut files = self.0.files().await;
-        let file = files.open(path.as_str()).await.map_err(|_| ProblemCode::NotFound)?;
-        Ok(OnePart { files, file, at: 0 })
+    fn open<T>(
+        &self,
+        here: Stand<'_>,
+        listed: &'static Listed,
+        reads: impl FnOnce(&mut dyn Source<Error = Error>) -> T,
+    ) -> Result<T, ProblemCode> {
+        let mut card = OnCard::take(self.0, here).map_err(|_| ProblemCode::Busy)?;
+        let mut file = card.open(FOLDER, listed.name).map_err(|_| ProblemCode::NotFound)?;
+        Ok(reads(&mut file))
     }
 }
 

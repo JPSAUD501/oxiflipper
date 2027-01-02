@@ -27,31 +27,14 @@ impl Parts {
         title(self.wants.as_str()).or_else(|| title(alone)).unwrap_or(TITLE)
     }
 
+    /// With no more than the part has that the screen is in.
     pub(crate) fn draw(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let (say, language) = (|words: Both| sight.say(words), sight.language());
-        let title = say(self.title(sight));
-        let mut show = |name, icon, heading: &str, body: &str, ok: Both, commits: bool| {
-            let content = Content::Message(Message { picture: Picture::Icon(icon), heading, body, progress: None });
-            let action = Action::press(say(ok));
-            let action = Some(if commits { action.commits() } else { action });
-            to.view(name, &View { action, ..View::new(title, content) });
-        };
         match &self.page {
-            Page::Look { .. } | Page::PutBack { restarts: false, .. } => {
-                let name = if matches!(self.page, Page::Look { is_after: true }) { "done" } else { "" };
-                let name = if matches!(self.page, Page::PutBack { .. }) { "going" } else { name };
-                let content = Content::Loading(say(LOOKING));
-                to.view(name, &View { back: Some(say(common::STOP)), ..View::new(title, content) });
-            }
+            Page::Look { is_after } => self.looks(if *is_after { "done" } else { "" }, to, sight),
             Page::Found => {
-                let why = self.stands.why(self.here.as_str());
-                let heading = say(match why {
-                    Why::Missing => MISSING,
-                    Why::Damaged => DAMAGED,
-                    Why::Older => OLDER,
-                    Why::Newer => NEWER,
-                    Why::Other => OTHER,
-                });
+                let why = self.why;
+                let heading = say(why.words());
                 let (line, number): (Line, Text<16>);
                 let (heading, body, ok) = match &self.offer {
                     Offer::Nothing => {
@@ -71,8 +54,45 @@ impl Parts {
                     }
                     Offer::Package { .. } => (heading, say(RESTARTS), PUT_BACK),
                 };
-                let icon = if why == Why::Missing { Icon::SdCard } else { Icon::Warning };
-                show("found", icon, heading, body, ok, false);
+                Says { picture: why.icon(), heading, body, ok, commits: false }.show(
+                    "found",
+                    self.title(sight),
+                    to,
+                    sight,
+                );
+            }
+            _ => {}
+        }
+    }
+
+    fn looks(&self, name: &'static str, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+        let content = Content::Loading(sight.say(LOOKING));
+        to.view(
+            name,
+            &View { back: Some(sight.say(common::STOP)), ..View::new(sight.say(self.title(sight)), content) },
+        );
+    }
+
+    pub(crate) fn draw_bare(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+        let (say, language) = (|words: Both| sight.say(words), sight.language());
+        let mut show = |name, picture, heading: &str, body: &str, ok: Both, commits: bool| {
+            Says { picture, heading, body, ok, commits }.show(name, self.title(sight), to, sight);
+        };
+        match &self.page {
+            Page::Seek { is_after } => self.looks(if *is_after { "done" } else { "" }, to, sight),
+            Page::PutBack { restarts: false, .. } => self.looks("going", to, sight),
+            Page::Lacks => {
+                let line: Line;
+                let (body, ok) = match &self.offer {
+                    Offer::Package { .. } => (say(RESTARTS), PUT_BACK),
+                    Offer::Broken(_) => (say(COPY_ALL), common::TRY_AGAIN),
+                    Offer::Nothing => {
+                        line = words::copy(self.here.as_str(), language);
+                        (line.as_str(), HOW)
+                    }
+                };
+                let heading = if matches!(self.offer, Offer::Broken(_)) { NOT_WHOLE } else { self.why.words() };
+                show("found", self.why.icon(), say(heading), body, ok, false);
             }
             Page::How { scroll } => {
                 let text = words::how(self.here.as_str(), language);
@@ -128,6 +148,43 @@ impl Parts {
                 let (heading, body) = (say(DID_NOT_START), say(NOTHING_CHANGED));
                 show("restart.failed", Icon::Warning, heading, body, common::TRY_AGAIN, false);
             }
+            Page::Look { .. } | Page::Found => {}
         }
+    }
+}
+
+/// A screen that says one thing, and what to do about it.
+struct Says<'a> {
+    picture: Icon,
+    heading: &'a str,
+    body: &'a str,
+    ok: Both,
+    /// What is done is not undone with Back.
+    commits: bool,
+}
+
+impl Says<'_> {
+    fn show(self, name: &'static str, title: Both, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+        let Self { picture, heading, body, ok, commits } = self;
+        let content = Content::Message(Message { picture: Picture::Icon(picture), heading, body, progress: None });
+        let action = Action::press(sight.say(ok));
+        let action = Some(if commits { action.commits() } else { action });
+        to.view(name, &View { action, ..View::new(sight.say(title), content) });
+    }
+}
+
+impl Why {
+    const fn words(self) -> Both {
+        match self {
+            Self::Missing => MISSING,
+            Self::Damaged => DAMAGED,
+            Self::Older => OLDER,
+            Self::Newer => NEWER,
+            Self::Other => OTHER,
+        }
+    }
+
+    fn icon(self) -> Icon {
+        if self == Self::Missing { Icon::SdCard } else { Icon::Warning }
     }
 }

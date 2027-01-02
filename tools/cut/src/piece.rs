@@ -10,7 +10,7 @@ use std::path::Path;
 
 use object::elf::SHF_ALLOC;
 use object::{Object, ObjectSection, ObjectSymbol, SectionFlags};
-use oxiflipper_modules::ALIGN;
+use oxiflipper_modules::{ALIGN, Record};
 use oxiflipper_pack::{ELSEWHERE, Linked, NOWHERE, PIECE, Part, Pieces, Program, Workspace, built};
 use rustc_demangle::demangle;
 
@@ -284,8 +284,7 @@ pub fn twice<'p>(pieces: &'p [Piece], whole: &Whole) -> Vec<(&'p str, &'p str, u
         .collect()
 }
 
-/// The bytes of a record after the name, as `Listed` and `Record` have them.
+/// The bytes of its record after the name.
 pub fn record(part: &Part) -> Result<Vec<u8>, Box<dyn Error>> {
-    let numbers = [u32::try_from(part.image)?, part.cold, 0, u32::try_from(part.moves)?, part.work];
-    Ok(part.hash.into_iter().chain(numbers.into_iter().flat_map(u32::to_le_bytes)).collect())
+    Ok(Record::filled(&part.hash, part.lengths()?, part.work).to_vec())
 }

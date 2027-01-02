@@ -193,10 +193,7 @@ fn modules(folder: &Path) -> Result<String, Box<dyn Error>> {
             ["lent", name] => lent.push(name.to_owned()),
             ["module", name, hash, image, cold, zeros, moves, _] => {
                 let hash = bytes(hash)?;
-                write!(
-                    listed,
-                    "oxiflipper_modules::Listed {{ name: {name:?}, hash: {hash:?}, image: {image}, cold: {cold}, zeros: {zeros}, moves: {moves} }},"
-                )?;
+                write!(listed, "listed({name:?}, &{hash:?}, Lengths::new({image}, {cold}, {zeros}, {moves})),")?;
                 write!(files, "({name:?}, include_bytes!({:?})),", folder.join(name))?;
             }
             _ => return Err(format!("{} has a line that is not known: {line}", manifest.display()).into()),
@@ -234,8 +231,13 @@ fn describe(build: &[u8], lent: &[String], listed: &str, files: &str) -> String 
         (table, "// SAFETY: it is right above, and nobody writes there.\nunsafe { &_lent }")
     };
     format!(
-        "use oxiflipper_modules::{{Build, Manifest}};
+        "use oxiflipper_modules::{{Build, Lengths, Listed, Manifest}};
          {table}
+         #[allow(dead_code, reason = \"there are no parts before `cargo modules`\")]
+         const fn listed(name: &'static str, hash: &[u8; 32], lengths: Option<Lengths>) -> Listed {{
+             let Some(lengths) = lengths else {{ panic!(\"`cargo modules` made a part that is too long\") }};
+             Listed::new(name, hash, lengths)
+         }}
          pub static MANIFEST: Manifest = Manifest {{ build: Build({build:?}), lent: {lent}, modules: &[{listed}] }};
          /// The files themselves, for a test that has no card. Only those that it names go into its flash.
          pub const FILES: &[(&str, &[u8])] = &[{files}];"

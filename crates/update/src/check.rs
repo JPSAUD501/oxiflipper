@@ -46,16 +46,11 @@ impl Checked {
 
 /// Reads all of a package but its files for the card, from the path of its description, and says why it cannot be
 /// installed. Nothing is written, neither to the card nor to the flash.
-pub async fn check<F: Files>(
-    files: &mut F,
-    path: &str,
-    device: &Device,
-    desk: &mut Desk<'_>,
-) -> Result<Checked, Problem> {
+pub fn check(files: &mut dyn Files, path: &str, device: &Device, desk: &mut Desk<'_>) -> Result<Checked, Problem> {
     let unread = |reason| Step::Package.problem(reason).with(Part::Description);
     let (folder, _) = split_path(path).unwrap_or_default();
     let folder = Path::of(&[folder, if folder.is_empty() { "" } else { "/" }]).ok_or(unread(Reason::NotWhole))?;
-    let (package, has_other_options) = describe(files, path, device, desk.input).await.map_err(unread)?;
+    let (package, has_other_options) = describe(files, path, device, desk.input).map_err(unread)?;
     if device.target != 0 && package.target != device.target {
         return Err(unread(Reason::OtherModel(package.target)));
     }
@@ -65,36 +60,31 @@ pub async fn check<F: Files>(
         Checked { package, folder, image: None, is_ours: true, room: 0, has_other_options, has_other_radio };
 
     let failed = |part| move |reason| Step::Check.problem(reason).with(part);
-    checked.sum(files, &package.loader, package.loader_sum, desk.input).await.map_err(failed(Part::Loader))?;
+    checked.sum(files, &package.loader, package.loader_sum, desk.input).map_err(failed(Part::Loader))?;
     if !package.firmware.is_empty() {
-        checked.read_firmware(files, device, desk).await.map_err(failed(Part::Firmware))?;
+        checked.read_firmware(files, device, desk).map_err(failed(Part::Firmware))?;
     }
     if !package.radio.file.is_empty() {
-        checked.sum(files, &package.radio.file, package.radio.sum, desk.input).await.map_err(failed(Part::Radio))?;
+        checked.sum(files, &package.radio.file, package.radio.sum, desk.input).map_err(failed(Part::Radio))?;
     }
     Ok(checked)
 }
 
 /// Unpacks the files for the card to nowhere, to know that they are whole and how much room they take.
-pub async fn check_files<F: Files>(files: &mut F, checked: &mut Checked, work: &mut Workspace) -> Result<(), Problem> {
+pub fn check_files(files: &mut dyn Files, checked: &mut Checked, work: &mut Workspace) -> Result<(), Problem> {
     if checked.package.resources.is_empty() {
         return Ok(());
     }
     let failed = |reason| Step::Check.problem(reason).with(Part::Resources);
-    checked.read_resources(files, work).await.map_err(failed)
+    checked.read_resources(files, work).map_err(failed)
 }
 
 /// Also whether it expects other option bytes than those of the device.
-async fn describe<F: Files>(
-    files: &mut F,
-    path: &str,
-    device: &Device,
-    room: &mut [u8],
-) -> Result<(Package, bool), Reason> {
-    let mut file = files.open(path).await.map_err(Reason::reading)?;
+fn describe(files: &mut dyn Files, path: &str, device: &Device, room: &mut [u8]) -> Result<(Package, bool), Reason> {
+    let mut file = files.open(path).map_err(Reason::reading)?;
     let (mut reader, mut at) = (PackageReader::new(), 0);
     loop {
-        let count = files.read(&mut file, at, room).await.map_err(Reason::reading)?;
+        let count = files.read(&mut file, at, room).map_err(Reason::reading)?;
         if count == 0 {
             let package = reader.finish()?;
             return Ok((package, reader.options().is_some_and(|options| !options.fit(&device.options))));
@@ -105,11 +95,11 @@ async fn describe<F: Files>(
 }
 
 impl Checked {
-    async fn sum<F: Files>(&self, files: &mut F, name: &str, expected: u32, room: &mut [u8]) -> Result<(), Reason> {
-        let mut file = files.open(&self.path(name)?).await.map_err(Reason::reading)?;
+    fn sum(&self, files: &mut dyn Files, name: &str, expected: u32, room: &mut [u8]) -> Result<(), Reason> {
+        let mut file = files.open(&self.path(name)?).map_err(Reason::reading)?;
         let (mut sum, mut at) = (Crc::new(), 0);
         loop {
-            let count = files.read(&mut file, at, room).await.map_err(Reason::reading)?;
+            let count = files.read(&mut file, at, room).map_err(Reason::reading)?;
             if count == 0 {
                 break;
             }
@@ -119,19 +109,14 @@ impl Checked {
         if at > 0 && sum.sum() == expected { Ok(()) } else { Err(Reason::Damaged) }
     }
 
-    async fn read_firmware<F: Files>(
-        &mut self,
-        files: &mut F,
-        device: &Device,
-        desk: &mut Desk<'_>,
-    ) -> Result<(), Reason> {
-        let mut file = files.open(&self.path(&self.package.firmware)?).await.map_err(Reason::reading)?;
-        let image = Image::read(files, &mut file, device.end, desk.input).await?;
+    fn read_firmware(&mut self, files: &mut dyn Files, device: &Device, desk: &mut Desk<'_>) -> Result<(), Reason> {
+        let mut file = files.open(&self.path(&self.package.firmware)?).map_err(Reason::reading)?;
+        let image = Image::read(files, &mut file, device.end, desk.input)?;
         // From its first page on, a firmware has to be whole. One that leaves a page out would keep that of another.
         let resident = Program::RESIDENT / PAGE;
         let mut marked = Marked::default();
         for page in Page::span(0..image.end()) {
-            if !image.page(files, &mut file, page, desk.page).await? {
+            if !image.page(files, &mut file, page, desk.page)? {
                 return Err(Reason::NotWhole);
             }
             let number = usize::from(page.number());
@@ -160,15 +145,15 @@ impl Checked {
         Ok(())
     }
 
-    async fn read_resources<F: Files>(&mut self, files: &mut F, work: &mut Workspace) -> Result<(), Reason> {
+    fn read_resources(&mut self, files: &mut dyn Files, work: &mut Workspace) -> Result<(), Reason> {
         struct Look {
             room: u64,
             has_list: bool,
             /// The list is read as it comes, to refuse one with a line that makes no sense.
             list: Option<Reader<512>>,
         }
-        impl<F: Files> Sink<F> for Look {
-            async fn take(&mut self, _: &mut F, event: Event<'_>) -> Result<(), Reason> {
+        impl Sink for Look {
+            fn take(&mut self, _: &mut dyn Files, event: Event<'_>) -> Result<(), Reason> {
                 match event {
                     // A cluster at most is lost for each.
                     Event::Folder(_) => self.room += takes(0),
@@ -196,7 +181,7 @@ impl Checked {
             }
         }
         let mut look = Look { room: 0, has_list: false, list: None };
-        read_archive(files, &self.path(&self.package.resources)?, work, &mut look).await?;
+        read_archive(files, &self.path(&self.package.resources)?, work, &mut look)?;
         // Without it nobody could tell our files from those of the person. Another firmware looks after its own.
         if self.is_ours && !look.has_list {
             return Err(Reason::NotWhole);

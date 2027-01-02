@@ -45,16 +45,11 @@ impl Piece {
 
 impl Image {
     /// Reads the whole file, for a device where our part of the flash ends before this page.
-    pub(crate) async fn read<F: Files>(
-        files: &mut F,
-        file: &mut File,
-        end: u8,
-        room: &mut [u8],
-    ) -> Result<Self, Reason> {
+    pub(crate) fn read(files: &mut dyn Files, file: &mut File, end: u8, room: &mut [u8]) -> Result<Self, Reason> {
         let size = u32::try_from(file.size()).map_err(|_| Reason::NotWhole)?;
         let last = size.checked_sub(SUFFIX as u32).filter(|last| *last >= PREFIX as u32).ok_or(Reason::NotWhole)?;
         let mut head = [0; TARGET];
-        exactly(files, file, last, &mut head[..SUFFIX]).await?;
+        exactly(files, file, last, &mut head[..SUFFIX])?;
         // The version of the format, its mark, and how long this is.
         if head[6..12] != [0x1a, 0x01, b'U', b'F', b'D', SUFFIX as u8] {
             return Err(Reason::NotWhole);
@@ -63,7 +58,7 @@ impl Image {
         if head[..6] != [0xff, 0xff, 0x11, 0xdf, 0x83, 0x04] {
             return Err(Reason::OtherModel(0));
         }
-        exactly(files, file, 0, &mut head[..PREFIX]).await?;
+        exactly(files, file, 0, &mut head[..PREFIX])?;
         if !head.starts_with(b"DfuSe\x01") || long(&head, 6) != last {
             return Err(Reason::NotWhole);
         }
@@ -71,14 +66,14 @@ impl Image {
         let mut at = PREFIX as u32;
         for _ in 0..head[10] {
             at = within(at, TARGET as u32, last)?;
-            exactly(files, file, at - TARGET as u32, &mut head).await?;
+            exactly(files, file, at - TARGET as u32, &mut head)?;
             if !head.starts_with(b"Target") {
                 return Err(Reason::NotWhole);
             }
             for _ in 0..long(&head, 270) {
                 let mut element = [0; ELEMENT];
                 at = within(at, ELEMENT as u32, last)?;
-                exactly(files, file, at - ELEMENT as u32, &mut element).await?;
+                exactly(files, file, at - ELEMENT as u32, &mut element)?;
                 let (address, length) = (long(&element, 0), long(&element, 4));
                 image.add(address, at, length, end)?;
                 at = within(at, length, last)?;
@@ -91,7 +86,7 @@ impl Image {
         let mut sum = Crc::new();
         let mut at = 0;
         while at < size {
-            let count = files.read(file, at.into(), room).await.map_err(Reason::reading)?;
+            let count = files.read(file, at.into(), room).map_err(Reason::reading)?;
             if count == 0 {
                 return Err(Reason::CardRead);
             }
@@ -129,9 +124,9 @@ impl Image {
 
     /// What a page should have. The rest of the last page of a piece is as it is after an erase. False is for a page
     /// that this says nothing about.
-    pub(crate) async fn page<F: Files>(
+    pub(crate) fn page(
         &self,
-        files: &mut F,
+        files: &mut dyn Files,
         file: &mut File,
         page: Page,
         into: &mut [u8; PAGE],
@@ -142,7 +137,7 @@ impl Image {
         let from = (number - u32::from(piece.page)) * PAGE as u32;
         let count = (piece.length - from).min(PAGE as u32) as usize;
         into.fill(0xff);
-        exactly(files, file, piece.at + from, &mut into[..count]).await?;
+        exactly(files, file, piece.at + from, &mut into[..count])?;
         Ok(true)
     }
 }
@@ -152,7 +147,7 @@ fn within(at: u32, length: u32, end: u32) -> Result<u32, Reason> {
     at.checked_add(length).filter(|after| *after <= end).ok_or(Reason::NotWhole)
 }
 
-async fn exactly<F: Files>(files: &mut F, file: &mut File, at: u32, into: &mut [u8]) -> Result<(), Reason> {
-    let count = files.read(file, at.into(), into).await.map_err(Reason::reading)?;
+fn exactly(files: &mut dyn Files, file: &mut File, at: u32, into: &mut [u8]) -> Result<(), Reason> {
+    let count = files.read(file, at.into(), into).map_err(Reason::reading)?;
     if count == into.len() { Ok(()) } else { Err(Reason::CardRead) }
 }

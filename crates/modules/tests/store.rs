@@ -17,8 +17,11 @@ use std::{
 use embassy_futures::yield_now;
 use oxiflipper_hash::sha256;
 use oxiflipper_modules::{
-    Away, Both, Build, Bytes, Files, Ground, Lack, Listed, Manifest, Refusal, Shelf, Store, Trouble, header,
+    Away, Beside, Both, Build, Files, Ground, Lack, Lengths, Listed, Manifest, Refusal, Shelf, Source, Store, Trouble,
+    header,
 };
+use oxiflipper_ports::{Here, Stand, Stop};
+use oxiflipper_pretend::standing;
 use proptest::prelude::*;
 
 /// Memory of 90 bytes, where a part takes 60 and an area 10 and 10.
@@ -79,22 +82,32 @@ struct Card {
     reads: Rc<Cell<u32>>,
 }
 
-struct File(Card, Vec<u8>, usize);
+/// The card for whoever stands here.
+struct OnCard<'h> {
+    card: Card,
+    here: &'h dyn Here,
+}
 
-impl Card {
-    async fn takes_long(&self) -> Result<(), Gone> {
-        for _ in 0..3 {
-            yield_now().await;
+struct File<'f, 'h>(&'f OnCard<'h>, Vec<u8>, usize);
+
+impl OnCard<'_> {
+    fn takes_long(&self, beside: Beside<'_>) -> Result<(), Gone> {
+        let stop = Stop::new();
+        let (mut turns, mut has_more) = (3, true);
+        while turns > 0 || has_more {
+            has_more = has_more && beside();
+            turns -= u32::from(turns > 0);
+            Stand::new(self.here, &stop).breathe().map_err(|_| Gone)?;
         }
-        if self.is_out.get() { Err(Gone) } else { Ok(()) }
+        if self.card.is_out.get() { Err(Gone) } else { Ok(()) }
     }
 }
 
-impl Bytes for File {
+impl Source for File<'_, '_> {
     type Error = Gone;
 
-    async fn read(&mut self, into: &mut [u8]) -> Result<usize, Gone> {
-        self.0.takes_long().await?;
+    fn read(&mut self, into: &mut [u8], beside: Beside<'_>) -> Result<usize, Gone> {
+        self.0.takes_long(beside)?;
         let count = into.len().min(self.1.len() - self.2).min(16);
         into[..count].copy_from_slice(&self.1[self.2..self.2 + count]);
         self.2 += count;
@@ -102,32 +115,32 @@ impl Bytes for File {
     }
 }
 
-impl Files for Card {
+impl Files for OnCard<'_> {
     type Error = Gone;
 
-    async fn part(&mut self, part: &'static Listed) -> Result<impl Bytes<Error = Gone>, Gone> {
-        self.takes_long().await?;
-        self.reads.set(self.reads.get() + 1);
-        Ok(File(self.clone(), file(part.name), 0))
+    fn part(&mut self, part: &'static Listed) -> Result<impl Source<Error = Gone>, Gone> {
+        self.takes_long(&mut || false)?;
+        self.card.reads.set(self.card.reads.get() + 1);
+        Ok(File(self, file(part.name), 0))
     }
 
-    async fn write(&mut self, area: usize, at: usize, bytes: &[u8]) -> Result<(), Gone> {
-        self.takes_long().await?;
-        let file = &mut self.areas.borrow_mut()[area];
+    fn area(&mut self, area: usize) -> Result<impl Source<Error = Gone>, Gone> {
+        self.takes_long(&mut || false)?;
+        let bytes = self.card.areas.borrow()[area].clone();
+        Ok(File(self, bytes, 0))
+    }
+
+    fn write(&mut self, area: usize, at: usize, bytes: &[u8], beside: Beside<'_>) -> Result<(), Gone> {
+        self.takes_long(beside)?;
+        let file = &mut self.card.areas.borrow_mut()[area];
         file.truncate(at);
         file.extend(bytes);
         Ok(())
     }
 
-    async fn read(&mut self, area: usize, at: usize, into: &mut [u8]) -> Result<(), Gone> {
-        self.takes_long().await?;
-        into.copy_from_slice(self.areas.borrow()[area].get(at..at + into.len()).ok_or(Gone)?);
-        Ok(())
-    }
-
-    async fn forget(&mut self, area: usize) {
-        if self.takes_long().await.is_ok() {
-            self.areas.borrow_mut()[area].clear();
+    fn forget(&mut self, area: usize) {
+        if self.takes_long(&mut || false).is_ok() {
+            self.card.areas.borrow_mut()[area].clear();
         }
     }
 }
@@ -138,29 +151,35 @@ fn file(name: &str) -> Vec<u8> {
 
 /// The parts "a", "b" and "c".
 fn manifest() -> &'static Manifest {
-    let listed = |name| Listed { name, hash: sha256(&[&file(name)]), image: PART as u32, cold: 0, zeros: 0, moves: 0 };
+    let listed = |name| Listed::new(name, &sha256(&[&file(name)]), Lengths::new(PART, 0, 0, 0).expect("it is short"));
     let modules = Box::leak(Box::new(["a", "b", "c"].map(listed)));
     Box::leak(Box::new(Manifest { build: BUILD, lent: &[], modules }))
 }
 
 struct Device {
-    store: Store<Memory, Gone>,
+    store: Rc<Store<Memory, Gone>>,
     card: Card,
 }
 
 impl Device {
     fn new() -> Self {
         let memory = Memory(Rc::new(RefCell::new(Shelf::new(0..ALL))));
-        Self { store: Store::new(memory, manifest()), card: Card::default() }
+        Self { store: Rc::new(Store::new(memory, manifest())), card: Card::default() }
     }
 
     /// Does what `person` does, with the card at work beside it.
     fn run(&self, person: impl Future<Output = ()>) {
-        let card = pin!(self.store.run(async || self.card.clone()));
+        let card = pin!(async {
+            loop {
+                let task = std::future::poll_fn(|context| self.store.poll_task(context)).await;
+                let (store, card) = (self.store.clone(), self.card.clone());
+                standing(move |here| store.does(task, &mut OnCard { card, here })).await;
+            }
+        });
         let (mut card, mut person) = (card, pin!(person));
         let context = &mut Context::from_waker(Waker::noop());
         for _ in 0..200_000 {
-            let Poll::Pending = card.as_mut().poll(context);
+            let Poll::<()>::Pending = card.as_mut().poll(context) else { return };
             if person.as_mut().poll(context).is_ready() {
                 return;
             }

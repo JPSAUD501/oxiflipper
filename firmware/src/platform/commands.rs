@@ -33,9 +33,11 @@ use oxiflipper_whole::Kind;
 use crate::{
     arena::{Arena, Block},
     card::Keeper,
+    errand::errand,
+    from_card::{OnCard, gone},
     kept::Kept,
     loader::{Doing, Loaded},
-    platform::{ending, rooms::OnCard, sets::find_room},
+    platform::{ending, sets::find_room},
     ports::{
         app_air::Choices,
         clock::Ticking,
@@ -50,6 +52,7 @@ use crate::{
     },
     rooms::Shelves,
     shared::Shared,
+    stand,
     wait_room::{self, WaitRoom},
 };
 
@@ -210,8 +213,14 @@ impl Code {
     async fn ready(self, file: &str) -> Result<Ready, Absent> {
         let shelves = &self.shelves.0;
         let part = shelves.find(file).ok_or(Absent::NoFile)?;
-        let loaded = shelves.code_beside(part, async || Ok(OnCard(files::turn(self.keeper).await?))).await;
-        let loaded: Loaded = loaded.map_err(why)?;
+        let loaded: Loaded = errand(|here| {
+            shelves.code_beside(part, || {
+                let files = here.wait(files::turn(self.keeper)).map_err(gone)??;
+                Ok(OnCard::new(files, here))
+            })
+        })
+        .await
+        .map_err(why)?;
         let place = loaded.room_to_visit().and_then(|room| shelves.block_now(room)).ok_or(Absent::NoRoom)?;
         Ok(Ready { code: self, loaded, place })
     }
@@ -261,8 +270,11 @@ pub async fn beside(serves: Serving<'_>) -> Absent {
 /// while a cable is in use.
 async fn install(asked: Asked<'_>) -> Absent {
     let calls = asked.0.calls;
-    updates(asked, async |drivers| serve_updates(calls, drivers).await).await
+    updates(asked, async |drivers| serve_updates(calls, drivers, &INSTALLS_ON).await).await
 }
+
+/// The stack of that command.
+pub const INSTALLS_ON: stand::Own<{ 7168 / 4 }> = stand::Own;
 
 pub async fn updates(
     (code, drivers, wanted): Asked<'_>,

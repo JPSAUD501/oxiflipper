@@ -4,6 +4,8 @@
 //! brought, and what they answer. The device and the card are pretend ones, and all else is what runs on the real one.
 
 use std::cell::{Cell, RefCell};
+use std::future::poll_fn;
+use std::task::Poll;
 
 use oxiflipper_area_settings as settings;
 use oxiflipper_catalog::Found;
@@ -11,9 +13,9 @@ use oxiflipper_choices::{Choices, Guests, Why};
 use oxiflipper_design::{Key, Touch, Turn};
 use oxiflipper_golden::{open, unquote};
 use oxiflipper_old_settings::File;
-use oxiflipper_packages::{OnCard, Own};
-use oxiflipper_ports::{Desk, Files, Slot, serve};
-use oxiflipper_pretend::{Device, Heap, Tasks};
+use oxiflipper_packages::Own;
+use oxiflipper_ports::{Desk, Files, PlainFiles, Slot, Stand, Stop, serve};
+use oxiflipper_pretend::{Device, Heap, Served, Tasks};
 use oxiflipper_protocol::oxi::{self, ScreenContent};
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{
@@ -448,12 +450,14 @@ fn comes_back<A: App + Default>(questions: usize) {
     room.shell.borrow_mut().change_for_program("speaker.volume", Some("35")).expect("it is a choice");
     let set = room.all();
     let (mut tasks, _) = room.card();
-    let copying = tasks.add(async {
-        let own = Own { store: &room.device.store, chosen: &room.choices };
-        own.write(&mut OnCard::new(&room.desks[1], None)).await
-    });
     tasks.settle();
-    assert!(tasks.is_over(copying));
+    let served = Served::new(poll_fn(|_| {
+        tasks.settle();
+        Poll::<()>::Pending
+    }));
+    let (own, stop) = (Own { store: &room.device.store, chosen: &room.choices }, Stop::new());
+    assert!(own.leave(PlainFiles::new(&room.desks[1], Stand::new(&served, &stop))).is_ok());
+    drop(served);
     drop(tasks);
 
     room.set_otherwise();

@@ -61,6 +61,8 @@ mod drivers;
 #[cfg(feature = "scripts")]
 #[path = "../src/engine.rs"]
 mod engine;
+#[path = "../src/errand.rs"]
+mod errand;
 #[path = "../src/feedback.rs"]
 mod feedback;
 #[path = "../src/flash.rs"]
@@ -223,7 +225,6 @@ mod sleep;
 mod slips;
 #[path = "../src/speaker.rs"]
 mod speaker;
-#[cfg(feature = "scripts")]
 #[path = "../src/stand.rs"]
 mod stand;
 #[path = "../src/start.rs"]

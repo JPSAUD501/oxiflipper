@@ -21,6 +21,7 @@ mod crash;
 #[expect(dead_code, reason = "no job runs yet")]
 mod curve;
 mod display;
+mod errand;
 mod feedback;
 #[expect(dead_code, reason = "nobody writes it yet")]
 mod flash;
@@ -60,6 +61,7 @@ mod silent;
 mod sleep;
 mod slips;
 mod speaker;
+mod stand;
 mod start;
 mod strip;
 #[expect(dead_code, reason = "no test is opened yet")]

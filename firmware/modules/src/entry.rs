@@ -20,8 +20,8 @@ use oxiflipper_ui::{Area, Cases as _, Ending, Gate, Gated, Label, Permit, sort};
 #[cfg(any(not(feature = "code"), feature = "commands"))]
 use crate::commands::{Kit, Serves, Visit};
 use crate::{
+    known::{KNOWN, Known, Panicked, Stacks},
     marked::{Lent, Marked, Seen},
-    panic::{PANICS, Panicked, Panics},
 };
 
 /// An area whose code is on the card.
@@ -127,7 +127,7 @@ pub struct Head {
     /// the first one.
     size: usize,
     align: usize,
-    panics: &'static Panics,
+    known: &'static Known,
     gate: &'static dyn Gate<Marked>,
     /// It is a `Begin`, or a `BeginVisit` for a part with commands.
     begin: *const (),
@@ -142,7 +142,7 @@ impl Head {
         Self {
             size: room.size(),
             align: room.align(),
-            panics: &PANICS,
+            known: &KNOWN,
             gate: Gated::<A, oxiflipper_ui::Part<NUMBER>>::PART,
             begin: begin::<A, NUMBER> as Begin as *const (),
         }
@@ -155,15 +155,15 @@ impl Head {
         Self {
             size: room.size(),
             align: room.align(),
-            panics: &PANICS,
+            known: &KNOWN,
             gate: &oxiflipper_ui::NoScreens,
             begin: visit::<F> as BeginVisit<Visit<'static, F::Kit>> as *const (),
         }
     }
 
     /// Before anything of the part runs.
-    pub fn tell_panics_to(&self, whom: Panicked) {
-        self.panics.tell(whom);
+    pub fn meet(&self, panicked: Panicked, stacks: &'static dyn Stacks) {
+        self.known.meet(panicked, stacks);
     }
 
     /// The memory that a work of this part needs, whichever it is.

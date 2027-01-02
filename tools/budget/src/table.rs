@@ -41,6 +41,12 @@ pub fn write(now: &Measure, before: Option<&Measure>) -> String {
             image.card.0.bytes,
             image.card.1,
         ),
+        limited(
+            "Stack of the errands, with the interrupts",
+            depth(image.errands.0, old.map(|old| old.errands.0)),
+            image.errands.0.bytes,
+            image.errands.1,
+        ),
         row(["Largest future", &cell(image.future, old.map(|old| old.future)), "", ""]),
         limited("Places in the source", cell(places, old.map(|old| old.places.len() as u64)), places, PLACES),
         String::new(),
@@ -128,8 +134,10 @@ pub fn ways(ways: &Ways) -> String {
             None => format!("There are {room} bytes for the stack."),
         });
     }
-    if let Some((card, most)) = ways.card {
-        lines.push(format!("The one of the card takes {} bytes of {}.", depth(card, None), number(most)));
+    for (of, stack) in [("the card", ways.card), ("the errands", ways.errands)] {
+        if let Some((takes, most)) = stack {
+            lines.push(format!("The one of {of} takes {} bytes of {}.", depth(takes, None), number(most)));
+        }
     }
     if !lines.is_empty() {
         lines.push(String::new());

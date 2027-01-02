@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 
 mod after;
+mod bare;
 mod card;
 mod hand;
 mod install;
@@ -20,11 +21,12 @@ mod package;
 pub mod words;
 
 pub use after::{Settings, told, untold};
+pub use bare::{Said, Walk, find, leave, put_back, said, size};
 pub use card::{OnCard, beside, is_file, kilobytes, path};
-pub use hand::{Asker, Ports, Word, is_too_low, leave_word, restart};
+pub use hand::{Asker, Ports, Word, forget, is_too_low, restart};
 pub use install::{Against, Agreed, Parts, Stayed, Weighed, Yes, hand_over, too_low, weigh};
-pub use last::{Asked, Last, Outcome, known_speed, last, pictures, put_back_for, screen_after};
-pub use look::{Walk, describe, described, news_of};
+pub use last::{Asked, Last, Outcome, known_speed, last, pictures};
+pub use look::{describe, described, news_of};
 pub use own::Own;
 pub use package::{Package, Packages, Place, RadioStack, Version, called, news_in, short, version, version_of};
 

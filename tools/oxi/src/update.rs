@@ -301,8 +301,8 @@ pub fn check(files: &BTreeMap<String, Vec<u8>>) -> Result<oxiflipper_update::Che
         // It was formatted a moment ago.
         let _ = storage.mount().await;
         let path = format!("update/it/{DESCRIPTION}");
-        let mut checked = oxiflipper_update::check(&mut storage, &path, &chip, &mut work.desk()).await?;
-        oxiflipper_update::check_files(&mut storage, &mut checked, &mut work).await?;
+        let mut checked = oxiflipper_update::check(&mut storage, &path, &chip, &mut work.desk())?;
+        oxiflipper_update::check_files(&mut storage, &mut checked, &mut work)?;
         Ok(checked)
     })
 }

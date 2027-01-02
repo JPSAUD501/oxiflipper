@@ -7,19 +7,20 @@ mod common;
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
+use std::rc::Rc;
 use std::task::{Context, Poll};
 
 use common::{Boot, Chip as Flash, Cut, Flipper, ours, package, package_of_another, theirs};
 use oxiflipper_packages::{
     Agreed, Last, OnCard, Outcome, Own, Place, Ports, RadioStack, Settings, Stayed, Walk, Weighed, Yes, hand_over,
-    told, untold, weigh,
+    is_file, told, untold, weigh,
 };
 use oxiflipper_ports::{
-    Charge, Desk, Permit, Sheet, Slot,
+    Charge, Desk, Permit, PlainFiles, Sheet, Stand, Stop,
     machine::{Chip, Deed, Machine, Told, Trouble},
     serve,
 };
-use oxiflipper_pretend::{Device, Tasks};
+use oxiflipper_pretend::{Device, Tasks, standing};
 use oxiflipper_rescue::{Journal, PAGE, POINTER, Page, State};
 use oxiflipper_storage::{Fault, Storage};
 use oxiflipper_update::{LAST, Part, Problem, Reason, Step, Workspace};
@@ -51,9 +52,8 @@ impl Permit for Given {}
 
 struct Room {
     device: Device,
-    machine: Pretend,
+    machine: Rc<Pretend>,
     flipper: Flipper,
-    desk: Desk,
 }
 
 const UNSIGNED: Agreed = Agreed { other_options: false, unsigned: true };
@@ -63,7 +63,7 @@ impl Room {
         let device = Device::new();
         let (chip, card) = (Flash::new(flash, &device.card), device.card.clone());
         let flipper = Flipper { chip, card, ..Flipper::new(flash) };
-        Self { device, machine: Pretend::default(), flipper, desk: Desk::new() }
+        Self { device, machine: Rc::default(), flipper }
     }
 
     fn put(&self, name: &str, package: &BTreeMap<String, Vec<u8>>) -> Place {
@@ -72,39 +72,41 @@ impl Room {
     }
 
     /// As long as the device takes for all of it. None when it is still at it then, as when it was told to end.
-    fn run<T>(&self, work: impl AsyncFnOnce(Ports<'_>) -> T) -> Option<T> {
-        let done = Cell::new(None);
-        {
-            let mut tasks = Tasks::new();
-            tasks.add(async {
-                let storage = RefCell::new(Storage::new(self.device.card.clone()));
-                let sheet: &'static Sheet = Box::leak(Box::default());
-                serve(async || storage.borrow_mut(), &[&self.desk], sheet, &self.device.clock).await
-            });
+    fn run<T: 'static>(&self, work: impl FnOnce(Stand<'_>, Ports<'_>) -> T + 'static) -> Option<T> {
+        let done = Rc::new(Cell::new(None));
+        let (mut tasks, desk) = (Tasks::new(), &*Box::leak(Box::new(Desk::new())));
+        tasks.add(async {
+            let storage = RefCell::new(Storage::new(self.device.card.clone()));
+            let sheet: &'static Sheet = Box::leak(Box::default());
+            serve(async || storage.borrow_mut(), &[desk], sheet, &self.device.clock).await
+        });
+        let (device, machine, ends) = (self.device.clone(), self.machine.clone(), done.clone());
+        tasks.add(standing(move |here| {
             let ports = Ports {
-                card: &self.desk,
-                clock: &self.device.clock,
-                battery: &self.device.battery,
-                machine: &self.machine,
+                card: desk,
+                clock: &device.clock,
+                battery: &device.battery,
+                machine: &*machine,
                 needed: oxiflipper_modules::Needed::NOTHING,
-                own: Own { store: &self.device.store, chosen: &self.device.store },
+                own: Own { store: &device.store, chosen: &device.store },
             };
-            let done = &done;
-            tasks.add(async move {
-                // One that is gone says so to whoever asks for a file.
-                _ = Slot::new(ports.card).mount().await;
-                done.set(Some(work(ports).await));
-            });
-            tasks.settle();
-            tasks.run_for(&self.device.clock, 10_000);
-        }
+            let stop = Stop::new();
+            let here = Stand::new(here, &stop);
+            // One that is gone says so to whoever asks for a file.
+            _ = PlainFiles::new(desk, here).mount();
+            ends.set(Some(work(here, ports)));
+        }));
+        tasks.settle();
+        tasks.run_for(&self.device.clock, 10_000);
+        // What is dropped after this comes to its end, and the device is off by then.
         done.take()
     }
 
     fn weigh(&self, place: &Place) -> Weighed {
-        let written = self.device.card.written();
-        let weighed = self.run(async |ports| {
-            weigh(&mut OnCard::new(ports.card, None), ports, place, &mut Box::new(Workspace::new())).await
+        let (written, place) = (self.device.card.written(), place.clone());
+        let weighed = self.run(move |here, ports| {
+            let card = &mut OnCard::new(PlainFiles::new(ports.card, here), None);
+            weigh(card, ports, &place, &mut Box::new(Workspace::new()))
         });
         assert_eq!(self.device.card.written(), written, "something was written");
         weighed.expect("it ends").expect("a card that is read")
@@ -112,9 +114,10 @@ impl Room {
 
     /// None when the device ended.
     fn hand_over(&self, weighed: &Weighed, agreed: Agreed) -> Option<Stayed> {
-        self.run(async |ports| {
-            hand_over(ports, weighed, Yes { permit: &Given, agreed, by_program: false, reader: Reader::default() })
-                .await
+        let weighed = weighed.clone();
+        self.run(move |here, ports| {
+            let yes = Yes { permit: &Given, agreed, by_program: false, reader: Reader::default() };
+            hand_over(here, ports, &weighed, yes)
         })
     }
 
@@ -125,11 +128,10 @@ impl Room {
 
     fn start_with(&mut self, settings: Settings) -> Option<Last> {
         let journal = Journal::read(&mut self.flipper.chip);
-        self.run(async |ports| {
-            let card = &mut OnCard::new(ports.card, None);
-            let last =
-                untold(card, ports.machine.chip(), journal.state(), settings).await.expect("a card that is read");
-            told(card).await.expect("a card that is written");
+        self.run(move |here, ports| {
+            let files = PlainFiles::new(ports.card, here);
+            let last = untold(files, ports.machine.chip(), journal.state(), settings).expect("a card that is read");
+            told(files).expect("a card that is written");
             last
         })
         .expect("it ends")
@@ -334,11 +336,12 @@ fn a_card_that_goes_while_the_files_are_put_in_is_told_as_that() {
 fn a_package_is_found_wherever_a_person_puts_it() {
     let room = Room::new(&ours(2, PAGE));
     let walk = || {
-        let mut walk = Walk::START;
-        let found = room.run(async |ports| {
-            let (card, mut found) = (&mut OnCard::new(ports.card, None), Vec::new());
-            while let Some(place) = walk.next(card).await.expect("a card that is read") {
-                found.push(place.expect("it is short").as_str().to_owned());
+        let found = room.run(|here, ports| {
+            let (files, mut walk, mut found) = (PlainFiles::new(ports.card, here), Walk::START, Vec::new());
+            while let Some(place) = walk.next(files).expect("a card that is read") {
+                if is_file(files, place.as_str()).expect("a card that is read") {
+                    found.push(place.as_str().to_owned());
+                }
             }
             found
         });
