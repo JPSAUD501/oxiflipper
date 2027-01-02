@@ -23,7 +23,7 @@ mod store;
 pub use bytes::{Bytes, Unfilled, fill};
 pub use callers::callers;
 pub use file::{
-    ALIGN, Build, END, FOLDER, Group, HEADER, Lengths, Listed, Manifest, Needed, Record, Version, header, origin,
+    ALIGN, Build, END, FOLDER, Group, HEADER, Lengths, Listed, Manifest, Needed, Record, Sum, Version, header, origin,
 };
 pub use guard::{GUARD, guard};
 pub use load::{Beside, Refusal, Source, read};

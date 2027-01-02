@@ -111,7 +111,7 @@ pub struct Listed {
 
 /// The first half of a SHA-256. Nobody makes another file with the same one by chance, nor with all the computers there
 /// are.
-type Sum = [u8; 16];
+pub type Sum = [u8; 16];
 
 /// What a [`Listed`] says of a file, in the bytes that it has for that. All in its file begins at a multiple of four bytes,
 /// so what can be long counts those.
@@ -199,7 +199,7 @@ impl Record {
         let Lengths { image, cold, zeros, moves } = lengths;
         let mut bytes = [0; 28];
         let (sum, numbers) = bytes.split_at_mut(size_of::<Sum>());
-        sum.copy_from_slice(&hash[..size_of::<Sum>()]);
+        sum.copy_from_slice(&Listed::sum(hash));
         let places = numbers.as_chunks_mut().0;
         places.iter_mut().zip([image, cold, zeros, moves]).for_each(|(place, number)| *place = number.to_le_bytes());
         numbers[size_of::<Lengths>()..].copy_from_slice(&work.to_le_bytes());
@@ -228,8 +228,13 @@ impl Needed {
 impl Listed {
     /// The hash is the SHA-256 of the whole file.
     pub const fn new(hash: &[u8; 32], lengths: Lengths) -> Self {
+        Self { sum: Self::sum(hash), lengths }
+    }
+
+    /// What is kept of the hash of a file.
+    pub const fn sum(hash: &[u8; 32]) -> Sum {
         let Some(sum) = hash.first_chunk() else { panic!("half of a sum is there") };
-        Self { sum: *sum, lengths }
+        *sum
     }
 
     /// Whether a file with this SHA-256 is the one that this firmware was made with.
