@@ -13,7 +13,7 @@ use crate::{
     area::{Card, Errand, Kinds, Route, Spot, Thing, Title},
     own::*,
     shown::{Notice, Shown},
-    words::{Both, Language, Words},
+    words::{Language, Words},
 };
 
 /// How the card is, as whoever has it says with [`Shell::sd_card`](crate::Shell::sd_card).
@@ -116,7 +116,7 @@ impl CardTrouble {
     }
 
     /// Why to put a card in, when the area knows better than "to save things".
-    pub fn saying(self, put_one_in: Both) -> Self {
+    pub fn saying(self, put_one_in: impl Into<Words>) -> Self {
         Self { put_one_in: Some(put_one_in.into()), ..self }
     }
 

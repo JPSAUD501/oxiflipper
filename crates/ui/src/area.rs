@@ -204,7 +204,7 @@ pub enum Title {
 }
 
 impl Title {
-    pub fn ours(words: Both) -> Self {
+    pub fn ours(words: impl Into<Words>) -> Self {
         Self::Ours(words.into())
     }
 

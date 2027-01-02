@@ -2,7 +2,7 @@
 
 //! What the device asks of the area, for each of its screens that is not about a script that [runs](crate::running).
 
-use oxiflipper_design::{Signal, Typing};
+use oxiflipper_design::{Commands, Signal, Typing};
 use oxiflipper_protocol::oxi::{
     JobFound, Operation, Reply, Request, ScriptCheckResult, ScriptListResult, ScriptOutputResult, ScriptRunResult,
     ScriptRunResultEnd as ScriptEnd, ScriptTryResult,
@@ -12,7 +12,6 @@ use oxiflipper_ui::{
 };
 
 use crate::running::Running;
-use crate::view::commands;
 use crate::*;
 
 /// The part with the screens of a script that runs.
@@ -131,7 +130,9 @@ impl Area for Scripts {
                 to.view("try.sends", &Picturing { action, ..Picturing::new(Name(self.run.typed.as_str()), content) });
             }
             (Screen::Try, Body::Typing(keyboard, _)) => {
-                let content = Content::Keyboard { keyboard, words: commands(sight, words::RUN) };
+                let (save, space) = (sight.say(words::RUN), sight.say(words::SPACE));
+                let (erase, all) = (sight.say(words::ERASE), sight.say(words::ALL));
+                let content = Content::Keyboard { keyboard, words: Commands { save, space, erase, all, taken: "" } };
                 to.view("try", &Picturing::new(sight.say(words::TRY), content));
             }
             (Screen::Tried { is_over: true }, Body::Tried(Tried { window, wrong, .. }))

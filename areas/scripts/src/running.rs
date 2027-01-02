@@ -86,24 +86,24 @@ impl Door<Scripts> for Running {
         let name = name_of(area.run.path.as_str());
         let (facts, wanted);
         // Each screen changes what it has of these two.
-        let mut view = Picturing::new(Name(name), Content::Loading(sight.say(words::ENDING)));
+        let mut view = Picturing::new(Name(name), Content::Loading(sight.say(always::ENDING)));
         let mut message = message(Icon::Program, "", "");
         let id = match (&area.screen, &area.body) {
             (Screen::Running, _) if let Some(percent) = area.read => {
-                message.heading = sight.say(common::OPENING);
+                message.heading = sight.say(always::OPENING);
                 message.progress = Some(Progress::Known(percent));
-                view.back = Some(sight.say(words::PAUSE));
+                view.back = Some(sight.say(always::PAUSE));
                 "run"
             }
             (Screen::Running, Body::View(made)) => return made.show(name, to, sight),
             (Screen::Paused { is_ending: true, .. }, _) => return to.view("ending", &view),
             (Screen::Paused { selected, .. }, _) => {
-                let go_on = area.runs(sight.say(words::GO_ON));
-                let end = Action::press(sight.say(words::END)).commits();
+                let go_on = area.runs(sight.say(always::GO_ON));
+                let end = Action::press(sight.say(always::END)).commits();
                 if area.hears_back {
-                    let before = Action { label: sight.say(words::CHOOSE), ..go_on };
+                    let before = Action { label: sight.say(always::CHOOSE), ..go_on };
                     let rows =
-                        [(sight.say(words::BEFORE), before), (go_on.label, before), (sight.say(words::END), end)];
+                        [(sight.say(always::BEFORE), before), (go_on.label, before), (sight.say(always::END), end)];
                     let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
                         let (words, action) = rows[within(at, rows.len())];
                         show(Row::new(words, action));
@@ -113,51 +113,51 @@ impl Door<Scripts> for Running {
                     return to.view("paused", &view);
                 }
                 message.picture = Picture::Icon(Icon::Stop);
-                (message.heading, message.body) = (sight.say(words::PAUSED), sight.say(words::PLACE_KEPT));
+                (message.heading, message.body) = (sight.say(always::PAUSED), sight.say(always::PLACE_KEPT));
                 (view.action, view.right) = (Some(end), Some(go_on));
                 "paused"
             }
             (Screen::DoesNotFit(fits), _) => {
                 message.picture = Picture::Icon(Icon::Warning);
                 message.heading = match fits {
-                    Fits::Newer(..) => sight.say(words::FOR_A_NEWER),
-                    Fits::Older(..) => sight.say(words::FOR_AN_OLDER),
+                    Fits::Newer(..) => sight.say(always::FOR_A_NEWER),
+                    Fits::Older(..) => sight.say(always::FOR_AN_OLDER),
                     Fits::Lacks(what) => {
-                        let needs = sight.say(Both("It needs", "Precisa de"));
+                        let needs = sight.say(always::NEEDS);
                         wanted = Line::from_format(format_args!("{needs} {}", what.as_str()));
                         wanted.as_str()
                     }
                 };
-                message.body = sight.say(words::MAY_NOT_WORK);
-                view.action = Some(area.runs(sight.say(words::RUN_ANYWAY)));
-                view.more = Some(sight.say(common::DETAILS));
+                message.body = sight.say(always::MAY_NOT_WORK);
+                view.action = Some(area.runs(sight.say(always::RUN_ANYWAY)));
+                view.more = Some(sight.say(always::DETAILS));
                 "fit"
             }
             (Screen::FitDetails(fits, scroll), _) => {
                 let (first, count) = match fits {
                     Fits::Newer(major, minor) | Fits::Older(major, minor) => {
                         wanted = Line::from_format(format_args!("{major}.{minor}"));
-                        (words::WANTS, 2)
+                        (always::WANTS, 2)
                     }
                     Fits::Lacks(what) => {
                         wanted = Line::of(what.as_str());
-                        (words::LACKS, 1)
+                        (always::LACKS, 1)
                     }
                 };
-                facts = [Fact::new(sight.say(first), wanted.as_str()), Fact::new(sight.say(words::HERE), "1.0")];
+                facts = [Fact::new(sight.say(first), wanted.as_str()), Fact::new(sight.say(always::HERE), "1.0")];
                 view.content = Content::Details(Details { facts: &facts[..count], scroll });
                 return to.view("fit.details", &view);
             }
             (Screen::Picks { .. }, _) => {
                 message.picture = Picture::Icon(Icon::File);
-                message.heading = sight.say(words::CHOOSE_A_FILE);
-                view.action = Some(Action::press(sight.say(common::OPEN)));
+                message.heading = sight.say(always::CHOOSE_A_FILE);
+                view.action = Some(Action::press(sight.say(always::OPEN)));
                 "file"
             }
             (Screen::Tried { .. }, _) => {
-                message.heading = sight.say(words::RUNNING);
-                view.title = sight.say(words::TRY).into();
-                view.back = Some(sight.say(common::STOP));
+                message.heading = sight.say(always::RUNNING);
+                view.title = sight.say(always::TRY).into();
+                view.back = Some(sight.say(always::STOP));
                 "trying"
             }
             _ => return,
@@ -183,7 +183,7 @@ impl Door<Scripts> for Running {
                 Change::Moved
             }
             Screen::Picks { folder, files } if is_ok => {
-                let title = Title::ours(words::CHOOSE_A_FILE);
+                let title = Title::ours(always::CHOOSE_A_FILE);
                 let (files, folder) = (Kinds::new(&[files.as_str()]).unwrap_or_default(), folder.clone());
                 return Step::Go(Route::Errand(Errand::Pick(Pick::new(title, files, folder))));
             }

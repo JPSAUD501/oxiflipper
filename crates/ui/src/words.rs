@@ -56,11 +56,12 @@ impl Spoken for Both {
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Words([Text<80>; 2]);
 
-impl From<Both> for Words {
-    fn from(Both(english, portuguese): Both) -> Self {
-        let words = Self([Text::of(english), Text::of(portuguese)]);
-        debug_assert!(words.0[0].as_str() == english && words.0[1].as_str() == portuguese, "it is too long to keep");
-        words
+impl<Said: Spoken + Copy> From<Said> for Words {
+    fn from(words: Said) -> Self {
+        let kept = Language::ALL.map(|language| Text::of(words.within(language)));
+        debug_assert!(kept[0].as_str() == words.within(Language::English), "it is too long to keep");
+        debug_assert!(kept[1].as_str() == words.within(Language::Portuguese), "it is too long to keep");
+        Self(kept)
     }
 }
 
