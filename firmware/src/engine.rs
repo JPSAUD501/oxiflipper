@@ -108,7 +108,7 @@ impl<F: Shelf> Files<F> {
     /// file is refused. It gives what says in a crash that the module is there.
     #[inline(never)]
     fn load(&self, here: Stand<'_>, listed: &'static Listed, place: &mut Block<'_>) -> Result<Noted, ProblemCode> {
-        let start = place.start();
+        let start = place.start().addr().get() as u32;
         let into = place.bytes().get_mut(..listed.room()).ok_or(ProblemCode::Full)?;
         here.wait(async {
             let mut file = self.shelf.open(listed).await?;
@@ -117,7 +117,7 @@ impl<F: Shelf> Files<F> {
         .map_err(stopped)??;
         // SAFETY: the module is there now.
         unsafe { head(place) }.tell_panics_to(panicked);
-        Ok(Noted::new(listed, start.addr().get() as u32))
+        Ok(Noted::new(listed, start))
     }
 }
 

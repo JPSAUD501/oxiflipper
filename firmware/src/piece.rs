@@ -220,10 +220,10 @@ async fn read(record: &'static Record, arena: &'static Arena, keeper: &'static K
     let mut files = keeper.files().await;
     let mut file = FromCard::open(&mut files, listed.name).await.map_err(Refusal::Unread)?;
     let mut block = arena.block_beside(whole).ok_or(Refusal::NoRoom)?;
-    let start = block.start();
+    let start = block.start().addr().get() as u32;
     let manifest = Manifest { build: *as_it_is(&BUILD), lent: &[], modules: &[] };
     read_code(&manifest, listed, &mut file, block.bytes(), start).await?;
-    let noted = Noted::new(listed, start.addr().get() as u32);
+    let noted = Noted::new(listed, start);
     Ok(Code { _noted: noted, block, place })
 }
 

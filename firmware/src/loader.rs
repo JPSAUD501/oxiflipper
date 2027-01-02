@@ -226,16 +226,16 @@ impl Future for Doing<'_> {
     }
 }
 
-/// Reads a module into these bytes, which begin at this address, and after it any of it may run.
+/// Reads a module into these bytes as if they began at this address. When they do, any of it may run after this.
 #[allow(dead_code, reason = "only the runner of scripts asks, and nobody runs it yet")]
 pub async fn read_code<B: Bytes>(
     manifest: &Manifest,
     listed: &Listed,
     file: &mut B,
     into: &mut [u8],
-    start: NonNull<u8>,
+    base: u32,
 ) -> Result<(), Refusal<B::Error>> {
-    read(manifest, listed, file, into, start.addr().get() as u32).await?;
+    read(manifest, listed, file, into, base).await?;
     // What was just written has to be there before the core fetches it as code.
     asm::dsb();
     asm::isb();
