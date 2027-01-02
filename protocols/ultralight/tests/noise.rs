@@ -309,6 +309,36 @@ fn what_a_tag_has_is_asked_as_often_as_its_model() {
     }
 }
 
+/// Air in which what is asked to find the model is lost, or what is read from page 8 on, or both.
+fn losing(model: bool, pages: bool) -> impl FnMut(&Frame) -> Harm {
+    move |frame| {
+        let is_lost = match *frame.bytes() {
+            [0x60 | 0x1A, ..] | [0x30, 41, ..] => model,
+            [0x30, page, ..] => pages && page >= 8,
+            [0x3A, ..] => pages,
+            _ => false,
+        };
+        if is_lost { Harm::Lose } else { Harm::None }
+    }
+}
+
+#[test]
+fn a_reading_goes_on_when_bad_air_hid_the_model() {
+    for model in [Model::Ultralight11, Model::UltralightC, Model::Ntag203, Model::Ntag215] {
+        let mut original = tag(model, 1, None);
+        let mut card = Card::new();
+        let cut = Err(Trouble::Silent);
+        assert_eq!(read(&mut card, &mut original, None, losing(true, true)).result, cut, "{model:?}");
+        assert_eq!((card.model(), card.known()), (Model::Ultralight, 8), "{model:?}");
+        assert_eq!(read(&mut card, &mut original, None, losing(false, true)).result, cut, "{model:?}");
+        assert_eq!((card.model(), card.known()), (model, 8), "{model:?}");
+        // It is known now, and no silence takes that away.
+        assert_eq!(read(&mut card, &mut original, None, losing(true, false)).result, Ok(()), "{model:?}");
+        assert_eq!(card.model(), model);
+        assert!(card.page(model.user_pages()[0].end - 1).is_some(), "{model:?}");
+    }
+}
+
 /// A tag that gives a page too many at once.
 struct Generous<'a> {
     chip: a::Chip<Emulated<'a>>,
