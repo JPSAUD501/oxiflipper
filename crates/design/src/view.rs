@@ -34,7 +34,8 @@ pub struct View<'a> {
     /// What is good to know about the content and is no part of what OK does, in light letters. Under the thing of a
     /// [`Content::Found`] it has one fact on each line, the most important first: a display that lies down has room for
     /// one line of them. With an empty one the thing is all there is to say. Under the number of a [`Content::Graph`]
-    /// it is the last news, and an empty one keeps its place.
+    /// it is the last news, and an empty one keeps its place. A [`Content::Drawing`] with one leaves all but the square at
+    /// the top of a display that stands: there are the title and this, for whoever holds out a code.
     pub note: Option<Label<'a>>,
     /// What OK does. In a list each row says it, and this one is for while the list is empty.
     pub action: Option<Action<'a>>,
@@ -127,9 +128,24 @@ impl<'a> View<'a> {
         }
     }
 
+    /// The title under a drawing that has the square over it, and then all of the note, or nothing of it.
+    fn write_under(&self, note: Label<'_>, canvas: &mut Canvas<'_>) {
+        let mut area = canvas.area().inset(1, 0);
+        area.take_top(canvas.width() + LINE / 2);
+        let lines = canvas.write_lines(self.title, area, Align::Center, Weight::Bold);
+        area.take_top(lines * LINE);
+        if fits(note, area.width, area.height / LINE, Weight::Regular) {
+            canvas.write_lines(note, area, Align::Center, Weight::Regular);
+        }
+    }
+
     pub(crate) fn draw_here(&self, canvas: &mut Canvas<'_>) {
         if let Content::Drawing(draw) = self.content {
-            return draw(canvas);
+            draw(canvas);
+            if let (Some(note), true) = (self.note, canvas.is_portrait()) {
+                self.write_under(note, canvas);
+            }
+            return;
         }
         let empty;
         let content = match &self.content {
