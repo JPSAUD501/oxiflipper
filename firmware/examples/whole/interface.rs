@@ -12,6 +12,7 @@ use core::{
 
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal};
 use embassy_time::{Duration, Instant, Timer};
+use oxiflipper_catalog::System;
 use oxiflipper_design::{Key, Signal};
 use oxiflipper_foreman::Numbers;
 use oxiflipper_operations::Host as Lends;
@@ -29,7 +30,7 @@ use oxiflipper_services::battery::Notice;
 use oxiflipper_ui::{Begun, Beside, Order, Permit, SdCard, Shell, Told};
 
 use crate::{
-    areas::{App, Areas, waits_for_modules_on},
+    areas::{App, Areas, Over, over, system, waits_for_modules_on},
     calendar,
     card::Keeper,
     display, feedback, handed,
@@ -125,7 +126,9 @@ pub async fn run(wires: Wires, around: Around) {
     // A command of the cable and a job of the screens never have the same radio.
     let lends = Lends::new(&guests.calls.turns, foreman.runners());
     let mut rounds = Rounds::begin(shell, guests);
+    let mut over = Over::new();
     loop {
+        over.catch_up(shell);
         chosen.look(shell);
         lends.look(shell);
         rounds.go(shell, guests, foreman);
@@ -153,6 +156,7 @@ pub async fn run(wires: Wires, around: Around) {
             let (mut due, mut chosen_news) = (pin!(Timer::at(next)), pin!(chosen.news()));
             let (mut sessions, mut dressed) = (pin!(guests.sessions.changed()), pin!(wardrobe.news()));
             let (mut lock, mut moves) = (pin!(guests.lock.has_news()), pin!(ports::device::moves()));
+            let mut did = pin!(over.did());
             // One poll for all of them. As futures inside of futures they would each be there with a state of their own.
             poll_fn(|cx| {
                 if is_due && free.as_mut().poll(cx).is_ready() {
@@ -174,8 +178,8 @@ pub async fn run(wires: Wires, around: Around) {
                 if let Poll::Ready(card) = card.as_mut().poll(cx) {
                     return Poll::Ready(Came::Card(card));
                 }
-                let turns: [Pin<&mut dyn Future<Output = ()>>; 5] =
-                    [due.as_mut(), sessions.as_mut(), dressed.as_mut(), lock.as_mut(), moves.as_mut()];
+                let turns: [Pin<&mut dyn Future<Output = ()>>; 6] =
+                    [due.as_mut(), sessions.as_mut(), dressed.as_mut(), lock.as_mut(), moves.as_mut(), did.as_mut()];
                 let is_turn = turns.into_iter().any(|turn| turn.poll(cx).is_ready())
                     || lends.poll_called(cx).is_ready()
                     || !is_locked && chosen_news.as_mut().poll(cx).is_ready();
@@ -212,7 +216,7 @@ pub async fn run(wires: Wires, around: Around) {
             Came::Free | Came::Turn => false,
         };
         if is_news {
-            shell.tick(millis(Instant::now()));
+            over.tick(shell, millis(Instant::now()));
             // The keys need their time between two looks, so they are read when it is over.
             continue;
         }
@@ -260,9 +264,9 @@ pub async fn run(wires: Wires, around: Around) {
         }
         match touch {
             Some((Key::Back, true)) => _ = guests.host.back(shell, now),
-            Some((key, true)) => shell.down(key, millis(now)),
-            Some((key, false)) => shell.up(key, millis(now)),
-            None => shell.tick(millis(now)),
+            Some((key, true)) => over.down(shell, key, millis(now)),
+            Some((key, false)) => over.up(shell, key, millis(now)),
+            None => over.tick(shell, millis(now)),
         }
         if is_typed {
             shell.typed(millis(now));
@@ -406,7 +410,7 @@ impl Rounds {
             core::hint::black_box(guests.offer.look(|weighed| core::ptr::from_ref(weighed).addr()));
         }
         guests.roles.set_me(guise::put_on(&shell.settings, &handed()));
-        oxiflipper_catalog::tv_colors(shell.app(), &shell.settings.look);
+        oxiflipper_catalog::tv_colors(system(shell.app()), &shell.settings.look);
     }
 
     /// What a program asks for and needs no screen. Nobody passes these on yet.
@@ -428,7 +432,7 @@ impl Rounds {
         self.news_of_settings
             .look(shell, &mut |changed| _ = core::hint::black_box(core::ptr::from_ref(&changed).addr()));
         let (finder, battery) = (guests.finder, ports::battery::Kept.charge().percent);
-        oxiflipper_area_find::set(finder, &shell.app().options.find);
+        oxiflipper_area_find::set(finder, &system(shell.app()).options.find);
         finder.end(shell.goes_on(Beside::Beacon));
         _ = core::hint::black_box((
             oxiflipper_area_find::turn(shell, finder, handed(), handed()),
@@ -457,7 +461,7 @@ pub fn shell(
     begun: Begun<Areas, Rooms>,
     store: &Store,
 ) -> &'static mut Shell<App> {
-    let shell = Shell::new_in(place, || App::with(begun), chosen::first(store));
+    let shell = Shell::new_in(place, || over(System::with(begun)), chosen::first(store));
     (shell.has.volume, shell.has.light, shell.has.turn_off) = (true, true, true);
     shell
 }

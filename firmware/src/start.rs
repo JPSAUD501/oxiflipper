@@ -6,6 +6,7 @@ use cortex_m::peripheral::SCB;
 use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_stm32::{Peri, interrupt, interrupt::InterruptExt, peripherals};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
+use oxiflipper_catalog::System;
 use oxiflipper_choices::Choices;
 use oxiflipper_design::Text;
 use oxiflipper_header::Line;
@@ -116,7 +117,7 @@ fn make_first(shared: &'static Shared) -> First {
     let arena = arena();
     let store = store(shared, arena);
     let shelves = Shelves::start(arena, &crate::made::MANIFEST);
-    let begun = App::begin(Rooms(shelves));
+    let begun = System::begin(Rooms(shelves));
     let place = defmt::unwrap!(beside!(Shell<App>, arena));
     First { arena, store, shelves, shell: interface::shell(place, begun, store) }
 }
