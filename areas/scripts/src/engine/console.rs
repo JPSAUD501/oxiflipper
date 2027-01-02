@@ -112,7 +112,7 @@ impl Console {
     }
 
     /// Takes what was printed since the last time, and says whether that is all of it.
-    pub(super) fn takes(&self, printed: &Printed<'_>) -> bool {
+    pub(super) fn takes(&self, printed: &Printed) -> bool {
         let mut here = self.0.borrow_mut();
         let Some(State { bytes, count, taken, .. }) = here.as_mut() else { return true };
         let all = printed.range();

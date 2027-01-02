@@ -51,8 +51,8 @@ pub const CASES: &[Known] = &[
     },
     Known { why: "The window of an archive is beside the largest part of the files.", cases: &["files-unpack"] },
     Known {
-        why: "The screen of the scripts stays beside the script, and both halves of the engine need their place.",
-        cases: &["a script in JavaScript", "a script in TypeScript"],
+        why: "All drivers are there at once for a script whose page cannot say what it uses.",
+        cases: &["a script with files, pins and a radio"],
     },
 ];
 

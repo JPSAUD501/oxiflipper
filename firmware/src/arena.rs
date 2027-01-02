@@ -112,6 +112,8 @@ pub struct Movable<T> {
 struct Place {
     block: RefCell<Option<Block<'static>>>,
     next: Cell<Option<&'static Self>>,
+    /// Ends what is there, when that is [spare](Movable::may_go).
+    spare: Cell<Option<fn(&Self)>>,
 }
 
 pub struct Arena {
@@ -194,17 +196,20 @@ impl Arena {
         }
     }
 
+    fn places(&self) -> impl Iterator<Item = &'static Place> {
+        iter::successors(self.movable.get(), |place| place.next.get())
+    }
+
     /// What can move goes to where something else went, until nothing can go any higher.
     fn move_up(&self) {
-        let places = || iter::successors(self.movable.get(), |place| place.next.get());
         let rises = |place: &Place| {
             place.block.try_borrow_mut().is_ok_and(|mut block| block.as_mut().is_some_and(Block::rises))
         };
-        while places().any(rises) {}
+        while self.places().any(rises) {}
     }
 
     fn let_go(&self) -> bool {
-        self.spare.get().is_some_and(Spare::let_go)
+        self.spare.get().is_some_and(Spare::let_go) || self.places().any(Place::goes)
     }
 
     /// For what is open. None when there is no gap for it.
@@ -323,7 +328,8 @@ impl<T> Movable<T> {
     #[allow(dead_code, reason = "a trial can have nothing that moves")]
     pub const fn new() -> Self {
         const { assert!(align_of::<T>() <= ALIGN, "it would not lie as it has to after it moved") }
-        Self { place: Place { block: RefCell::new(None), next: Cell::new(None) }, _value: PhantomData }
+        let place = Place { block: RefCell::new(None), next: Cell::new(None), spare: Cell::new(None) };
+        Self { place, _value: PhantomData }
     }
 
     /// Puts a value there, after the one that was there is gone. False when there is no room for it. It is inline so that
@@ -352,9 +358,16 @@ impl<T> Movable<T> {
 
     #[allow(dead_code, reason = "a trial can have nothing that moves")]
     pub fn end(&self) {
-        let Some(block) = self.place.block.take() else { return };
-        // SAFETY: `begin` wrote it there, and nobody finds it after this.
-        unsafe { block.start().cast::<T>().drop_in_place() };
+        // SAFETY: only `begin` puts anything in this place.
+        unsafe { self.place.end::<T>() };
+    }
+
+    /// Whether what is there is only for the next time, and goes before anybody hears that there is no room. Never while it
+    /// is open.
+    #[allow(dead_code, reason = "a trial can have nothing that moves")]
+    pub fn may_go(&self, is_spare: bool) {
+        // SAFETY: as in `end`.
+        self.place.spare.set(is_spare.then_some(|place| unsafe { place.end::<T>() }));
     }
 }
 
@@ -367,6 +380,21 @@ impl Place {
             self.next.set(arena.movable.replace(Some(self)));
         }
         Some(block)
+    }
+
+    /// # Safety
+    ///
+    /// What is there is a `T`.
+    unsafe fn end<T>(&self) {
+        let Some(block) = self.block.take() else { return };
+        // SAFETY: as above, and nobody finds it after this.
+        unsafe { block.start().cast::<T>().drop_in_place() };
+    }
+
+    /// Lets go of what is there, if nobody needs it.
+    fn goes(&self) -> bool {
+        let is_there = self.block.try_borrow().is_ok_and(|block| block.is_some());
+        self.spare.get().filter(|_| is_there).inspect(|end| end(self)).is_some()
     }
 }
 

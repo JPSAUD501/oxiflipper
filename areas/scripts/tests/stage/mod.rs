@@ -60,7 +60,7 @@ impl Cipher for NoKeys {
 /// The task of the device that has the scripts.
 async fn works(room: &'static Room) {
     let machine = AtHand::<{ 48 * 1024 }, { 16 * 1024 }>::new(|part| code(part.file()), |_| 10 * 1024);
-    let engine = Engine::new(machine, &CHIP, vec![0; 8 * 1024].leak());
+    let engine = Engine::new(machine, &CHIP);
     let kept = Rc::new(RefCell::new((engine, oxiflipper_subghz::Engine::default(), Standing::default())));
     loop {
         let (running, work) = room.jobs.next().await;
@@ -71,7 +71,7 @@ async fn works(room: &'static Room) {
     }
 }
 
-type Kept = (Engine<'static, AtHand<{ 48 * 1024 }, { 16 * 1024 }>>, oxiflipper_subghz::Engine, Standing);
+type Kept = (Engine<AtHand<{ 48 * 1024 }, { 16 * 1024 }>>, oxiflipper_subghz::Engine, Standing);
 
 fn does(room: &Room, kept: &mut Kept, job: &Running<'_, Work, Found, 2>, work: Work, here: &dyn Here) -> Ending {
     let (engine, codes, standing) = kept;

@@ -34,12 +34,10 @@ pub enum Maker {
     Shared,
     /// `arena.rs`: what stays and can move.
     Movable,
-    /// `works.rs` of the whole firmware: what never goes back.
-    Lasting,
 }
 
 impl Maker {
-    const ALL: [Self; 5] = [Self::Placed, Self::Kept, Self::Shared, Self::Movable, Self::Lasting];
+    const ALL: [Self; 4] = [Self::Placed, Self::Kept, Self::Shared, Self::Movable];
 
     /// The function or the type, and its parameter.
     const fn path(self) -> (&'static str, &'static str) {
@@ -48,7 +46,6 @@ impl Maker {
             Self::Kept => ("whole::kept::Kept", "T"),
             Self::Shared => ("whole::placed::Kept", "T"),
             Self::Movable => ("whole::arena::Movable", "T"),
-            Self::Lasting => ("whole::works::lasting", "T"),
         }
     }
 
@@ -56,7 +53,7 @@ impl Maker {
         match self {
             Self::Placed | Self::Shared => End::High,
             Self::Movable => End::Moves,
-            Self::Kept | Self::Lasting => End::Low,
+            Self::Kept => End::Low,
         }
     }
 }

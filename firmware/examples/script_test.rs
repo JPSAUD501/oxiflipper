@@ -74,8 +74,7 @@ mod made {
     include!(concat!(env!("OUT_DIR"), "/modules.rs"));
 }
 
-/// What a script printed, and the stack of its engine, as the firmware has them.
-const PRINTED: usize = 4 * 1024;
+/// The stack of the engine, as the firmware has it.
 const STACK: usize = 6 * 1024 / 4;
 
 /// What else is in the arena: the rooms of Home and of the area, and the session of a program that is connected.
@@ -167,7 +166,7 @@ struct Came {
 }
 
 struct Trial {
-    engine: &'static mut Engine<'static, InArena<InFlash>>,
+    engine: &'static mut Engine<InArena<InFlash>>,
     stack: &'static mut Stack<STACK>,
     console: &'static Console,
     standing: &'static mut Standing,
@@ -182,10 +181,9 @@ async fn all(arena: &'static Arena, desk: &'static Desk) {
     for (name, text) in SCRIPTS {
         defmt::unwrap!(put(desk, name, text.as_bytes()).await.ok());
     }
-    let printed = lasting(arena, || [0; PRINTED]);
     let stack = lasting(arena, Stack::<STACK>::new);
     let machine = InArena::new(arena, &made::MANIFEST, InFlash);
-    let engine = lasting(arena, || Engine::new(machine, &DEVICE, printed));
+    let engine = lasting(arena, || Engine::new(machine, &DEVICE));
     let console = lasting(arena, Console::default);
     let (standing, images) = (lasting(arena, Standing::default), ImageSlot::new());
     let mut trial = Trial { engine, stack, console, standing, images, desk, told: Told::default(), turn: 0 };

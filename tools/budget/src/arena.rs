@@ -16,7 +16,6 @@ use std::error::Error;
 use std::process::ExitCode;
 
 use oxiflipper_pack::number;
-use oxiflipper_script::Language;
 
 use crate::oversized::{Host, Linked, Which};
 use crate::table::{left, list, row};
@@ -296,9 +295,9 @@ impl Arena {
 
     /// What is left is what the script has.
     fn cases_of_scripts(&self) -> Found<Vec<Case>> {
-        let languages = [("JavaScript", Language::JavaScript), ("TypeScript", Language::TypeScript)];
-        let cases = languages.into_iter().map(|(name, language)| {
-            let (open, halves) = recipes::runs(&self.facts, name, language)?;
+        let kinds = [("a script with screens", false), ("a script with files, pins and a radio", true)];
+        let cases = kinds.into_iter().map(|(name, has_drivers)| {
+            let (open, halves) = recipes::runs(&self.facts, name, has_drivers)?;
             let mut case = self.case_of_work(open);
             for outcome in &mut case.moments {
                 if let Outcome::Left { widest, free, .. } = outcome {

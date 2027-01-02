@@ -13,7 +13,7 @@ use crate::names::plain;
 use crate::work::{Fits, Refusal, Short, Use};
 
 /// Does a call, and gives what the script gets for it.
-type Does = fn(&mut Life, &mut dyn Values, Call, CallId, &mut Reach<'_, '_, '_>) -> Result<Reply, Fault>;
+type Does = fn(&mut Life, &mut dyn Values, Call, CallId, &mut Reach<'_, '_>) -> Result<Reply, Fault>;
 
 /// The code for what is asked here.
 #[derive(Clone, Copy)]
@@ -56,7 +56,7 @@ fn does(
     values: &mut dyn Values,
     call: Call,
     id: CallId,
-    reach: &mut Reach<'_, '_, '_>,
+    reach: &mut Reach<'_, '_>,
 ) -> Result<Reply, Fault> {
     let asked = match call {
         Call::Require => return require(life, values),

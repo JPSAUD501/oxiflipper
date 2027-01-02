@@ -7,7 +7,6 @@ use core::{
     cell::Cell,
     future::pending,
     marker::PhantomData,
-    mem::MaybeUninit,
     pin::Pin,
     task::{Context, Poll},
 };
@@ -141,13 +140,6 @@ impl Future for Going<'_> {
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Ending> {
         self.0.as_mut().map_or(Poll::Ready(NO_ROOM), |doing| Pin::new(doing).poll(cx))
     }
-}
-
-/// Memory for as long as the device is on, as whoever starts the jobs will have it.
-pub fn lasting<T>(arena: &'static Arena, make: impl FnOnce() -> T) -> Option<&'static mut T> {
-    let place = arena.block(core::alloc::Layout::new::<T>())?.keep().cast::<MaybeUninit<T>>();
-    // SAFETY: the block is as large as this and lies as it has to, and it never goes back.
-    Some(unsafe { &mut *place.as_ptr() }.write(make()))
 }
 
 macro_rules! wires {

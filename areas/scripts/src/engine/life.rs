@@ -79,8 +79,8 @@ pub enum Idle {
 }
 
 /// What a script reaches while it runs, besides its own things.
-pub struct Reach<'a, 'b, 'p> {
-    pub printed: &'a mut Printed<'b>,
+pub struct Reach<'a, 'p> {
+    pub printed: &'a mut Printed,
     pub ports: &'a mut Ports<'p>,
     /// The code that came for it.
     pub kit: &'a Kit,
@@ -490,7 +490,7 @@ impl Life {
     }
 
     #[inline(never)]
-    pub fn step(&mut self, script: &mut dyn ScriptDoor, reach: &mut Reach<'_, '_, '_>) -> Step {
+    pub fn step(&mut self, script: &mut dyn ScriptDoor, reach: &mut Reach<'_, '_>) -> Step {
         let due = self.devices.passes(self.now.time, reach.kit, reach.ports);
         let step = if self.now.is_done { Step::Over(None) } else { self.moves(script, reach) };
         match step {
@@ -504,7 +504,7 @@ impl Life {
         }
     }
 
-    fn moves(&mut self, script: &mut dyn ScriptDoor, reach: &mut Reach<'_, '_, '_>) -> Step {
+    fn moves(&mut self, script: &mut dyn ScriptDoor, reach: &mut Reach<'_, '_>) -> Step {
         if let Some(which) = self.devices.leaves(reach.kit) {
             return Step::Device(which, false);
         }
@@ -541,7 +541,7 @@ impl Life {
         })
     }
 
-    fn runs(&mut self, script: &mut dyn ScriptDoor, reach: &mut Reach<'_, '_, '_>) -> Result<Step, Fault> {
+    fn runs(&mut self, script: &mut dyn ScriptDoor, reach: &mut Reach<'_, '_>) -> Result<Step, Fault> {
         let event = script.run(SLICE);
         self.now.has_begun |= matches!(event, Event::Call(..) | Event::Returned(..) | Event::Idle);
         if matches!(event, Event::Call(..) | Event::Returned(..)) {
@@ -738,7 +738,7 @@ impl Life {
     fn goes_on_with_call(
         &mut self,
         script: &mut dyn ScriptDoor,
-        reach: &mut Reach<'_, '_, '_>,
+        reach: &mut Reach<'_, '_>,
         asked: Asked,
     ) -> Result<(), Fault> {
         let Asked { id, class, item, done } = asked;
@@ -813,7 +813,7 @@ impl Life {
         values: &mut dyn Values,
         call: Call,
         id: CallId,
-        reach: &mut Reach<'_, '_, '_>,
+        reach: &mut Reach<'_, '_>,
     ) -> Result<Reply, Fault> {
         let printed = &mut *reach.printed;
         let value = match call {

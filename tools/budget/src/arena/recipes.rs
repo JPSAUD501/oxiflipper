@@ -5,7 +5,7 @@
 //! itself, because nobody asked [`Facts`] for it.
 
 use oxiflipper_archive::WINDOW;
-use oxiflipper_script::Language;
+use oxiflipper_script::LEAST_SCRATCH;
 use std::alloc::Layout;
 use std::error::Error;
 
@@ -196,28 +196,38 @@ pub fn open(facts: &Facts, file: &str) -> Found<Vec<Open>> {
 
 /// What is there beside the code of its screens before a script gets the widest gap: `firmware/examples/whole/scripts.rs`.
 fn script(facts: &Facts) -> Found<Vec<Ask>> {
-    let mut all = vec![facts.made(Maker::Placed, "whole::scripts::work::")?];
-    all.extend(facts.all_made(Maker::Lasting, "")?);
-    Ok(all)
+    let stack = Ask { end: End::High, ..facts.made(Maker::Kept, "whole::stand::Stack<")? };
+    Ok(vec![
+        facts.made(Maker::Placed, "whole::scripts::work::")?,
+        facts.made(Maker::Movable, "whole::scripts::Host")?,
+        stack,
+    ])
 }
 
 /// A script that runs from its own screen, and how much of the widest gap the engine needs for its halves. The screen that
-/// shows it is always in the flash, so the code of the others is gone by then.
-pub fn runs(facts: &Facts, name: &str, language: Language) -> Found<(Open, usize)> {
+/// shows it is always in the flash, so the code of the others is gone by then. Its page says whether it uses more than its
+/// screens, and only then the drivers for that are there.
+pub fn runs(facts: &Facts, name: &str, has_drivers: bool) -> Found<(Open, usize)> {
     let mut open = open(facts, "scripts.mod")?.swap_remove(0);
     // That was for the part.
     open.work.pop();
-    open.work.push(facts.made(Maker::Placed, "whole::works::disk_of::")?);
+    if has_drivers {
+        let kept = |name: &str| Ok::<_, Box<dyn Error>>(Ask { end: End::High, ..facts.made(Maker::Kept, name)? });
+        open.work.extend([
+            kept("whole::ports::pins::Kept")?,
+            kept("whole::ports::serial_ear::Ear")?,
+            kept("oxiflipper_subghz::")?,
+            facts.made(Maker::Placed, "whole::works::disk_of::")?,
+        ]);
+    }
     let room = |file: &str| facts.part(file).map(|(code, _)| code);
     // As `Memory::take` in `firmware/src/engine.rs`.
     let mut half = room("script_runner.mod")?;
-    for (other, file) in
-        [(Language::JavaScript, "script_reader_js.mod"), (Language::TypeScript, "script_reader_ts.mod")]
-    {
-        half = half.max(room(file)? + other.scratch(language));
+    for reader in ["script_reader_js.mod", "script_reader_ts.mod"] {
+        half = half.max(room(reader)? + LEAST_SCRATCH);
     }
     let halves = half.next_multiple_of(oxiflipper_modules::ALIGN);
-    (open.name, open.code, open.needs) = (format!("a script in {name}"), None, halves + 1);
+    (open.name, open.code, open.needs) = (name.to_owned(), None, halves + 1);
     Ok((open, halves))
 }
 

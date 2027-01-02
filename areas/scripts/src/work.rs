@@ -92,6 +92,15 @@ impl Work {
         }
     }
 
+    /// What it can do outside of the screens, as the page of the script said it. Nobody knows that of one that only ends.
+    pub const fn uses(&self) -> Uses {
+        match self {
+            Self::Run(Run { uses, .. }) | Self::Try { uses, .. } => *uses,
+            Self::End => Uses::ALL,
+            _ => Uses(0),
+        }
+    }
+
     /// The [engine](crate::engine) does it. One that also [looks](Self::looks) does that before.
     pub const fn runs(&self) -> bool {
         matches!(self, Self::Check { .. }) || !self.looks()
@@ -406,6 +415,11 @@ impl Uses {
 
     pub const fn have(self, one: Use) -> bool {
         self.0 & 1 << one as u16 != 0
+    }
+
+    /// Whether it may come to one of these. What nobody could say before can be any of them.
+    pub fn may(self, any: &[Use]) -> bool {
+        any.iter().chain(&[Use::Unsaid]).any(|one| self.have(*one))
     }
 }
 

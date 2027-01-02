@@ -6,7 +6,6 @@
 use oxiflipper_hash::Sha256;
 use oxiflipper_ports::{PlainFiles, Stop};
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_script::Language;
 
 use super::Machine;
 use super::card::{Halt, on_card};
@@ -40,8 +39,8 @@ impl Away {
     }
 
     /// Brings it back. A script that is not as it was cannot go on, because nothing in the engine expects that.
-    pub fn bring(&self, machine: &mut impl Machine, language: Language, files: PlainFiles<'_>) -> Result<(), Halt> {
-        let block = machine.take(language, self.size)?;
+    pub fn bring(&self, machine: &mut impl Machine, files: PlainFiles<'_>) -> Result<(), Halt> {
+        let block = machine.take(self.size)?;
         let result = match self.read(block, files) {
             Ok(true) => return Ok(()),
             Ok(false) | Err(Halt::Problem(ProblemCode::NotFound)) => Halt::Problem(ProblemCode::Changed),

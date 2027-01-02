@@ -6,10 +6,10 @@
 //! has its answer when it is compiled, so nothing of them is left there. On the device a script that has none does not pay
 //! for them with its memory.
 
-/// What a reader has to work in, for files in the language of the script: enough for one of 98 KB with 1,000 names.
-const SCRATCH: usize = 16 * 1024;
-/// The least that the other one has, which is enough for most files.
-const LEAST_SCRATCH: usize = 4 * 1024;
+/// What a reader works in, when there is so much: enough for a file of 98 KB with 1,000 names.
+pub const SCRATCH: usize = 16 * 1024;
+/// The least that it has, which is enough for most files.
+pub const LEAST_SCRATCH: usize = 4 * 1024;
 
 /// The language of a file.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -23,11 +23,6 @@ impl Language {
     pub fn of(file: &[u8]) -> Self {
         let has_types = [".ts", ".mts", ".cts"].iter().any(|end| file.ends_with(end.as_bytes()));
         if has_types { Self::TypeScript } else { Self::JavaScript }
-    }
-
-    /// What the reader of this language has to work in beside a script whose first file is in that one.
-    pub fn scratch(self, script: Self) -> usize {
-        if self == script { SCRATCH } else { LEAST_SCRATCH }
     }
 }
 

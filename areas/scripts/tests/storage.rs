@@ -60,7 +60,7 @@ static CHIP: oxiflipper_script::Device =
 /// The task of the device that has the scripts.
 async fn works(room: &'static Room) {
     let machine = AtHand::<{ 48 * 1024 }, { 16 * 1024 }>::new(|part| code(part.file()), |_| 10 * 1024);
-    let engine = Rc::new(RefCell::new(Engine::new(machine, &CHIP, vec![0; 8 * 1024].leak())));
+    let engine = Rc::new(RefCell::new(Engine::new(machine, &CHIP)));
     let Device { clock, battery, random, person, .. } = &room.device;
     loop {
         let (running, work) = room.jobs.next().await;

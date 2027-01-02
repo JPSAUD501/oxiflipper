@@ -79,7 +79,7 @@ pub trait Machine {
     fn begin(&mut self, here: Stand<'_>, language: Language) -> Result<(), ProblemCode>;
 
     /// Takes the memory for a script that comes back from the card, of exactly this size. Its bytes go into the block.
-    fn take(&mut self, language: Language, size: usize) -> Result<&mut [u8], ProblemCode>;
+    fn take(&mut self, size: usize) -> Result<&mut [u8], ProblemCode>;
 
     /// Has the half that reads files in this language, and opens a file with it: see [`File::open`].
     fn read(
@@ -163,7 +163,7 @@ impl<const BLOCK: usize, const SCRATCH: usize> Machine for AtHand<BLOCK, SCRATCH
         prepare(&mut self.block).map_err(|_| ProblemCode::Failed)
     }
 
-    fn take(&mut self, _: Language, size: usize) -> Result<&mut [u8], ProblemCode> {
+    fn take(&mut self, size: usize) -> Result<&mut [u8], ProblemCode> {
         let block = self.block.get_mut(..size).ok_or(ProblemCode::Failed)?;
         self.size = size;
         Ok(block)

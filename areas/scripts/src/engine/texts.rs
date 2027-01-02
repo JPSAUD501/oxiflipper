@@ -150,17 +150,18 @@ pub fn tell_part(says: Says<'_>, text: &dyn Long, range: Range<usize>, whole: us
     says.text_ends(from, whole as u32)
 }
 
-/// What a script printed. The last of it stays, as much as there is memory for.
-pub struct Printed<'p> {
-    bytes: &'p mut [u8],
+/// How much of what a script printed stays. That is the last of it.
+const PRINTED: usize = 4 * 1024;
+
+/// What a script printed.
+pub struct Printed {
+    bytes: [u8; PRINTED],
     /// How much it was altogether.
     whole: usize,
 }
 
-impl<'p> Printed<'p> {
-    pub const fn new(bytes: &'p mut [u8]) -> Self {
-        Self { bytes, whole: 0 }
-    }
+impl Printed {
+    pub const NOTHING: Self = Self { bytes: [0; PRINTED], whole: 0 };
 
     pub const fn clear(&mut self) {
         self.whole = 0;
@@ -171,11 +172,8 @@ impl<'p> Printed<'p> {
     }
 
     pub fn write(&mut self, bytes: &[u8]) {
-        let kept = self.bytes.len();
         for byte in bytes {
-            if let Some(place) = self.whole.checked_rem(kept).and_then(|at| self.bytes.get_mut(at)) {
-                *place = *byte;
-            }
+            self.bytes[self.whole % PRINTED] = *byte;
             self.whole += 1;
         }
     }
@@ -187,12 +185,12 @@ impl<'p> Printed<'p> {
     }
 }
 
-impl Long for Printed<'_> {
+impl Long for Printed {
     fn range(&self) -> Range<usize> {
-        self.whole.saturating_sub(self.bytes.len())..self.whole
+        self.whole.saturating_sub(PRINTED)..self.whole
     }
 
     fn byte(&self, at: usize) -> u8 {
-        self.bytes[at % self.bytes.len()]
+        self.bytes[at % PRINTED]
     }
 }
