@@ -30,9 +30,8 @@ pub(crate) const MOST: usize = 12;
 /// The work after which a step gives up, in the measure of [`Task::add_work`].
 pub(crate) const TURN: u32 = 256;
 
+#[repr(C)]
 pub(crate) struct Task {
-    /// What the tasks came to that are over, and behind them what the one has made so far that is not.
-    list: [Cell<Value>; MOST],
     done: Cell<usize>,
     /// How far the task came that is not over, and how far within that.
     at: Cell<usize>,
@@ -47,6 +46,8 @@ pub(crate) struct Task {
     has_begun: Cell<bool>,
     /// Whether the step gave up because its turn is over.
     is_again: Cell<bool>,
+    /// What the tasks came to that are over, and behind them what the one has made so far that is not.
+    list: [Cell<Value>; MOST],
 }
 
 impl Task {
