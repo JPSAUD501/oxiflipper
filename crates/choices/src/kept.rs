@@ -129,8 +129,8 @@ impl Kept {
 pub fn read(store: &dyn Store) -> Kept {
     let mut kept = Kept([None; OWN.len()]);
     form::each(store, NAME, &mut |Record(name, value)| {
-        if let (Some(at), Value::Number(number)) = (NUMBERS.iter().position(|own| *own == name), value) {
-            kept.0[at] = Some(number);
+        if let Some(at) = NUMBERS.iter().position(|own| *own == name) {
+            kept.0[at] = value.as_number().or(kept.0[at]);
         }
     });
     kept
@@ -148,7 +148,7 @@ pub fn keep<A: App>(store: &dyn Store, kept: &Kept, shell: &Shell<A>) -> Result<
         part.put(&[form::FORM]);
         for (name, number) in NUMBERS.into_iter().zip(kept.0) {
             if let Some(number) = number {
-                Value::Number(number).write(name, &mut part);
+                Value::number(number, &mut form::Room::default()).write(name, &mut part);
             }
         }
         form::write(shell, &mut part);

@@ -53,84 +53,78 @@ impl Number {
     }
 }
 
-/// What a record has.
+/// What a record has, as it lies there: a byte that says what it is and how long, and its bytes. Nothing of it is known to
+/// make sense before somebody asks for it.
 #[derive(Clone, Copy)]
-pub enum Value<'a> {
-    Switch(bool),
-    Number(i32),
-    /// By its key.
-    Choice(Number),
-    Color([u8; 3]),
-    Text(&'a str),
+pub struct Value<'a> {
+    tag: u8,
+    bytes: &'a [u8],
 }
 
+/// Where the bytes of a value are that is no text.
+pub type Room = [u8; 4];
+
 impl<'a> Value<'a> {
-    fn of(setting: &Setting<'a>) -> Self {
-        match (setting.plain, setting.kind) {
-            (Plain::Text(text), _) => Self::Text(text),
-            (Plain::Number(number), Kind::Switch) => Self::Switch(number != 0),
-            (Plain::Number(_), Kind::Choice(_)) => Self::Choice(Number::of(setting.now)),
-            (Plain::Number(number), Kind::Color) => {
-                let [_, red, green, blue] = number.to_be_bytes();
-                Self::Color([red, green, blue])
-            }
-            (Plain::Number(number), _) => Self::Number(number),
+    /// None of our texts is longer than what the byte can say.
+    pub const fn text(text: &'a str) -> Self {
+        Self { tag: 0, bytes: text.as_bytes() }
+    }
+
+    pub fn number(number: i32, room: &'a mut Room) -> Self {
+        Self::some(NUMBER, number.to_le_bytes(), length_of(number), room)
+    }
+
+    fn some(tag: u8, bytes: Room, count: usize, room: &'a mut Room) -> Self {
+        *room = bytes;
+        Self { tag, bytes: &room[..count] }
+    }
+
+    fn of(setting: &Setting<'a>, room: &'a mut Room) -> Self {
+        let number = match setting.plain {
+            Plain::Text(text) => return Self::text(text),
+            Plain::Number(number) => number,
+        };
+        match setting.kind {
+            Kind::Switch => Self { tag: if number == 0 { OFF } else { ON }, bytes: &[] },
+            // By its key, because there can be others in between in a later version.
+            Kind::Choice(_) => Self::some(CHOICE, Number::of(setting.now).0.to_le_bytes(), 3, room),
+            Kind::Color => Self::some(COLOR, (number << 8).to_be_bytes(), 3, room),
+            Kind::Number { .. } | Kind::Text { .. } => Self::number(number, room),
         }
     }
 
     pub fn write(self, name: Number, to: &mut Part<'_>) {
-        let mut number = [0; 4];
-        let (tag, bytes) = match self {
-            Self::Switch(is_on) => (if is_on { ON } else { OFF }, &[][..]),
-            Self::Number(value) => {
-                number = value.to_le_bytes();
-                (NUMBER, &number[..length_of(value)])
-            }
-            Self::Choice(key) => {
-                number[..3].copy_from_slice(&key.bytes());
-                (CHOICE, &number[..3])
-            }
-            Self::Color(color) => {
-                number[..3].copy_from_slice(&color);
-                (COLOR, &number[..3])
-            }
-            Self::Text(text) => (0, text.as_bytes()),
-        };
-        if bytes.len() <= LONGEST_VALUE {
+        if self.bytes.len() <= LONGEST_VALUE {
             to.put(&name.bytes());
-            to.put(&[tag | bytes.len() as u8]);
-            to.put(bytes);
+            to.put(&[self.tag | self.bytes.len() as u8]);
+            to.put(self.bytes);
         }
     }
 
-    fn read(tag: u8, bytes: &'a [u8]) -> Option<Self> {
-        Some(match (tag & 0xf0, bytes) {
-            _ if tag < OFF => Self::Text(str::from_utf8(bytes).ok()?),
-            (OFF, []) => Self::Switch(false),
-            (ON, []) => Self::Switch(true),
-            (NUMBER, [.., last]) if bytes.len() <= 4 => {
-                // The last bit is the sign, for all that is not there.
-                let mut whole = [if *last < 0x80 { 0 } else { 0xff }; 4];
-                whole[..bytes.len()].copy_from_slice(bytes);
-                Self::Number(i32::from_le_bytes(whole))
-            }
-            (CHOICE, &[a, b, c]) => Self::Choice(Number(u32::from_le_bytes([a, b, c, 0]))),
-            (COLOR, &[red, green, blue]) => Self::Color([red, green, blue]),
-            _ => return None,
-        })
+    pub fn as_text(self) -> Option<&'a str> {
+        str::from_utf8(self.bytes).ok().filter(|_| self.tag < OFF)
     }
 
-    /// As a setting of this kind says it. There is none for a choice that it does not have.
+    pub fn as_number(self) -> Option<i32> {
+        let last = self.bytes.last().filter(|_| self.tag & 0xf0 == NUMBER)?;
+        // The last bit is the sign, for all that is not there.
+        let mut whole = [if *last < 0x80 { 0 } else { 0xff }; 4];
+        whole.get_mut(..self.bytes.len())?.copy_from_slice(self.bytes);
+        Some(i32::from_le_bytes(whole))
+    }
+
+    /// As a setting of this kind says it. There is none for what makes no sense, or for a choice that it does not have.
     pub fn say(self, kind: Kind, room: &'a mut Text<12>) -> Option<&'a str> {
-        let (kind, number) = match self {
-            Self::Text(text) => return Some(text),
-            Self::Choice(number) => {
+        let (kind, number) = match (self.tag & 0xf0, self.bytes) {
+            _ if self.tag < OFF => return self.as_text(),
+            (OFF, []) => (Kind::Switch, 0),
+            (ON, []) => (Kind::Switch, 1),
+            (CHOICE, &[a, b, c]) => {
                 let Kind::Choice(keys) = kind else { return None };
-                return keys.iter().copied().find(|key| Number::of(key) == number);
+                return keys.iter().copied().find(|key| Number::of(key).bytes() == [a, b, c]);
             }
-            Self::Switch(is_on) => (Kind::Switch, is_on.into()),
-            Self::Number(number) => (Kind::Number { least: i32::MIN, most: i32::MAX, step: 1 }, number),
-            Self::Color([red, green, blue]) => (Kind::Color, i32::from_be_bytes([0, red, green, blue])),
+            (COLOR, &[red, green, blue]) => (Kind::Color, i32::from_be_bytes([0, red, green, blue])),
+            _ => (Kind::Number { least: i32::MIN, most: i32::MAX, step: 1 }, self.as_number()?),
         };
         Some(kind.say(Plain::Number(number), room))
     }
@@ -211,7 +205,7 @@ impl Piece {
     }
 }
 
-/// Gives each record that makes sense.
+/// Gives each record.
 pub fn each(store: &dyn Store, name: &str, give: &mut dyn FnMut(Record<'_>)) {
     let (mut records, mut form) = (Records::new(), None);
     store.show(name, &mut |part| {
@@ -247,9 +241,7 @@ impl Records {
             if value.len() < length_in(tag) {
                 continue;
             }
-            if let Some(value) = Value::read(tag, value) {
-                give(Record(Number(u32::from_le_bytes([a, b, c, 0])), value));
-            }
+            give(Record(Number(u32::from_le_bytes([a, b, c, 0])), Value { tag, bytes: value }));
             self.length = 0;
         }
     }
@@ -260,7 +252,7 @@ impl Records {
 pub fn write<A: App>(shell: &Shell<A>, to: &mut Part<'_>) {
     shell.each_setting(&mut |group, setting| {
         if setting.now != setting.first {
-            Value::of(setting).write(Number::of_setting(group, setting.key), to);
+            Value::of(setting, &mut Room::default()).write(Number::of_setting(group, setting.key), to);
         }
     });
 }

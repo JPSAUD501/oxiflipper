@@ -350,7 +350,7 @@ impl Choices {
             Offer::Taken(what) => self.end_question(what),
             Offer::Show(number) => shell.each_setting(&mut |group, setting| {
                 if Number::of_setting(group, setting.key) == number {
-                    answer.put(Record(number, Value::Text(setting.now)));
+                    answer.put(Record(number, Value::text(setting.now)));
                 }
             }),
             Offer::Same { which, sum } => {

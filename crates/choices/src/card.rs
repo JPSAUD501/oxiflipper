@@ -245,7 +245,7 @@ impl Choices {
                 return None;
             }
             answer.each(&mut |Record(_, value)| {
-                if let Value::Text(value) = value {
+                if let Some(value) = value.as_text() {
                     ours.set(name, value);
                 }
             });
@@ -264,7 +264,7 @@ impl Choices {
             let (mut piece, mut at, mut is_full) = (Piece::EMPTY, 0, false);
             each(&mut |name, value| {
                 if at == given && !is_full {
-                    is_full = !piece.put(Record(Number::of(name), Value::Text(value)));
+                    is_full = !piece.put(Record(Number::of(name), Value::text(value)));
                     given += usize::from(!is_full);
                 }
                 at += 1;
