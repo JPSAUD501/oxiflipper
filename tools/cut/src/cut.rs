@@ -7,6 +7,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::thread;
 
 use oxiflipper_hash::sha256;
 use oxiflipper_modules::{Build, header};
@@ -15,9 +16,11 @@ use oxiflipper_pack::{PIECE, PIECES_BUILD, Pieces, Workspace, number, numbers};
 use crate::base::{Base, Region, regions};
 use crate::given::Given;
 use crate::index_of;
-use crate::piece::{From, Made, Piece, RECORD, past_the_gate, record, twice};
+use crate::piece::{From, Made, Piece, RECORD, lines, past_the_gate, record, twice};
 use crate::whole::Whole;
 
+/// So many pieces are linked beside each other. The linker reads all of the firmware for each, which takes memory.
+const AT_ONCE: usize = 4;
 /// Before the numbers of a record are the address and the length of its name.
 const AFTER_NAME: usize = 8;
 
@@ -59,15 +62,22 @@ fn cut(
 ) -> Result<Vec<String>, Box<dyn Error>> {
     let base = Base::link(given, whole, &scratch.join("base"))?;
     beside.begin(&whole.beside(&base.places, &base.others), given.libraries())?;
-    let from = From { workspace, whole, base: &base, beside };
     let (pieces, unused) = Piece::all(whole, &base)?;
-    let mut wrong = past_the_gate(&pieces, &from)?;
+    let lines = lines(&pieces, whole, workspace)?;
+    let from = From { workspace, linker: &given.linker, whole, base: &base, beside, lines: &lines };
+    let mut wrong = past_the_gate(&pieces, &from);
     let mut made = Vec::new();
-    for piece in &pieces {
-        match piece.make(&from, &pieces, scratch, &mut wrong) {
-            Ok(one) => made.push(one),
-            Err(why) if wrong.is_empty() => return Err(format!("{}: {why}", piece.name).into()),
-            Err(_) => {}
+    let make = |piece: &Piece| piece.make(&from, &pieces, scratch).map_err(|why| format!("{}: {why}", piece.name));
+    for some in pieces.chunks(AT_ONCE) {
+        let ends: Vec<_> = thread::scope(|scope| {
+            let threads: Vec<_> = some.iter().map(|piece| scope.spawn(|| make(piece))).collect();
+            threads.into_iter().map(|thread| thread.join().map_err(|_| "a piece was not made to its end")).collect()
+        });
+        for end in ends {
+            match end?? {
+                Ok(one) => made.push(one),
+                Err(why) => wrong.extend(why),
+            }
         }
     }
     if wrong.is_empty() {

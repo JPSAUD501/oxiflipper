@@ -3,12 +3,12 @@
 //! The firmware without its pieces. Nothing in it leads to one, so the linker leaves them out by itself, and here is what
 //! it did.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::fs;
 use std::path::Path;
 
-use object::elf::{SHF_ALLOC, STT_FUNC, STT_NOTYPE};
+use object::elf::{SHF_ALLOC, STT_NOTYPE};
 use object::read::elf::{ElfFile32, Sym};
 use object::{Endianness, Object, ObjectSection, ObjectSymbol, SectionFlags};
 
@@ -21,30 +21,8 @@ pub struct Base {
     pub places: HashMap<usize, u32>,
     /// Where each name is that the object does not have itself: what comes from a library, and what the linker script says.
     pub others: HashMap<String, Place>,
-    /// By where it starts.
-    functions: BTreeMap<u32, Function>,
-}
-
-pub struct Function {
-    pub name: String,
-    size: u64,
-    is_empty: bool,
-}
-
-impl Function {
-    pub fn new<'d>(file: &impl Object<'d>, symbol: &impl ObjectSymbol<'d>) -> Result<Self, Box<dyn Error>> {
-        const BX_LR: &[u8] = &[0x70, 0x47];
-        let (at, size) = (symbol.address() & !1, symbol.size());
-        let section = symbol.section_index().map(|index| file.section_by_index(index)).transpose()?;
-        let code = section.map(|section| section.data_range(at, size)).transpose()?.flatten();
-        Ok(Self { name: symbol.name()?.to_owned(), size, is_empty: code == Some(BX_LR) })
-    }
-
-    /// Many have the same, and the compiler wrote it once: some steps, or a function that only returns, such as a closure for
-    /// who does not want to hear of something. The line that it notes is that of one of them.
-    pub fn is_anyones(&self) -> bool {
-        self.is_empty || self.name.starts_with("OUTLINED_FUNCTION")
-    }
+    /// Every section of the object that is in it, also one that [`Base::places`] does not know: two of them have the same name.
+    pub inside: HashSet<usize>,
 }
 
 impl Base {
@@ -55,7 +33,7 @@ impl Base {
         let places = places(whole, &object.display().to_string(), &fs::read_to_string(&map)?, &said);
         let bytes = fs::read(into)?;
         let file = ElfFile32::<Endianness>::parse(&*bytes)?;
-        let (mut others, mut named, mut functions) = (HashMap::new(), HashMap::<_, Vec<_>>::new(), BTreeMap::new());
+        let (mut others, mut named) = (HashMap::new(), HashMap::<_, Vec<_>>::new());
         for symbol in file.symbols() {
             let (name, kind) = (symbol.name()?.to_owned(), symbol.elf_symbol().st_type().0);
             // What the linker script says has no size and no kind, and `$t` only says where code begins.
@@ -64,9 +42,6 @@ impl Base {
                 continue;
             }
             let address = symbol.elf_symbol().st_value(Endianness::Little);
-            if kind == STT_FUNC.0 {
-                functions.insert(address & !1, Function::new(&file, &symbol)?);
-            }
             named.entry(name.clone()).or_default().push(address);
             others.insert(name, Place { address, kind });
         }
@@ -86,13 +61,8 @@ impl Base {
         if count < places.len() / 4 {
             return Err(format!("the linker only says of {count} things twice where they are").into());
         }
-        Ok(Self { bytes, places, others, functions })
-    }
-
-    /// The function that has this address, after where it starts.
-    pub fn function(&self, address: u32) -> Option<(u32, &Function)> {
-        let (start, function) = self.functions.range(..=address).next_back()?;
-        (u64::from(address - start) < function.size).then_some((*start, function))
+        let inside = whole.led_to(places.keys().copied(), |_| true).into_iter().collect();
+        Ok(Self { bytes, places, others, inside })
     }
 }
 
