@@ -61,6 +61,8 @@ impl From<&'static str> for Key {
     }
 }
 
+impl oxiflipper_files::Key for Key {}
+
 impl fmt::Display for Key {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::fmt::{self, Write as _};
+use core::fmt::{self, Write};
 use core::str::FromStr;
 use oxiflipper_stays::Stays;
 
@@ -40,26 +40,37 @@ impl FromStr for Decimal {
 
 impl fmt::Display for Decimal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.0 < 0 {
-            f.write_str("-")?;
-        }
-        let (mut left, mut has_begun) = (self.0.unsigned_abs(), false);
-        for (at, power) in POWERS.into_iter().enumerate() {
-            let mut digit = b'0';
-            while left >= power {
-                (left, digit) = (left - power, digit + 1);
-            }
-            // The last one before the point is there also when it is 0.
-            has_begun |= digit != b'0' || at + 1 + PLACES == POWERS.len();
-            if at + PLACES == POWERS.len() {
-                f.write_str(".")?;
-            }
-            if has_begun {
-                f.write_char(char::from(digit))?;
-            }
-        }
-        Ok(())
+        self.write(f)
     }
+}
+
+impl Decimal {
+    pub(crate) fn write(self, out: &mut dyn Write) -> fmt::Result {
+        digits(self.0.unsigned_abs(), self.0 < 0, PLACES, out)
+    }
+}
+
+/// Writes a number that has a point before the last few of its digits, or has none.
+pub(crate) fn digits(mut left: u64, is_negative: bool, places: usize, out: &mut dyn Write) -> fmt::Result {
+    if is_negative {
+        out.write_str("-")?;
+    }
+    let mut has_begun = false;
+    for (power, after) in POWERS.into_iter().zip((0..POWERS.len()).rev()) {
+        let mut digit = b'0';
+        while left >= power {
+            (left, digit) = (left - power, digit + 1);
+        }
+        // The last one before the point is there also when it is 0.
+        has_begun |= digit != b'0' || after == places;
+        if after + 1 == places {
+            out.write_str(".")?;
+        }
+        if has_begun {
+            out.write_char(char::from(digit))?;
+        }
+    }
+    Ok(())
 }
 
 /// How many digits are after the point.

@@ -2,11 +2,11 @@
 
 //! The `.nfc` files. What was changed of one is in the `.shd` beside it, as in the NFC area.
 
-use core::{fmt::Display, ops::ControlFlow};
+use core::ops::ControlFlow;
 
 use oxiflipper_desfire::Memory;
 use oxiflipper_design::Line;
-use oxiflipper_files::{Error, Part, Place, Reader, Writer};
+use oxiflipper_files::{Error, Key, Part, Place, Reader, Writer};
 use oxiflipper_kit::{
     Family, Files, Missing, Over, Refusal, Trouble,
     nfc::{
@@ -240,7 +240,7 @@ macro_rules! with_text {
 
 struct Text<W>(W);
 
-impl<'a, K: Display + 'a, I: Iterator<Item = oxiflipper_files::Line<'a, K>>> Text<Writer<I>> {
+impl<'a, K: Key + 'a, I: Iterator<Item = oxiflipper_files::Line<'a, K>>> Text<Writer<I>> {
     fn save(&mut self, files: &mut dyn Files, name: &str) -> Result<(), Trouble> {
         files.save(name, Over::Itself, &mut |piece| self.0.fill(piece))
     }
