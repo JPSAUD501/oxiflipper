@@ -128,6 +128,15 @@ impl Record {
         numbers[size_of::<Lengths>()..].copy_from_slice(&work.to_le_bytes());
         bytes
     }
+
+    /// The other way, for whoever counts what a finished firmware takes: how much memory the code needs, and how much the
+    /// errand.
+    pub fn sizes(filled: &[u8; 28]) -> (usize, usize) {
+        let [.., image, _, zeros, _, low, high] = filled.as_chunks().0 else { return (0, 0) };
+        let [image, zeros, low, high] =
+            [image, zeros, low, high].map(|number| usize::from(u16::from_le_bytes(*number)));
+        ((image + zeros) * 4, high << 16 | low)
+    }
 }
 
 /// All that a firmware loads from the card. It is whole when each of these is there, exactly as it is listed.

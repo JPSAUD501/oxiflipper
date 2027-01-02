@@ -51,7 +51,7 @@ pub use area::{
 };
 pub use arrows::{Arrow, Arrows, AtHome};
 pub use beside::{Beside, Goes, Lasted, Lasting, Marks};
-pub use cases::{Block, Cases, Kind, Label, OfAll, Opened, Packs, Row, Shape, Shapes, Sort, sort};
+pub use cases::{Block, Cases, Kind, Label, OfAll, Opened, Packs, Row, Shape, Shapes, Sort, mark_of, sort};
 pub use condition::{Condition, Date, Half, Programs};
 pub use decimal::Decimal;
 pub use dolphin::{Deed, Dolphin, Group, Mood};
