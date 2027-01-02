@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use core::ops::ControlFlow;
+
 use oxiflipper_design::Line;
 use oxiflipper_hash::Sha256;
 use oxiflipper_kit::Language;
@@ -7,13 +9,14 @@ use oxiflipper_ports::{
     Missed, PlainFiles,
     mods::{Key, Trouble},
 };
-use oxiflipper_storage::{Error, File, Info, Place, Stamp};
+use oxiflipper_storage::{Error, File, Place, Stamp};
 use oxiflipper_trash::{
     join,
-    plain::{First, first},
+    plain::{Inside, first_inside},
+    split,
 };
 
-use super::{APPS, file, path, record::Record};
+use super::{APPS, file::is_listed, path, record::Record};
 
 pub(super) const FILE: &str = "/ext/.mods/list";
 pub(super) const RAW: &str = "/ext/.mods/list.new";
@@ -32,53 +35,37 @@ pub(super) fn each(
     files: PlainFiles<'_>,
     show: &mut dyn FnMut(&str, u32, Stamp) -> Result<(), Trouble>,
 ) -> Result<(), Trouble> {
-    each_in(files, APPS, &mut |name, info| {
-        if !info.is_folder {
-            return show_file(name, info, show);
-        }
-        let Some(folder) = join(APPS, name) else { return Ok(()) };
-        each_in(files, folder.as_str(), &mut |inside, info| match join(name, inside) {
-            Some(path) if !info.is_folder => show_file(path.as_str(), info, show),
-            _ => Ok(()),
-        })
-    })
-}
-
-fn show_file(
-    path: &str,
-    info: Info,
-    show: &mut dyn FnMut(&str, u32, Stamp) -> Result<(), Trouble>,
-) -> Result<(), Trouble> {
-    if !file::is_listed(path) {
-        return Ok(());
-    }
-    show(path, u32::try_from(info.size).unwrap_or(u32::MAX), info.modified)
-}
-
-/// Shows what is in a folder and not hidden.
-fn each_in(
-    files: PlainFiles<'_>,
-    folder: &str,
-    show: &mut dyn FnMut(&str, Info) -> Result<(), Trouble>,
-) -> Result<(), Trouble> {
+    let (mut folder, mut path) = (Line::of(APPS), Line::EMPTY);
     let mut from = Some(Place::START);
-    while let Some(place) = from {
-        let (found, next) = match first(files, folder, place) {
+    // Where `apps` goes on after the folder of it that this is in.
+    let mut around = None;
+    loop {
+        let Some(place) = from else {
+            let Some(next) = around.take() else { return Ok(()) };
+            (folder, from) = (Line::of(APPS), next);
+            continue;
+        };
+        let (found, next) = match first_inside(files, &folder, place, &mut path) {
             // The card never had a mod, or the folder went away meanwhile.
-            Err(Missed::Card(Error::NotFound)) => return Ok(()),
+            Err(Missed::Card(Error::NotFound)) => (None, None),
             // One folder that makes no sense takes none of the others with it.
-            Err(Missed::Card(Error::Corrupt | Error::Damaged)) if folder != APPS => return Ok(()),
+            Err(Missed::Card(Error::Corrupt | Error::Damaged)) if around.is_some() => (None, None),
             found => found?,
         };
-        if let Some(First { name, is_cut: false, info }) = found
-            && !info.is_hidden
-            && !name.as_str().starts_with('.')
-        {
-            show(name.as_str(), info)?;
-        }
         from = next;
+        let Some(Inside { info, is_cut: false, fits: true }) = found else { continue };
+        let name = split(path.as_str()).1;
+        if info.is_hidden || name.starts_with('.') {
+            continue;
+        }
+        if info.is_folder && around.is_none() {
+            folder.clone_from(&path);
+            around = Some(from.replace(Place::START));
+        } else if !info.is_folder && is_listed(name) {
+            let path = path.as_str().get(APPS.len() + 1..).unwrap_or_default();
+            show(path, u32::try_from(info.size).unwrap_or(u32::MAX), info.modified)?;
+        }
     }
-    Ok(())
 }
 
 pub(super) fn time(stamp: Stamp) -> (u16, [u8; 5]) {
@@ -119,6 +106,7 @@ impl Index {
 
     /// How many there are. An error is what tells this state of the folder from another, for a [`Listing`](super::Listing),
     /// because the list is of another one.
+    #[inline(never)]
     pub fn count(&mut self, files: PlainFiles<'_>, language: Language) -> Result<Result<u16, [u8; 32]>, Trouble> {
         if let Some(count) = self.count {
             return Ok(Ok(count));
@@ -139,6 +127,9 @@ impl Index {
     }
 }
 
+/// Whether the next one of the list is wanted too.
+pub(super) type Next = Result<ControlFlow<()>, Trouble>;
+
 /// The list on the card, which has as many mods.
 pub(super) struct List<'f> {
     files: PlainFiles<'f>,
@@ -151,33 +142,34 @@ impl<'f> List<'f> {
         Ok(Self { files, file: files.open(path(FILE)?)?, count })
     }
 
-    /// Shows those from this one on, each with its place, until one is what `show` looks for.
-    pub fn find<T>(
-        &mut self,
-        from: u16,
-        show: &mut dyn FnMut(u16, Record) -> Result<Option<T>, Trouble>,
-    ) -> Result<Option<T>, Trouble> {
+    /// Shows those from this one on, each with its place, until somebody has what they look for.
+    pub fn each(&mut self, from: u16, show: &mut dyn FnMut(u16, &Record) -> Next) -> Result<(), Trouble> {
+        let mut record = Record::EMPTY;
         for at in from..self.count {
-            let mut bytes = [0; Record::LENGTH];
             let place = (HEAD + usize::from(at) * Record::LENGTH) as u64;
-            if self.files.read(&mut self.file, place, &mut bytes)? < bytes.len() {
+            if self.files.read(&mut self.file, place, record.room())? < Record::LENGTH || !record.is_right() {
                 return Err(Trouble::Failed);
             }
-            if let Some(found) = show(at, Record::read(&bytes).ok_or(Trouble::Failed)?)? {
-                return Ok(Some(found));
+            if show(at, &record)?.is_break() {
+                break;
             }
         }
-        Ok(None)
+        Ok(())
     }
 }
 
 /// Where the file of this one is, from `/ext` on.
+#[inline(never)]
 pub(super) fn path_of(files: PlainFiles<'_>, count: u16, key: &Key) -> Result<Line, Trouble> {
-    let found = List::open(files, count)?.find(0, &mut |_, record| {
-        let is_it = record.key().as_ref() == Some(key);
-        Ok(is_it.then(|| Line::from_format(format_args!("{APPS}/{}", record.path.as_str()))))
-    });
-    found?.ok_or(Trouble::NotFound)
+    let mut found = None;
+    List::open(files, count)?.each(0, &mut |_, record| {
+        if record.is(key) {
+            found = join(APPS, record.text(Record::PATH));
+            return Ok(ControlFlow::Break(()));
+        }
+        Ok(ControlFlow::Continue(()))
+    })?;
+    found.ok_or(Trouble::NotFound)
 }
 
 fn read_head(files: PlainFiles<'_>, digest: &[u8; 32]) -> Result<Option<u16>, Missed> {

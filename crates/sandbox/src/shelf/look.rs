@@ -2,6 +2,8 @@
 
 //! Answers out of the list, and changes nothing.
 
+use core::ops::ControlFlow;
+
 use oxiflipper_design::Text;
 use oxiflipper_ports::{
     Here, PlainFiles, Stand, Stop,
@@ -19,7 +21,8 @@ use super::{
 
 impl Errand<'_> {
     /// For everything but a [deed](Self::is_deed).
-    pub fn look(self, here: &dyn Here) -> Result<Done, Trouble> {
+    #[inline(never)]
+    pub fn look(mut self, here: &dyn Here) -> Result<Done, Trouble> {
         let never = Stop::new();
         let files = PlainFiles::new(self.card, Stand::new(here, &never));
         let desk = Desk { files, counter: self.counter };
@@ -27,27 +30,26 @@ impl Errand<'_> {
             Ok(count) => count,
             Err(digest) => return Ok(Done::Unlisted(digest)),
         };
-        let question = self.counter.question().ok_or(Trouble::Failed)?;
-        let ready = match question.what {
+        let counter = self.counter;
+        let question = counter.question().ok_or(Trouble::Failed)?;
+        let is_ready = match question.what {
             What::Folders => return folders(desk, count),
             What::List { .. } => return list(desk, count),
-            What::Open => Some(self.ready(files, count, &question.wanted.key)?),
+            What::Open => self.ready(files, count, 0, &question.wanted.key).map(|()| true)?,
             What::Explain(protocol) => self.who_knows(files, count, protocol)?,
             _ => return Err(Trouble::Failed),
         };
-        let done = if ready.is_some() { Done::Ready } else { Done::Answered };
-        *self.ready = ready;
-        Ok(done)
+        Ok(if is_ready { Done::Ready } else { Done::Answered })
     }
 }
 
 fn folders(desk: Desk<'_>, count: u16) -> Result<Done, Trouble> {
-    List::open(desk.files, count)?.find::<()>(0, &mut |_, record| {
-        let group = Text::whole(record.group()).filter(|group| record.is_first && !group.as_str().is_empty());
+    List::open(desk.files, count)?.each(0, &mut |_, record| {
+        let group = Text::whole(record.group()).filter(|group| record.is_first() && !group.as_str().is_empty());
         if let Some(group) = group {
             desk.offer(Item::Folder(group))?;
         }
-        Ok(None)
+        Ok(ControlFlow::Continue(()))
     })?;
     desk.counter.tell(Answer::Count(count));
     Ok(Done::Answered)
@@ -55,16 +57,21 @@ fn folders(desk: Desk<'_>, count: u16) -> Result<Done, Trouble> {
 
 /// The counter knows how many of them the asker wanted.
 fn list(desk: Desk<'_>, count: u16) -> Result<Done, Trouble> {
-    List::open(desk.files, count)?.find::<()>(0, &mut |_, record| {
+    List::open(desk.files, count)?.each(0, &mut |_, record| {
         // Only of those that are shown somebody looks how large their files are.
         if desk.offer(Item::Row(record.clone()))? == Reply::Wants
             && let Some(key) = record.key()
         {
-            let Record { name, icon, bytes, refused, folder, .. } = record;
-            let its = file_bytes(desk.files, folder.as_str()).unwrap_or_default();
-            desk.offer(Item::Listed(Listed { key, name, icon, bytes: bytes.saturating_add(its), refused }))?;
+            let its = file_bytes(desk.files, record.text(Record::FOLDER)).unwrap_or_default();
+            desk.offer(Item::Listed(Listed {
+                key,
+                name: Text::of(record.text(Record::NAME)),
+                icon: record.icon(),
+                bytes: record.size().saturating_add(its),
+                refused: record.refused(),
+            }))?;
         }
-        Ok(None)
+        Ok(ControlFlow::Continue(()))
     })?;
     Ok(Done::Answered)
 }

@@ -2,7 +2,7 @@
 
 //! What is read of a mod before it opens.
 
-use core::alloc::Layout;
+use core::{alloc::Layout, ops::ControlFlow};
 
 use oxiflipper_calls::LONGEST_CARD;
 use oxiflipper_design::{Line, Text};
@@ -17,7 +17,7 @@ use oxiflipper_stays::Stays;
 use super::{
     Errand,
     file::Stored,
-    grants::HomeName,
+    grants::{HomeName, Known},
     index::{List, path_of},
     old, path,
 };
@@ -39,42 +39,63 @@ pub struct Ready {
     pub(super) shelf: Option<Shelf>,
 }
 
+impl Ready {
+    const EMPTY: Self = Self {
+        at: 0,
+        id: Text::EMPTY,
+        path: Line::EMPTY,
+        folder: HomeName::EMPTY,
+        allowed: Allowed::NOTHING,
+        memory: Layout::new::<()>(),
+        shelf: None,
+    };
+}
+
 impl Errand<'_> {
-    pub(super) fn ready(&self, files: PlainFiles<'_>, count: u16, key: &Key) -> Result<Ready, Trouble> {
+    /// Everything that it takes to open this one, which has this place in the list. On an error it does not open, whatever is
+    /// known of it then.
+    #[inline(never)]
+    pub(super) fn ready(&mut self, files: PlainFiles<'_>, count: u16, at: u16, key: &Key) -> Result<(), Trouble> {
         let Key::Mod(id) = key else { return Err(Trouble::Refused(Refusal::Missing)) };
-        let whole = path_of(files, count, key)?;
-        let mut stored = Stored::open(files, path(whole.as_str())?)?;
+        // It is large, so it is made where it stays.
+        let ready = self.ready.insert(Ready::EMPTY);
+        ready.at = at;
+        ready.path = path_of(files, count, key)?;
+        let mut stored = Stored::open(files, path(ready.path.as_str())?)?;
         let mut room = [0; LONGEST_CARD];
-        let package = Package::look(&mut stored.on(files), &mut room)?;
+        let package = Package::look(&mut stored.on(files), &mut room);
+        let package = package.as_ref().map_err(|refusal| *refusal)?;
         // The file could be another one since the list was made.
         if package.card.id != id.as_str() {
             return Err(Trouble::NotFound);
         }
-        let known = self.grants.find(files, &package)?;
-        let allowed = known.allowed().ok_or(Trouble::Unsigned)?;
-        let folder = known.folder.ok_or(Trouble::Refused(Refusal::Damaged))?;
-        old::take_over(files, &package.card, &folder)?;
-        let (memory, shelf) = (package.memory(), package.shelf());
-        Ok(Ready { at: 0, id: id.clone(), path: whole, folder, allowed, memory, shelf })
+        let mut known = Known::default();
+        self.grants.find(files, package, &mut known)?;
+        ready.id = id.clone();
+        ready.allowed = known.allowed().ok_or(Trouble::Unsigned)?;
+        ready.folder = known.folder.ok_or(Trouble::Refused(Refusal::Damaged))?;
+        (ready.memory, ready.shelf) = (package.memory(), package.shelf());
+        Ok(old::take_over(files, &package.card, &ready.folder)?)
     }
 
-    /// The next one that could say something about such a card, in the order of the list. One that cannot open is left out,
-    /// because another one may know it.
-    pub(super) fn who_knows(
-        &self,
-        files: PlainFiles<'_>,
-        count: u16,
-        protocol: Protocol,
-    ) -> Result<Option<Ready>, Trouble> {
-        let Some(family) = family(protocol) else { return Ok(None) };
-        List::open(files, count)?.find(self.from, &mut |at, record| {
-            let Some(key) = record.key().filter(|_| record.explains.has(family)) else { return Ok(None) };
-            match self.ready(files, count, &key) {
-                Ok(ready) => Ok(Some(Ready { at, ..ready })),
-                Err(Trouble::NoCard) => Err(Trouble::NoCard),
-                Err(_) => Ok(None),
+    /// The next one that could say something about such a card, in the order of the list, and whether there is one. One that
+    /// cannot open is left out, because another one may know it.
+    pub(super) fn who_knows(&mut self, files: PlainFiles<'_>, count: u16, protocol: Protocol) -> Result<bool, Trouble> {
+        let Some(family) = family(protocol) else { return Ok(false) };
+        let (mut list, mut from) = (List::open(files, count)?, self.from);
+        loop {
+            let mut next = None;
+            list.each(from, &mut |at, record| {
+                next = record.key().filter(|_| record.explains().has(family)).map(|key| (at, key));
+                Ok(if next.is_some() { ControlFlow::Break(()) } else { ControlFlow::Continue(()) })
+            })?;
+            let Some((at, key)) = next else { return Ok(false) };
+            match self.ready(files, count, at, &key) {
+                Ok(()) => return Ok(true),
+                Err(Trouble::NoCard) => return Err(Trouble::NoCard),
+                Err(_) => from = at + 1,
             }
-        })
+        }
     }
 }
 

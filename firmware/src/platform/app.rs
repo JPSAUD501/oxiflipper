@@ -352,7 +352,8 @@ impl World for Outside<'_> {
 
     fn poll_until(&self, cx: &mut Context<'_>, moment: u32) -> Poll<()> {
         let left = moment.wrapping_sub(time()) as i32;
-        pin!(Timer::after_millis(left.max(0) as u64)).poll(cx)
+        // A timer is never ready when it is asked the first time, and this one is new each time.
+        if left <= 0 { Poll::Ready(()) } else { pin!(Timer::after_millis(left as u64)).poll(cx) }
     }
 
     fn poll_hungry(&self, cx: &mut Context<'_>) -> Poll<u32> {

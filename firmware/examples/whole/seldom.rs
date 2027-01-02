@@ -370,9 +370,9 @@ macro_rules! errand {
     };
 }
 
-errand!(List, "mods-list.piece", Job::List(listing) => |here| listing.make(here).map(Done::Listed), on 6144, owns
+errand!(List, "mods-list.piece", Job::List(listing) => |here| listing.make(here).map(Done::Listed), on 7168, owns
     "crates/sandbox/src/shelf/make.rs");
-errand!(Look, "mods-look.piece", Job::Errand(errand) => |here| errand.look(here), on 6144, owns
+errand!(Look, "mods-look.piece", Job::Errand(errand) => |here| errand.look(here), on 7168, owns
     "crates/sandbox/src/shelf/look.rs" "crates/sandbox/src/shelf/old.rs" "crates/sandbox/src/shelf/ready.rs");
 errand!(Work, "mods-work.piece", Job::Errand(errand) => |here| errand.work(here), on 8192, owns
     "crates/sandbox/src/shelf/deed.rs" "crates/sandbox/src/shelf/keep.rs");

@@ -21,7 +21,7 @@ use super::{
     counter::{Item, Question, Wanted, What},
     errand::Desk,
     file::{Stored, both, file_bytes, home, is_listed},
-    grants::{Grant, HomeName, Known},
+    grants::{Grant, Known},
     index::path_of,
     path,
 };
@@ -42,6 +42,7 @@ enum Said {
 
 impl Errand<'_> {
     /// One that changes something for good ends by itself when nobody waits for it any more, as soon as it can.
+    #[inline(never)]
     pub fn work(self, here: &dyn Here) -> Result<Done, Trouble> {
         let never = Stop::new();
         let files = PlainFiles::new(self.card, Stand::new(here, &never));
@@ -54,116 +55,122 @@ impl Errand<'_> {
             Ok(count) => count,
             Err(digest) => return Ok(Done::Unlisted(digest)),
         };
-        let find = || path_of(files, count, key);
-        let answer = match what {
-            What::About => return self.show(files, find()?.as_str()),
-            What::Trust(kin) => self.keep(files, find()?.as_str(), Said::Yes(*kin)).map(|()| Answer::Done)?,
-            What::Allow(right, is_allowed) => {
-                self.keep(files, find()?.as_str(), Said::Allowed(*right, *is_allowed)).map(|()| Answer::Done)?
-            }
-            What::Install { folder, is_unsigned } => {
-                self.index.look_again();
-                let from = file.as_str();
-                Answer::Installed(self.install(files, count, from, folder.as_str(), *is_unsigned)?)
-            }
+        if let What::Install { folder, is_unsigned } = what {
+            self.index.look_again();
+            return self.install(files, count, file.as_str(), folder.as_str(), *is_unsigned);
+        }
+        let whole = path_of(files, count, key);
+        let whole = whole.as_ref().map_err(|trouble| *trouble)?.as_str();
+        match what {
+            What::About => self.show(files, whole),
+            What::Trust(kin) => self.keep(files, whole, Said::Yes(*kin)),
+            What::Allow(right, is_allowed) => self.keep(files, whole, Said::Allowed(*right, *is_allowed)),
             What::Delete(how) => {
                 self.index.look_again();
-                Answer::Trashed(self.delete(files, find()?.as_str(), *how)?)
+                self.delete(files, whole, *how)
             }
-            _ => return Err(Trouble::Failed),
-        };
+            _ => Err(Trouble::Failed),
+        }
+    }
+
+    fn says(&self, answer: Answer) -> Result<Done, Trouble> {
         self.counter.tell(answer);
         Ok(Done::Answered)
     }
 
+    #[inline(never)]
     fn show(&self, files: PlainFiles<'_>, path: &str) -> Result<Done, Trouble> {
-        let about = Item::About(self.about(files, path)?);
-        Desk { files, counter: self.counter }.offer(about)?;
+        let mut item = Item::About(unknown(path));
+        if let Item::About(about) = &mut item {
+            self.about(files, path, about)?;
+            about.file_bytes = file_bytes(files, about.folder.as_str());
+        }
+        Desk { files, counter: self.counter }.offer(item)?;
         Ok(Done::Answered)
     }
 
-    fn about(&self, files: PlainFiles<'_>, whole: &str) -> Result<About, Trouble> {
+    /// All but how large its files are. Of a package that cannot be read it stays [`unknown`].
+    #[inline(never)]
+    fn about(&self, files: PlainFiles<'_>, whole: &str, about: &mut About) -> Result<(), Trouble> {
         let language = self.language;
         let mut stored = Stored::open(files, path(whole)?)?;
-        let (bytes, mut room) = (stored.size(), [0; LONGEST_CARD]);
-        let package = match Package::look(&mut stored.on(files), &mut room).map_err(Trouble::from) {
+        let mut room = [0; LONGEST_CARD];
+        about.bytes = stored.size();
+        let package = Package::look(&mut stored.on(files), &mut room);
+        let package = match package.as_ref().map_err(|refusal| Trouble::from(*refusal)) {
             Ok(package) => package,
-            Err(Trouble::Refused(refusal)) => return Ok(unknown(whole, bytes, refusal)),
+            Err(Trouble::Refused(refusal)) => {
+                about.refused = Some(refusal);
+                return Ok(());
+            }
             Err(trouble) => return Err(trouble),
         };
         let card = &package.card;
-        let known = self.grants.find(files, &package)?;
+        let mut known = Known::default();
+        self.grants.find(files, package, &mut known)?;
         let allowed = known.allowed();
-        let mut rights = Rights::default();
         for right in Right::ALL {
             if card.rights.has(kit_right(right)) {
-                rights.set(right, allowed.is_some_and(|allowed| allowed.rights().has(kit_right(right))));
+                about.rights.set(right, allowed.is_some_and(|allowed| allowed.rights().has(kit_right(right))));
             }
         }
-        let file_bytes = match &known.folder {
-            Some(folder) => file_bytes(files, folder.as_str()),
-            None => None,
-        };
         let id = Text::whole(card.id).filter(|_| !card.id.is_empty());
-        let refused = (id.is_none() || known.folder.is_none()).then_some(Refusal::Damaged);
-        Ok(About {
-            key: Key::Mod(id.unwrap_or_default()),
-            name: Text::of(both(card.name, language)),
-            purpose: Text::of(both(card.purpose, language)),
-            version: Text::of(card.version),
-            maker: Text::of(card.maker),
-            trust: if allowed.is_some() { Trust::Accepted } else { Trust::Unknown },
-            bytes,
-            file_bytes,
-            folder: known.folder.unwrap_or_default(),
-            before: known.before.map(|before| before.name),
-            rights,
-            wiring: Wiring::default(),
-            // Its file has no word of its own for that yet. What sends also hears, but for an infrared remote.
-            transmits: [KitRight::Radio, KitRight::Card].into_iter().any(|right| card.rights.has(right)),
-            is_for_fun: matches!(card.group, Group::Games | Group::Media),
-            made_for: Text::of(card.made_for),
-            here: Text::of(env!("CARGO_PKG_VERSION")),
-            license: Text::of(license(card.license)),
-            path: Text::of(whole),
-            refused,
-        })
+        about.refused = (id.is_none() || known.folder.is_none()).then_some(Refusal::Damaged);
+        about.key = Key::Mod(id.unwrap_or_default());
+        about.name = Text::of(both(card.name, language));
+        about.purpose = Text::of(both(card.purpose, language));
+        about.version = Text::of(card.version);
+        about.maker = Text::of(card.maker);
+        about.trust = if allowed.is_some() { Trust::Accepted } else { Trust::Unknown };
+        about.folder = known.folder.unwrap_or_default();
+        about.before = known.before.map(|before| Text::of(before.name()));
+        // Its file has no word of its own for that yet. What sends also hears, but for an infrared remote.
+        about.transmits = [KitRight::Radio, KitRight::Card].into_iter().any(|right| card.rights.has(right));
+        about.is_for_fun = matches!(card.group, Group::Games | Group::Media);
+        about.made_for = Text::of(card.made_for);
+        about.license = Text::of(license(card.license));
+        Ok(())
     }
 
     /// Reads all of a package, and keeps what the person said about this very file.
-    fn keep(&self, files: PlainFiles<'_>, whole: &str, said: Said) -> Result<(), Trouble> {
+    #[inline(never)]
+    fn keep(&self, files: PlainFiles<'_>, whole: &str, said: Said) -> Result<Done, Trouble> {
         let mut stored = Stored::open(files, path(whole)?)?;
         let mut room = [0; LONGEST_CARD];
-        let checked = Checked::new(&mut stored.on(files), &mut room)?;
+        let checked = Checked::new(&mut stored.on(files), &mut room);
+        let checked = checked.as_ref().map_err(|refusal| *refusal)?;
         let card = &checked.package().card;
-        let known = self.grants.find(files, checked.package())?;
+        let mut known = Known::default();
+        self.grants.find(files, checked.package(), &mut known)?;
         let grant = match said {
             // What they allowed it before stays.
-            Said::Yes(_) if known.allowed().is_some() => return Ok(()),
+            Said::Yes(_) if known.allowed().is_some() => return Ok(Done::Answered),
             Said::Yes(kin) => {
-                let folder = known.folder.clone().ok_or(Trouble::Refused(Refusal::Damaged))?;
-                let (folder, before) = match (known.own(), kin) {
+                let folder = known.folder.as_ref().ok_or(Trouble::Refused(Refusal::Damaged))?;
+                let before = match (known.own(), kin) {
                     // It comes back after somebody deleted it.
-                    (Some(own), _) => (folder, Some(own.allowed)),
-                    (None, Kin::Another) => (folder, None),
-                    (None, Kin::Newer) => {
-                        let before = known.before.as_ref().ok_or(Trouble::Unsigned)?;
-                        (before.folder.clone(), Some(before.allowed))
-                    }
+                    (Some(own), _) => Some(own),
+                    (None, Kin::Another) => None,
+                    (None, Kin::Newer) => Some(known.before.as_ref().ok_or(Trouble::Unsigned)?),
                 };
                 // It may open. What it may do besides that is asked for each right.
-                let allowed = checked.allow(KitRights::NONE, before.as_ref());
-                Grant::new(card.id, folder, Text::of(both(card.name, self.language)), allowed)
+                let allowed = checked.allow(KitRights::NONE, before.and_then(Grant::allowed).as_ref());
+                let folder = before.map_or(folder.as_str(), Grant::folder);
+                Grant::new(card.id, folder, both(card.name, self.language), &allowed)
             }
             Said::Allowed(right, is_allowed) => {
-                let own = known.own().filter(|own| !own.is_deleted).ok_or(Trouble::Unsigned)?;
-                let rights = with(own.allowed.rights(), kit_right(right), is_allowed);
-                Grant { allowed: checked.allow(rights, Some(&own.allowed)), ..own.clone() }
+                let before = known.allowed().ok_or(Trouble::Unsigned)?;
+                let rights = with(before.rights(), kit_right(right), is_allowed);
+                let mut own = known.own.ok_or(Trouble::Unsigned)?;
+                own.set_allowed(&checked.allow(rights, Some(&before)));
+                own
             }
         };
-        Ok(self.grants.keep(files, &grant)?)
+        self.grants.keep(files, &grant)?;
+        Ok(Done::Answered)
     }
 
+    #[inline(never)]
     fn install(
         &self,
         files: PlainFiles<'_>,
@@ -171,28 +178,38 @@ impl Errand<'_> {
         from: &str,
         group: &str,
         is_unsigned: bool,
-    ) -> Result<Installed, Trouble> {
+    ) -> Result<Done, Trouble> {
         let name = split(from).1;
         if !is_listed(name) || group.contains(['/', '\\']) || group.starts_with('.') {
             return Err(Trouble::Failed);
         }
         // Until it is checked nothing of the card changes, so there it can stop.
-        let copied = self.bring(files.with(self.counter.gone()), from, is_unsigned);
-        let installed = copied.and_then(|new| self.put_in(files, count, new, group, name));
+        let mut whole = Line::EMPTY;
+        let installed = self.bring(files.with(self.counter.gone()), from, is_unsigned).and_then(|mut new| {
+            new.replaced = self.put_in(files, count, &new.id, group, name, &mut whole)?;
+            Ok(new)
+        });
         if installed.is_err() {
             _ = throw_away(files);
+        } else if self.has_none_before(files, whole.as_str()) {
+            // Whoever installs it said that it may open. Only the person says that it is a newer version of what they have,
+            // so that is asked when it opens, as is one for which this could not be written.
+            _ = self.keep(files, whole.as_str(), Said::Yes(Kin::Another));
         }
-        installed
+        self.says(Answer::Installed(installed?))
     }
 
     /// Copies it to where nobody looks, and checks the copy.
+    #[inline(never)]
     fn bring(&self, files: PlainFiles<'_>, from: &str, is_unsigned: bool) -> Result<Installed, Trouble> {
         let mut stored = Stored::open(files, path(from)?)?;
         let total = stored.size();
         let mut room = [0; LONGEST_CARD];
-        let checked = Checked::new(&mut stored.on(files), &mut room)?;
+        let checked = Checked::new(&mut stored.on(files), &mut room);
+        let checked = checked.as_ref().map_err(|refusal| *refusal)?;
         let card = &checked.package().card;
-        let known = self.grants.find(files, checked.package())?;
+        let mut known = Known::default();
+        self.grants.find(files, checked.package(), &mut known)?;
         if !is_unsigned && known.allowed().is_none() {
             return Err(Trouble::Unsigned);
         }
@@ -215,68 +232,69 @@ impl Errand<'_> {
             Ok(())
         })?;
         let mut stored = Stored::open(files, path(NEW)?)?;
-        let copied = Checked::new(&mut stored.on(files), &mut room)?;
-        if !copied.package().is(&wanted) {
+        let copied = Checked::new(&mut stored.on(files), &mut room);
+        if !copied.as_ref().map_err(|refusal| *refusal)?.package().is(&wanted) {
             return Err(Trouble::Failed);
         }
         Ok(Installed { id, version, replaced: None })
     }
 
-    /// This one gets its place, and then the one from before goes to the trash. So whatever goes wrong, there is one.
+    /// This one gets its place, which is in `whole` then, and after that the one from before goes to the trash. So whatever goes
+    /// wrong, there is one. It says which version that was.
+    #[inline(never)]
     fn put_in(
         &self,
         files: PlainFiles<'_>,
         count: u16,
-        new: Installed,
+        id: &Text<32>,
         group: &str,
         name: &str,
-    ) -> Result<Installed, Trouble> {
-        let old = match path_of(files, count, &Key::Mod(new.id.clone())) {
+        whole: &mut Line,
+    ) -> Result<Option<Text<16>>, Trouble> {
+        let old = path_of(files, count, &Key::Mod(id.clone()));
+        let old = match &old {
             Err(Trouble::NotFound) => None,
-            old => Some(old?),
+            old => Some(old.as_ref().map_err(|trouble| *trouble)?),
         };
-        let mut whole = move_in(files, group, name)?;
-        let mut replaced = None;
-        if let Some(old) = &old {
-            replaced = Some(version_of(files, old.as_str()).unwrap_or_default());
-            if let Err(missed) = self.throw(files, old.as_str(), None) {
-                _ = files.delete(path(whole.as_str())?);
-                return Err(missed.into());
-            }
-            // Until now that one had the name.
-            if is_same(old.as_str(), place_of(group, name).as_str())
-                && files.rename(path(whole.as_str())?, path(old.as_str())?).is_ok()
-            {
-                whole = old.clone();
-            }
+        move_in(files, group, name, whole)?;
+        let Some(old) = old else { return Ok(None) };
+        let replaced = version_of(files, old.as_str()).unwrap_or_default();
+        if let Err(missed) = self.throw(files, old.as_str(), None) {
+            _ = files.delete(path(whole.as_str())?);
+            return Err(missed.into());
         }
-        // Whoever installs it said that it may open. Only the person says that it is a newer version of what they have, so
-        // that is asked when it opens, as is one for which this could not be written.
-        if self.known_of(files, whole.as_str()).is_ok_and(|known| known.before.is_none()) {
-            _ = self.keep(files, whole.as_str(), Said::Yes(Kin::Another));
+        // Until now that one had the name.
+        if has_place(old.as_str(), group, name) && files.rename(path(whole.as_str())?, path(old.as_str())?).is_ok() {
+            whole.clone_from(old);
         }
-        Ok(Installed { replaced, ..new })
+        Ok(Some(replaced))
+    }
+
+    #[inline(never)]
+    fn has_none_before(&self, files: PlainFiles<'_>, whole: &str) -> bool {
+        let mut known = Known::default();
+        self.known_of(files, whole, &mut known).is_ok() && known.before.is_none()
     }
 
     /// What is known of the package in this file. Of one that cannot be read nothing is.
-    fn known_of(&self, files: PlainFiles<'_>, whole: &str) -> Result<Known, Trouble> {
-        let find = || {
-            let mut stored = Stored::open(files, path(whole)?)?;
-            let mut room = [0; LONGEST_CARD];
-            let package = Package::look(&mut stored.on(files), &mut room)?;
-            // What goes wrong with the other file is not for this one to hide.
-            Ok(self.grants.find(files, &package))
+    #[inline(never)]
+    fn known_of(&self, files: PlainFiles<'_>, whole: &str, known: &mut Known) -> Result<(), Trouble> {
+        let mut stored = match Stored::open(files, path(whole)?) {
+            Err(missed) => return nothing(missed.into()),
+            Ok(stored) => stored,
         };
-        match find() {
-            Ok(known) => Ok(known?),
-            Err(Trouble::Refused(_) | Trouble::Failed) => Ok(Known::default()),
-            Err(trouble) => Err(trouble),
+        let mut room = [0; LONGEST_CARD];
+        match &Package::look(&mut stored.on(files), &mut room) {
+            // What goes wrong with the other file is not for this one to hide.
+            Ok(package) => Ok(self.grants.find(files, package, known)?),
+            Err(refusal) => nothing((*refusal).into()),
         }
     }
 
     /// Puts the file of a mod in the trash, with its own files when they go too, and gives its number there. A file of which
     /// the card does not know where it is has nothing in it that could come back, and is only deleted. Nobody can read there
     /// which files are its own.
+    #[inline(never)]
     fn throw(&self, files: PlainFiles<'_>, whole: &str, with: Option<&str>) -> Result<Option<u32>, Missed> {
         let mut bytes = files.stat(path(whole)?)?.size;
         if let Some(with) = with {
@@ -290,10 +308,12 @@ impl Errand<'_> {
         }
     }
 
-    fn delete(&self, files: PlainFiles<'_>, whole: &str, how: Delete) -> Result<Option<u32>, Trouble> {
-        let known = self.known_of(files, whole)?;
+    #[inline(never)]
+    fn delete(&self, files: PlainFiles<'_>, whole: &str, how: Delete) -> Result<Done, Trouble> {
+        let mut known = Known::default();
+        self.known_of(files, whole, &mut known)?;
         let its_home = match &known.folder {
-            Some(folder) if !how.keeps_files => home_of(files, folder)?,
+            Some(folder) if !how.keeps_files => home_of(files, folder.as_str())?,
             _ => None,
         };
 
@@ -308,22 +328,28 @@ impl Errand<'_> {
             number = self.throw(files, whole, its_home.as_ref().map(Line::as_str))?;
         }
         self.counter.show(Item::Progress(2, 2));
-        if let Some(own) = known.own() {
+        if let Some(mut own) = known.own {
             // Its folder and its key are its own for as long as it can come back, or its files are there.
-            _ = if how.is_for_good && home_of(files, &own.folder) == Ok(None) {
-                self.grants.forget(files, &own.folder)
+            _ = if how.is_for_good && home_of(files, own.folder()) == Ok(None) {
+                self.grants.forget(files, own.folder())
             } else {
-                self.grants.keep(files, &Grant { is_deleted: true, ..own.clone() })
+                own.is_deleted_now();
+                self.grants.keep(files, &own)
             };
         }
-        Ok(number)
+        self.says(Answer::Trashed(number))
     }
+}
+
+fn nothing(trouble: Trouble) -> Result<(), Trouble> {
+    if let Trouble::Refused(_) | Trouble::Failed = trouble { Ok(()) } else { Err(trouble) }
 }
 
 fn throw_away(files: PlainFiles<'_>) -> Result<(), Missed> {
     files.delete(path(NEW)?).or_else(but(Error::NotFound))
 }
 
+#[inline(never)]
 fn version_of(files: PlainFiles<'_>, whole: &str) -> Result<Text<16>, Trouble> {
     let mut stored = Stored::open(files, path(whole)?)?;
     let mut room = [0; LONGEST_CARD];
@@ -336,23 +362,29 @@ fn place_of(group: &str, name: &str) -> Line {
     Line::from_format(format_args!("{APPS}{between}{group}/{name}"))
 }
 
-fn move_in(files: PlainFiles<'_>, group: &str, name: &str) -> Result<Line, Missed> {
+#[inline(never)]
+fn has_place(old: &str, group: &str, name: &str) -> bool {
+    is_same(old, place_of(group, name).as_str())
+}
+
+/// Says in `to` where it is then.
+#[inline(never)]
+fn move_in(files: PlainFiles<'_>, group: &str, name: &str, to: &mut Line) -> Result<(), Missed> {
     let wanted = place_of(group, name);
     let folder = split(wanted.as_str()).0;
     make_way(files, folder)?;
-    let to = find_free(files, folder, name)?;
-    files.rename(path(NEW)?, path(to.as_str())?)?;
-    Ok(to)
+    find_free(files, folder, name, to)?;
+    files.rename(path(NEW)?, path(to.as_str())?)
 }
 
 /// The folder of a mod, when it is there.
-fn home_of(files: PlainFiles<'_>, folder: &HomeName) -> Result<Option<Line>, Missed> {
-    let home = home(folder.as_str());
+fn home_of(files: PlainFiles<'_>, folder: &str) -> Result<Option<Line>, Missed> {
+    let home = home(folder);
     Ok(files.find(path(home.as_str())?)?.map(|_| home))
 }
 
 /// A file that says nothing about itself has only its name.
-fn unknown(whole: &str, bytes: u32, refusal: Refusal) -> About {
+fn unknown(whole: &str) -> About {
     let name = split(whole).1;
     let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
     About {
@@ -362,7 +394,7 @@ fn unknown(whole: &str, bytes: u32, refusal: Refusal) -> About {
         version: Text::default(),
         maker: Text::default(),
         trust: Trust::Unknown,
-        bytes,
+        bytes: 0,
         file_bytes: None,
         folder: Text::default(),
         before: None,
@@ -374,7 +406,7 @@ fn unknown(whole: &str, bytes: u32, refusal: Refusal) -> About {
         here: Text::of(env!("CARGO_PKG_VERSION")),
         license: Text::default(),
         path: Text::of(whole),
-        refused: Some(refusal),
+        refused: None,
     }
 }
 

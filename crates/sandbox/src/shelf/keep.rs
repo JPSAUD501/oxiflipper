@@ -2,58 +2,32 @@
 
 //! Writes down what the person allowed. Reading it is in `grants.rs`.
 
-use oxiflipper_ports::{Missed, PlainFiles, but, mods::ModName};
+use oxiflipper_ports::{Missed, PlainFiles, but};
 use oxiflipper_storage::Error;
 
 use super::{
     OWN,
-    grants::{FILE, Grant, Grants, HEAD, HOME, HomeName, MARK, MOST, NAME, Old, SEAL, digest_of, is_same},
+    grants::{FILE, Grant, Grants, HEAD, MARK, MOST, Old, SEAL, is_same},
     path,
     tally::Book,
 };
-use crate::package::Allowed;
-
-impl Grant {
-    pub fn new(id: &str, folder: HomeName, name: ModName, allowed: Allowed) -> Self {
-        Self { id: digest_of(id), folder, name, allowed, is_deleted: false }
-    }
-
-    fn to_bytes(&self) -> [u8; Self::LENGTH] {
-        let Self { id, folder, name, allowed, is_deleted } = self;
-        let mut bytes = [0; Self::LENGTH];
-        let mut left = &mut bytes[..];
-        let mut put = |part: &[u8], room: usize| {
-            let (to, rest) = core::mem::take(&mut left).split_at_mut(room);
-            to[..part.len()].copy_from_slice(part);
-            left = rest;
-        };
-        put(id, id.len());
-        for (text, room) in [(folder.as_str(), HOME), (name.as_str(), NAME)] {
-            put(&[text.len() as u8], 1);
-            put(text.as_bytes(), room);
-        }
-        put(&[u8::from(*is_deleted)], 1);
-        put(&allowed.to_bytes(), Allowed::LENGTH);
-        bytes
-    }
-}
 
 impl Grants<'_> {
     /// This is what the person said about the mod with this folder, whatever they said of it before.
     pub fn keep(&self, files: PlainFiles<'_>, grant: &Grant) -> Result<(), Missed> {
-        self.put(files, grant.folder.as_str(), Some(grant))
+        self.put(files, grant.folder(), Some(grant))
     }
 
     /// There is nothing left of the mod, so its folder is nobody's.
-    pub fn forget(&self, files: PlainFiles<'_>, folder: &HomeName) -> Result<(), Missed> {
-        self.put(files, folder.as_str(), None)
+    pub fn forget(&self, files: PlainFiles<'_>, folder: &str) -> Result<(), Missed> {
+        self.put(files, folder, None)
     }
 
     /// Writes all of it again, with this in the place of what there was for the folder. The file from before stays until the new
     /// one is whole.
     fn put(&self, files: PlainFiles<'_>, folder: &str, new: Option<&Grant>) -> Result<(), Missed> {
         let mut has_it = false;
-        let old = self.each(files, &mut |grant| has_it |= is_same(grant.folder.as_str(), folder))?;
+        let old = self.each(files, &mut |grant| has_it |= is_same(grant.folder(), folder))?;
         has_it &= old.is_some();
         let before = old.as_ref().map_or(0, |old| old.count);
         let count = before + u32::from(new.is_some() && !has_it) - u32::from(new.is_none() && has_it);
@@ -81,19 +55,17 @@ impl Grants<'_> {
                 // Somebody else could have written to it since it was looked at, so what is copied has to have the seal too.
                 let mut copied = self.begin();
                 copied.update(&write_head(before, *old));
+                let mut grant = Grant::EMPTY;
                 for at in 0..before {
-                    let mut bytes = [0; Grant::LENGTH];
                     let place = HEAD as u64 + u64::from(at) * Grant::LENGTH as u64;
-                    if files.read(file, place, &mut bytes)? < bytes.len() {
+                    if files.read(file, place, grant.room())? < Grant::LENGTH {
                         return Err(Error::Changed.into());
                     }
-                    copied.update(&bytes);
-                    if Grant::from_bytes(&bytes).is_some_and(|grant| is_same(grant.folder.as_str(), folder)) {
-                        let Some(new) = new else { continue };
-                        bytes = new.to_bytes();
-                    }
-                    hash.update(&bytes);
-                    saving.write(&bytes)?;
+                    copied.update(grant.bytes());
+                    let is_it = grant.is_right() && is_same(grant.folder(), folder);
+                    let Some(stays) = (if is_it { new } else { Some(&grant) }) else { continue };
+                    hash.update(stays.bytes());
+                    saving.write(stays.bytes())?;
                 }
                 let mut seal = [0; SEAL];
                 files.read(file, HEAD as u64 + u64::from(before) * Grant::LENGTH as u64, &mut seal)?;
@@ -102,8 +74,8 @@ impl Grants<'_> {
                 }
             }
             if let Some(new) = new.filter(|_| !has_it) {
-                hash.update(&new.to_bytes());
-                saving.write(&new.to_bytes())?;
+                hash.update(new.bytes());
+                saving.write(new.bytes())?;
             }
             saving.write(&self.seal(hash.clone()))
         })?;

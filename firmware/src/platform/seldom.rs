@@ -11,7 +11,7 @@ use oxiflipper_sandbox::{Done, Job, Opening, Placed, Window};
 use crate::{arena::Arena, errand::Worker, stand::Stack};
 
 /// What an errand with the mods needs of a stack, in words. It is too much for the stack of all others, and can take
-/// seconds.
+/// seconds. `cargo budget --stack` says how deep it gets, without what is called through a pointer.
 const SIZE: usize = 8 * 1024 / 4;
 
 pub struct Seldom {

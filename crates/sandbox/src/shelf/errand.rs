@@ -29,7 +29,8 @@ pub struct Errand<'a> {
 }
 
 /// What [the keeper](super::Keeper) only needs now and then, which whoever [has it](super::Machine) may bring then. It is
-/// plain code, and takes some kilobytes of the stack that it stands on.
+/// plain code, and takes some kilobytes of the stack that it stands on, so what does not run at the same time is a function
+/// of its own there, and never one with the others.
 pub enum Job<'a> {
     List(Listing<'a>),
     Errand(Errand<'a>),

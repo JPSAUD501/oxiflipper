@@ -32,6 +32,7 @@ fn is_old(place: &str) -> bool {
 
 /// Moves what an older version left elsewhere, when the app does not have it yet. When that goes wrong the app opens as a new
 /// one, and what was there is still there for the next time. Only a card that is gone counts.
+#[inline(never)]
 pub(super) fn take_over(files: PlainFiles<'_>, card: &Card<'_>, folder: &HomeName) -> Result<(), Missed> {
     let home = home(folder.as_str());
     if let Some(old) = card.old_folder.filter(|old| is_old(old)) {

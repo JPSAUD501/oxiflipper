@@ -74,6 +74,7 @@ pub async fn find_free(files: &mut Files<'_>, folder: &str, wanted: &str, parts:
 }
 
 /// The path that it gets there when as many names before that are taken.
+#[inline(never)]
 pub(crate) fn candidate(folder: &str, wanted: &str, taken: u32) -> Result<Line, Error> {
     // The card cannot be asked in there, so it gives one candidate more each time.
     let left = Cell::new(taken);

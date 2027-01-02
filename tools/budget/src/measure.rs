@@ -40,7 +40,7 @@ const ERRANDS: &str = "::stand::work";
 const ERRAND_STACK: &str = "::errand::PLACE";
 /// What starts plain code on a stack of so many words in the memory of its own work, from `firmware/src/stand.rs` and
 /// `firmware/modules/src/known.rs`.
-const OWN: [&str; 2] = ["::stand::Own<", "::known::OwnStack<"];
+const OWN: [&str; 3] = ["::stand::Own<", "::stand::Stack<", "::known::OwnStack<"];
 /// What is at the start of such a memory: what both sides know of it, and where a guard can begin.
 const BEFORE_OWN: u64 = 32 + 28;
 /// What lies below each of these stacks, for nobody.
@@ -243,6 +243,7 @@ impl Ways {
                 ("The deepest interrupts", all(&stacks.running, &stacks.deepest_interrupts)),
                 ("The deepest calls of the card, on its own stack", all(&stacks.running, &stacks.deepest_on_card)),
                 ("The deepest errands, on their stack", all(&stacks.running, &stacks.deepest_errands)),
+                ("The deepest work on a stack of its own", all(&stacks.running, &stacks.deepest_on_own)),
                 ("The deepest that plain code waits for", all(&stacks.running, &stacks.deepest_waits)),
                 ("The same for a disk image", stacks.deepest_of_images.iter().map(|way| named(way)).collect()),
             ],
@@ -403,6 +404,8 @@ struct Stacks {
     deepest_on_card: Vec<u64>,
     /// The same for the stack of the errands.
     deepest_errands: Vec<u64>,
+    /// The same for what has a stack of its own.
+    deepest_on_own: Vec<u64>,
     deepest_waits: Vec<u64>,
     /// The ways of those that are about a disk image, with a call of the card on top.
     deepest_of_images: Vec<Vec<(u64, u64)>>,
@@ -437,10 +440,11 @@ impl Stacks {
         let is_named = |address: &u64, part: &str| program.name_of(*address).contains(part);
         let (errands, others) = others.into_iter().partition::<Vec<_>, _>(|one| is_named(one, ERRAND));
         let is_on_own = |one: &u64| running.way(*one).iter().any(|(at, _)| has_own(&program.name_of(*at)).is_some());
-        let others: Vec<_> = others.into_iter().filter(|one| !is_on_own(one)).collect();
+        let (on_own, others) = others.into_iter().partition::<Vec<_>, _>(is_on_own);
         let (waits, tasks_alone) = others.into_iter().partition::<Vec<_>, _>(|one| is_named(one, WAITED_FOR));
         let (deepest_on_card, deepest_tasks) = (sorted(deepest_on_card), sorted(tasks_alone));
         let (deepest_errands, deepest_waits) = (sorted(errands), sorted(waits));
+        let deepest_on_own = sorted(on_own);
         let deepest_of_images = of_images(program, &running, &deepest_on_card);
         let deepest_interrupts = sorted(program.functions.iter().filter(is_interrupt).map(|one| one.address).collect());
         let main = program.handlers.first().copied().unwrap_or_default();
@@ -456,6 +460,7 @@ impl Stacks {
             deepest_interrupts,
             deepest_on_card,
             deepest_errands,
+            deepest_on_own,
             deepest_waits,
             deepest_of_images,
         })

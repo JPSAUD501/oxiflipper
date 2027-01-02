@@ -2,27 +2,17 @@
 
 use oxiflipper_calls::Families;
 use oxiflipper_design::Text;
-use oxiflipper_ports::mods::{Dots, Key, ModName, Refusal};
+use oxiflipper_ports::mods::{Dots, Key, Refusal};
 
-/// What the list on the card has of each mod.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub(super) struct Record {
-    /// In `apps`: `Games/tetris.oxi`.
-    pub path: Text<128>,
-    pub name: ModName,
-    /// Of a script it is empty.
-    pub id: Text<32>,
-    pub purpose: Text<96>,
-    /// In `apps_data`. Empty when it has none.
-    pub folder: Text<48>,
-    /// The kinds of files that it opens, one in each line.
-    pub opens: Text<96>,
-    pub explains: Families,
-    pub icon: Option<Dots>,
-    pub bytes: u32,
-    pub refused: Option<Refusal>,
-    /// No other one before it is in the same folder of `apps`.
-    pub is_first: bool,
+/// What the list on the card has of each mod, as it is there. Whoever looks for one reads only what it looks at.
+#[derive(Clone)]
+pub(super) struct Record([u8; Self::LENGTH]);
+
+/// A text in some bytes: its length, and then room for as much.
+#[derive(Clone, Copy)]
+pub(super) struct Field {
+    at: usize,
+    room: usize,
 }
 
 const REFUSALS: [Refusal; 12] = [
@@ -41,78 +31,149 @@ const REFUSALS: [Refusal; 12] = [
 ];
 
 impl Record {
-    pub const LENGTH: usize = 129 + 41 + 33 + 97 + 49 + 97 + 2 + 19 + 4 + 1 + 1;
+    /// In `apps`: `Games/tetris.oxi`.
+    pub const PATH: Field = Field::new(0, 128);
+    pub const NAME: Field = Self::PATH.next(40);
+    /// Of a script it is empty.
+    pub const ID: Field = Self::NAME.next(32);
+    pub const PURPOSE: Field = Self::ID.next(96);
+    /// In `apps_data`. Empty when it has none.
+    pub const FOLDER: Field = Self::PURPOSE.next(48);
+    /// The kinds of files that it opens, one in each line.
+    pub const OPENS: Field = Self::FOLDER.next(96);
+    const TEXTS: [Field; 6] = [Self::PATH, Self::NAME, Self::ID, Self::PURPOSE, Self::FOLDER, Self::OPENS];
+
+    const EXPLAINS: usize = Self::OPENS.end();
+    const ICON: usize = Self::EXPLAINS + 2;
+    const SIZE: usize = Self::ICON + 1 + size_of::<Dots>();
+    const REFUSED: usize = Self::SIZE + 4;
+    const IS_FIRST: usize = Self::REFUSED + 1;
+    pub const LENGTH: usize = Self::IS_FIRST + 1;
+
+    pub const EMPTY: Self = Self([0; Self::LENGTH]);
+
+    pub const fn bytes(&self) -> &[u8; Self::LENGTH] {
+        &self.0
+    }
+
+    /// Where the bytes of the list go. Nobody knows what is in them until [`is_right`](Self::is_right).
+    pub const fn room(&mut self) -> &mut [u8; Self::LENGTH] {
+        &mut self.0
+    }
+
+    /// The list is a file, and anybody can change it.
+    pub fn is_right(&self) -> bool {
+        Self::TEXTS.iter().all(|field| field.of(&self.0).is_some())
+            && Families::from_bits(self.families()).is_some()
+            && usize::from(self.0[Self::REFUSED]) <= REFUSALS.len()
+    }
+
+    pub fn text(&self, field: Field) -> &str {
+        field.of(&self.0).unwrap_or_default()
+    }
+
+    /// All of it, or nothing when there is no room.
+    pub fn set(&mut self, field: Field, text: &str) -> bool {
+        field.put(&mut self.0, text)
+    }
 
     /// The folder of `apps` that it is in, or nothing.
     pub fn group(&self) -> &str {
-        self.path.as_str().split_once('/').map_or("", |(group, _)| group)
+        self.text(Self::PATH).split_once('/').map_or("", |(group, _)| group)
     }
 
     /// One whose key is too long has none, and is not in the list.
     pub fn key(&self) -> Option<Key> {
-        if self.id.as_str().is_empty() {
-            Text::whole(self.path.as_str()).map(Key::Script)
-        } else {
-            Some(Key::Mod(self.id.clone()))
+        match self.text(Self::ID) {
+            "" => Text::whole(self.text(Self::PATH)).map(Key::Script),
+            id => Text::whole(id).map(Key::Mod),
         }
     }
 
-    pub fn write(&self) -> [u8; Self::LENGTH] {
-        let mut bytes = [0; Self::LENGTH];
-        let mut rest = &mut bytes[..];
-        let mut put = |part: &[u8], room: usize| {
-            if let Some((place, after)) = core::mem::take(&mut rest).split_at_mut_checked(room) {
-                place[..part.len()].copy_from_slice(part);
-                rest = after;
-            }
-        };
-        let texts = [
-            (self.path.as_str(), 128),
-            (self.name.as_str(), 40),
-            (self.id.as_str(), 32),
-            (self.purpose.as_str(), 96),
-            (self.folder.as_str(), 48),
-            (self.opens.as_str(), 96),
-        ];
-        for (text, room) in texts {
-            put(&[text.len() as u8], 1);
-            put(text.as_bytes(), room);
+    pub fn is(&self, key: &Key) -> bool {
+        let id = self.text(Self::ID);
+        match key {
+            Key::Mod(other) => !id.is_empty() && id == other.as_str(),
+            Key::Script(path) => id.is_empty() && self.text(Self::PATH) == path.as_str(),
         }
-        put(&self.explains.bits().to_le_bytes(), 2);
-        put(&[self.icon.is_some().into()], 1);
-        put(&self.icon.unwrap_or_default(), 18);
-        put(&self.bytes.to_le_bytes(), 4);
-        let refused = self.refused.and_then(|refused| REFUSALS.iter().position(|other| *other == refused));
-        put(&[refused.map_or(0, |at| at as u8 + 1)], 1);
-        put(&[self.is_first.into()], 1);
-        bytes
     }
 
-    /// None is that this is no record. The list is a file, and anybody can change it.
-    pub fn read(bytes: &[u8; Self::LENGTH]) -> Option<Self> {
-        let mut rest = &bytes[..];
-        let mut next = |count: usize| {
-            let (part, after) = rest.split_at_checked(count)?;
-            rest = after;
-            Some(part)
-        };
-        let mut text = |room: usize| {
-            let length = usize::from(*next(1)?.first()?);
-            str::from_utf8(next(room)?.get(..length)?).ok()
-        };
-        let (path, name, id) = (Text::whole(text(128)?)?, Text::whole(text(40)?)?, Text::whole(text(32)?)?);
-        let (purpose, folder, opens) = (Text::whole(text(96)?)?, Text::whole(text(48)?)?, Text::whole(text(96)?)?);
-        let explains = Families::from_bits(u16::from_le_bytes(next(2)?.try_into().ok()?))?;
-        let has_icon = next(1)? != [0];
-        let icon: Dots = next(18)?.try_into().ok()?;
-        let bytes = u32::from_le_bytes(next(4)?.try_into().ok()?);
-        let refused = usize::from(*next(1)?.first()?);
-        let refused = match refused.checked_sub(1) {
-            Some(at) => Some(*REFUSALS.get(at)?),
-            None => None,
-        };
-        let is_first = next(1)? != [0];
-        let icon = has_icon.then_some(icon);
-        Some(Self { path, name, id, purpose, folder, opens, explains, icon, bytes, refused, is_first })
+    fn families(&self) -> u16 {
+        u16::from_le_bytes([self.0[Self::EXPLAINS], self.0[Self::EXPLAINS + 1]])
+    }
+
+    pub fn explains(&self) -> Families {
+        Families::from_bits(self.families()).unwrap_or_default()
+    }
+
+    pub fn icon(&self) -> Option<Dots> {
+        let (has_icon, dots) = self.0[Self::ICON..].split_first()?;
+        dots.first_chunk().filter(|_| *has_icon != 0).copied()
+    }
+
+    /// Of its file.
+    pub fn size(&self) -> u32 {
+        self.0[Self::SIZE..].first_chunk().map_or(0, |bytes| u32::from_le_bytes(*bytes))
+    }
+
+    pub fn refused(&self) -> Option<Refusal> {
+        REFUSALS.get(usize::from(self.0[Self::REFUSED]).checked_sub(1)?).copied()
+    }
+
+    /// No other one before it is in the same folder of `apps`.
+    pub fn is_first(&self) -> bool {
+        self.0[Self::IS_FIRST] != 0
+    }
+
+    pub fn set_explains(&mut self, families: Families) {
+        self.0[Self::EXPLAINS..][..2].copy_from_slice(&families.bits().to_le_bytes());
+    }
+
+    pub fn set_icon(&mut self, icon: &Dots) {
+        self.0[Self::ICON] = 1;
+        self.0[Self::ICON + 1..][..icon.len()].copy_from_slice(icon);
+    }
+
+    pub fn set_size(&mut self, size: u32) {
+        self.0[Self::SIZE..][..4].copy_from_slice(&size.to_le_bytes());
+    }
+
+    pub fn refuse(&mut self, refusal: Refusal) {
+        let at = REFUSALS.iter().position(|other| *other == refusal);
+        self.0[Self::REFUSED] = at.map_or(0, |at| at as u8 + 1);
+    }
+
+    pub const fn set_is_first(&mut self, is_first: bool) {
+        self.0[Self::IS_FIRST] = is_first as u8;
+    }
+}
+
+impl Field {
+    pub const fn new(at: usize, room: usize) -> Self {
+        Self { at, room }
+    }
+
+    /// Right behind it.
+    pub const fn next(self, room: usize) -> Self {
+        Self { at: self.end(), room }
+    }
+
+    pub const fn end(self) -> usize {
+        self.at + 1 + self.room
+    }
+
+    /// None is that there is no text.
+    pub fn of(self, bytes: &[u8]) -> Option<&str> {
+        let (length, text) = bytes.get(self.at..)?.split_first()?;
+        str::from_utf8(text.get(..self.room)?.get(..usize::from(*length))?).ok()
+    }
+
+    /// All of it, or nothing when there is no room.
+    pub fn put(self, bytes: &mut [u8], text: &str) -> bool {
+        let fits = text.len() <= self.room;
+        let text = if fits { text } else { "" };
+        let place = bytes.iter_mut().skip(self.at);
+        place.zip([text.len() as u8].iter().chain(text.as_bytes())).for_each(|(to, byte)| *to = *byte);
+        fits
     }
 }

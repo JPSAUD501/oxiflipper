@@ -263,18 +263,10 @@ impl<'a> Package<'a> {
     }
 }
 
-/// A package that is as it was made, down to the last bit. That says nothing about who made it: anyone can make a whole one.
-/// Nobody signs packages yet, so the maker of each is unknown, and it is up to the person.
-#[derive(Clone, Copy)]
-pub struct Checked<'a>(Package<'a>);
-
-impl<'a> Checked<'a> {
-    /// Reads all of it, from its start on.
-    pub fn new(file: &mut dyn Source, room: &'a mut [u8; LONGEST_CARD]) -> Result<Self, Refusal> {
-        let mut hash = Sha256::new();
-        let from = &mut Reading { file, hash: &mut hash };
-        let package = Package::next(from, room)?;
-        let Head { sizes: Sizes { code, data, moves, .. }, list, .. } = package.head;
+impl Head {
+    /// Reads all that comes after the card, and whether it is as the package was made.
+    fn reads_rest(&self, from: &mut Reading<'_>) -> Result<(), Refusal> {
+        let Head { sizes: Sizes { code, data, moves, .. }, list, .. } = *self;
         for bytes in [code, data, moves] {
             from.skip(bytes)?;
         }
@@ -286,12 +278,30 @@ impl<'a> Checked<'a> {
             files = Some(List::read(&start));
         }
         // It is not read any further when this is wrong, because then nobody knows how much there is.
-        from.ends_with(&package.head.hash)?;
+        from.ends_with(&self.hash)?;
         if let Some(List { bytes, hash }) = files {
             from.skip(bytes)?;
             from.ends_with(&hash)?;
         }
-        Ok(Self(package))
+        Ok(())
+    }
+}
+
+/// A package that is as it was made, down to the last bit. That says nothing about who made it: anyone can make a whole one.
+/// Nobody signs packages yet, so the maker of each is unknown, and it is up to the person.
+#[derive(Clone, Copy)]
+pub struct Checked<'a>(Package<'a>);
+
+impl<'a> Checked<'a> {
+    /// Reads all of it, from its start on.
+    pub fn new(file: &mut dyn Source, room: &'a mut [u8; LONGEST_CARD]) -> Result<Self, Refusal> {
+        let mut hash = Sha256::new();
+        let from = &mut Reading { file, hash: &mut hash };
+        let checked = Package::next(from, room).map(Self);
+        if let Ok(Self(package)) = &checked {
+            package.head.reads_rest(from)?;
+        }
+        checked
     }
 
     pub fn package(&self) -> &Package<'a> {
@@ -326,6 +336,8 @@ impl Stays for Allowed {}
 
 impl Allowed {
     pub const LENGTH: usize = 66;
+    /// Of no package, for a place where one comes.
+    pub(crate) const NOTHING: Self = Self { hash: [0; 32], first: [0; 32], rights: Rights::NONE };
 
     pub fn rights(&self) -> Rights {
         self.rights

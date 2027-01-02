@@ -168,9 +168,9 @@ fn is_among(of: &Among<'_>, record: &Record) -> bool {
     match of {
         Among::All => true,
         Among::Folders(folders) => folders.iter().any(|folder| folder.eq_ignore_ascii_case(record.group())),
-        Among::With(word) => has_word(record.name.as_str(), word) || has_word(record.purpose.as_str(), word),
-        Among::Keys(keys) => record.key().is_some_and(|key| keys.contains(&key)),
-        Among::Opening(path) => record.opens.as_str().lines().any(|files| is_for(files, path)),
+        Among::With(word) => has_word(record.text(Record::NAME), word) || has_word(record.text(Record::PURPOSE), word),
+        Among::Keys(keys) => keys.iter().any(|key| record.is(key)),
+        Among::Opening(path) => record.text(Record::OPENS).lines().any(|files| is_for(files, path)),
     }
 }
 
@@ -228,7 +228,7 @@ impl Counter {
     }
 
     /// Gives something to the asker, and waits until it has it. One who went away has it at once.
-    pub(super) async fn offer(&self, item: Item) -> Reply {
+    pub(super) fn offer(&self, item: Item) -> impl Future<Output = Reply> {
         self.show(item);
         poll_fn(|cx| {
             self.keeper.register(cx.waker());
@@ -238,7 +238,6 @@ impl Counter {
                 None => Poll::Pending,
             }
         })
-        .await
     }
 
     /// The same without waiting. One that the asker did not look at yet is not worth anything any more.
