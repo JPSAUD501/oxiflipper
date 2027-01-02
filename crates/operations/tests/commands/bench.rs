@@ -390,7 +390,7 @@ fn turn_the_power(room: &Room, shell: &mut Shell<System<Heap>>, is_on: &mut bool
 
 async fn cable(room: &'static Room) {
     let mut commands = Caller::new(&room.calls);
-    let mut shell = console::Shell::new(&const { Caller::LIST.with_ours() });
+    let mut shell = console::Shell::new(&const { Caller::LIST.with_ours() }, Box::leak(Box::new([0; _])));
     shell.open(Greeting { drawing: "", firmware: "" }, Trust::Yes, room.device.clock.time());
     loop {
         let now = room.device.clock.time();

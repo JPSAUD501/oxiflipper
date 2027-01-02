@@ -65,8 +65,8 @@ struct Menu {
 /// The line that is typed, and what is still to be shown.
 pub(crate) struct Console {
     all: &'static List,
-    /// While a command runs, a piece of its answer is here.
-    line: [u8; LONGEST_LINE],
+    /// While a command runs, a piece of its answer is here. Empty while it is [lent](Console::lend).
+    line: &'static mut [u8],
     length: usize,
     cursor: usize,
     /// It was longer than there is room for.
@@ -92,10 +92,10 @@ fn columns(text: &str) -> usize {
 }
 
 impl Console {
-    pub const fn new(all: &'static List) -> Self {
+    pub const fn new(all: &'static List, line: &'static mut [u8; LONGEST_LINE]) -> Self {
         Self {
             all,
-            line: [0; LONGEST_LINE],
+            line,
             length: 0,
             cursor: 0,
             is_cut: false,
@@ -181,9 +181,29 @@ impl Console {
         self.say_prompt();
     }
 
+    /// What is typed after the name takes the place of the line, and this many bytes are left.
+    pub fn keep_arguments(&mut self) -> usize {
+        let length = self.name_and_rest().1.len();
+        self.line.copy_within(self.length - length..self.length, 0);
+        self.length = length;
+        length
+    }
+
+    pub fn lend(&mut self) -> &'static mut [u8] {
+        core::mem::take(&mut self.line)
+    }
+
+    pub fn is_lent(&self) -> bool {
+        self.line.is_empty()
+    }
+
+    pub fn give_back(&mut self, line: &'static mut [u8]) {
+        self.line = line;
+    }
+
     /// A piece of an answer takes the place of the line.
     pub fn page(&mut self) -> Page<'_> {
-        Page::new(&mut self.line)
+        Page::new(self.line)
     }
 
     pub fn say_page(&mut self, length: usize) {

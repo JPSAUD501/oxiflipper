@@ -414,9 +414,9 @@ impl<'c> Caller<'c> {
         self.finish(self.left_on(), Then::Read)
     }
 
-    fn read(&mut self, shell: &Shell) -> Option<Do> {
-        if let (Some(command), arguments) = shell.typed() {
-            self.calls.meeting.put(command, &arguments);
+    fn read(&mut self, shell: &mut Shell) -> Option<Do> {
+        if let (Some(command), _) = shell.typed() {
+            self.calls.meeting.put(command, shell.keep_arguments());
         }
         if self.stays.is_none() {
             self.bring(None, None);
@@ -522,9 +522,7 @@ impl<'c> Caller<'c> {
                 self.swap(shell);
                 let Said::Next(mut next, read) = said else { return None };
                 self.read = read;
-                let mut page = shell.around().1;
-                self.calls.meeting.give(&mut page);
-                let length = page.len();
+                let length = self.calls.meeting.length();
                 let stays = match (next, self.stays) {
                     // The display goes on to show what is on.
                     (Next::Done, Some((_, Stays::On(effect)))) if self.now == Now::Says => {
@@ -561,9 +559,16 @@ impl Runner for Caller<'_> {
                 }
                 self.stays.and_then(|_| self.finish(self.left_on(), Then::Nothing))
             }
+            Act::GiveBack => return shell.give_back_line(self.calls.meeting.line().await),
         };
         while let Some(wanted) = what {
+            if let Do::Ask(Ask::Read | Ask::Next(_)) = wanted {
+                self.calls.meeting.lend(shell.lend_line());
+            }
             let said = self.calls.does(wanted).await;
+            if shell.is_line_lent() {
+                shell.give_back_line(self.calls.meeting.line().await);
+            }
             what = self.go_on(said, shell, now);
         }
     }

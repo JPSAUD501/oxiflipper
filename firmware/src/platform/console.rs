@@ -17,7 +17,7 @@ use embassy_futures::{
     yield_now,
 };
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_console::{Effect, Greeting, Shell, Trust, Work};
+use oxiflipper_console::{Effect, Greeting, LONGEST_LINE, Shell, Trust, Work};
 use oxiflipper_device::BasicCommands;
 use oxiflipper_link::Program;
 use oxiflipper_operations::{Calls, Typed};
@@ -50,6 +50,7 @@ type Commands = Typed<'static, Asked, &'static Files>;
 /// All the buffers of a [`Console`], which are too large for a stack. A new one has nothing in it.
 pub struct Memory {
     shell: MaybeUninit<Shell>,
+    line: [u8; LONGEST_LINE],
     commands: MaybeUninit<Commands>,
     /// What came from the computer, and what it did not take yet.
     came: Way<[u8; 2 * PACKET]>,
@@ -60,6 +61,7 @@ impl Memory {
     pub const fn new() -> Self {
         Self {
             shell: MaybeUninit::uninit(),
+            line: [0; _],
             commands: MaybeUninit::uninit(),
             came: Way::new([0; _]),
             said: Way::new([0; _]),
@@ -203,7 +205,7 @@ impl Console {
         let Doors { own, files, offer, calls } = doors;
         let commands = Typed::new(BasicCommands::new(Asked(own), files), calls);
         let talk = Talk {
-            shell: memory.shell.write(Shell::new(Commands::LIST)),
+            shell: memory.shell.write(Shell::new(Commands::LIST, &mut memory.line)),
             commands: memory.commands.write(commands),
             is_carrying: false,
             program: None,

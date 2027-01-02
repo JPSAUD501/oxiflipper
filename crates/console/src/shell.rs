@@ -7,7 +7,7 @@ use oxiflipper_terminal::{Arguments, Keys};
 
 use crate::{
     Effect, Operation, Page, commands,
-    console::{Console, EVERY, RED, RESET},
+    console::{Console, EVERY, LONGEST_LINE, RED, RESET},
     heard::Heard,
     runner::{Act, Called, Runner},
     table::{Command, Ends, Hears, List, Next, Row, Wrong, sooner},
@@ -160,10 +160,11 @@ pub struct Shell {
 }
 
 impl Shell {
-    /// `commands` are those of its [`Runner`], with [ours](List::with_ours).
-    pub const fn new(commands: &'static List) -> Self {
+    /// `commands` are those of its [`Runner`], with [ours](List::with_ours). `line` is what is typed, and while a command
+    /// runs a piece of its answer.
+    pub const fn new(commands: &'static List, line: &'static mut [u8; LONGEST_LINE]) -> Self {
         Self {
-            console: Console::new(commands),
+            console: Console::new(commands, line),
             keys: Keys::new(),
             heard: Heard::new(),
             now: Now::Closed,
@@ -221,6 +222,9 @@ impl Shell {
     }
 
     fn step_to_close(&mut self, now: u64, acts: &mut dyn FnMut()) -> Step {
+        if self.console.is_lent() {
+            return Step::Do(Act::GiveBack);
+        }
         // Nobody reads it.
         self.console.drop_output();
         let waits = self.heard.len();
@@ -424,6 +428,10 @@ impl Shell {
     }
 
     fn step(&mut self, now: u64) -> Step {
+        // Nothing may be typed into it before.
+        if self.console.is_lent() {
+            return Step::Do(Act::GiveBack);
+        }
         if mem::take(&mut self.is_withdrawn) {
             return Step::Tell(Work::AskNoMore);
         }
@@ -474,6 +482,7 @@ impl Shell {
     fn did(&mut self, act: Act) -> Option<Work> {
         match act {
             Act::Start | Act::Next => {}
+            Act::GiveBack => return None,
             Act::Stop => {
                 self.kept = None;
                 if self.called.hears == Hears::All {
@@ -566,6 +575,26 @@ impl Shell {
             Now::Starts { command: Some(command) } => (Some(command), Arguments::new(self.console.name_and_rest().1)),
             _ => (None, Arguments::new(self.console.text())),
         }
+    }
+
+    /// For a [`Runner`] whose commands are in another task: the line has only the arguments from here on, and they are this
+    /// long.
+    pub fn keep_arguments(&mut self) -> usize {
+        self.console.keep_arguments()
+    }
+
+    /// The line goes to whoever reads the arguments or does a piece, who writes the answer in it. Until it is [given
+    /// back](Shell::give_back_line) nothing else happens here.
+    pub fn lend_line(&mut self) -> &'static mut [u8] {
+        self.console.lend()
+    }
+
+    pub fn is_line_lent(&self) -> bool {
+        self.console.is_lent()
+    }
+
+    pub fn give_back_line(&mut self, line: &'static mut [u8]) {
+        self.console.give_back(line);
     }
 
     /// The arguments were read, up to the last `left` bytes of them. It runs, or the person is asked first.

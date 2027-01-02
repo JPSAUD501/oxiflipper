@@ -36,6 +36,8 @@ pub enum Act {
     Release,
     /// Nobody is there any more: see [`Commands::leave`].
     Leave,
+    /// Give back the [line](Shell::lend_line), which whoever did a piece still had when that was dropped.
+    GiveBack,
 }
 
 /// Whoever has the commands, and the one of them that runs.
@@ -99,6 +101,7 @@ impl<C: Commands> Runner for Running<C> {
                 }
             }
             Act::Release => return commands.release().await,
+            Act::GiveBack => return,
             Act::Leave => commands.leave().await,
         }
         *run = None;
