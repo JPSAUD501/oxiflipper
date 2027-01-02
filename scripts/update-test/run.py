@@ -112,7 +112,7 @@ STORE = pages("STORE").start
 
 TAIL = 200 << 10
 """How much each firmware has at most that the other one has not."""
-END = 816 << 10
+END = pages("THEME").start
 """Where the pages of a firmware end. What comes after them is kept, and no update of ours may write it."""
 FREE = 64
 """How many megabytes a card has for what an update puts on it."""
