@@ -4,8 +4,8 @@
 
 use core::fmt;
 
-use oxiflipper_design::{Action, Detail, Icon, Key, Label, Line, Name, Row, Touch, leap, step};
-use oxiflipper_kit::{Ask, Both, Bytes, Change, Language, Over, With};
+use oxiflipper_design::{Action, Detail, Icon, Key, Label, Line, Name, Row, Text, Touch, leap, step};
+use oxiflipper_kit::{Ask, Both, Bytes, Change, Language, With};
 
 use crate::{
     Doubt, FlizzerTracker, Notice, Place, Wish, effects, file,
@@ -234,23 +234,26 @@ enum Kind {
 const ONE: i32 = 1;
 const MANY: i32 = 5;
 
-pub fn line(text: fmt::Arguments<'_>) -> Line {
-    Line::from_format(text)
+/// What the app itself puts together for a row or a title. No word of ours with a number is longer.
+pub type Short = Text<64>;
+
+pub fn line(text: fmt::Arguments<'_>) -> Short {
+    Short::from_format(text)
 }
 
-pub fn number(value: u32) -> Line {
+pub fn number(value: u32) -> Short {
     line(format_args!("{value}"))
 }
 
-pub fn signs(signs: &[u8]) -> Line {
-    let mut line = Line::default();
+pub fn signs(signs: &[u8]) -> Short {
+    let mut line = Short::EMPTY;
     signs.iter().for_each(|sign| {
         line.push(char::from(*sign));
     });
     line
 }
 
-pub fn hex(value: u8) -> Line {
+pub fn hex(value: u8) -> Short {
     signs(&[effects::digit(value >> 4), effects::digit(value & 0xf)])
 }
 
@@ -385,16 +388,19 @@ impl FlizzerTracker {
         if self.song.loses_with(rows) {
             return self.ask(Doubt::Rows(rows));
         }
-        self.cut_rows(rows)
+        match self.cut_rows(rows) {
+            Ok(()) => Change::Moved,
+            Err(notice) => self.tell(notice),
+        }
     }
 
-    pub fn cut_rows(&mut self, rows: u16) -> Change {
+    pub(crate) fn cut_rows(&mut self, rows: u16) -> Result<(), Notice> {
         if !self.song.set_rows(rows) {
-            return self.tell(Notice::NoRoom);
+            return Err(Notice::NoRoom);
         }
         self.player.row = self.player.row.min(self.song.rows() - 1);
         self.changed();
-        Change::Moved
+        Ok(())
     }
 
     fn set_loop(&mut self, start: u16, end: u16) -> Change {
@@ -471,7 +477,8 @@ impl FlizzerTracker {
         Some(Change::Moved)
     }
 
-    /// OK.
+    /// OK. Apart from the rest, because a question is half a kilobyte, and nothing that loads has to stand on it.
+    #[inline(never)]
     fn do_item(&mut self, item: Item, with: &mut With<'_>) -> Change {
         let words = WORDS.of(with.language);
         match item {
@@ -485,16 +492,15 @@ impl FlizzerTracker {
             Item::Order => self.open(Place::Order, self.player.position.into()),
             Item::Instruments => self.open(Place::Instruments, self.instrument.into()),
             Item::Song => self.open(Place::Song, 0),
-            Item::OpenSong => {
-                self.wish(Wish::OpenSong, Ask::File { title: words.song, ends: file::SONG, empty: words.no_songs })
+            Item::OpenSong => self.ask_file(Wish::OpenSong, words.song, file::SONG, words.no_songs),
+            Item::Save if self.file.is_some() => {
+                let done = self.save_song(with);
+                self.came_of(done)
             }
-            Item::Save => match self.file.clone() {
-                Some(file) => self.save_song(file, Over::Itself, with),
-                None => self.ask_song_name(words, with),
-            },
+            Item::Save => self.ask_song_name(words, with),
             Item::SaveAs => self.ask_song_name(words, with),
-            Item::New => self.replace_song(Doubt::New, with),
-            Item::Example => self.replace_song(Doubt::Example, with),
+            Item::New => self.begin_new(with),
+            Item::Example => self.begin_example(with),
             Item::Help => {
                 let file = Both { english: "/assets/help.en.txt", portuguese: "/assets/help.pt.txt" };
                 match self.help.read(file.of(with.language), with.files) {
@@ -524,7 +530,10 @@ impl FlizzerTracker {
             Item::CellEffect => self.open(Place::CellEffect, self.chosen_effect().unwrap_or(0)),
             Item::CopyPattern => self.copy(false),
             Item::CutPattern => self.copy(true),
-            Item::Paste if self.song.is_empty(self.pattern()) => self.paste(),
+            Item::Paste if self.song.is_empty(self.pattern()) => {
+                self.paste();
+                Change::Returned
+            }
             Item::Paste => self.ask(Doubt::Paste),
             Item::ClearPattern => self.ask(Doubt::Clear),
 
@@ -546,8 +555,7 @@ impl FlizzerTracker {
             Item::Channel(channel) => {
                 let pattern = self.song.at(self.position())[usize::from(channel)];
                 let most = self.song.patterns().into();
-                let ask = Ask::Number { title: words.pattern, least: 0, most, number: pattern.into(), unit: "" };
-                self.wish(Wish::Channel(channel.into()), ask)
+                self.ask_number(Wish::Channel(channel.into()), words.pattern, 0, most, pattern.into())
             }
             Item::Edit => {
                 (self.player.position, self.player.row) = (self.position(), 0);
@@ -604,8 +612,8 @@ impl FlizzerTracker {
                 Change::Progress
             }
             Item::InstrumentName => {
-                let text = Line::of(self.shown_instrument().map_or("", Instrument::name));
-                self.wish(Wish::InstrumentName, Ask::Text { title: words.name, longest: INSTRUMENT_LETTERS, text })
+                let name = self.shown_instrument().map_or(Short::default(), |own| Short::of(own.name()));
+                self.ask_text(Wish::InstrumentName, words.name, INSTRUMENT_LETTERS, name.as_str())
             }
             Item::Group(group) => {
                 self.group = group;
@@ -613,17 +621,9 @@ impl FlizzerTracker {
             }
             Item::OpenInstrument => {
                 let (title, empty) = (words.instrument, words.no_instruments);
-                self.wish(Wish::OpenInstrument, Ask::File { title, ends: file::INSTRUMENT, empty })
+                self.ask_file(Wish::OpenInstrument, title, file::INSTRUMENT, empty)
             }
-            Item::SaveInstrument => {
-                let name = match self.shown_instrument().map_or("", Instrument::name) {
-                    "" => with.new_name(words.instrument),
-                    name => Line::of(name),
-                };
-                let own = Some(Line::of(file::INSTRUMENTS));
-                let ask = Ask::Name { title: words.name, ends: file::INSTRUMENT, name, own };
-                self.wish(Wish::SaveInstrument, ask)
-            }
+            Item::SaveInstrument => self.ask_instrument_name(words, with),
 
             Item::Param(param) => match self.shown_instrument().and_then(|own| param.number(own)) {
                 Some(number) => self.ask_hex(Wish::Param(param), param.name(with.language), number),
@@ -643,8 +643,8 @@ impl FlizzerTracker {
             }
 
             Item::SongName => {
-                let text = Line::of(self.song.name());
-                self.wish(Wish::SongName, Ask::Text { title: words.name, longest: SONG_LETTERS, text })
+                let name = Short::of(self.song.name());
+                self.ask_text(Wish::SongName, words.name, SONG_LETTERS, name.as_str())
             }
             Item::Speed => self.ask_number(Wish::Speed, words.speed, 2, 0xff, self.song.speed.into()),
             Item::Rate => self.ask_number(Wish::Rate, words.rate, 2, 0xff, self.song.rate.into()),
@@ -652,6 +652,64 @@ impl FlizzerTracker {
             Item::Volume => self.ask_number(Wish::Volume, words.volume, 1, 0xff, self.player.master.into()),
             Item::Room => Change::Stay,
         }
+    }
+
+    // What takes much of the stack is apart and comes last, so that none of it is there for the others.
+
+    #[inline(never)]
+    fn begin_new(&mut self, with: &mut With<'_>) -> Change {
+        self.replace_song(Doubt::New, with)
+    }
+
+    #[inline(never)]
+    fn begin_example(&mut self, with: &mut With<'_>) -> Change {
+        self.replace_song(Doubt::Example, with)
+    }
+
+    #[inline(never)]
+    fn ask_song_name(&mut self, words: &'static Words, with: &mut With<'_>) -> Change {
+        self.wish(Wish::SaveSong);
+        let name = match &self.file {
+            Some(file) => Line::of(oxiflipper_kit::name_of(file.as_str(), file::SONG)),
+            None if self.song.name().is_empty() => with.new_name(words.song),
+            None => Line::of(self.song.name()),
+        };
+        Change::Ask(Ask::Name { title: words.name, ends: file::SONG, name, own: None })
+    }
+
+    #[inline(never)]
+    fn ask_instrument_name(&mut self, words: &'static Words, with: &mut With<'_>) -> Change {
+        self.wish(Wish::SaveInstrument);
+        let name = match self.shown_instrument().map_or("", Instrument::name) {
+            "" => with.new_name(words.instrument),
+            name => Line::of(name),
+        };
+        let own = Some(Line::of(file::INSTRUMENTS));
+        Change::Ask(Ask::Name { title: words.name, ends: file::INSTRUMENT, name, own })
+    }
+
+    #[inline(never)]
+    fn ask_file(&mut self, wish: Wish, title: &'static str, ends: &'static str, empty: &'static str) -> Change {
+        self.wish(wish);
+        Change::Ask(Ask::File { title, ends, empty })
+    }
+
+    #[inline(never)]
+    fn ask_text(&mut self, wish: Wish, title: &'static str, longest: usize, text: &str) -> Change {
+        self.wish(wish);
+        Change::Ask(Ask::Text { title, longest, text: Line::of(text) })
+    }
+
+    #[inline(never)]
+    fn ask_number(&mut self, wish: Wish, title: &'static str, least: i32, most: i32, number: i32) -> Change {
+        self.wish(wish);
+        Change::Ask(Ask::Number { title, least, most, number: number.min(most).max(least), unit: "" })
+    }
+
+    #[inline(never)]
+    fn ask_hex(&mut self, wish: Wish, title: &'static str, value: u8) -> Change {
+        self.wish(wish);
+        Change::Ask(Ask::Hex { title, least: 1, most: 1, bytes: Bytes::new(&[value]).unwrap_or_default() })
     }
 
     fn select_item(&mut self, item: Item) {
@@ -671,28 +729,10 @@ impl FlizzerTracker {
         self.open(Place::Instrument, 0)
     }
 
-    fn ask_song_name(&mut self, words: &'static Words, with: &mut With<'_>) -> Change {
-        let name = match &self.file {
-            Some(file) => Line::of(oxiflipper_kit::name_of(file.as_str(), file::SONG)),
-            None if self.song.name().is_empty() => with.new_name(words.song),
-            None => Line::of(self.song.name()),
-        };
-        self.wish(Wish::SaveSong, Ask::Name { title: words.name, ends: file::SONG, name, own: None })
-    }
-
-    fn ask_number(&mut self, wish: Wish, title: &'static str, least: i32, most: i32, number: i32) -> Change {
-        self.wish(wish, Ask::Number { title, least, most, number: number.min(most).max(least), unit: "" })
-    }
-
-    fn ask_hex(&mut self, wish: Wish, title: &'static str, value: u8) -> Change {
-        let bytes = Bytes::new(&[value]).unwrap_or_default();
-        self.wish(wish, Ask::Hex { title, least: 1, most: 1, bytes })
-    }
-
     pub fn show_row(&self, item: Item, language: Language, show: &mut dyn FnMut(Row<'_>)) {
         let words = WORDS.of(language);
         // What the row says when it is none of our words.
-        let (own, text): (Line, Line);
+        let (own, text): (Short, Short);
         let mut detail = Detail::None;
         let chosen = |point: u8| Detail::Chosen(self.song.has_loop() && u16::from(point) == self.position());
         let (kind, name) = match item {
@@ -872,7 +912,7 @@ impl FlizzerTracker {
     }
 
     /// As the patterns say it, and then its name.
-    pub fn instrument_label(&self, number: u8, words: &Words) -> Line {
+    pub fn instrument_label(&self, number: u8, words: &Words) -> Short {
         let name = self.song.instrument(number).map_or("", Instrument::name);
         let name = if name.is_empty() { words.no_name } else { name };
         line(format_args!("{}: {name}", signs(&[effects::digit(number)]).as_str()))

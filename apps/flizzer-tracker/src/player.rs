@@ -168,7 +168,8 @@ impl Player {
     }
 
     fn begin(&mut self, plays: Plays, rate: u8) {
-        (self.synth, self.tracks) = (Synth::new(), [Track::NEW; VOICES]);
+        self.synth.silence();
+        self.tracks = [Track::NEW; VOICES];
         (self.plays, self.tick, self.laps, self.rate) = (plays, 0, None, rate);
         // The first tick is right away.
         self.until_tick = RATE;
@@ -176,7 +177,7 @@ impl Player {
 
     pub fn stop(&mut self) {
         self.plays = Plays::Nothing;
-        self.synth = Synth::new();
+        self.synth.silence();
     }
 
     /// The key of an instrument goes down.

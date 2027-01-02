@@ -5,7 +5,7 @@
 use oxiflipper_design::{Action, Content, Detail, Key, Line, List, Row, Touch, View, step};
 use oxiflipper_kit::{Change, Language, With};
 
-use crate::config::{Groups, Job, Settings, Zone};
+use crate::config::{Groups, New, Plan, Settings, Zone};
 use crate::typing::Layout;
 use crate::words::{WORDS, Words};
 use crate::{After, Authenticator, Doubt, Screen, Way, aside, count_rows, faces, row_at};
@@ -172,8 +172,8 @@ impl Authenticator {
     pub(crate) fn save_settings(&mut self, with: &mut With<'_>) -> Change {
         match &self.book {
             Some(book) if book.settings != self.settings => {
-                let job = Job::set(book, self.settings.clone());
-                self.run(job, After::Show(self.index), Way::Settings)
+                let (plan, settings) = (Plan::set(book), self.settings.clone());
+                self.run(plan, &New::Settings(&settings), After::Show(self.index), Way::Settings)
             }
             _ => self.go_home(with),
         }
