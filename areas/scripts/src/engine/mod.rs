@@ -72,7 +72,6 @@ mod standing;
 mod storage;
 mod store;
 mod subghz;
-mod table;
 mod texts;
 mod things;
 mod usbdisk;

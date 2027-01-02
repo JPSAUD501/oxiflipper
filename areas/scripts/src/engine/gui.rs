@@ -20,10 +20,9 @@ use super::devices::{Called, Device, Job, State, Which};
 use super::drawing::Drawn;
 use super::kinds::{Side as Order, Sort, property};
 use super::lends::Lends;
-use super::life::{Reply, Source, What};
+use super::life::{Reply, Source, What, room};
 use super::pictures::{PICTURE, Pictured};
 use super::screens::Seen;
-use super::table::Table;
 use super::texts::cut;
 use super::things::things;
 use super::views::{Filled, VIEW};
@@ -85,11 +84,11 @@ around! {
 /// The screens of a script, and what is on them.
 #[derive(Default)]
 pub struct Screens {
-    pub(super) views: Table<View, 32>,
+    pub(super) views: [Option<View>; 32],
     /// How many there were.
     pub(super) made: u32,
     /// The pictures that came from the card.
-    pictures: Table<Kept, 16>,
+    pictures: [Option<Kept>; 16],
     dispatcher: Option<Kept>,
     /// The one on the display, which stays for as long as it is there.
     current: Option<(u8, Kept)>,
@@ -104,7 +103,7 @@ pub struct Screens {
     /// The one that is made with things on it, until it has them all.
     pub(super) made_last: Option<(u8, Object)>,
     /// What happened, for who listens. One key is no more than these.
-    told: Table<(u8, What), 3>,
+    told: [Option<(u8, What)>; 3],
 }
 
 impl State for Gui {}
@@ -252,7 +251,7 @@ impl Screens {
 
     /// Has a picture from now on, whose bytes are in this buffer: one for each of its sizes, and its dots.
     pub fn loaded(&mut self, values: &mut dyn Values, picture: Value) -> Result<Value, Fault> {
-        let (at, place) = self.pictures.room()?;
+        let (at, place) = room(&mut self.pictures)?;
         *place = Some(values.keep(picture)?);
         values.new_handle(PICTURE, Image::Loaded(at).number()).map(Value::from)
     }

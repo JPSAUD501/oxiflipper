@@ -18,7 +18,6 @@ use oxiflipper_trash::room;
 
 use super::Ports;
 use super::paths::{BESIDE, On, Paths, Where};
-use super::table::Table;
 
 /// Why something did not work.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -196,7 +195,7 @@ const MADE: usize = 32;
 
 #[derive(Default)]
 pub struct Store {
-    open: Table<Open, OPEN>,
+    open: [Option<Open>; OPEN],
     /// How many there were.
     opened: u32,
     image: Option<Where>,
@@ -406,7 +405,7 @@ impl Store {
     /// Closes the image with all that was written.
     pub fn quit(&mut self, cards: Cards<'_>) -> Result<(), Why> {
         let done = self.rests(cards);
-        for one in self.open.iter_mut() {
+        for one in &mut self.open {
             _ = one.take_if(|one| one.place.on == On::Image);
         }
         (self.image, self.is_mounted) = (None, false);

@@ -21,7 +21,6 @@ use super::host::{self, Call, Thing};
 use super::machine::{Extra, Library};
 use super::paths::Where;
 use super::room::Room;
-use super::table::Table;
 use super::texts::{Printed, apart, cut, letters, utf8};
 use oxiflipper_ui::CardTrouble;
 
@@ -107,7 +106,7 @@ enum Opened {
 /// The open calls, the last one at the end.
 #[derive(Default)]
 pub(super) struct Calls {
-    all: Table<Open, 12>,
+    all: [Option<Open>; 12],
     pub(super) count: usize,
 }
 
@@ -322,6 +321,12 @@ pub struct Life {
     acts: Said,
     pub(super) calls: Calls,
     pub devices: Devices,
+}
+
+/// Takes a free place in a table.
+pub fn room<T>(table: &mut [Option<T>]) -> Result<(u8, &mut Option<T>), Fault> {
+    let free = table.iter_mut().enumerate().find(|(_, one)| one.is_none());
+    free.map(|(at, one)| (at as u8, one)).ok_or(Refusal::TooMany.fault())
 }
 
 /// Says what the error of a module is about.

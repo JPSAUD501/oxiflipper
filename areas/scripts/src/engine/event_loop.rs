@@ -11,8 +11,7 @@ use oxiflipper_script::{Choice, ClassId, Fault, Function, Kept, List, OneOf, Scr
 use super::Ports;
 use super::devices::{Called, Device, Job, ROOM, State, Which};
 use super::host;
-use super::life::{How, Idle, Reply, Source, Wait, What};
-use super::table::Table;
+use super::life::{How, Idle, Reply, Source, Wait, What, room};
 use super::things::things;
 
 #[derive(Clone, Copy)]
@@ -53,7 +52,7 @@ impl Choice for Often {
 /// What happened and the script did not hear of yet, the oldest first.
 #[derive(Default)]
 struct Happened {
-    all: Table<(Source, What), { Self::MOST }>,
+    all: [Option<(Source, What)>; Self::MOST],
     count: usize,
 }
 
@@ -132,9 +131,9 @@ pub struct EventLoop {
     /// Whose turn it is when both have something.
     was_timer: bool,
     firing: Option<Firing>,
-    timers: Table<Timer, TIMERS>,
-    queues: Table<Queue, 8>,
-    subscriptions: Table<Subscription, 32>,
+    timers: [Option<Timer>; TIMERS],
+    queues: [Option<Queue>; 8],
+    subscriptions: [Option<Subscription>; 32],
     happened: Happened,
 }
 
@@ -190,7 +189,7 @@ impl EventLoop {
 
     /// Nobody hears any more what this is true of.
     fn cancel(&mut self, values: &mut dyn Values, is_it: &dyn Fn(&Subscription) -> bool) {
-        for place in self.subscriptions.iter_mut() {
+        for place in &mut self.subscriptions {
             if let Some(gone) = place.take_if(|one| is_it(one)) {
                 for kept in [gone.kept, gone.itself, gone.callback, gone.more] {
                     values.release(kept);
@@ -255,7 +254,7 @@ impl EventLoop {
         let number = self.subscribed;
         // A number has 25 bits there, and nobody subscribes as often as that.
         let itself = values.new_handle(Thing::Subscription.id(), number)?;
-        let (_, place) = self.subscriptions.room()?;
+        let (_, place) = room(&mut self.subscriptions)?;
         *place = Some(Subscription {
             number,
             source: Source::of(source),
@@ -391,7 +390,7 @@ impl Device for EventLoop {
                 let OneOf(often): OneOf<Often> = values.argument(0)?;
                 let time: u32 = values.argument(1)?;
                 let every = (often == Often::Again).then_some(time);
-                let (at, place) = self.timers.room()?;
+                let (at, place) = room(&mut self.timers)?;
                 *place = Some(Timer { every, next: Some(called.now + u64::from(time)) });
                 timer(at).give(values)?
             }
@@ -399,7 +398,7 @@ impl Device for EventLoop {
                 let most = values.argument::<u32>(0)? as usize;
                 let messages = values.new_list()?;
                 let messages = values.keep(messages.into())?;
-                let (at, place) = self.queues.room()?;
+                let (at, place) = room(&mut self.queues)?;
                 *place = Some(Queue { messages, heard: 0, most });
                 let object = values.new_handle(Thing::Queue.id(), at.into())?;
                 let source = queue(at).give(values)?;

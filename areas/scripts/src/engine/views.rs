@@ -11,7 +11,7 @@ use super::acts::Acted;
 use super::devices::{Called, Device, Job, ROOM, Which};
 use super::gui::{Screens, View};
 use super::kinds::{Element, Is, Sort, Things, has_word, property};
-use super::life::{Reply, Source, refuse};
+use super::life::{Reply, Source, refuse, room};
 use super::pictures::PICTURE;
 use super::question;
 use super::things::things;
@@ -120,7 +120,7 @@ impl Screens {
         let things = values.new_list()?;
         let (fields, children) = (values.keep(fields.into())?, values.keep(things.into())?);
         let number = self.made;
-        let (at, place) = self.views.room()?;
+        let (at, place) = room(&mut self.views)?;
         *place = Some(View { sort, number, fields, children, at: 0 });
         self.made += 1;
         let view = values.new_handle(VIEW, at.into())?;
