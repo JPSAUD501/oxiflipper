@@ -22,6 +22,7 @@ use embassy_stm32::{
     peripherals::*,
 };
 use embassy_sync::blocking_mutex::CriticalSectionMutex;
+use embassy_time::{Duration, Instant};
 use oxiflipper_header::{Lending, Manner, Pin, Why};
 use oxiflipper_ports::{Holder, Taken};
 
@@ -189,7 +190,7 @@ impl Ask {
         })?;
         Ok(Wish(Some(Loan {
             header: Header { number, brings: Parts::NOTHING, _brought: PhantomData },
-            _place: Place(number),
+            _entry: Entry(number),
             feed,
             _awake: (!is_asleep).then(sleep::stay_awake),
         })))
@@ -220,19 +221,100 @@ impl Wish {
     }
 }
 
+/// How long to leave somebody else alone who has what one wants.
+pub const AWAY: Duration = Duration::from_millis(200);
+
+/// A place at some parts, for who is only asked now and then. When somebody takes them away it lets go the next time that
+/// it is asked, and has them again once they are free.
+pub struct Place {
+    by: &'static str,
+    parts: Parts,
+    /// It lets go for whoever asks, and not only for who takes over.
+    is_beside: bool,
+    stage: Stage,
+}
+
+enum Stage {
+    /// Somebody else has them. Asks again then.
+    Away(Instant),
+    Comes(Wish),
+    Has(Loan),
+}
+
+impl Place {
+    /// For a job that asked, by its name.
+    pub const fn new(wish: Wish, by: &'static str, parts: Parts) -> Self {
+        Self { by, parts, is_beside: false, stage: Stage::Comes(wish) }
+    }
+
+    /// For what goes on beside a job. It takes them from what works there in the background, and not from another job.
+    pub const fn beside(by: &'static str, parts: Parts) -> Self {
+        Self { by, parts, is_beside: true, stage: Stage::Away(Instant::MIN) }
+    }
+
+    pub const fn parts(&self) -> Parts {
+        self.parts
+    }
+
+    /// The loan, while this has it. Else what was made of an older one has to go, and the waker hears when to look again. Who
+    /// gives none comes back by itself.
+    pub fn look(&mut self, waker: Option<&Waker>) -> Option<&Loan> {
+        loop {
+            self.stage = match &mut self.stage {
+                Stage::Away(until) if Instant::now() < *until => {
+                    if let Some(waker) = waker {
+                        embassy_time_driver::schedule_wake(until.as_ticks(), waker);
+                    }
+                    return None;
+                }
+                Stage::Away(_) => Ask::again(self.by, self.parts).map_or_else(|_| Stage::away(), Stage::Comes),
+                Stage::Comes(wish) => match wish.look(waker) {
+                    Poll::Pending => return None,
+                    Poll::Ready(Err(_)) => Stage::away(),
+                    Poll::Ready(Ok(loan)) => {
+                        if self.is_beside {
+                            loan.stay_behind(true);
+                        }
+                        Stage::Has(loan)
+                    }
+                },
+                Stage::Has(loan) if loan.look(waker).is_ready() => Stage::away(),
+                Stage::Has(_) => break,
+            }
+        }
+        self.loan()
+    }
+
+    /// The loan, when this had it the last time that it was asked.
+    pub const fn loan(&self) -> Option<&Loan> {
+        if let Stage::Has(loan) = &self.stage { Some(loan) } else { None }
+    }
+
+    /// Lets go, and asks again later: what it is for did not work.
+    pub fn leave(&mut self) {
+        self.stage = Stage::away();
+    }
+}
+
+impl Stage {
+    fn away() -> Self {
+        Self::Away(Instant::now() + AWAY)
+    }
+}
+
 /// These parts are the job's own, until this is dropped. What it takes out of it can be kept beside it, and may even be
 /// dropped later. The next one has them when all of that is back.
 pub struct Loan {
     header: Header<'static>,
-    _place: Place,
+    _entry: Entry,
     feed: Option<Feed>,
     _awake: Option<Held>,
 }
 
 /// One of the loans in the table.
-struct Place(u32);
+struct Entry(u32);
 
-impl Drop for Place {
+impl Drop for Entry {
     fn drop(&mut self) {
         with(|lending| lending.give_back(self.0));
     }

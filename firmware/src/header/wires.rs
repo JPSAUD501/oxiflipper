@@ -2,24 +2,32 @@
 
 //! The two buses on the header, with us as the one that asks.
 
-use core::ops::RangeInclusive;
+use core::{
+    future::poll_fn,
+    ops::RangeInclusive,
+    task::{Context, Poll},
+};
 
 use embassy_stm32::{
     bind_interrupts,
     dma::{self, TransferOptions},
     gpio::{AfType, Level, OutputType, Pull, Speed},
-    i2c::{self, Address, Error, I2c, Master},
-    mode::Async,
+    i2c::{Address, Error},
+    interrupt::typelevel::{Handler, I2C3_ER, I2C3_EV, Interrupt},
     pac::{
         self,
+        i2c::{
+            regs::{Cr1, Timingr},
+            vals::{Addmode, Autoend, Dir, Reload},
+        },
         spi::vals::{self, Ds, Frxth},
     },
-    peripherals::{DMA2_CH6, DMA2_CH7, I2C3, PC0, PC1, SPI1},
+    peripherals::{DMA2_CH6, DMA2_CH7, I2C3, SPI1},
     rcc,
     spi::{Mode, Phase, Polarity, RxDma, TxDma},
-    time::Hertz,
 };
-use embassy_time::{Duration, with_timeout};
+use embassy_sync::waitqueue::AtomicWaker;
+use embassy_time::{Duration, Instant};
 use embedded_hal::i2c::Operation;
 use oxiflipper_header::Pin;
 
@@ -27,16 +35,44 @@ use super::{Claim, Header, Loose, Parts, Refusal, Wire, wire};
 use crate::{held::Held, interrupts, sleep};
 
 bind_interrupts!(struct Interrupts {
-    I2C3_EV => i2c::EventInterruptHandler<I2C3>;
-    I2C3_ER => i2c::ErrorInterruptHandler<I2C3>;
+    I2C3_EV => Tells;
+    I2C3_ER => Tells;
 });
 
-/// I2C, with its data on C1 and its clock on C0. A transfer goes through `bus`, with addresses of 7 bits or of 10.
+const BUS: pac::i2c::I2c = pac::I2C3;
+/// Whoever has the bus.
+static WAITS: AtomicWaker = AtomicWaker::new();
+
+/// Something came to its end on the bus. It asks again when it is looked at.
+struct Tells;
+
+impl<I: Interrupt> Handler<I> for Tells {
+    unsafe fn on_interrupt() {
+        BUS.cr1().modify(|w| w.0 &= !ASKS.0);
+        WAITS.wake();
+    }
+}
+
+/// On, and nothing tells when it goes on.
+const ON: Cr1 = Cr1(1);
+/// All that can tell it: a byte that goes or came, no answer, the stop, the end of a part, and an error.
+const ASKS: Cr1 = Cr1(0b1111_0110);
+
+/// I2C, with its data on C1 and its clock on C0, for addresses of 7 bits or of 10.
 pub struct Chips<'h> {
-    pub bus: I2c<'static, Async, Master>,
-    /// Embassy leaves their pulls.
+    going: Option<Going>,
+    /// Clock and data.
     _pins: [Wire; 2],
     _claim: Claim<'h>,
+}
+
+/// Where a talk is.
+struct Going {
+    /// The step, and how many of its bytes went or came.
+    step: usize,
+    at: usize,
+    ends: Instant,
+    is_refused: bool,
 }
 
 /// Why there is no bus.
@@ -47,22 +83,16 @@ pub enum NoBus {
     Low(Pin),
 }
 
-/// What a scan heard: bit 8 is for the address 8, and so on.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Found {
-    pub chips: u128,
-    /// Neither a yes nor a no, such as from a chip that held the clock for too long.
-    pub unclear: u128,
-}
-
 /// The addresses that a chip can have. The others mean something else.
-const ADDRESSES: RangeInclusive<u8> = 0x08..=0x77;
+pub const ADDRESSES: RangeInclusive<u8> = 0x08..=0x77;
 
 impl<'h> Chips<'h> {
     pub const SPEEDS: RangeInclusive<u32> = 10_000..=1_000_000;
+    /// Of I2C3, for both pins.
+    const FUNCTION: u8 = 4;
 
-    /// A chip has `patience` for each transfer. The pins pull a little themselves, for a wire that has nothing on it.
-    pub fn new(header: &Header<'h>, hertz: u32, patience: Duration) -> Result<Self, NoBus> {
+    /// The pins pull a little themselves, for a wire that has nothing on it.
+    pub fn new(header: &Header<'h>, hertz: u32) -> Result<Self, NoBus> {
         if !Self::SPEEDS.contains(&hertz) {
             return Err(NoBus::Refused(Refusal::Unable));
         }
@@ -91,53 +121,170 @@ impl<'h> Chips<'h> {
         if data.is_low() {
             return Err(NoBus::Low(Pin::C1));
         }
-        let mut config = i2c::Config::default();
-        config.frequency = Hertz(hertz);
-        config.timeout = patience;
-        config.scl_pullup = true;
-        config.sda_pullup = true;
-        // SAFETY: the claim to all of them is there once.
-        let bus = unsafe { I2c::new_no_dma(I2C3::steal(), PC0::steal(), PC1::steal(), Interrupts, config) };
-        Ok(Self { bus, _pins: pins, _claim: claim })
+        rcc::enable_and_reset::<I2C3>();
+        BUS.timingr().write_value(timing(hertz));
+        for wire in &mut pins {
+            let does = AfType::output_pull(OutputType::OpenDrain, Speed::Medium, Pull::Up);
+            wire.set_as_af_unchecked(Self::FUNCTION, does);
+        }
+        // SAFETY: the handler shares nothing outside of a critical section.
+        unsafe {
+            I2C3_EV::enable();
+            I2C3_ER::enable();
+        }
+        Ok(Self { going: None, _pins: pins, _claim: claim })
     }
 
     /// All the steps in one go, with one start before the first and one stop after the last. Two in the same direction are
-    /// one longer one, and a chip with ten bits hears its address again before it is read (Read in RM0434). It takes
-    /// `patience` at most, and leaves a bus that can be used again.
+    /// one longer one, and a chip with ten bits hears its address again before it is read (Read in RM0434). None but the
+    /// only one may be empty. It takes `patience` at most, and leaves a bus that can be used again. It is called with the
+    /// same things until it is ready.
+    pub fn poll_talk(
+        &mut self,
+        context: &mut Context<'_>,
+        address: Address,
+        steps: &mut [Operation<'_>],
+        patience: Duration,
+    ) -> Poll<Result<(), Error>> {
+        WAITS.register(context.waker());
+        let going = match &mut self.going {
+            Some(going) => going,
+            none => {
+                BUS.cr1().write_value(ON);
+                let going = Going { step: 0, at: 0, ends: Instant::now() + patience, is_refused: false };
+                going.ask(address, steps, true);
+                none.insert(going)
+            }
+        };
+        let ended = loop {
+            let now = BUS.isr().read();
+            // The chip can say this for nothing, and then the talk goes on (Read in its errata, ES0394, 2.13.2).
+            BUS.icr().write(|w| {
+                w.set_berrcf(true);
+                w.set_nackcf(now.nackf());
+            });
+            // The stop comes by itself after this.
+            going.is_refused |= now.nackf();
+            if now.arlo() {
+                break Err(Error::Arbitration);
+            }
+            if now.rxne() || now.txis() {
+                going.pass(steps);
+            } else if now.tcr() || now.tc() {
+                going.ask(address, steps, now.tc());
+            } else if now.stopf() {
+                break if going.is_refused { Err(Error::Nack) } else { Ok(()) };
+            } else if Instant::now() >= going.ends {
+                break Err(Error::Timeout);
+            } else {
+                embassy_time_driver::schedule_wake(going.ends.as_ticks(), context.waker());
+                BUS.cr1().write_value(Cr1(ON.0 | ASKS.0));
+                return Poll::Pending;
+            }
+        };
+        self.stop();
+        Poll::Ready(ended)
+    }
+
+    /// Whether somebody began a talk that is not over.
+    pub const fn is_talking(&self) -> bool {
+        self.going.is_some()
+    }
+
+    /// The same for who can wait. Dropped halfway, it ends where it is.
     pub async fn talk(
         &mut self,
         address: Address,
         steps: &mut [Operation<'_>],
         patience: Duration,
     ) -> Result<(), Error> {
-        let done = with_timeout(patience, self.bus.transaction(address, steps)).await;
-        done.unwrap_or_else(|_| {
-            self.bus.soft_reset();
-            Err(Error::Timeout)
-        })
+        self.stop();
+        poll_fn(|context| self.poll_talk(context, address, steps, patience)).await
     }
 
-    /// Whether a chip says that this is its address. It is asked to take nothing.
-    pub async fn is_there(&mut self, address: u8) -> Result<bool, Error> {
-        match self.bus.write(Address::SevenBit(address), &[]).await {
-            Ok(()) => Ok(true),
-            Err(Error::Nack) => Ok(false),
-            Err(error) => Err(error),
-        }
+    /// Off, it lets go of both wires, and forgets all that it was about to do.
+    fn stop(&mut self) {
+        self.going = None;
+        BUS.cr1().write_value(Cr1(0));
+        // It takes a few clocks until it is.
+        while BUS.cr1().read().pe() {}
+    }
+}
+
+impl Going {
+    /// Asks for the bytes of this direction that are left, or for as many as the part can count. The stop comes by itself
+    /// after the last ones.
+    fn ask(&self, address: Address, steps: &[Operation<'_>], is_new: bool) {
+        // After the last byte of a step it still stands there.
+        let steps = steps.get(self.step..).unwrap_or_default();
+        let (done, rest) = match steps.split_first() {
+            Some((first, rest)) if !rest.is_empty() && length(first) == self.at => (0, rest),
+            _ => (self.at, steps),
+        };
+        let reads = |step: &Operation<'_>| matches!(step, Operation::Read(_));
+        let is_read = rest.first().is_some_and(reads);
+        let same = rest.iter().take_while(|step| reads(step) == is_read);
+        let (count, bytes) = same.fold((0, 0), |(count, bytes), step| (count + 1, bytes + length(step)));
+        let left = bytes - done;
+        let (address, mode) = match address {
+            Address::SevenBit(address) => (u16::from(address) << 1, Addmode::Bit7),
+            Address::TenBit(address) => (address, Addmode::Bit10),
+        };
+        BUS.cr2().write(|w| {
+            w.set_sadd(address);
+            w.set_add10(mode);
+            w.set_dir(if is_read { Dir::Read } else { Dir::Write });
+            w.set_nbytes(left.min(255) as u8);
+            w.set_reload(if left > 255 { Reload::NotCompleted } else { Reload::Completed });
+            w.set_autoend(if count == rest.len() { Autoend::Automatic } else { Autoend::Software });
+            w.set_start(is_new);
+        });
     }
 
-    /// Asks every address, whatever one of them does.
-    pub async fn scan(&mut self) -> Found {
-        let mut found = Found::default();
-        for address in ADDRESSES {
-            match self.is_there(address).await {
-                Ok(true) => found.chips |= 1 << address,
-                Ok(false) => {}
-                Err(_) => found.unclear |= 1 << address,
-            }
+    /// Gives the next byte, or takes it.
+    fn pass(&mut self, steps: &mut [Operation<'_>]) {
+        while steps.get(self.step).is_some_and(|step| self.at >= length(step)) {
+            (self.step, self.at) = (self.step + 1, 0);
         }
-        found
+        match steps.get_mut(self.step) {
+            Some(Operation::Write(bytes)) => BUS.txdr().write(|w| w.set_txdata(bytes[self.at])),
+            Some(Operation::Read(bytes)) => bytes[self.at] = BUS.rxdr().read().rxdata(),
+            None => {}
+        }
+        self.at += 1;
     }
+}
+
+const fn length(step: &Operation<'_>) -> usize {
+    match step {
+        Operation::Read(bytes) => bytes.len(),
+        Operation::Write(bytes) => bytes.len(),
+    }
+}
+
+/// How the part counts this speed from its clock of 64 MHz: how long the clock is low and high, and how long the data is
+/// there before and after. The times are those of the specification, by way of Embassy, which counts the same.
+fn timing(hertz: u32) -> Timingr {
+    const CLOCK: u32 = 64_000_000;
+    // The least that divides the clock, how often that fits at most, how many parts a beat has with one of them high, and
+    // the two times.
+    let (least, most, parts, after, before): (u32, u32, u32, u32, u32) = match hertz {
+        ..=100_000 => (5, 512, 2, 32, 128),
+        100_001..=400_000 => (2, 384, 3, 16, 32),
+        _ => (1, 384, 3, 8, 16),
+    };
+    let ratio = CLOCK / hertz;
+    let first = (ratio - 1) / most + 1;
+    let high = (ratio / first - parts) / parts + 1;
+    let divided = first.max(least);
+    let scaled = |count: u32| ((count * first).div_ceil(divided) - 1) as u8;
+    let mut timing = Timingr(0);
+    timing.set_presc((divided - 1) as u8);
+    timing.set_sclh(scaled(high));
+    timing.set_scll(scaled(high * (parts - 1)));
+    timing.set_sdadel(after.div_ceil(divided).clamp(2, 15) as u8);
+    timing.set_scldel((before / divided - 1).clamp(4, 15) as u8);
+    timing
 }
 
 /// Half of a slow clock.

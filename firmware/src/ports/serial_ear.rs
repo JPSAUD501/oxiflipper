@@ -9,8 +9,8 @@ use oxiflipper_ports::{Broken, HeardByte, SerialEar, SerialLine, Taken};
 
 use super::pins::wired;
 use crate::header::{
-    owner::{self, Ask},
-    serial::{Beside, Came, Own, Seat, Which},
+    owner::{self, Ask, Loan},
+    serial::{Beside, Came, Port, Seat, Which},
 };
 
 /// One of the serial ports, for a job. It works beside any radio. When somebody takes the port away the job hears that once,
@@ -25,7 +25,7 @@ pub struct Ear {
 
 impl Ear {
     /// The port, or once who took it away.
-    fn own(&mut self, cx: &mut Context<'_>) -> Poll<Result<&mut Own, Taken>> {
+    fn own(&mut self, cx: &mut Context<'_>) -> Poll<Result<(&mut Port<'static>, &Loan), Taken>> {
         let Some(seat) = &mut self.seat else { return Poll::Pending };
         let parts = seat.parts();
         let own = seat.own(Some(cx.waker()));
@@ -54,18 +54,18 @@ impl SerialEar for Ear {
         let wish = Ask::new(NAME, port.parts().and(beside.parts())).taking_over(takes_over).lend()?;
         self.inverts = line.inverts;
         let speed = line.speed.clamp(*Line::SPEEDS.start(), *Line::SPEEDS.end());
-        let seat = self.seat.insert(Seat::new(wish, port, chosen(line.uart, speed, line.format), NAME).with(beside));
+        let seat = self.seat.insert(Seat::new(wish, port, chosen(line.uart, speed, line.format), NAME, beside));
         // So that it hears from here on when the port is free, and not from the first time that somebody asks.
         self.has = seat.own(None).is_some();
         Ok(())
     }
 
     fn poll_hear(&mut self, cx: &mut Context<'_>, into: &mut [u8]) -> Poll<HeardByte> {
-        let own = match ready!(self.own(cx)) {
+        let (port, _) = match ready!(self.own(cx)) {
             Ok(own) => own,
             Err(taken) => return Poll::Ready(HeardByte::Taken(taken)),
         };
-        own.poll_hear(cx, into).map(|came| match came {
+        port.poll_hear(cx, into).map(|came| match came {
             Came::Bytes(count) => HeardByte::Bytes(count),
             Came::Late(count) => HeardByte::Broken(Broken::Missed(count)),
             Came::Wrong(Wrong::Missed) => HeardByte::Broken(Broken::Missed(1)),
@@ -77,8 +77,8 @@ impl SerialEar for Ear {
     }
 
     fn poll_send(&mut self, cx: &mut Context<'_>, bytes: &[u8]) -> Poll<Result<usize, Taken>> {
-        let own = ready!(self.own(cx))?;
-        own.poll_say(cx, bytes).map(Ok)
+        let (port, loan) = ready!(self.own(cx))?;
+        port.poll_send(loan, cx, bytes).map(Ok)
     }
 
     fn tell(&mut self, rts: bool, dtr: bool) {

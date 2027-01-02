@@ -203,17 +203,24 @@ pub const fn place(pin: Pin) -> u8 {
     }
 }
 
-/// Right now, from an interrupt too. The pin already drives.
-fn set(pin: Pin, level: Level) {
-    let (port, number) = port(pin);
-    let half = if level == Level::High { 0 } else { 16 };
-    port.bsrr().write_value(pac::gpio::regs::Bsrr(1 << (number + half)));
+/// Right now, from an interrupt too, by the number of the pin. It already drives.
+fn set_place(place: u8, is_high: bool) {
+    let half = if is_high { 0 } else { 16 };
+    port_of(place).bsrr().write_value(pac::gpio::regs::Bsrr(1 << (place % 16 + half)));
+}
+
+fn port_of(place: u8) -> pac::gpio::Gpio {
+    match place / 16 {
+        0 => pac::GPIOA,
+        1 => pac::GPIOB,
+        _ => pac::GPIOC,
+    }
 }
 
 /// The port of a pin, and its number there.
 fn port(pin: Pin) -> (pac::gpio::Gpio, u8) {
     let place = place(pin);
-    ([pac::GPIOA, pac::GPIOB, pac::GPIOC][usize::from(place / 16)], place % 16)
+    (port_of(place), place % 16)
 }
 
 /// A pin that rests again once this is dropped.
