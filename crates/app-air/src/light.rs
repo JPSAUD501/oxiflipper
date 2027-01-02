@@ -8,7 +8,7 @@ use oxiflipper_infrared::{self as infrared, Playback, Raw, Signal};
 use oxiflipper_kit::{Lasts, Part, Refusal};
 use oxiflipper_ports::{Antenna, Ear, Emitter};
 use oxiflipper_sandbox::{Can, Window};
-use oxiflipper_signal::{Carrier, Decoder as _, Encoder, Level, Pulse, Repeat};
+use oxiflipper_signal::{Carrier, Decoder as _, Encoder, Level, Pulse};
 
 use crate::{
     LONGEST, Parts,
@@ -92,16 +92,15 @@ async fn on_light(desk: &Desk<'_>, ear: &mut dyn Ear, emitter: &mut dyn Emitter)
 }
 
 async fn play(desk: &Desk<'_>, emitter: &mut dyn Emitter, what: OnLight, is_toggled: bool, lasts: Lasts) -> End {
-    let goes_on = || desk.goes_on(lasts);
     let (signal, mut known, mut kept);
     let (carrier, mut pulses) = match what {
         OnLight::Message(message) => {
             signal = Signal::Known(message);
-            known = Repeat::new(signal.play(is_toggled), times(lasts, signal.least_sends()), goes_on);
+            known = desk.repeat(signal.play(is_toggled), times(lasts, signal.least_sends()), lasts);
             (signal.carrier(), Pulses::Known(&mut known))
         }
         OnLight::Lengths(carrier, count) => {
-            kept = Repeat::new(KeptLight::new(desk, count), times(lasts, 1), goes_on);
+            kept = desk.repeat(KeptLight::new(desk, count), times(lasts, 1), lasts);
             (carrier, Pulses::Known(&mut kept))
         }
         OnLight::Made(carrier) => (carrier, Pulses::<NoCard>::Made(Made::new(desk, Part::Infrared, lasts))),

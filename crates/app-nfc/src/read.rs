@@ -13,7 +13,7 @@ use oxiflipper_kit::{
     nfc::{Frame, Heard, Reader, Send, Step, Technology},
 };
 use oxiflipper_ports::{Field as _, NearFault, Reach};
-use oxiflipper_sandbox::{Act, Can, Drivers, Window, serve};
+use oxiflipper_sandbox::{Can, Drivers, Window, serve};
 
 use crate::{
     Desk, Said,
@@ -24,27 +24,6 @@ use crate::{
 /// The device as a reader, or as one that only looks for cards or for the field of another reader.
 #[derive(Clone, Copy)]
 pub struct Reads<'d>(&'d Desk);
-
-impl Desk {
-    /// Passes on to the desk what the person does.
-    pub(crate) fn acts(&self, act: Act) {
-        match act {
-            Act::Locks(is_locked) => self.lock(is_locked),
-            Act::Leaves(how) => self.leave(how),
-            Act::Key(_) => {}
-        }
-    }
-
-    pub(crate) fn stops(&self, part: Part) {
-        if part == Part::Nfc {
-            self.stop();
-        }
-    }
-
-    pub(crate) fn keeps(&self, part: Part) -> Result<(), Refusal> {
-        if part == Part::Nfc { self.keep_sending() } else { Err(Refusal::NotPossible) }
-    }
-}
 
 impl<'d> Reads<'d> {
     pub const fn new(desk: &'d Desk) -> Self {
@@ -62,7 +41,7 @@ impl<'d> Reads<'d> {
             }
         };
         let mut port = self;
-        match select3(window.watch(&mut |act| desk.acts(act)), serve(window, &mut port), news).await {
+        match select3(desk.watches(window), serve(window, &mut port), news).await {
             Either3::First(never) | Either3::Second(never) | Either3::Third(never) => never,
         }
     }

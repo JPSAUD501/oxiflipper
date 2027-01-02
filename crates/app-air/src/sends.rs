@@ -8,27 +8,23 @@ use embassy_futures::{
 };
 use oxiflipper_calls::{OnAir, Writer};
 use oxiflipper_files::Place;
-use oxiflipper_kit::{Ban, Lasts, Missing, Part, Refusal, Tuning};
+use oxiflipper_kit::{Lasts, Missing, Part, Refusal, Tuning};
 use oxiflipper_ports::codes::{self, BinRaw, Codes, Key, Press, Saying, Signal, Step};
 use oxiflipper_ports::{Antenna, Files, Packets, Used};
 use oxiflipper_sandbox::{Can, Window};
-use oxiflipper_signal::{Carrier, Repeat};
+use oxiflipper_signal::Carrier;
 use oxiflipper_storage::File;
 
 use crate::{
     Parts, Rules, Vault, card,
     desk::{Desk, Does},
     parts::{Air as Chip, Trouble, stretched, tuning},
-    pulses::{End, KeptPulses, Made, NoCard, Pulses, packed, times},
+    pulses::{End, KeptPulses, Made, NoCard, Pulses, TIME_UP, finish, packed, times},
     state::{Answer, Name, OnRadio, Order, Task},
 };
 
 /// The most that one press sends the same, whatever the file says.
 const LONGEST_PRESS: u32 = 200;
-/// What the app hears when it was on the air for all of [`LONGEST`](crate::LONGEST). After a minute it has all of that
-/// again.
-pub(crate) const TIME_UP: Refusal = Refusal::NotAllowed(Ban::Airtime { minutes: 1 });
-
 /// The driver that sends with the radio all that is no packet.
 pub struct Sends;
 
@@ -166,33 +162,6 @@ async fn send_now<V: Vault>(
     finish(desk, radio, end, (ready.used, ready.on.frequency), tools.rules);
 }
 
-/// It is out, or as much of it as there will ever be, and the app hears why.
-pub(crate) fn finish(desk: &Desk<'_>, radio: &mut dyn Chip, end: End, (used, hertz): (Used, u32), rules: &dyn Rules) {
-    let now = desk.clock.now();
-    desk.air.with(|state| state.budget.spend(now));
-    let why = match end {
-        End::TooLong => TIME_UP,
-        End::Late => match radio.may_send(hertz, rules.limits()) {
-            Err(barred) => Trouble::from(barred).0,
-            Ok(()) if used == Used::Outside && !radio.has_module() => {
-                desk.air.with(|state| state.has_module = false);
-                return desk.air.lose(Part::SubGhz, Refusal::Missing(Missing::Radio));
-            }
-            Ok(()) => Refusal::NotPossible,
-        },
-        _ => Refusal::NotPossible,
-    };
-    desk.air.finish(end.told(Part::SubGhz, why));
-}
-
-impl Desk<'_> {
-    /// How long the next signal may be, in milliseconds.
-    pub(crate) fn time_left(&self) -> Result<u64, Trouble> {
-        let now = self.clock.now();
-        self.air.with(|state| state.budget.left(now)).ok_or(Trouble(TIME_UP))
-    }
-}
-
 /// Everything up to the first pulse. The counter of a remote is in its file before that one goes out, so that no empty
 /// battery leaves the file behind the receiver.
 async fn prepare<V: Vault>(
@@ -257,20 +226,19 @@ async fn play<V: Vault>(
 ) -> End {
     let Ready { on, most, signal, least, .. } = ready;
     let carrier = Carrier { frequency: on.frequency, duty: 1_000_000 };
-    let goes_on = || desk.goes_on(lasts);
     let times = times(lasts, *least);
     let (mut code, mut unknown, mut kept);
     let mut pulses = match signal {
         Out::Code => {
-            code = Repeat::new(Saying(&mut *tools.codes), times, goes_on);
+            code = desk.repeat(Saying(&mut *tools.codes), times, lasts);
             Pulses::Known(&mut code)
         }
         Out::Bits => {
-            unknown = Repeat::new(bits.play(), times, goes_on);
+            unknown = desk.repeat(bits.play(), times, lasts);
             Pulses::Known(&mut unknown)
         }
         Out::Pulses(count) => {
-            kept = Repeat::new(KeptPulses::new(desk, *count), times, goes_on);
+            kept = desk.repeat(KeptPulses::new(desk, *count), times, lasts);
             Pulses::Known(&mut kept)
         }
         Out::Made => Pulses::<NoCard>::Made(Made::new(desk, Part::SubGhz, lasts)),
@@ -285,7 +253,7 @@ async fn play<V: Vault>(
                     End::Whole => left = left.saturating_sub(1),
                     other => return other,
                 }
-                if left == 0 && !goes_on() {
+                if left == 0 && !desk.goes_on(lasts) {
                     return End::Whole;
                 }
             }

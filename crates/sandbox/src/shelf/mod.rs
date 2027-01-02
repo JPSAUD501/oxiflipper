@@ -168,12 +168,12 @@ impl<'a, M: Machine> Keeper<'a, M> {
                 Ok(Done::Ready) => {}
                 end => return Some(end.map(|_| None)),
             }
-            let Some(ready) = ready.take() else { return Some(Err(Trouble::Failed)) };
+            let Some(ready) = &ready else { return Some(Err(Trouble::Failed)) };
             self.last = counter.question().wanted.clone();
             // It may change what is on the card.
             self.index.look_again();
             let (asks, has_told) = (explains.then_some(counter), Cell::new(false));
-            let opening = Opening { card: self.card, ready: &ready, file: self.last.file(), asks, has_told };
+            let opening = Opening { card: self.card, ready, file: self.last.file(), asks, has_told };
             let mut running = pin!(self.machine.run(&opening));
             let end = poll_fn(|cx| match running.as_mut().poll(cx) {
                 Poll::Ready(end) => Poll::Ready(Some(end)),

@@ -21,8 +21,7 @@ use crate::{
     Parts, Rules,
     desk::{Desk, Does},
     parts::{Air as Chip, Pressed, Trouble, tuning},
-    pulses::{End, times},
-    sends::finish,
+    pulses::{End, finish, times},
     state::{Answer, Ears, Fresh, OnRadio, Order, Packet, Task},
 };
 

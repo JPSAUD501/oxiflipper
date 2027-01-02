@@ -2,6 +2,7 @@
 
 use core::{
     cell::{RefCell, RefMut},
+    convert::Infallible,
     future::{Future, poll_fn},
     mem,
     task::{Context, Poll},
@@ -12,7 +13,7 @@ use oxiflipper_kit::{
     nfc::{Cycles, Frame, Front, Listen, Technology},
 };
 use oxiflipper_ports::WakerSlot;
-use oxiflipper_sandbox::Can;
+use oxiflipper_sandbox::{Act, Can, Window};
 
 use crate::signs::{End, Signs};
 
@@ -248,6 +249,29 @@ impl Desk {
         drop(state);
         self.begin_anew(false);
         self.signs.end(End::Ended(Ending::Stopped));
+    }
+}
+
+/// What both sides do with it in the same way.
+impl Desk {
+    /// Passes on what the person does.
+    pub(crate) async fn watches(&self, window: &Window) -> Infallible {
+        let mut act = |act| match act {
+            Act::Locks(is_locked) => self.lock(is_locked),
+            Act::Leaves(how) => self.leave(how),
+            Act::Key(_) => {}
+        };
+        window.watch(&mut act).await
+    }
+
+    pub(crate) fn stops(&self, part: Part) {
+        if part == Part::Nfc {
+            self.stop();
+        }
+    }
+
+    pub(crate) fn keeps(&self, part: Part) -> Result<(), Refusal> {
+        if part == Part::Nfc { self.keep_sending() } else { Err(Refusal::NotPossible) }
     }
 }
 

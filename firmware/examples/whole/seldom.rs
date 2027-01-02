@@ -29,6 +29,7 @@ use oxiflipper_sandbox::{Can, Done, Job, Opening, Placed, Window, serve};
 use oxiflipper_storage::Error;
 
 use crate::{
+    arena::Arena,
     bench::Bench,
     drivers::{self, Driven, Ended, NO_ROOM, both},
     errand::Worker,
@@ -69,8 +70,8 @@ impl Seldom {
         let World { arena, keeper, .. } = *self.world;
         let piece = match &job {
             Job::List(_) => Like::<Look>::of::<List>(),
-            Job::Errand(errand) if errand.is_deed() => Like::of::<Work>(),
-            Job::Errand(_) => Like::of::<Look>(),
+            Job::Errand(errand) if errand.is_deed() => Like::<Look>::of::<Work>(),
+            Job::Errand(_) => Like::<Look>::of::<Look>(),
         };
         match piece.load(arena, keeper).await {
             Ok(code) => code.perform((job, arena)).await,
@@ -121,23 +122,26 @@ struct App<'a> {
 /// How many kinds of drivers there are.
 const KINDS: usize = 12;
 
+/// One of them. All have the same job, and this is the first.
+type Kind = Like<OfLight>;
+
 /// Who does what. The first that can do something of what the app wants is the one.
-fn kinds() -> [(Can, Like<OfLight>); KINDS] {
+fn kinds() -> [(Can, Kind); KINDS] {
     [
-        (Can::LIGHT, Like::of::<OfLight>()),
+        (Can::LIGHT, Kind::of::<OfLight>()),
         // What an app keeps sending with the radio is no packet, as far as anybody knows before it sends.
-        (Can::SENDS, Like::of::<OfSends>()),
-        (Can::HEARS, Like::of::<OfHears>()),
-        (Can::PACKETS, Like::of::<OfPackets>()),
-        (Can::KNOWS_AIR, Like::of::<OfKnows>()),
+        (Can::SENDS, Kind::of::<OfSends>()),
+        (Can::HEARS, Kind::of::<OfHears>()),
+        (Can::PACKETS, Kind::of::<OfPackets>()),
+        (Can::KNOWS_AIR, Kind::of::<OfKnows>()),
         // What an app keeps sending for is mostly a card that it is.
-        (Can::NFC_TAG, Like::of::<OfTag>()),
-        (Can::NFC_READS.or(Can::NFC_ASKS), Like::of::<OfReads>()),
-        (Can::RFID.or(Can::CONTACT_KEY).or(Can::ONE_WIRE), Like::of::<Cards>()),
-        (Can::WIRED, Like::of::<Wires>()),
-        (Can::COMPUTER, Like::of::<Computer>()),
-        (Can::BLUETOOTH, Like::of::<Bluetooth>()),
-        (Can::TYPES, Like::of::<Typist>()),
+        (Can::NFC_TAG, Kind::of::<OfTag>()),
+        (Can::NFC_READS.or(Can::NFC_ASKS), Kind::of::<OfReads>()),
+        (Can::RFID.or(Can::CONTACT_KEY).or(Can::ONE_WIRE), Kind::of::<Cards>()),
+        (Can::WIRED, Kind::of::<Wires>()),
+        (Can::COMPUTER, Kind::of::<Computer>()),
+        (Can::BLUETOOTH, Kind::of::<Bluetooth>()),
+        (Can::TYPES, Kind::of::<Typist>()),
     ]
 }
 

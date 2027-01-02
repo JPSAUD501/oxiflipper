@@ -10,7 +10,7 @@ use oxiflipper_kit::{
     nfc::{Card, Cycles, Frame, Front, NoRoom, Prepared, Reply},
 };
 use oxiflipper_ports::{Near, Permit};
-use oxiflipper_sandbox::{Act, Can, Drivers, Window, serve};
+use oxiflipper_sandbox::{Can, Drivers, Window, serve};
 
 use crate::{
     Desk, Said,
@@ -98,9 +98,8 @@ impl<'d> Tag<'d> {
                 }
             }
         };
-        let mut watch = |act: Act| self.desk.acts(act);
         let mut port = self;
-        match select3(window.watch(&mut watch), serve(window, &mut port), news).await {
+        match select3(self.desk.watches(window), serve(window, &mut port), news).await {
             Either3::First(never) | Either3::Second(never) | Either3::Third(never) => never,
         }
     }

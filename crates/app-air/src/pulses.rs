@@ -4,13 +4,14 @@
 //! longer than the signal does, and a signal is dropped wherever it is when somebody ends it.
 
 use embassy_futures::select::{Either3, select3};
-use oxiflipper_kit::{Ending, Lasts, Making, Part, Refusal};
-use oxiflipper_ports::{Emitter, Sender, Stop, Unsent};
-use oxiflipper_signal::{Carrier, Encoder, Level, Pulse, Source};
+use oxiflipper_kit::{Ban, Ending, Lasts, Making, Missing, Part, Refusal};
+use oxiflipper_ports::{Emitter, Sender, Stop, Unsent, Used};
+use oxiflipper_signal::{Carrier, Encoder, Level, Pulse, Repeat, Source};
 
 use crate::{
+    Rules,
     desk::Desk,
-    parts::{Pressed, Trouble},
+    parts::{Air as Chip, Pressed, Trouble},
     state::{Cut, Hunger, Over},
 };
 
@@ -19,6 +20,10 @@ const FIRST: u64 = 1_000;
 /// How long it has for those after them. When it was asked less than [`Making::ENOUGH`] was left, so by then there is a
 /// hole in the signal.
 const NEXT: u64 = Making::ENOUGH as u64 / 1_000 + 20;
+
+/// What the app hears when it was on the air for all of [`LONGEST`](crate::LONGEST). After a minute it has all of that
+/// again.
+pub(crate) const TIME_UP: Refusal = Refusal::NotAllowed(Ban::Airtime { minutes: 1 });
 
 /// How a signal ended.
 pub(crate) enum End {
@@ -45,6 +50,25 @@ impl End {
     }
 }
 
+/// It is out, or as much of it as there will ever be, and the app hears why.
+pub(crate) fn finish(desk: &Desk<'_>, radio: &mut dyn Chip, end: End, (used, hertz): (Used, u32), rules: &dyn Rules) {
+    let now = desk.clock.now();
+    desk.air.with(|state| state.budget.spend(now));
+    let why = match end {
+        End::TooLong => TIME_UP,
+        End::Late => match radio.may_send(hertz, rules.limits()) {
+            Err(barred) => Trouble::from(barred).0,
+            Ok(()) if used == Used::Outside && !radio.has_module() => {
+                desk.air.with(|state| state.has_module = false);
+                return desk.air.lose(Part::SubGhz, Refusal::Missing(Missing::Radio));
+            }
+            Ok(()) => Refusal::NotPossible,
+        },
+        _ => Refusal::NotPossible,
+    };
+    desk.air.finish(end.told(Part::SubGhz, why));
+}
+
 /// How often it goes out, when its protocol wants it so many times.
 pub(crate) fn times(lasts: Lasts, least: u32) -> u32 {
     if let Lasts::Times(times) = lasts { least.saturating_mul(u32::from(times).max(1)) } else { least }
@@ -58,6 +82,17 @@ impl Desk<'_> {
             Lasts::WhileHeld => self.air.with(|state| state.is_down),
             Lasts::UntilStopped => true,
         }
+    }
+
+    /// The signal so many times, and then for as long as it is wanted.
+    pub(crate) fn repeat<I: Encoder>(&self, encoder: I, times: u32, lasts: Lasts) -> Repeat<I, impl FnMut() -> bool> {
+        Repeat::new(encoder, times, move || self.goes_on(lasts))
+    }
+
+    /// How long the next signal may be, in milliseconds.
+    pub(crate) fn time_left(&self) -> Result<u64, Trouble> {
+        let now = self.clock.now();
+        self.air.with(|state| state.budget.left(now)).ok_or(Trouble(TIME_UP))
     }
 
     /// Waits until somebody ends the signal.
