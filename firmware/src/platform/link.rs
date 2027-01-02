@@ -167,14 +167,14 @@ impl Sessions {
         let room = unsafe { room.assume_init_mut() };
         let mut kept = [0; Known::LONGEST];
         let length = parts.store.read(&PROGRAMS, &mut kept);
-        let kept = length.map(|length| &kept[..length]);
-        let mut link = Link::new(room, AREAS, Known::pairings(kept), boot);
+        let known = Known::read(length.map(|length| &kept[..length]));
+        let mut link = Link::new(room, AREAS, known.pairings(), boot);
         link.card_changed(has_card(parts.files));
         Some(Self {
             parts,
-            known: RefCell::new(Known::read(kept, &link)),
             link: RefCell::new(link),
             messages: Cell::new(Some(messages.write(Messages::new()))),
+            known: RefCell::new(known),
             token: Cell::new(None),
             lines: [const { Place::new() }; AT_ONCE],
             news: Signal::new(),
@@ -309,7 +309,7 @@ impl Sessions {
                 continue;
             }
             if self.is_unkept.replace(false) {
-                let bytes = self.known.borrow_mut().write(&self.link.borrow());
+                let bytes = self.known.borrow_mut().write();
                 if let Err(why) = self.parts.store.keep(&PROGRAMS, &bytes) {
                     log::say!(Level::Error, "link", "who was let in is not kept: {why:?}");
                     self.is_unkept.set(true);
@@ -557,7 +557,7 @@ impl World for Here {
 
 impl links::Programs for Sessions {
     fn program(&self, at: usize) -> Option<Peer> {
-        self.known.borrow().peer(&self.link.borrow(), at)
+        self.known.borrow().peer(at)
     }
 
     fn at_the_cable(&self) -> Option<Peer> {

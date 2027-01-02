@@ -524,9 +524,6 @@ struct State<const SESSIONS: usize> {
     acted: Actor,
     acted_until: u64,
     pairings: [Option<Pairing>; MOST_PAIRINGS],
-    /// As [`Link::pairing_number`] says.
-    pairing_numbers: [u32; MOST_PAIRINGS],
-    last_pairing: u32,
     sessions: [Session; SESSIONS],
 }
 
@@ -629,9 +626,6 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
             room.inboxes.write([const { Letterbox { values: Values::EMPTY, inbox: Inbox::new() } }; SESSIONS]);
         let state = room.state.write(State::EMPTY);
         (state.areas, state.pairings, state.boot) = (areas, pairings, boot);
-        for place in (0..MOST_PAIRINGS).filter(|place| pairings[*place].is_some()) {
-            state.number_pairing(place);
-        }
         Self { inboxes, state }
     }
 
@@ -1039,7 +1033,6 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
                 code = ProblemCode::Full;
                 if let Some(place) = free {
                     state.pairings[place] = Some(Pairing { program: who.program, token });
-                    state.number_pairing(place);
                     code = ProblemCode::None;
                 }
                 state.becomes(index, free.map_or(0, |place| place as u8 + 1));
@@ -1060,13 +1053,6 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
     /// The programs that are paired, to show them and to keep them.
     pub const fn pairings(&self) -> &[Option<Pairing>; MOST_PAIRINGS] {
         &self.state.pairings
-    }
-
-    /// The number of the pairing in this place, from 1 on. No two have the same while the device is on, also not one that
-    /// has the name and the place of another one that is gone.
-    pub fn pairing_number(&self, place: usize) -> Option<u32> {
-        self.state.pairings.get(place)?.as_ref()?;
-        self.state.pairing_numbers.get(place).copied()
     }
 
     /// Whether this one is paired and connected now.
@@ -1370,8 +1356,6 @@ impl<const SESSIONS: usize> State<SESSIONS> {
         acted: Actor::NOBODY,
         acted_until: 0,
         pairings: [None; MOST_PAIRINGS],
-        pairing_numbers: [0; MOST_PAIRINGS],
-        last_pairing: 0,
         sessions: [const { Session::EMPTY }; SESSIONS],
     };
 
@@ -1707,11 +1691,6 @@ impl<const SESSIONS: usize> State<SESSIONS> {
     }
 
     /// A pairing is gone, and all that its program does and has.
-    fn number_pairing(&mut self, place: usize) {
-        self.last_pairing += 1;
-        self.pairing_numbers[place] = self.last_pairing;
-    }
-
     fn forget(&mut self, program: &Program) {
         let Some(paired) = self.paired(program) else { return };
         let place = place_of(ActorWay::Usb, paired);
