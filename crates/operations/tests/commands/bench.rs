@@ -8,6 +8,7 @@ use std::{
     collections::VecDeque,
     future::poll_fn,
     pin::pin,
+    rc::Rc,
     task::{Context, Poll, Waker},
 };
 
@@ -28,7 +29,7 @@ use oxiflipper_operations::{
 };
 use oxiflipper_packages::{Own, Ports};
 use oxiflipper_ports::{self as ports, Clock, Desk, Slot, WakerSlot, serve};
-use oxiflipper_pretend::{Device, Heap, Tasks};
+use oxiflipper_pretend::{Device, Heap, Served, Tasks};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Storage;
 use oxiflipper_subghz::Engine;
@@ -98,12 +99,15 @@ impl Bench {
             is_mounted: Cell::new(false),
         }));
         let mut tasks = Tasks::new();
-        tasks.add(async move {
+        let served = Rc::new(Served::new(async move {
             let storage = RefCell::new(Storage::new(room.device.card.clone()));
             serve(async || storage.borrow_mut(), &room.desks.each_ref(), Box::leak(Box::default()), &room.device.clock)
                 .await
-        });
-        tasks.add(bring(room));
+        }));
+        let stack = served.clone();
+        tasks.add(async move { stack.task().await });
+        let stack = served.clone();
+        tasks.add(async move { bring(room, &stack).await });
         tasks.add(async move {
             let mut hands = [(); HANDS].map(|()| room.device.header.pins.another());
             room.calls.turns.keep_pins(&mut hands, &room.device.header.power, &room.device.clock).await
@@ -114,7 +118,8 @@ impl Bench {
                     return Absent::NoFile;
                 }
                 let (unpacking, card) = (&room.unpacking, &room.desks[2]);
-                serve_unpacking(UnpackDrivers { unpacking, card, space: &mut Box::new(Workspace::new()) }).await
+                serve_unpacking(UnpackDrivers { unpacking, card, space: &mut Box::new(Workspace::new()) }, &*served)
+                    .await
             };
             room.unpacking.keep(take_apart).await
         });
@@ -235,7 +240,7 @@ const FAT32: &[u8] = include_bytes!("../../../storage/tests/files/cards/fat32.ca
 const HANDS: usize = 3;
 
 /// The task that has the drivers, and gives them to the commands that somebody wants.
-async fn bring(room: &Room) {
+async fn bring(room: &Room, stack: &Served<'_>) {
     let Room { calls, device, desks, .. } = room;
     let (card, clock, random) = (&desks[0], &device.clock, &device.random);
     let mut codes = Engine::default();
@@ -340,8 +345,8 @@ async fn bring(room: &Room) {
                     let drivers = UpdateDrivers { device, offers: &room.offer, space: &mut space };
                     let drivers = begins.map(|_| drivers);
                     match family {
-                        Family::Copies => serve_copies(calls, drivers).await,
-                        _ => serve_updates(calls, drivers).await,
+                        Family::Copies => serve_copies(calls, drivers, stack).await,
+                        _ => serve_updates(calls, drivers, stack).await,
                     }
                 }
             }
