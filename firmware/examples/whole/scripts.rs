@@ -8,7 +8,7 @@ use core::{cell::RefMut, future::pending};
 use embassy_futures::select::{Either3, select3};
 use oxiflipper_app::Tell;
 use oxiflipper_area_scripts::{
-    Scripts, Use,
+    Scripts, Use, Uses,
     engine::{Drivers, Engine, Lent, PATHS, Ports, Standing, Stored, Typing, Wired},
 };
 use oxiflipper_firmware_modules::ScriptsPorts;
@@ -89,6 +89,7 @@ impl Host {
     }
 
     /// The job is over, also one that was dropped.
+    #[inline(never)]
     fn rests(&mut self) {
         self.engine.lend(Lent::default());
         let is_spare = self.standing.paused.is_none();
@@ -145,9 +146,15 @@ fn wanted<T>(is_wanted: bool, make: impl FnOnce() -> Option<T>) -> Result<Option
     if is_wanted { make().map(Some).ok_or(NO_ROOM) } else { Ok(None) }
 }
 
-/// The same for what stays while the script is paused.
-fn lends<T: Default>(place: &'static Movable<T>, is_wanted: bool) -> Result<(), Ending> {
-    if !is_wanted || place.open().is_some() || place.begin(T::default) { Ok(()) } else { Err(NO_ROOM) }
+/// The same for what stays while the script is paused. Says whether there is room for it.
+#[inline(never)]
+fn lends(uses: Uses) -> bool {
+    fn lent<T: Default>(place: &'static Movable<T>, is_wanted: bool) -> bool {
+        !is_wanted || place.open().is_some() || place.begin(T::default)
+    }
+    lent(&STORED, uses.have_any(&Stored::USES))
+        && lent(&WIRED, uses.have_any(&Wired::USES))
+        && lent(&TYPING, uses.have_any(&Typing::USES))
 }
 
 /// The engine does this work. What only some scripts use is in the memory only for those, because the script gets what is
@@ -165,9 +172,9 @@ async fn runs(
     let telling = order.work.telling::<Scripts>(running.tell());
     let (tell, changes) = (Tell::new(&telling), running.changes());
     let permit = order.permit.as_ref().map(|permit| permit as &dyn Allows);
-    lends(&STORED, uses.have_any(&Stored::USES))?;
-    lends(&WIRED, uses.have_any(&Wired::USES))?;
-    lends(&TYPING, uses.have_any(&Typing::USES))?;
+    if !lends(uses) {
+        return Err(NO_ROOM);
+    }
     let has_pins = uses.have_any(&[Use::Pins, Use::Power]);
     let pins = wanted(has_pins, || Kept::beside(arena, || Pins::new("Script", None)))?;
     let mut serial = wanted(has_pins, || Kept::beside(arena, serial_ear::Ear::default))?;

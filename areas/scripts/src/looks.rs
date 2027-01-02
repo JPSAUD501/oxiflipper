@@ -13,8 +13,8 @@ use oxiflipper_storage::{Error, File, Place};
 use oxiflipper_ui::Ending;
 
 use crate::engine::{BACK, Halt, Long, Says, Standing, on_card, part, tell_part};
-use crate::names::uses;
-use crate::work::{Checked, Found, Listed, ROOM, Run, Short, Sort, Way, Work};
+use crate::names::{uses, uses_of};
+use crate::work::{Checked, Found, Listed, ROOM, Run, Short, Sort, Uses, Way, Work};
 use crate::{Of, PROGRAMS, TYPES, is};
 
 /// What these works ask of the device.
@@ -88,8 +88,15 @@ fn does(work: &Work, files: PlainFiles<'_>, standing: &mut Standing, says: Says<
             }
             Ok(())
         }
+        Work::Try { line, .. } => {
+            if standing.paused.is_none() {
+                // Nobody knows what the next lines do.
+                standing.uses = uses_of(line.as_str(), Uses::MOST);
+            }
+            Ok(())
+        }
         // Only the engine does these.
-        Work::Printed { .. } | Work::End | Work::Try { .. } => Ok(()),
+        Work::Printed { .. } | Work::End => Ok(()),
     }
 }
 

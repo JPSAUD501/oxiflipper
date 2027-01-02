@@ -4,7 +4,6 @@
 
 use oxiflipper_design::Line;
 
-use crate::names::uses_of;
 use crate::work::{Use, Uses, Work};
 
 /// Stands for a path, which takes 260 bytes. For two with the same one, a page says too much and never too little.
@@ -35,14 +34,15 @@ impl Default for Standing {
 }
 
 impl Standing {
-    /// Another script has the memory for this, if this work begins one. One that goes on has what it had.
+    /// Another script has the memory for this, if this work begins one that its page read. One that goes on has what it had,
+    /// and [`look`](crate::look) says it for the others.
     pub fn begins(&mut self, work: &Work) {
-        match work {
-            _ if self.paused.is_some() => {}
-            Work::Run(run) if run.is_new && !work.looks() => self.has(run.uses),
-            // Nobody knows what the next lines do.
-            Work::Try { line, .. } => self.uses = uses_of(line.as_str(), Uses::MOST),
-            _ => {}
+        if let Work::Run(run) = work
+            && self.paused.is_none()
+            && run.is_new
+            && !work.looks()
+        {
+            self.has(run.uses);
         }
     }
 

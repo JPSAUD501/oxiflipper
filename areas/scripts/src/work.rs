@@ -84,19 +84,21 @@ impl Work {
         match self {
             // The page of a script says what it uses, and a program did not read that.
             Self::Run(run) => run.is_new && run.uses.0 == Uses::ALL.0,
+            // Nobody says what the line uses.
+            Self::Try { .. } => true,
             Self::List { .. }
             | Self::Read { .. }
             | Self::Find { .. }
             | Self::Copy { .. }
             | Self::Paths { .. }
             | Self::Check { .. } => true,
-            Self::Printed { .. } | Self::End | Self::Try { .. } => false,
+            Self::Printed { .. } | Self::End => false,
         }
     }
 
     /// The [engine](crate::engine) does it. One that also [looks](Self::looks) does that before.
     pub const fn runs(&self) -> bool {
-        matches!(self, Self::Check { .. } | Self::Run(_)) || !self.looks()
+        matches!(self, Self::Check { .. } | Self::Run(_) | Self::Try { .. }) || !self.looks()
     }
 }
 
