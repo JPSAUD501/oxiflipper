@@ -286,7 +286,7 @@ impl<A: App> Shell<A> {
         let picture = (lent.is_read && lent.has_picture).then(|| Drawing::of(128, 64, &lent.picture.0)).flatten();
         if let Some(picture) = picture {
             let draw = |canvas: &mut oxiflipper_design::Canvas<'_>| system::draw_lent(canvas, &picture);
-            return plain("", "lent.picture", title.into(), &Content::Drawing(&draw), eye);
+            return plain("", "lent.picture", title, &Content::Drawing(&draw), eye);
         }
         let picture = Picture::Icon(match lent.way {
             ActorWay::Bluetooth => Icon::Bluetooth,
