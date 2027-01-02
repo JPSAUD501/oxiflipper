@@ -126,17 +126,18 @@ fn build() -> u32 {
     u32::from_be(unsafe { (*addr_of!(_build_id))[4] })
 }
 
-/// Writes it to the log, and gives the record its date, so it comes after the calendar has it. It takes more of the stack
-/// than a start has to spare, so it is for a task.
+/// Says in the log that it happened and where, and gives the record its date, so it comes after the calendar has it. The
+/// whole record is told by the piece that writes its report. It takes more of the stack than a start has to spare, so it is
+/// for a task.
 #[inline(never)]
 pub fn tell() {
     let Some(last) = BEFORE.lock(|before| *before) else { return };
     let level = if matches!(last, Last::Crash | Last::Hang) { Level::Error } else { Level::Info };
     log::say!(level, "start", "{} {}, after {:?}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"), last);
-    if let Some(Found { record, told: None }) = with_record(|words| Record::find(words)) {
-        for line in record.lines() {
-            log::say!(Level::Error, "crash", "{line}");
-        }
+    if let Some((Record { place, .. }, _)) = waiting()
+        && !place.as_str().is_empty()
+    {
+        log::say!(Level::Error, "crash", "at {place}");
     }
     let now = calendar::now();
     with_record(|words| Record::is_told(words, now));
@@ -149,7 +150,7 @@ pub fn last() -> Option<Last> {
 }
 
 /// The record that no file has yet, of this start or of one before it, and when it was told.
-#[allow(dead_code, reason = "nobody opens home yet")]
+#[inline(never)]
 pub fn waiting() -> Option<(Record, Stamp)> {
     let Found { record, told } = with_record(|words| Record::find(words))?;
     Some((record, told.unwrap_or_else(calendar::now)))
@@ -237,7 +238,7 @@ fn code_before(address: u32) -> Option<[u16; 2]> {
 /// Whether this is in a function that is only called when something is wrong.
 fn is_cold(address: u32) -> bool {
     match code_with(address) {
-        Some(code) => address - code.start < code.part.cold,
+        Some(code) => address - code.start < code.part.cold(),
         None => (addr_of!(_cold_start) as u32..addr_of!(_cold_end) as u32).contains(&address),
     }
 }

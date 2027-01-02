@@ -86,7 +86,7 @@ impl Shelves {
     /// for what it has while it goes on.
     #[allow(dead_code, reason = "nobody does the works of the areas yet")]
     pub fn begin<'j, A: Works>(&self, part: u8, errand: Errand<'j>, ports: A::Ports<'j>) -> Option<Doing<'j>> {
-        let part = self.0.find(Listed::of(A::CARD.name, part)?.file)?;
+        let part = self.0.find(Listed::file_of(A::CARD.name, part)?)?;
         let code = self.0.code_here(part)?;
         let place = self.0.block_now(code.room()?)?;
         code.begin::<A>(place, errand, ports)
@@ -359,7 +359,7 @@ impl<const IS_ON_CARD: bool> Memory for Rooms<IS_ON_CARD> {
         if let Some(gate) = gate {
             return Ok(Code::Flash(gate));
         }
-        let listed = Listed::of(area, part.part).and_then(|part| self.0.0.find(part.file));
+        let listed = Listed::file_of(area, part.part).and_then(|file| self.0.0.find(file));
         let listed = listed.ok_or(NotHere::Not(ProblemCode::NotFound))?;
         self.0.0.code(listed).map(Code::Card).map_err(|lack| Missing::from(lack).0)
     }

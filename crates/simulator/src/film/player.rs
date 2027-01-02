@@ -90,9 +90,9 @@ pub fn play(script: &Script, turn: Turn, mut hands: impl Hands) -> Result<Reel, 
 }
 
 /// The device, with its keys and its light.
-pub struct Device<'r> {
+pub struct Device {
     shell: Shell,
-    world: World<'r>,
+    world: World,
     contacts: Contacts,
     closed: Closed,
     now: u32,
@@ -126,9 +126,9 @@ struct Updater {
     reader: Reader,
 }
 
-impl<'r> Device<'r> {
+impl Device {
     /// At home, a while after it was turned on.
-    pub fn new(room: &'r Room, language: Language, turn: Turn, others: &[String]) -> Result<Self, String> {
+    pub fn new(room: &'static Room, language: Language, turn: Turn, others: &[String]) -> Result<Self, String> {
         let settings = Settings { sound: Some(true), ..Settings::new(language, turn) };
         let mut device = Self {
             shell: Shell::new(Catalog::default(), settings),
@@ -285,7 +285,7 @@ impl<'r> Device<'r> {
     }
 }
 
-impl Hands for &mut Device<'_> {
+impl Hands for &mut Device {
     fn down(&mut self, key: Key) {
         self.closed |= self.bit(key);
         // A contact that closes wakes the chip.

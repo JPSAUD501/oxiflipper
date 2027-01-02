@@ -51,6 +51,8 @@ mod crash;
 mod curve;
 #[path = "../src/display.rs"]
 mod display;
+#[path = "../src/errand.rs"]
+mod errand;
 #[path = "../src/feedback.rs"]
 mod feedback;
 #[path = "trial/first.rs"]
@@ -114,6 +116,8 @@ mod sleep;
 mod slips;
 #[path = "../src/speaker.rs"]
 mod speaker;
+#[path = "../src/stand.rs"]
+mod stand;
 #[path = "../src/strip.rs"]
 mod strip;
 #[path = "../src/tasks.rs"]

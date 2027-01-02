@@ -6,14 +6,13 @@
 //! Nothing here writes to the flash. The updater does that, after the device ended as it always does.
 
 use oxiflipper_modules::Needed;
-use oxiflipper_packages::{Last, OnCard, Own, Ports, Settings, told, untold};
-use oxiflipper_ports::Card;
+use oxiflipper_packages::{Last, Own, Ports, Settings, told, untold};
+use oxiflipper_ports::{Card, Missed, PlainFiles};
 use oxiflipper_rescue::{Journal, Page, Torn};
-use oxiflipper_storage::Error;
 use oxiflipper_update::Workspace;
 
 use super::{battery, clock::Ticking, machine::Machine, store::Store};
-use crate::{arena::Arena, flash, kept::Kept};
+use crate::{arena::Arena, errand::errand, flash, kept::Kept};
 
 /// As the [`Machine`], it is for one job at a time.
 pub struct Updates {
@@ -47,15 +46,16 @@ impl Updates {
     }
 
     /// How the last update ended, when nobody told the person yet, and whether the store lost something of theirs.
-    pub async fn untold(&self, card: &dyn Card, store: &Store) -> Result<Option<Last>, Error> {
+    pub async fn untold(&self, card: &dyn Card, store: &Store) -> Result<Option<Last>, Missed> {
         let read = |page: Page, from: usize, into: &mut [u8]| flash::look(page, from, into).map_err(|_| Torn);
         let settings = if store.has_lost() { Settings::Lost } else { Settings::Kept };
         let journal = Journal::read_with(read);
-        untold(&mut OnCard::new(card, None), self.ports(card).machine.chip(), journal.state(), settings).await
+        let chip = self.ports(card).machine.chip();
+        errand(|here| untold(PlainFiles::new(card, here), chip, journal.state(), settings)).await
     }
 
     /// The person knows it now.
-    pub async fn told(&self, card: &dyn Card) -> Result<(), Error> {
-        told(&mut OnCard::new(card, None)).await
+    pub async fn told(&self, card: &dyn Card) -> Result<(), Missed> {
+        errand(|here| told(PlainFiles::new(card, here))).await
     }
 }

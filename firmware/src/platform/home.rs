@@ -62,6 +62,9 @@ unsafe impl Piece for Changes {
             Errand::Lists(errand) => errand.run(files).await,
             Errand::Report => {
                 let Some((record, when)) = crash::waiting() else { return Ok(()) };
+                for line in record.lines() {
+                    log::say!(Level::Error, "crash", "{line}");
+                }
                 Seldom::Crash(&record, when).run(files).await?;
                 crash::is_written();
                 Ok(())

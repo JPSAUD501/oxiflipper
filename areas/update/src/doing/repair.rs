@@ -2,50 +2,28 @@
 
 //! Puts back the files that came with this version.
 
-use oxiflipper_app::Tell;
 use oxiflipper_design::Text;
-use oxiflipper_packages::{Asker, OnCard, Place, Ports, VERSION, Walk, beside, described, version};
-use oxiflipper_ports::{Stop, apart, machine::Chip};
+use oxiflipper_packages::{OnCard, Place, VERSION, Walk, beside, described, path, version};
+use oxiflipper_ports::Missed;
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Ending, card_code};
-use oxiflipper_update::{Files as _, Reason, Trash, Workspace, repair_files};
+use oxiflipper_storage::Error;
+use oxiflipper_ui::Ending;
+use oxiflipper_update::{Trash, Workspace, repair_files};
 
-use super::{code_of, until};
+use super::{Doing, Until, because_of, missed};
 use crate::work::{Found, Work};
 
-pub async fn repair(
-    work: &Work,
-    ports: Ports<'_>,
-    asker: Asker<'_>,
-    space: &mut Workspace,
-    stop: &Stop,
-    tell: &Tell<'_, Found>,
-) -> Ending {
+pub fn repair(work: &Work, doing: Doing<'_>, space: &mut Workspace) -> Ending {
     let Work::Repair { replaces } = work else { return Ending::Failed(ProblemCode::Unsupported) };
-    apart(|| until(work, asker, stop, || begin(*replaces, ports, asker, space, tell)))
-        .await
-        .map_or_else(|ending| ending, |()| Ending::Done)
+    doing.ended(doing.is_allowed(work).and_then(|()| begin(*replaces, &doing, space)))
 }
 
-async fn begin(
-    replaces: bool,
-    ports: Ports<'_>,
-    asker: Asker<'_>,
-    space: &mut Workspace,
-    tell: &Tell<'_, Found>,
-) -> Result<(), ProblemCode> {
+fn begin(replaces: bool, doing: &Doing<'_>, space: &mut Workspace) -> Until<()> {
+    let Doing { ports, asker, tell, .. } = doing;
+    let archive = archive_of(doing)?;
     let count = |done, total| tell.progress(done, total);
-    let card = &mut OnCard::new(ports.card, Some(&count));
-    let mut trash = Trash::new(asker.program, Some(ports.clock.date()));
-    let archive = apart(|| archive_of(card, ports.machine.chip())).await?;
-    let size = card.stat(archive.as_str()).await.map_err(card_code)?.size;
-    // The archive is read once, and then what is on the card. The last four bytes of an archive of gzip are how large it
-    // is unpacked.
-    let (mut file, mut last) = (card.open(archive.as_str()).await.map_err(card_code)?, [0; 4]);
-    card.read(&mut file, size.saturating_sub(4), &mut last).await.map_err(card_code)?;
-    let parts: u64 = ports.needed.files().map(|(_, file)| file.size()).sum();
-    let unpacked = if archive.as_str().ends_with("gz") { u32::from_le_bytes(last).into() } else { size };
-    card.count_to(parts + size + unpacked);
+    let card = &mut OnCard::new(doing.files(), Some(&count));
+    card.count_to(how_much(doing, archive.as_str()).map_err(missed)?);
 
     let mut names: [Option<Place>; MOST_CHANGED] = Default::default();
     let mut count = 0;
@@ -55,27 +33,37 @@ async fn begin(
         }
         count += 1;
     };
+    let mut trash = Trash::new(asker.program, Some(ports.clock.date()));
     let trash = replaces.then_some(&mut trash);
-    let repaired = apart(|| repair_files(card, archive.as_str(), ports.needed, trash, space, &mut changed)).await;
-    let repaired = repaired.map_err(|problem| match problem.reason {
-        Reason::Damaged | Reason::NotWhole => ProblemCode::Invalid,
-        reason => code_of(reason),
-    })?;
+    let repaired = repair_files(card, archive.as_str(), ports.needed, trash, space, &mut changed);
+    let repaired = repaired.map_err(|problem| because_of(problem.reason))?;
     for name in &mut names {
         let Some(name) = name.take() else { break };
-        tell.fact(Found::Changed(name)).await;
+        doing.says(Found::Changed(name))?;
     }
-    tell.fact(Found::Repaired(repaired)).await;
-    Ok(())
+    doing.says(Found::Repaired(repaired))
+}
+
+/// The archive is read once, and then what is on the card. The last four bytes of an archive of gzip are how large it is
+/// unpacked.
+fn how_much(doing: &Doing<'_>, archive: &str) -> Result<u64, Missed> {
+    let (files, mut last) = (doing.files(), [0; 4]);
+    let mut file = files.open(path(archive)?)?;
+    let size = file.size();
+    files.read(&mut file, size.saturating_sub(4), &mut last)?;
+    let parts: u64 = doing.ports.needed.files().map(|(_, file)| file.size()).sum();
+    Ok(parts + size + if archive.ends_with("gz") { u32::from_le_bytes(last).into() } else { size })
 }
 
 /// The files of this version, in the first package that has them.
-async fn archive_of(card: &mut OnCard<'_, '_>, chip: Chip) -> Result<Text<200>, ProblemCode> {
-    let mut walk = Walk::START;
-    loop {
-        let place = walk.next(card).await.map_err(card_code)?.ok_or(ProblemCode::NotFound)?;
-        let Some(place) = place else { continue };
-        let (package, description) = apart(|| described(card, &place, chip)).await.map_err(card_code)?;
+fn archive_of(doing: &Doing<'_>) -> Until<Text<200>> {
+    let (files, mut walk) = (doing.files(), Walk::START);
+    while let Some(place) = walk.next(files).map_err(missed)? {
+        let Some(place) = Place::whole(place.as_str()) else { continue };
+        let (package, description) = match described(files, &place, doing.ports.machine.chip()) {
+            Err(Missed::Card(Error::NotFound)) => continue,
+            described => described.map_err(missed)?,
+        };
         if package.wrong.is_none()
             && package.version().is_some()
             && package.version() == version(VERSION)
@@ -85,6 +73,7 @@ async fn archive_of(card: &mut OnCard<'_, '_>, chip: Chip) -> Result<Text<200>, 
             return Ok(beside(&place, &description.resources));
         }
     }
+    Err(Ending::Failed(ProblemCode::NotFound))
 }
 
 /// How many of the files that were changed are told by name.

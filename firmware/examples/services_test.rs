@@ -26,7 +26,7 @@ use embassy_time::{Instant, Timer};
 use oxiflipper_app::{Job as AppJob, Needs, Runner};
 use oxiflipper_area_badusb::{Badusb, Found, Held, Work};
 use oxiflipper_firmware_modules::{BadusbPorts, Errand, Marked};
-use oxiflipper_modules::{Bytes, Ground, read};
+use oxiflipper_modules::{Beside, Ground, Source, read};
 use oxiflipper_ports::{Files, Stop};
 use oxiflipper_protocol::oxi::Effect;
 use oxiflipper_rescue::Mode;
@@ -97,6 +97,8 @@ mod shared;
 mod sleep;
 #[path = "../src/speaker.rs"]
 mod speaker;
+#[path = "../src/stand.rs"]
+mod stand;
 #[path = "../src/strip.rs"]
 mod strip;
 #[path = "../src/time.rs"]
@@ -260,7 +262,7 @@ async fn ask_too_much_of_a_part() {
     let part = defmt::unwrap!(made::MANIFEST.find("badusb.mod"), "`cargo modules` did not build this");
     let mut block = defmt::unwrap!(arena.block_for(part));
     let (bytes, base) = <&Arena as Ground>::bytes(&mut block);
-    defmt::unwrap!(read(&made::MANIFEST, part, &mut InFlash(BADUSB), bytes, base).await.ok());
+    defmt::unwrap!(read(&made::MANIFEST, part, &mut InFlash(BADUSB), bytes, base).ok());
     let code: Loaded = arena.begin(part, block);
 
     let jobs = Runner::<_, Found, 1>::new();
@@ -294,10 +296,11 @@ const BADUSB: &[u8] = {
 
 struct InFlash(&'static [u8]);
 
-impl Bytes for InFlash {
+impl Source for InFlash {
     type Error = ();
 
-    async fn read(&mut self, into: &mut [u8]) -> Result<usize, ()> {
+    fn read(&mut self, into: &mut [u8], beside: Beside<'_>) -> Result<usize, ()> {
+        while beside() {}
         let (now, later) = self.0.split_at(into.len().min(self.0.len()));
         into[..now.len()].copy_from_slice(now);
         self.0 = later;

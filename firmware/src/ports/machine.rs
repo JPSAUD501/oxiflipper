@@ -15,7 +15,7 @@ use oxiflipper_card::{Piece, State};
 use oxiflipper_design::Text;
 use oxiflipper_parts::identity::{self, Identity, Region};
 use oxiflipper_ports::{
-    Store as _,
+    Stand, Store as _,
     machine::{
         self, CardFacts, CardIs, Case, Charger, Charging, Chip, Deed, Erase, Facts, Power, Speeds, Start, Told, Trouble,
     },
@@ -31,6 +31,8 @@ use crate::{
     bluetooth::Bluetooth,
     calendar,
     card::Keeper,
+    errand::errand,
+    from_card::{OnCard, gone},
     platform::ending::{self, Working},
     power,
     shared::Shared,
@@ -97,7 +99,7 @@ impl Machine {
 
     async fn act(&self, what: Deed, progress: &dyn Fn(u32, u32)) -> Result<Told, Trouble> {
         match what {
-            Deed::Facts => Ok(Told::Facts(self.facts().await)),
+            Deed::Facts => Ok(Told::Facts(self.facts())),
             Deed::Power => Ok(Told::Power(power())),
             Deed::Card => self.card().await,
             Deed::SetDate(stamp) => calendar::set(stamp).then_some(Told::Done).ok_or(Trouble::Failed),
@@ -116,7 +118,7 @@ impl Machine {
             Deed::Restart(Start::Recovery) => end(End::then(Next::Bootloader)).await,
             Deed::Restart(Start::OwnRecovery) => end(End::then(Next::Recovery)).await,
             Deed::Install => {
-                files::turn(self.keeper).await.map_err(trouble)?.stat(POINTER).await.map_err(trouble)?;
+                errand(|here| self.turn(here)?.wait(async |files| files.stat(POINTER).await).map_err(trouble)).await?;
                 end(End::then(Next::Updater)).await
             }
             Deed::Erase(Erase::Card { serial }) => {
@@ -140,7 +142,7 @@ impl Machine {
         }
     }
 
-    async fn facts(&self) -> Facts {
+    fn facts(&self) -> Facts {
         let Identity { serial, board, make, case, region, .. } = self.identity;
         let stack = self.bluetooth.found().and_then(|found| found.stack);
         Facts {
@@ -177,7 +179,11 @@ impl Machine {
     }
 
     async fn card(&self) -> Result<Told, Trouble> {
-        self.has_a_turn().await?;
+        errand(|here| self.look_at_card(here)).await
+    }
+
+    fn look_at_card(&self, here: Stand<'_>) -> Result<Told, Trouble> {
+        let mut card = self.turn(here)?;
         let State::Ready { system, identity } = self.keeper.state() else {
             return Ok(Told::Card(match self.keeper.state() {
                 State::Empty => CardIs::None,
@@ -186,9 +192,10 @@ impl Machine {
                 State::Starting | State::Formatting | State::Ready { .. } => CardIs::Starting,
             }));
         };
-        let mut files = self.keeper.files().await;
-        let space = files.space().await.map_err(trouble)?;
-        let name = Text::from_format(format_args!("{}", files.label().await.map_err(trouble)?));
+        let space = card.wait(async |files| files.space().await).map_err(trouble)?;
+        let name = card
+            .wait(async |files| files.label().await.map(|label| Text::from_format(format_args!("{label}"))))
+            .map_err(trouble)?;
         let (year, month) = identity.made();
         let product = identity.product();
         Ok(Told::Card(CardIs::InUse(CardFacts {
@@ -245,6 +252,12 @@ impl Machine {
             State::Starting | State::Formatting | State::Unread { .. } | State::Released => None,
         };
         if found == serial { Ok(()) } else { Err(Trouble::OtherCard) }
+    }
+
+    /// The card, for as long as somebody stands here with it.
+    fn turn<'h>(&self, here: Stand<'h>) -> Result<OnCard<'h>, Trouble> {
+        let files = here.wait(files::turn(self.keeper)).map_err(gone).and_then(|files| files);
+        Ok(OnCard::new(files.map_err(trouble)?, here))
     }
 
     async fn has_a_turn(&self) -> Result<(), Trouble> {

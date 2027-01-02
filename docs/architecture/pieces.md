@@ -76,7 +76,7 @@ Then each piece is linked from the same object, in which everything that the fir
 
 The pieces are in a folder with the name of the program and `.pieces`. With them is the object that they were linked from, and the libraries of the compiler: about as much as the program itself, and enough to [link one again](#when-one-crashes). Whoever takes a program somewhere takes its folder along, and is refused when the two are not of one build.
 
-The files are as those of the [parts](modules.md), and the same loader reads them. Their build is the SHA-256 of the firmware and of all pieces together. The flash has for each its name, its size and its SHA-256, 60 bytes, and the build once. So a piece of another build is refused before it is read to its end. One that is damaged or cut is refused after that, and does not run.
+The files are as those of the [parts](modules.md), and the same loader reads them. Their build is the SHA-256 of the firmware and of all pieces together. The flash has for each its name, its lengths and the first half of its SHA-256, 36 bytes, and the build once. So a piece of another build is refused before it is read to its end. One that is damaged or cut is refused after that, and does not run.
 
 ## On the card
 

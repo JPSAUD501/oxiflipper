@@ -6,21 +6,22 @@
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,
+    rc::Rc,
     task::{Context, Poll, Waker},
 };
 
 use common::{Flipper, made_up, ours, package};
 use device::{Device, System};
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
-use oxiflipper_area_update as update;
+use oxiflipper_area_update::{self as update, Doing};
 use oxiflipper_bundle::Parts;
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_hash::sha256;
-use oxiflipper_modules::{Build, Listed, Manifest, Needed, Record};
+use oxiflipper_modules::{Build, Lengths, Listed, Manifest, Needed, Record};
 use oxiflipper_packages::{Asker, Own, Ports};
-use oxiflipper_ports::{self as ports, CHOSEN, Charge, Desk, Files, Slot, machine::Deed, serve};
-use oxiflipper_pretend::{Device as Pretend, Tasks};
+use oxiflipper_ports::{self as ports, CHOSEN, Charge, Desk, Files, Slot, Stand, machine::Deed, serve};
+use oxiflipper_pretend::{Device as Pretend, Tasks, standing};
 use oxiflipper_protocol::oxi::{
     JobFound, Operation, ProblemCode, Request, SettingsRestore, SettingsRestoreResult, SettingsSave,
     SettingsSaveResult, UpdateCheck, UpdateInstall, UpdateList, UpdateListResult, UpdateRepair, UpdateRepairResult,
@@ -43,45 +44,49 @@ struct Room {
     jobs: Runner<Order<Work>, update::Found, 2>,
     desks: [Desk; 2],
     ending: Cell<Option<Ending>>,
-    needed: Needed,
+    needed: Cell<Needed>,
 }
 
 impl Room {
-    fn new(pretend: &Pretend) -> Self {
-        let desks = [Desk::new(), Desk::new()];
-        Self { pretend: pretend.clone(), jobs: Runner::new(), desks, ending: Cell::new(None), needed: Needed::NOTHING }
+    fn new(pretend: &Pretend) -> &'static Self {
+        let (desks, needed) = ([Desk::new(), Desk::new()], Cell::new(Needed::NOTHING));
+        let room = Self { pretend: pretend.clone(), jobs: Runner::new(), desks, ending: Cell::new(None), needed };
+        Box::leak(Box::new(room))
     }
 }
 
 /// The task that has the drivers.
-async fn worker(room: &Room) {
-    let mut space = Box::new(Workspace::new());
-    let Pretend { clock, battery, machine, store, .. } = &room.pretend;
+async fn worker(room: &'static Room) {
     loop {
         let (running, Order { work, permit, .. }) = room.jobs.next().await;
         let Work::Update(work) = work else { panic!("nothing else has any work") };
-        let program = permit.as_ref().and_then(|permit| permit.program()).map(|name| name.as_str());
-        let permit = permit.as_ref().map(|permit| permit as &dyn ports::Permit);
-        let own = Own { store, chosen: store };
-        let ports = Ports { card: &room.desks[0], clock, battery, machine, needed: room.needed, own };
-        let (stop, tell) = (running.stop(), running.tell());
-        let asker = Asker { permit, program };
-        room.ending.set(running.run(clock, || update::work(&work, ports, asker, &mut space, stop, &tell)).await);
+        let running = Rc::new(running);
+        let job = running.clone();
+        let works = standing(move |here| {
+            let Pretend { clock, battery, machine, store, .. } = &room.pretend;
+            let program = permit.as_ref().and_then(|permit| permit.program()).map(|name| name.as_str());
+            let permit = permit.as_ref().map(|permit| permit as &dyn ports::Permit);
+            let own = Own { store, chosen: store };
+            let ports = Ports { card: &room.desks[0], clock, battery, machine, needed: room.needed.get(), own };
+            let (here, tell, asker) = (Stand::new(here, job.stop()), &job.tell(), Asker { permit, program });
+            update::work(&work, Doing { ports, asker, here, tell }, &mut Box::new(Workspace::new()))
+        });
+        room.ending.set(running.run(&room.pretend.clock, || works).await);
     }
 }
 
-struct Stage<'r> {
-    room: &'r Room,
-    tasks: Tasks<'r>,
+struct Stage {
+    room: &'static Room,
+    tasks: Tasks<'static>,
     device: Device,
     number: u32,
     ended: Option<Ending>,
 }
 
-impl<'r> Stage<'r> {
-    fn new(room: &'r Room) -> Self {
+impl Stage {
+    fn new(room: &'static Room) -> Self {
         let mut tasks = Tasks::new();
-        tasks.add(async {
+        tasks.add(async move {
             let storage = RefCell::new(Storage::new(room.pretend.card.clone()));
             serve(
                 async || storage.borrow_mut(),
@@ -100,7 +105,7 @@ impl<'r> Stage<'r> {
 
     fn mount(&mut self) {
         let room = self.room;
-        self.tasks.add(async { assert!(Slot::new(&room.desks[1]).mount().await.is_ok()) });
+        self.tasks.add(async move { assert!(Slot::new(&room.desks[1]).mount().await.is_ok()) });
         self.tasks.settle();
     }
 
@@ -222,7 +227,7 @@ fn a_person_installs_a_new_version_and_is_told_how_it_went() {
     let (mut flipper, pretend) = flipper();
     flipper.put("new", &newer());
     let room = Room::new(&pretend);
-    let mut stage = Stage::new(&room);
+    let mut stage = Stage::new(room);
     assert_eq!(stage.open("update"), "update.ready");
 
     pretend.battery.set(Charge { percent: Some(10), is_charging: false });
@@ -242,7 +247,7 @@ fn a_person_installs_a_new_version_and_is_told_how_it_went() {
     flipper.update().expect("it is installed");
     assert!(flipper.chip.has_firmware(&ours(3, 2 * PAGE)));
     let room = Room::new(&pretend);
-    let mut stage = Stage::new(&room);
+    let mut stage = Stage::new(room);
     assert_eq!(stage.open("update.done"), "update.done");
     // A sentence with a picture, and a picture alone. Neither key leaves before the last one was seen.
     stage.press(&[Key::Ok, Key::Right, Key::Right, Key::Left, Key::Ok]);
@@ -261,7 +266,7 @@ fn a_program_checks_and_installs_a_package() {
     flipper.put("bad", &damaged);
     flipper.put("new", &newer());
     let room = Room::new(&pretend);
-    let mut stage = Stage::new(&room);
+    let mut stage = Stage::new(room);
 
     assert_eq!(stage.ask(&Request::UpdateList(UpdateList { newest: VERSION })), Ending::Done);
     let packages = format!("/ext/update/bad/update.fuf\tOxiflipper 0.2\n{NEW}\tOxiflipper 0.2\n");
@@ -303,8 +308,8 @@ fn the_files_of_this_version_are_put_back_and_those_of_the_person_go_to_the_tras
     pretend.card.put("apps/clock.txt", b"my clock");
     pretend.card.put("music/a.txt", b"a song");
     let room = Room::new(&pretend);
-    let back = RefCell::new(None);
-    let mut stage = Stage::new(&room);
+    let back = Rc::new(RefCell::new(None));
+    let mut stage = Stage::new(room);
 
     assert_eq!(stage.open("update.repair"), "update.repair");
     assert_eq!(pretend.card.file("apps/snake.txt"), None);
@@ -324,10 +329,11 @@ fn the_files_of_this_version_are_put_back_and_those_of_the_person_go_to_the_tras
     assert_eq!(pretend.card.file("apps/clock.txt").as_deref(), Some(&b"a clock"[..]));
 
     // It is in the trash as Files has it, so it can come back from there.
-    stage.tasks.add(async {
+    let found = back.clone();
+    stage.tasks.add(async move {
         let mut files = Files::new(&room.desks[1]);
         let kept = read(&mut files, 1).await.expect("it is the first one");
-        *back.borrow_mut() = Some((kept, restore(&mut files, 1).await.expect("it comes back").path));
+        *found.borrow_mut() = Some((kept, restore(&mut files, 1).await.expect("it comes back").path));
     });
     stage.tasks.settle();
     let (kept, path) = back.take().expect("it was read");
@@ -351,13 +357,15 @@ fn the_parts_and_pieces_of_the_firmware_are_put_back_without_a_question() {
     flipper.put("mine", &parts.files());
     pretend.card.put("apps/snake.txt", b"a snake");
     pretend.card.put("oxiflipper/parts/nfc.mod", b"half of a part");
-    let listed = |name| Listed { hash: sha256(&[good.as_bytes()]), ..Record::empty(name).listed };
+    let none = Lengths::new(0, 0, 0, 0).expect("it is short");
+    let listed = |name| Listed::new(name, &sha256(&[good.as_bytes()]), none);
     let modules = |modules: Vec<Listed>| Manifest { build: Build([1; 16]), lent: &[], modules: modules.leak() };
     let pieces = vec![Record { listed: listed("theme.piece"), work: 0 }].leak();
-    let mut room = Room::new(&pretend);
-    room.needed = Needed { modules: modules(vec![listed("nfc.mod")]), build: Build([2; 16]), pieces };
+    let room = Room::new(&pretend);
+    let needed = Needed { modules: modules(vec![listed("nfc.mod")]), build: Build([2; 16]), pieces };
+    room.needed.set(needed);
 
-    let mut stage = Stage::new(&room);
+    let mut stage = Stage::new(room);
     let ask = Request::UpdateRepair(UpdateRepair { replaces_changed: false });
     assert_eq!(stage.ask(&ask), Ending::Done);
     let done = UpdateRepairResult { back: 3, changed: 0, names: "", parts: 2, parts_missing: 0 };
@@ -368,8 +376,8 @@ fn the_parts_and_pieces_of_the_firmware_are_put_back_without_a_question() {
     drop(stage);
 
     // The package is of this version, and was not made with this firmware.
-    room.needed.modules = modules(vec![listed("nfc.mod"), listed("rfid.mod")]);
-    let mut stage = Stage::new(&room);
+    room.needed.set(Needed { modules: modules(vec![listed("nfc.mod"), listed("rfid.mod")]), ..needed });
+    let mut stage = Stage::new(room);
     assert_eq!(stage.open("update.repair"), "update.repair");
     stage.press(&[Key::Ok]);
     assert_eq!(stage.device.screen(), "update.repair.parts");
@@ -382,7 +390,7 @@ fn settings_are_saved_before_others_take_their_place() {
     pretend.card.put(".int/.bt.settings", &made);
     pretend.store.put(CHOSEN, b"what was chosen");
     let room = Room::new(&pretend);
-    let mut stage = Stage::new(&room);
+    let mut stage = Stage::new(room);
 
     assert_eq!(stage.open("update.backup"), "update.backup");
     stage.press(&[Key::Ok]);

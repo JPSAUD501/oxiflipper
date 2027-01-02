@@ -350,7 +350,7 @@ pub async fn load<B: Bytes>(
     fill(file, &mut into[..code as usize], &mut hash).await?;
     fill(file, &mut into[placed.desk.end as usize..][..data as usize], &mut hash).await?;
     // The firmware lends an app nothing of its own.
-    let mut mover = Mover::new(base, |_| None);
+    let mut mover = Mover::new(base, &[]);
     let mut is_right = true;
     let mut left = moves as usize;
     while left > 0 {

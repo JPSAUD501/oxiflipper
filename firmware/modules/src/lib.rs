@@ -18,9 +18,9 @@ mod card_works;
 pub mod commands;
 mod entry;
 mod key_pins;
+mod known;
 mod login_chip;
 mod marked;
-mod panic;
 mod ports;
 
 #[cfg(feature = "code")]
@@ -31,6 +31,7 @@ oxiflipper_modules::borrow_from_the_firmware!();
 use cortex_m as _;
 
 pub use entry::{Begun, Errand, Head, Job, Line, Part, Told, Works, ended};
+pub use known::{OwnStack, Stacks};
 pub use list::Listed;
 pub use marked::{Lent, Marked, Seen};
 
@@ -123,6 +124,9 @@ parts! {
         31, "nfc-unlock-felica.mod", |job| nfc::parts::unlocks_felica(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell);
         32, "nfc-scan.mod", |job| nfc::parts::scans(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell);
         33, "nfc-talk.mod", |job| nfc::parts::talks(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell);
+    }
+    "parts", parts::Parts, for<'p> PartsPorts<'p> {
+        0, "parts.mod", |job| ports::parts::work(&mut job);
     }
     "pins", pins::Pins, for<'p> PinsPorts<'p> {
         0, "pins.mod", |job| pins::perform(job.work, job.ports.plain(), job.permit.map(|permit| permit as &dyn Permit), job.stop, &job.tell);

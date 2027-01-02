@@ -8,37 +8,54 @@
 use core::{
     arch::naked_asm,
     cell::{Cell, UnsafeCell},
+    marker::PhantomPinned,
+    mem::MaybeUninit,
+    ops::Range,
     pin::Pin,
-    ptr::{NonNull, null_mut},
+    ptr::NonNull,
+    slice,
     task::{Context, Poll, Waker},
 };
 
 use cortex_m::{asm, peripheral::MPU};
-use oxiflipper_ports::{Answer, Ask, Card, Folder, Here, Missed, Stand, Stop, Stopped, ask};
+use oxiflipper_firmware_modules::{Begun, Stacks};
+use oxiflipper_ports::{Answer, Ask, Card, Errands, Folder, Here, Missed, Stand, Stop, Stopped, ask};
 
 /// What was never used still has this in it.
 const PAINT: u32 = 0xcccc_cccc;
+/// So many words that nobody may touch, which are as much as the chip can guard at least.
+const GUARD: usize = 8;
 
 /// So many words, and right below them some bytes that nobody may touch. The chip itself stops code that goes too deep.
 #[repr(C, align(32))]
 pub struct Stack<const WORDS: usize> {
-    guard: [u32; 8],
+    guard: [u32; GUARD],
     words: UnsafeCell<[u32; WORDS]>,
 }
 
 impl<const WORDS: usize> Stack<WORDS> {
+    #[allow(dead_code, reason = "most are made in memory that is there")]
     pub const fn new() -> Self {
         const { assert!(WORDS.is_multiple_of(8), "a stack ends at a multiple of eight bytes") };
-        Self { guard: [PAINT; 8], words: UnsafeCell::new([PAINT; WORDS]) }
+        Self { guard: [PAINT; GUARD], words: UnsafeCell::new([PAINT; WORDS]) }
     }
 
     /// Makes one in memory that somebody else has. One that is made elsewhere first would take as much of the stack that runs.
+    #[allow(dead_code, reason = "only a script has one in a block of the arena")]
     pub fn place(memory: &mut [u8]) -> Option<&mut Self> {
         // SAFETY: a stack is only words, and any bytes are some. All of them are written here anyway.
-        let stack = unsafe { memory.align_to_mut::<Self>() }.1.first_mut()?;
-        stack.guard.fill(PAINT);
-        stack.words.get_mut().fill(PAINT);
-        Some(stack)
+        let stack = unsafe { memory.align_to_mut::<MaybeUninit<Self>>() }.1.first_mut()?;
+        Some(Self::paint(stack))
+    }
+
+    /// The same in a place that is only for it.
+    #[inline(never)]
+    pub fn paint(place: &mut MaybeUninit<Self>) -> &mut Self {
+        // SAFETY: it is only words, and after this each of them is one.
+        unsafe {
+            slice::from_raw_parts_mut(place.as_mut_ptr().cast(), size_of::<Self>() / 4).fill(MaybeUninit::new(PAINT));
+            place.assume_init_mut()
+        }
     }
 
     /// How many bytes of it were never used.
@@ -49,37 +66,55 @@ impl<const WORDS: usize> Stack<WORDS> {
 
     /// Runs this on it. When what this gives is dropped before the end, the work goes on at once, and all that it waits for
     /// from then on is [`Stopped`], so that it cleans up behind it.
+    #[allow(dead_code, reason = "only a script has a stack of its own")]
     pub async fn run<T>(&mut self, work: impl FnOnce(&dyn Here) -> T) -> T {
         let (mut work, mut done) = (Some(work), None);
-        let mut does = |here: &dyn Here| done = work.take().map(|work| work(here));
-        let mut does: Work<'_> = &mut does;
-        let place = Place {
-            other: Cell::new(null_mut()),
-            work: NonNull::from(&mut does).cast(),
-            is_done: Cell::new(false),
-            waker: Cell::new(None),
-        };
-        let guard = (&raw const self.guard).addr() as u32;
-        // SAFETY: the words are this block's own, and nothing is on them, because `self` is borrowed for the whole ride.
-        place.other.set(unsafe { begin(self.words.get().cast::<u32>().add(WORDS), &place) });
-        Ride { place: &place, guard, is_on: true }.await;
+        self.ride(&mut |here| done = work.take().map(|work| work(here))).await;
         defmt::unwrap!(done)
+    }
+
+    /// The same for work that says by itself what came of it. All that has a stack goes through this one.
+    pub fn ride<'r>(&'r mut self, work: Work<'r>) -> Ride<'r> {
+        let place = (&raw mut *self).cast::<MaybeUninit<u32>>();
+        // SAFETY: all of it is words, and it is this block's own.
+        Ride::on(unsafe { slice::from_raw_parts_mut(place, size_of::<Self>() / 4) }, work)
+    }
+}
+
+/// A stack that is there for as long as the work on it, in the memory of whoever waits for that.
+#[allow(dead_code, reason = "most work is short, and has the stack of `errand`")]
+pub struct Own<const WORDS: usize>;
+
+impl<const WORDS: usize> Errands for Own<WORDS> {
+    async fn run<T>(&self, stop: &Stop, work: impl FnOnce(Stand<'_>) -> T) -> T {
+        Stack::<WORDS>::new().run(|here| work(Stand::new(here, stop))).await
     }
 }
 
 type Work<'w> = &'w mut dyn FnMut(&dyn Here);
 
-/// What both sides know of a ride.
-struct Place {
+/// Work on a stack, which is nobody else's for as long as this is there. Both sides know this of it.
+pub struct Ride<'r> {
+    guard: u32,
     /// Where the stack was left that does not run now: the one of the work, or the one of the tasks.
     other: Cell<*mut u32>,
-    work: NonNull<Work<'static>>,
-    is_done: Cell<bool>,
+    turn: Cell<Turn>,
+    work: UnsafeCell<Work<'r>>,
     /// Of the task that waits for the work. There is none when that one went away.
     waker: Cell<Option<NonNull<Waker>>>,
+    /// The work has the address of this.
+    _stack: PhantomPinned,
 }
 
-impl Here for Place {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Turn {
+    /// Nothing is on the stack yet.
+    First,
+    Next,
+    Over,
+}
+
+impl Here for Ride<'_> {
     fn stand(&self, poll: &mut dyn FnMut(&mut Context<'_>) -> Poll<()>) -> Result<(), Stopped> {
         loop {
             // Not from one round to the next: each turn of the task can bring another.
@@ -99,39 +134,69 @@ impl Here for Place {
     }
 }
 
-/// The work on its way. It is on its stack only while this is there: it borrows from whoever has this.
-struct Ride<'r> {
-    place: &'r Place,
-    guard: u32,
-    is_on: bool,
-}
+impl<'r> Ride<'r> {
+    /// The memory starts with the guard, at a multiple of 32, and its end is one of eight.
+    fn on(memory: &'r mut [MaybeUninit<u32>], work: Work<'r>) -> Self {
+        let Range { start, end } = memory.as_mut_ptr_range();
+        Self {
+            guard: start.addr() as u32,
+            other: Cell::new(end.cast()),
+            turn: Cell::new(Turn::First),
+            work: UnsafeCell::new(work),
+            waker: Cell::new(None),
+            _stack: PhantomPinned,
+        }
+    }
 
-impl Ride<'_> {
     /// Goes on with it until it waits or is done, which this says.
-    fn go(&mut self, waker: Option<&Waker>) -> bool {
-        self.place.waker.set(waker.map(NonNull::from));
+    fn go(&self, waker: Option<&Waker>) -> bool {
+        self.waker.set(waker.map(NonNull::from));
         let before = guard(Region { base: self.guard, attributes: NOTHING });
         // SAFETY: the other stack is one that `begin` made or that `stand` left, and it is still as it was then. All that the
         // work borrows is there, because it is over before this is dropped.
-        unsafe { change(self.place.other.as_ptr()) };
+        unsafe { change(self.other.as_ptr()) };
         guard(before);
-        self.place.waker.set(None);
-        self.is_on = !self.place.is_done.get();
-        !self.is_on
+        self.waker.set(None);
+        self.turn.get() == Turn::Over
     }
 }
 
 impl Future for Ride<'_> {
     type Output = ();
 
-    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
-        if self.go(Some(cx.waker())) { Poll::Ready(()) } else { Poll::Pending }
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
+        let this = self.into_ref().get_ref();
+        if this.turn.get() == Turn::First {
+            this.turn.set(Turn::Next);
+            // SAFETY: nothing is on the stack, and it ends at a multiple of eight. This does not move any more.
+            this.other.set(unsafe { begin(this.other.get(), this) });
+        }
+        if this.go(Some(cx.waker())) { Poll::Ready(()) } else { Poll::Pending }
     }
 }
 
 impl Drop for Ride<'_> {
     fn drop(&mut self) {
-        while self.is_on && !self.go(None) {}
+        while self.turn.get() == Turn::Next && !self.go(None) {}
+    }
+}
+
+/// [`Stacks`] for the parts.
+pub struct Stacked;
+
+impl Stacks for Stacked {
+    fn begin<'s>(&self, memory: &'s mut [MaybeUninit<u32>], work: Work<'s>) -> Begun<'s, ()> {
+        let (place, rest) = memory.split_at_mut(size_of::<Ride<'_>>().div_ceil(size_of::<u32>()));
+        let (from, whole) = (rest.as_ptr().align_offset(size_of_val(&[0_u32; GUARD])), rest.len());
+        let memory = &mut rest[from..from + (whole - from) / 2 * 2];
+        memory.fill(MaybeUninit::new(PAINT));
+        const { assert!(align_of::<Ride<'_>>() <= align_of::<u32>(), "it lies where words do") };
+        let place = NonNull::from(place).cast::<Ride<'s>>();
+        // SAFETY: there is room for it, which is nobody else's for as long as what this gives.
+        unsafe {
+            place.write(Ride::on(memory, work));
+            Begun::new(place)
+        }
     }
 }
 
@@ -170,7 +235,7 @@ fn guard(region: Region) -> Region {
 /// # Safety
 ///
 /// `top` is the end of a stack where nothing is, and a multiple of eight.
-unsafe fn begin(top: *mut u32, place: &Place) -> *mut u32 {
+unsafe fn begin(top: *mut u32, place: &Ride<'_>) -> *mut u32 {
     /// What `change` takes from a stack: sixteen floats, eight registers and where it goes on.
     const FRAME: usize = 16 + 8 + 1;
     // SAFETY: all of it is inside of the stack.
@@ -188,13 +253,13 @@ unsafe extern "C" fn enter() {
     naked_asm!("mov r0, r4", "b {work}", work = sym work)
 }
 
-extern "C" fn work(place: &Place) -> ! {
+extern "C" fn work(ride: &Ride<'_>) -> ! {
     // SAFETY: it is there until the ride is over, and nobody else uses it.
-    unsafe { (*place.work.as_ptr())(place) };
-    place.is_done.set(true);
+    unsafe { (*ride.work.get())(ride) };
+    ride.turn.set(Turn::Over);
     loop {
         // SAFETY: the other stack waits in `go`, and nobody comes back here.
-        unsafe { change(place.other.as_ptr()) };
+        unsafe { change(ride.other.as_ptr()) };
     }
 }
 

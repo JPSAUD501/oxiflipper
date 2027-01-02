@@ -74,14 +74,14 @@ pub struct Lines {
 }
 
 impl Lines {
-    pub async fn open<F: Files>(files: &mut F, path: &str) -> Result<Self, Reason> {
-        Ok(Self { file: files.open(path).await.map_err(Reason::reading)?, at: 0, text: [0; 512] })
+    pub fn open(files: &mut dyn Files, path: &str) -> Result<Self, Reason> {
+        Ok(Self { file: files.open(path).map_err(Reason::reading)?, at: 0, text: [0; 512] })
     }
 
-    pub async fn next<F: Files>(&mut self, files: &mut F) -> Result<Option<Line<'_>>, Reason> {
+    pub fn next(&mut self, files: &mut dyn Files) -> Result<Option<Line<'_>>, Reason> {
         // A line is copied out before the next one is read, and the borrow of it ends the loop.
         let length = loop {
-            let count = files.read(&mut self.file, self.at, &mut self.text).await.map_err(Reason::reading)?;
+            let count = files.read(&mut self.file, self.at, &mut self.text).map_err(Reason::reading)?;
             if count == 0 {
                 return Ok(None);
             }

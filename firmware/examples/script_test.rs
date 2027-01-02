@@ -33,7 +33,7 @@ use oxiflipper_area_scripts::{
     engine::{Console, Drivers, Engine, PATHS, Ports},
 };
 use oxiflipper_design::{Line, Signal};
-use oxiflipper_modules::{Bytes, Listed};
+use oxiflipper_modules::{Beside, Listed, Source};
 use oxiflipper_ports::{
     Battery, Charge, Clock, Desk, Drives, Files, Folder, Holder, ImageSlot, NoneLeft, Permit, Person, Pin, PinSet,
     Pins, Pull, Random, Sheet, Sign, Stand, Stop, Taken, Use, serve,
@@ -416,19 +416,25 @@ struct Stored {
 static OPENED: CriticalSectionMutex<Cell<u32>> = CriticalSectionMutex::new(Cell::new(0));
 
 impl Shelf for InFlash {
-    type File = Stored;
+    type Error = Infallible;
 
-    async fn open(&self, listed: &'static Listed) -> Result<Stored, ProblemCode> {
+    fn open<T>(
+        &self,
+        _: Stand<'_>,
+        listed: &'static Listed,
+        reads: impl FnOnce(&mut dyn Source<Error = Infallible>) -> T,
+    ) -> Result<T, ProblemCode> {
         OPENED.lock(|opened| opened.set(opened.get() + 1));
         let file = ENGINE.iter().find(|(name, _)| *name == listed.name).ok_or(ProblemCode::NotFound)?.1;
-        Ok(Stored { file, at: 0 })
+        Ok(reads(&mut Stored { file, at: 0 }))
     }
 }
 
-impl Bytes for Stored {
+impl Source for Stored {
     type Error = Infallible;
 
-    async fn read(&mut self, into: &mut [u8]) -> Result<usize, Infallible> {
+    fn read(&mut self, into: &mut [u8], beside: Beside<'_>) -> Result<usize, Infallible> {
+        while beside() {}
         let left = &self.file[self.at..];
         let count = into.len().min(left.len());
         into[..count].copy_from_slice(&left[..count]);

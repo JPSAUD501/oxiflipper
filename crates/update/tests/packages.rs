@@ -25,12 +25,10 @@ fn checked(files: &Files, device: &Device) -> Result<Checked, Problem> {
     flipper.put("it", files);
     let mut storage = Storage::new(flipper.card.clone());
     let mut work = Box::new(Workspace::new());
-    finish(async {
-        storage.mount().await.expect("a card");
-        let mut checked = check(&mut storage, "update/it/update.fuf", device, &mut work.desk()).await?;
-        check_files(&mut storage, &mut checked, &mut work).await?;
-        Ok(checked)
-    })
+    finish(storage.mount()).expect("a card");
+    let mut checked = check(&mut storage, "update/it/update.fuf", device, &mut work.desk())?;
+    check_files(&mut storage, &mut checked, &mut work)?;
+    Ok(checked)
 }
 
 /// Tries to install it, and sees that neither the flash nor the settings changed.
@@ -478,12 +476,9 @@ fn the_files_of_a_package_of_momentum_go_where_it_puts_them() {
         flipper.card.put(name, &momentum(&path));
         let mut storage = Storage::new(flipper.card.clone());
         let mut work = Box::new(Workspace::new());
-        let kept = finish(async {
-            storage.mount().await.expect("a card");
-            let kept = oxiflipper_update::put_files(&mut storage, name, 0, &mut work, &mut |_, _| {}).await;
-            storage.unmount().await.expect("a card");
-            kept
-        });
+        finish(storage.mount()).expect("a card");
+        let kept = oxiflipper_update::put_files(&mut storage, name, 0, &mut work, &mut |_, _| {});
+        finish(storage.unmount()).expect("a card");
         assert_eq!(kept, Ok(0));
         let card = &flipper.card;
         assert_eq!(card.file("apps/Games/snake.fap").map(|bytes| bytes.len()), Some(5000));
