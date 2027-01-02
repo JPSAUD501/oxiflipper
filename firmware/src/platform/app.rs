@@ -121,7 +121,7 @@ impl Host {
         }
     }
 
-    /// The app in memory, with nothing of it run yet.
+    /// The app in memory, with nothing of it run yet. It has the start of the arena, and all that is there for it the end.
     async fn cage<'s>(&self, seat: &'s mut Seat, opening: &Opening<'_>) -> Result<Cage<'s>, Trouble> {
         let mut block = self.arena.block(opening.memory()).ok_or(TOO_BIG)?;
         let base = block.start().addr().get() as u32;
@@ -141,14 +141,14 @@ impl Host {
         let cage = self.cage(&mut seat, opening).await?;
         let Likes { language, turn, .. } = (self.around.likes)();
         let (id, allowed) = (opening.id(), opening.allowed());
-        let visit = Kept::new(self.arena, || Visit::new(&self.bell, self, language, turn, opening.rights()));
+        let visit = Kept::beside(self.arena, || Visit::new(&self.bell, self, language, turn, opening.rights()));
         let visit = visit.ok_or(TOO_BIG)?;
-        let voice = Kept::new(self.arena, || Voice::new(self.arena)).ok_or(TOO_BIG)?;
+        let voice = Kept::beside(self.arena, || Voice::new(self.arena)).ok_or(TOO_BIG)?;
         let body = Body::new(self);
         let hands = Hands { around: &self.around, body: &body, numbers, id, locks: self.locks, allowed };
         let home = opening.home()?;
         let guest = || Guest::new(cage, home, &Worker, &*voice, hands, visit.screen(), visit.window());
-        let mut guest = Kept::new(self.arena, guest).ok_or(TOO_BIG)?;
+        let mut guest = Kept::beside(self.arena, guest).ok_or(TOO_BIG)?;
         let world = Outside { around: &self.around, voice: &voice, body: &body };
         let broke = |end: End| {
             log::say!(Level::Warning, "mods", "{id} ended by itself: {end:?}");
@@ -211,7 +211,7 @@ async fn keep(
     let mut keeper = Keeper::new(counters, desk.card(), clock, Tally::open(store, secret), host);
     loop {
         counters.wanted().await;
-        match Kept::new(host.arena, || keeper.serve()) {
+        match Kept::beside(host.arena, || keeper.serve()) {
             Some(mut work) => work.pinned().await,
             None => counters.refuse(),
         }
@@ -229,7 +229,7 @@ impl Drawer for Host {
     fn open(&self) -> Option<RefMut<'_, Folder>> {
         let mut folder = self.folder.borrow_mut();
         if folder.is_none() {
-            *folder = Kept::new(self.arena, Folder::empty);
+            *folder = Kept::beside(self.arena, Folder::empty);
         }
         RefMut::filter_map(folder, |folder| folder.as_deref_mut()).ok()
     }
@@ -271,7 +271,7 @@ impl Machine for &'static Host {
     type Room<'a> = Kept<Sorter>;
 
     fn room(&self) -> Option<Kept<Sorter>> {
-        Kept::new(self.arena, || Sorter::EMPTY)
+        Kept::beside(self.arena, || Sorter::EMPTY)
     }
 
     fn errand(&self, job: Job<'_>) -> impl Future<Output = Option<Result<Done, Trouble>>> {
@@ -288,7 +288,7 @@ impl Machine for &'static Host {
 
     async fn run(&self, opening: &Opening<'_>) -> Result<Option<Next>, Trouble> {
         // It is only there meanwhile, or nobody else would ever have its memory.
-        let mut work = Kept::new(self.arena, || self.open(opening)).ok_or(TOO_BIG)?;
+        let mut work = Kept::beside(self.arena, || self.open(opening)).ok_or(TOO_BIG)?;
         work.pinned().await
     }
 }
