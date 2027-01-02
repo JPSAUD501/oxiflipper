@@ -86,6 +86,8 @@ impl Puppet {
         // A page with a word, and nothing else that a screen can have. What is sent has a name.
         to.put(action.is_some());
         to.put("Title");
+        // No note and no tabs.
+        to.put(None::<u8>);
         to.put(false);
         to.put(action);
         [None::<u8>; 5].into_iter().for_each(|part| to.put(part));

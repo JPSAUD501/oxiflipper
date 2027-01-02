@@ -175,6 +175,7 @@ fn offers(action: Action<'static>) -> Step {
             to.put(None::<u8>);
             to.put(true);
             to.put("Board");
+            to.put(None::<u8>);
             to.put(false);
             to.put(Some(action));
             [None::<u8>; 5].into_iter().for_each(|part| to.put(part));
@@ -194,6 +195,7 @@ fn screen() -> Vec<u8> {
     let length = write(&mut bytes, |to| {
         to.put(false);
         to.put("Title");
+        to.put(None::<u8>);
         to.put(false);
         [None::<u8>; 6].into_iter().for_each(|part| to.put(part));
         to.put(5_u8);

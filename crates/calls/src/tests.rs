@@ -63,6 +63,7 @@ fn both(content: Content<'_>, each: &mut dyn FnMut(&View<'_>)) {
         left: Some(Action::press("Voltar")),
         held: Some(Action::hold("Botões")),
         right: Some(Action::press("Salvar").commits()),
+        note: Some(Name(LONG).into()),
         ..View::new(Name(LONG), content)
     });
 }
