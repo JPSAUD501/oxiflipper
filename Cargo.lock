@@ -3040,6 +3040,7 @@ version = "0.1.0"
 dependencies = [
  "cortex-m",
  "cortex-m-rt",
+ "critical-section",
  "defmt",
  "defmt-rtt",
  "ecdsa",
@@ -3873,7 +3874,6 @@ dependencies = [
 name = "oxiflipper-kept"
 version = "0.1.0"
 dependencies = [
- "embassy-futures",
  "oxiflipper-design",
  "oxiflipper-rescue",
  "oxiflipper-ui",
