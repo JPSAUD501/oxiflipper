@@ -499,25 +499,26 @@ impl Canvas<'_> {
             }
         }
         let sight = self.columns_in_sight();
-        if number.sums.has_unknown {
-            self.worsen(Fit::Broken);
-        }
-        let mut left = x;
+        let (mut left, end) = (x, x + number.sums.whole);
+        let mut is_lost = number.sums.has_unknown;
         for drawing in forms(text) {
             // What comes after the last one with a form can be long.
-            if left >= x + number.sums.whole {
-                return;
+            if left >= end {
+                break;
             }
             if left >= sight.end {
-                return self.worsen(Fit::Broken);
+                is_lost = true;
+                break;
             }
             if left + drawing.width() > sight.start {
                 self.draw_letter(drawing, left, y);
             } else {
-                // Each of its dots is lost.
-                self.worsen(Fit::Broken);
+                is_lost = true;
             }
             left += drawing.width() + GAP;
+        }
+        if is_lost {
+            self.worsen(Fit::Broken);
         }
     }
 

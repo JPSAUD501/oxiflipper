@@ -571,7 +571,7 @@ impl Typewriter {
         let top = key.y + (key.height - 7) / 2;
         let mut sign = Text::EMPTY;
         let told = self.words(place, words, &mut sign);
-        let width = arrow.map_or(Weight::Regular.width(told), |arrow| arrow.width());
+        let width = arrow.map_or(Weight::Regular.width_or_more(told), |arrow| arrow.width());
         let left = key.x + (key.width - width) / 2;
         if let Some(arrow) = arrow {
             canvas.draw(arrow, left, key.y + (key.height - arrow.height()) / 2);

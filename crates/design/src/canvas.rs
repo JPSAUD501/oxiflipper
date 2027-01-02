@@ -219,15 +219,23 @@ fn seen(start: i32, from: i32, end: i32) -> u16 {
 }
 
 /// The first of these dots, with room between them: eight for two times their size, or five for three times.
+#[inline(always)]
 const fn apart(dots: u32, times: i32) -> u16 {
-    const WAYS: [[(u32, u32); 3]; 2] =
-        [[(4, 0x0f0f), (2, 0x3333), (1, 0x5555)], [(8, 0x100f), (4, 0x10c3), (2, 0x1249)]];
-    let (ways, mut dots, mut at) = (&WAYS[(times == 3) as usize], dots & if times == 3 { 0x1f } else { 0xff }, 0);
-    while at < ways.len() {
-        dots = (dots << ways[at].0 | dots) & ways[at].1;
-        at += 1;
+    const fn spread(dots: u32, (by, mask): (u32, u32)) -> u32 {
+        (dots << by | dots) & mask
     }
-    dots as u16
+    /// The dots that there is room for, and how they get there.
+    static WAYS: [(u32, [(u32, u32); 3]); 2] =
+        [(0xff, [(4, 0x0f0f), (2, 0x3333), (1, 0x5555)]), (0x1f, [(8, 0x100f), (4, 0x10c3), (2, 0x1249)])];
+    let (most, [first, then, last]) = &WAYS[(times == 3) as usize];
+    spread(spread(spread(dots & *most, *first), *then), *last) as u16
+}
+
+/// Where the two sides of a corner are alike, and unlike the other two: `across` and `down` say where those on a line are
+/// unlike each other.
+#[inline(always)]
+const fn corner(side: u32, edge: u32, across: u32, down: u32) -> u32 {
+    !(side ^ edge) & across & down
 }
 
 impl<'f> Canvas<'f> {
@@ -673,10 +681,9 @@ impl<'f> Canvas<'f> {
             for row in 0..drawing.height() {
                 let down = part(row + 1);
                 let (left, right) = (here << 1, here >> 1);
-                // Where the two sides of a corner are alike, and unlike the other two.
-                let corner = |side: u32, edge: u32| !(side ^ edge) & (up ^ down) & (left ^ right);
-                let over = [corner(left, up), corner(right, up)];
-                let under = [corner(left, down), corner(right, down)];
+                let (upright, across) = (up ^ down, left ^ right);
+                let [over, under] =
+                    [up, down].map(|edge| [corner(left, edge, across, upright), corner(right, edge, across, upright)]);
                 let of = |is_cut: u32, side: u32| apart((side & is_cut | here & !is_cut) >> 1, times);
                 // Where the dot in the middle of a side goes with the cut of one of its two corners.
                 let middle = |cuts: [u32; 2], far: [u32; 2], side: u32| {

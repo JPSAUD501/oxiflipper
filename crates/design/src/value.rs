@@ -83,7 +83,9 @@ impl Value<'_> {
     fn step(&self, sign: &str) -> Line {
         let mut step = Line::of(sign);
         let (number, mut at) = (self.number.as_bytes(), 0);
-        while let Some((_, next)) = code(number, at) {
+        while step.room() > 0
+            && let Some((_, next)) = code(number, at)
+        {
             let letter = part(number, at, next);
             if !matches!(letter, [b'0'..=b'9' | b'-' | b'+' | b'.' | b','] | b"\xe2\x88\x92") {
                 step.put(letter);
@@ -623,10 +625,13 @@ impl Known<'_> {
     }
 
     /// A value goes beside its name if both fit, and under it if not. This is how wide it is there.
+    #[inline(always)]
     fn beside(&self, fact: &Fact<'_>, (of, start): Place) -> Option<i32> {
-        if !is_name(of) || start > 0 {
-            return None;
-        }
+        if is_name(of) && start == 0 { self.width_beside(fact) } else { None }
+    }
+
+    #[inline(never)]
+    fn width_beside(&self, fact: &Fact<'_>) -> Option<i32> {
         let room = self.width - 12;
         let room = room - Weight::Regular.width_within(fact.name, room)?;
         if self.is_exact {

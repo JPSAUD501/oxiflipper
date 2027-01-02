@@ -56,12 +56,17 @@ impl Slope {
 }
 
 /// The first by the second, which is not 0. The chip has no division for 64 bits, and the numbers of a shape in sight are
-/// small. What is left goes bit by bit.
-#[inline(never)]
+/// small.
 fn quotient(all: u64, by: u64) -> u64 {
-    if let (Ok(all), Ok(by)) = (u32::try_from(all), u32::try_from(by)) {
-        return (all / by).into();
+    match (u32::try_from(all), u32::try_from(by)) {
+        (Ok(all), Ok(by)) => (all / by).into(),
+        _ => long_quotient(all, by),
     }
+}
+
+/// Bit by bit, which is short and slow.
+#[inline(never)]
+fn long_quotient(all: u64, by: u64) -> u64 {
     let (mut steps, mut left) = (0, all);
     for bit in (0..by.leading_zeros()).rev() {
         if by << bit <= left {
@@ -72,8 +77,12 @@ fn quotient(all: u64, by: u64) -> u64 {
 }
 
 /// The largest number whose square is no more than this one.
-#[inline(never)]
 fn root(square: i64) -> i64 {
+    u32::try_from(square).map_or_else(|_| long_root(square), |square| square.isqrt().into())
+}
+
+#[inline(never)]
+fn long_root(square: i64) -> i64 {
     let mut root = 0;
     for bit in (0..=(63 - (square | 1).leading_zeros()) / 2).rev() {
         let more = root | 1 << bit;

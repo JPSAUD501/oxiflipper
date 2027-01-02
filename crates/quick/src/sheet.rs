@@ -49,19 +49,16 @@ const fn width(rows: &[u8]) -> usize {
     width
 }
 
-/// What there is to say of each letter, in one look, because a text is measured many times for a picture: the column that it
-/// starts at, how wide it is, and whether a line may end at it.
+/// The column that a letter starts at, and how wide it is.
 #[derive(Clone, Copy)]
 pub(crate) struct Letter(u16);
 
 impl Letter {
     const WIDE: u32 = 10;
-    const ENDS: u32 = 13;
 
-    const fn new(start: usize, wide: usize, letter: char) -> Self {
-        let ends = matches!(letter, ' ' | '-' | '/' | '_' | '.') as usize;
+    const fn new(start: usize, wide: usize) -> Self {
         assert!(start < 1 << Self::WIDE);
-        Self((ends << Self::ENDS | wide << Self::WIDE | start) as u16)
+        Self((wide << Self::WIDE | start) as u16)
     }
 
     const fn start(self) -> usize {
@@ -69,20 +66,16 @@ impl Letter {
     }
 
     pub const fn wide(self) -> i32 {
-        (self.0 >> Self::WIDE) as i32 % (1 << (Self::ENDS - Self::WIDE))
-    }
-
-    pub const fn may_end(self) -> bool {
-        self.0 >> Self::ENDS != 0
+        (self.0 >> Self::WIDE) as i32
     }
 }
 
 const SHEET: ([Letter; ALL], usize) = {
     let (mut letters, mut start, mut at) = ([Letter(0); ALL], 0, 0);
     while at < ALL {
-        let (letter, _, rows) = source(at);
+        let (_, _, rows) = source(at);
         let wide = width(rows.as_bytes());
-        letters[at] = Letter::new(start, wide, letter);
+        letters[at] = Letter::new(start, wide);
         (start, at) = (start + wide, at + 1);
     }
     (letters, start)
@@ -117,12 +110,6 @@ static COLUMNS: [u8; BYTES] = {
 /// Only this one is as tall with what is over the capitals, and has nothing in the last row.
 pub(crate) const fn starts_higher(code: u32) -> bool {
     code == '|' as u32
-}
-
-/// Those of one weight, from a space on.
-pub(crate) fn alphabet(is_bold: bool) -> &'static [Letter] {
-    let (regular, others) = LETTERS.split_at(COUNT);
-    if is_bold { &others[..COUNT] } else { regular }
 }
 
 pub(crate) const fn wide(number: usize) -> i32 {

@@ -427,24 +427,30 @@ impl Told {
         if !label.is_name() || is_plain() {
             return text;
         }
-        let (mut at, mut was_space, mut is_whole) = (0, true, true);
+        // What stays as it is goes over in one piece. It begins at `from`.
+        let (mut at, mut from, mut was_space, mut is_whole) = (0, 0, true, true);
         while let Some((code, next)) = quick::code(text, at) {
             let is_space = code == u32::from(b' ');
             let is_lone = !was_space && !matches!(text.get(next), None | Some(b' '));
             let is_known = quick::kind(code) == 0;
-            let shown = match () {
-                () if is_space && !is_lone => Sign::Space.text(),
-                () if is_known => part(text, at, next),
-                () => "\u{fffd}".as_bytes(),
+            let other = match () {
+                () if is_space && !is_lone => Some(Sign::Space.text()),
+                () if is_known => None,
+                () => Some("\u{fffd}".as_bytes()),
             };
             is_whole &= is_known;
-            if told.room() < shown.len() + NUMBER {
+            if told.room() < at - from + other.map_or(next - at, <[u8]>::len) + NUMBER {
                 is_whole = false;
                 break;
             }
-            told.put(shown);
+            if let Some(other) = other {
+                told.put(part(text, from, at));
+                told.put(other);
+                from = next;
+            }
             (at, was_space) = (next, is_space);
         }
+        told.put(part(text, from, at));
         if !is_whole {
             told.put(b" #");
             told.put_hex(number.into(), 4);
@@ -488,7 +494,7 @@ fn start_of(text: &[u8], from: usize, room: i32, weight: Weight) -> usize {
 /// Where the start of a name ends that has only this line, and where its end begins. The end gets more than half, because
 /// it may be a number and what kind of file it is. It begins with a word, when there is one that fits.
 fn ends_of(text: &[u8], room: i32, weight: Weight) -> (usize, usize) {
-    let width = |from: usize| quick::width(part(text, from, text.len()), weight.hand(), i32::MAX);
+    let width = |from: usize| quick::width(part(text, from, text.len()), weight.hand(), room);
     let is_break_at = |at: &usize| text.get(*at).is_some_and(|byte| is_break(*byte));
     let at = longest_end(text, 0, room * 3 / 5, 1, weight);
     let end = if at > 0 && is_break_at(&(at - 1)) {
@@ -496,7 +502,9 @@ fn ends_of(text: &[u8], room: i32, weight: Weight) -> (usize, usize) {
     } else if let Some(word) = (at..text.len()).find(is_break_at) {
         if word + 1 < text.len() { word + 1 } else { at }
     } else {
-        let word = (0..at).rev().find(is_break_at).map_or(at, |before| before + 1);
+        // No letter takes less than two dots or more than four bytes, so a word that fits is no longer than this.
+        let near = at.saturating_sub(2 * room.max(0) as usize);
+        let word = (near..at).rev().find(is_break_at).map_or(at, |before| before + 1);
         if width(word) <= room * 3 / 4 { word } else { at }
     };
     (start_of(text, 0, room - width(end) - 1, weight), end)
@@ -504,15 +512,11 @@ fn ends_of(text: &[u8], room: i32, weight: Weight) -> (usize, usize) {
 
 /// Where the longest end of a text begins that is behind `from` and fits in this many lines.
 fn longest_end(text: &[u8], from: usize, room: i32, lines: i32, weight: Weight) -> usize {
-    let (mut at, hand) = (from, weight.hand());
-    let mut left = quick::width(part(text, from, text.len()), hand, i32::MAX);
-    // What is before the last place from where so much is too wide goes in one step, as most of a long text does.
-    let (skipped, before) = quick::first_behind(part(text, from, text.len()), left - room * lines - 2, hand);
-    (at, left) = (at + skipped, left - before);
-    while let Some((code, next)) = quick::code(text, at)
-        && (left > room * lines || lay_up_to(text, at, room, weight, Break::Words, lines + 1).0 > lines)
+    let mut at = quick::start_within(text, from, room * lines, weight.hand());
+    while let Some((_, next)) = quick::code(text, at)
+        && lay_up_to(text, at, room, weight, Break::Words, lines + 1).0 > lines
     {
-        (at, left) = (next, left - quick::wide(code, hand) - 1);
+        at = next;
     }
     at
 }

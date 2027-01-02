@@ -59,16 +59,12 @@ fn rows<'a>(spans: &'a [Span<'a>], room: i32) -> impl Iterator<Item = Row> {
     })
 }
 
-/// Whether the letter at this place joins what is around it: see [`quick::joins`]. That may be in other spans.
-fn is_joined(spans: &[Span<'_>], (at, byte): Place) -> bool {
-    let text = spans[at].text.as_bytes();
-    let last = match byte.checked_sub(1) {
-        Some(before) => text.get(before),
-        None => spans[..at].iter().rev().find_map(|span| span.text.as_bytes().last()),
-    };
+/// Whether the sign at this place, after this byte, joins what is around it: see [`quick::joins`]. That may be in other spans.
+#[inline(always)]
+fn is_joined(spans: &[Span<'_>], last: u8, place @ (at, byte): Place) -> bool {
     // Only a digit before it can join anything, or the 2 of a year after it, so most of them are known at once.
-    let may_join = |last: &u8| last.is_ascii_digit() || text.get(byte + 1).is_none_or(|next| *next == b'2');
-    last.is_some_and(|last| may_join(last) && joins(spans, *last, (at, byte)))
+    let may_join = last.is_ascii_digit() || spans[at].text.as_bytes().get(byte + 1).is_none_or(|next| *next == b'2');
+    may_join && joins(spans, last, place)
 }
 
 #[inline(never)]
@@ -82,20 +78,32 @@ fn joins(spans: &[Span<'_>], last: u8, (at, byte): Place) -> bool {
     quick::joins(&near[..=count], 1)
 }
 
+/// What comes at this place or in the spans after it.
+fn first_byte(spans: &[Span<'_>], (at, byte): Place) -> Option<u8> {
+    let here = spans[at].text.as_bytes().get(byte);
+    here.or_else(|| spans[at + 1..].iter().find_map(|span| span.text.as_bytes().first())).copied()
+}
+
+#[inline(never)]
 fn row(spans: &[Span<'_>], start: Place, room: i32) -> Option<Row> {
     // Where it starts once it has a letter, and where the last one ends, with how wide it is there.
     let (mut from, mut end, mut wide) = (None, start, 0);
     // Where it can end before it is full, after a word or else within one.
-    let (mut after_word, mut within_word) = (None, None);
-    let (mut before_dot, mut width, mut boxed) = (None, -1, None);
+    let (mut cut, mut is_after_word) = (None, false);
+    let (mut width, mut boxed) = (-1, None);
+    // The byte before this letter.
+    let mut before = b' ';
     let mut place = start;
     while let Some(span) = spans.get(place.0) {
-        let Some((code, next)) = quick::code(span.text.as_bytes(), place.1) else {
+        // It can have a box, and then there is less of it in one step.
+        let (text, left) = (span.text.as_bytes(), room - width - 3);
+        let Some((code, next, wider)) = quick::run(text, place.1, left, span.weight.hand()) else {
             place = (place.0 + 1, 0);
             continue;
         };
         let (here, after, byte) = (place, (place.0, next), code.min(0xff) as u8);
         place = after;
+        let last = core::mem::replace(&mut before, text[next - 1]);
         if byte == b'\n' {
             let (from, end) = from.map_or((here, here), |from| (from, end));
             return Some(Row { from, end, width: wide, next: after, is_split: false });
@@ -105,35 +113,40 @@ fn row(spans: &[Span<'_>], start: Place, room: i32) -> Option<Row> {
         }
         // The box has a dot of air on each side of its words.
         let air = if span.is_inverted && boxed.replace(here.0) != Some(here.0) { 2 } else { 0 };
-        width += quick::wide(code, span.weight.hand()) + 1 + air;
-        let dot = before_dot.take();
+        width += wider + 1 + air;
         match byte {
-            b' ' if !is_joined(spans, here) => {
-                after_word = Some((end, wide, after));
+            b' ' if !is_joined(spans, last, here) => {
+                (cut, is_after_word) = (Some((end, wide, after)), true);
                 continue;
             }
             b' ' | JOINED if from.is_some() => {
-                within_word = Some((end, wide, after));
+                if !is_after_word {
+                    cut = Some((end, wide, after));
+                }
                 continue;
             }
-            b'.' => before_dot = from.map(|_| (end, wide, here)),
-            b'A'..=b'Z' | b'a'..=b'z' if dot.is_some() => within_word = dot,
             _ => {}
         }
         if let Some(from) = from
             && width > room
         {
-            let word = after_word.or(within_word);
-            let (end, width, next) = word.unwrap_or((end, wide, here));
-            return Some(Row { from, end, width, next, is_split: word.is_none() });
+            let (end, width, next) = cut.unwrap_or((end, wide, here));
+            return Some(Row { from, end, width, next, is_split: cut.is_none() });
         }
-        // A sign alone on a line would belong to nothing.
-        let can_end = from.is_some() && (byte == b'_' || matches!(byte, b'-' | b'/') && !is_joined(spans, here));
+        let sign = match byte {
+            // One alone on a line would belong to nothing.
+            _ if from.is_none() || is_after_word => None,
+            b'-' | b'/' if is_joined(spans, last, here) => None,
+            b'-' | b'/' | b'_' => Some((after, width, after)),
+            // An address or a file also breaks before a dot, and a number does not.
+            b'.' if first_byte(spans, after).is_some_and(|next| next.is_ascii_alphabetic()) => Some((end, wide, here)),
+            _ => None,
+        };
+        if sign.is_some() {
+            cut = sign;
+        }
         from.get_or_insert(here);
         (end, wide) = (after, width);
-        if can_end {
-            within_word = Some((after, width, after));
-        }
     }
     from.map(|from| Row { from, end, width: wide, next: end, is_split: false })
 }
