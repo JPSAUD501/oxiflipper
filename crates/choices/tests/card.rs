@@ -5,7 +5,7 @@
 use std::cell::{Cell, RefCell};
 
 use oxiflipper_choices::{AFTER_RESET, Choices, Guests, NAME, Said, Which, Why};
-use oxiflipper_design::{Action, Content, Icon, Key, Name, Question, Text, Touch, View};
+use oxiflipper_design::{Action, Content, Frame, Icon, Key, Name, Question, Text, Touch, View};
 use oxiflipper_golden::{Case, open, unquote};
 use oxiflipper_old_settings::{File, Old, Unusable};
 use oxiflipper_ports::{Desk, Files, Slot, serve};
@@ -198,7 +198,7 @@ impl Room {
             self.now.set(self.now.get() + 10);
             let mut shell = self.shell.borrow_mut();
             shell.tick(self.now.get());
-            shell.picture();
+            shell.show_on(&mut Frame::new());
             drop(shell);
             self.turn();
         }

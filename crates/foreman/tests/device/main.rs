@@ -13,7 +13,7 @@ use std::{
 
 use made_up::{Areas, Found, Held, System, Work, jobs, radio};
 use oxiflipper_app::Tell;
-use oxiflipper_design::Key;
+use oxiflipper_design::{Frame, Key};
 use oxiflipper_foreman::{BESIDE, Counting, Foreman, Numbers, Side, Spot};
 use oxiflipper_pretend::{Clock, Device, Heap, Tasks};
 use oxiflipper_protocol::oxi::{ProblemCode, Request, ScreenContent, TagRead, TagReadTechnology, TagReadWay};
@@ -197,7 +197,7 @@ impl Desk<'_> {
             self.tasks.run_for(self.clock, 10);
             self.hear();
             self.shell.tick(self.now());
-            self.shell.picture();
+            self.shell.show_on(&mut Frame::new());
             self.round();
         }
     }

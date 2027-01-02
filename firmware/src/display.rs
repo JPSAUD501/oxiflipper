@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The 128x64 display, an ST7565 or ST7567 depending on when the Flipper was made. Whoever has a picture leaves it here
-//! with [`show`], and what changed goes out by DMA in an interrupt of its own, above all other tasks. So a picture that
+//! with [`change`], and what changed goes out by DMA in an interrupt of its own, above all other tasks. So a picture that
 //! began to go out is whole within 2.2 ms, whatever the tasks are busy with, and the card has the bus back.
 
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
@@ -21,7 +21,7 @@ use embassy_sync::{
     signal::Signal,
 };
 use embassy_time::Timer;
-use oxiflipper_design::{Frame, HEIGHT, WIDTH};
+use oxiflipper_design::{Display as _, Frame, HEIGHT, WIDTH};
 use oxiflipper_parts::{
     glass::Glass,
     identity::{Panel, Voltages},
@@ -75,21 +75,29 @@ fn SAI1() {
     unsafe { EXECUTOR.on_interrupt() }
 }
 
-/// Turns it on, with what [`show`] was given by then. Once only.
+/// Turns it on, with what [`change`] left there by then. Once only.
 pub fn start(wires: Wires, bus: &'static Turns<DisplayAndCard>, panel: Panel) {
     interrupt::SAI1.set_priority(interrupts::PICTURES);
     EXECUTOR.start(interrupt::SAI1).spawn(defmt::unwrap!(run(wires, bus, panel)));
 }
 
-/// This is the picture from now on. When the one before still goes out it waits for the end of that, and never for the
-/// card. Only one may draw.
+/// This is the picture from now on.
+#[allow(dead_code, reason = "only a program has a picture of its own")]
 pub async fn show(frame: &Frame) {
+    change(|glass| glass.take(frame)).await;
+}
+
+/// Changes what the person sees. While the picture before still goes out it waits for the end of that, and never for the
+/// card. Only one may draw.
+pub async fn change<T>(how: impl FnOnce(&mut Glass) -> T) -> T {
     let mut glass = GLASS.lock().await;
-    if glass.take(frame) {
+    let done = how(&mut glass);
+    if glass.is_late() {
         PICTURES.store(PICTURES.load(Relaxed).wrapping_add(1), Relaxed);
         IS_LATE.store(true, Relaxed);
         NEW.signal(());
     }
+    done
 }
 
 /// The bytes that the display has.

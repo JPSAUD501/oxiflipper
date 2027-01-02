@@ -68,7 +68,7 @@ pub use drawing::Drawing;
 #[doc(hidden)]
 pub use drawing::pack;
 pub use feel::{Feel, Place};
-pub use frame::{Fit, Frame, HEIGHT, Ink, NamesRead, WIDTH};
+pub use frame::{Display, Fit, Frame, HEIGHT, Ink, NamesRead, WIDTH, column};
 pub use glide::Trail;
 pub use hold::Hold;
 pub use icons::Icon;

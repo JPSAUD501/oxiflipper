@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use core::cell::{Cell, RefCell};
-use core::future::{Future, pending};
+use core::future::{Future, pending, poll_fn};
+use core::mem;
 use core::str;
 use core::task::{Context, Poll};
 
 use embassy_futures::select::{Either, select};
 use oxiflipper_app::Needs;
-use oxiflipper_console::{Arguments, Around, Called, Command, Heard, LONGEST_LINE, Next, Page, Wrong};
+use oxiflipper_console::{Arguments, Around, Called, Command, Heard, Next, Page, Wrong};
 
 use oxiflipper_ports::Stop;
 
@@ -55,43 +56,49 @@ pub(crate) enum Said {
     Refused(Refused),
 }
 
-/// A line that goes there, or a piece of an answer that comes back.
-struct Paper {
-    bytes: [u8; LONGEST_LINE],
-    length: usize,
-}
-
 /// Where the command line, which is always there, and the code of a command meet. Neither has anything of the other: the
-/// texts are copied, and what is only of the code stays there.
+/// line of the console goes there and comes back, and what is only of the code stays there.
 pub(crate) struct Meeting {
     errands: Errands<Ask, Said>,
     command: Cell<Option<Command>>,
-    paper: RefCell<Paper>,
+    /// The line, on its way there or back. It has the arguments or a piece of the answer.
+    line: Cell<Option<&'static mut [u8]>>,
+    /// How much of the line that is.
+    length: Cell<usize>,
     heard: RefCell<Heard>,
     /// How the command was after its last piece.
     called: Cell<Read>,
     is_over: Cell<bool>,
 }
 
-impl Paper {
-    fn page(&mut self) -> Page<'_> {
-        self.length = 0;
-        Page::new(&mut self.bytes)
-    }
+/// The line, for whoever does something with it. It goes back once this is dropped, also when nobody waits for what they do
+/// any more.
+struct Lent<'m> {
+    meeting: &'m Meeting,
+    bytes: &'static mut [u8],
+}
 
+impl Drop for Lent<'_> {
+    fn drop(&mut self) {
+        self.meeting.lend(mem::take(&mut self.bytes));
+        self.meeting.errands.wake_asker();
+    }
+}
+
+impl Lent<'_> {
     fn text(&self) -> &str {
-        str::from_utf8(&self.bytes[..self.length]).unwrap_or_default()
+        str::from_utf8(&self.bytes[..self.meeting.length.get()]).unwrap_or_default()
     }
 
     /// Says that the last bytes of the line that is here are wrong, in the words of the command line.
     fn say_usage(&mut self, name: &str, usage: &str, left: usize) {
         const ILLEGAL: &str = ": illegal option -- ";
-        let before = name.len() + ILLEGAL.len();
-        let left = left.min(self.length).min(self.bytes.len().saturating_sub(before));
-        self.bytes.copy_within(self.length - left..self.length, before);
-        let mut page = self.page();
+        let (before, length) = (name.len() + ILLEGAL.len(), self.meeting.length.get());
+        let left = left.min(length).min(self.bytes.len().saturating_sub(before));
+        self.bytes.copy_within(length - left..length, before);
+        let mut page = Page::new(self.bytes);
         page.text(name).text(ILLEGAL).keep(left);
-        self.length = page.text("\r\nusage: ").text(name).text(" ").text(usage).len();
+        self.meeting.length.set(page.text("\r\nusage: ").text(name).text(" ").text(usage).len());
     }
 }
 
@@ -100,7 +107,8 @@ impl Meeting {
         Self {
             errands: Errands::new(),
             command: Cell::new(None),
-            paper: RefCell::new(Paper { bytes: [0; LONGEST_LINE], length: 0 }),
+            line: Cell::new(None),
+            length: Cell::new(0),
             heard: RefCell::new(Heard::new()),
             called: Cell::new(Read::NOTHING),
             is_over: Cell::new(true),
@@ -134,13 +142,29 @@ impl Meeting {
         self.errands.poll_said(cx)
     }
 
-    /// The line of the next command, for [`Ask::Read`]. It stays until its first piece.
-    pub fn put(&self, command: Command, arguments: &Arguments<'_>) {
+    /// The next command, for [`Ask::Read`]. Its arguments are this long, at the start of the line, and stay there until its
+    /// first piece.
+    pub fn put(&self, command: Command, length: usize) {
         self.command.set(Some(command));
         // What the command before did not read.
         self.heard.take();
-        let mut paper = self.paper.borrow_mut();
-        paper.length = paper.page().text(arguments.rest()).len();
+        self.length.set(length);
+    }
+
+    /// Before [`Ask::Read`] and [`Ask::Next`]. Whoever lends it has nothing to write in until [`Meeting::line`] gives it
+    /// back.
+    pub fn lend(&self, line: &'static mut [u8]) {
+        self.line.set(Some(line));
+    }
+
+    /// Waits until whoever had the line is done with it. That is so before they answer, and soon after nobody waits for
+    /// their answer.
+    pub async fn line(&self) -> &'static mut [u8] {
+        poll_fn(|cx| self.errands.poll_asker(cx, || self.line.take())).await
+    }
+
+    fn lent(&self) -> Option<Lent<'_>> {
+        self.line.take().map(|bytes| Lent { meeting: self, bytes })
     }
 
     /// Before and after [`Ask::Next`]: whoever is there gets what was typed, and then gives back what it did not take.
@@ -148,10 +172,9 @@ impl Meeting {
         core::mem::swap(heard, &mut *self.heard.borrow_mut());
     }
 
-    /// The piece of the answer that [`Ask::Next`] brought.
-    pub fn give(&self, page: &mut Page<'_>) {
-        let paper = self.paper.borrow();
-        page.raw(&paper.bytes[..paper.length]);
+    /// How much of the line is the piece of the answer that [`Ask::Next`] brought.
+    pub fn length(&self) -> usize {
+        self.length.get()
     }
 
     /// Does what the command line asks for, with these commands, for as long as this is there.
@@ -160,7 +183,7 @@ impl Meeting {
     }
 
     /// The same, where a command may have been read before.
-    #[expect(clippy::await_holding_refcell_ref, reason = "whoever asked looks at them only once it has the answer")]
+    #[expect(clippy::await_holding_refcell_ref, reason = "whoever asked looks at it only once it has the answer")]
     pub async fn go_on<C: Takes>(&self, commands: &mut C, read: &mut Result<C::Run, Wrong>) -> ! {
         self.errands
             .run(async |ask| match ask {
@@ -169,22 +192,22 @@ impl Meeting {
                     read.as_ref().map_or(Said::Wrong, |run| Said::Read(Read::of::<C>(run)))
                 }
                 Ask::Next(now) => {
-                    let (paper, heard) = (&mut *self.paper.borrow_mut(), &mut *self.heard.borrow_mut());
+                    let Some(line) = self.lent() else { return Said::Nobody };
+                    let heard = &mut *self.heard.borrow_mut();
+                    let mut page = Page::new(&mut *line.bytes);
                     let run = match read {
                         Ok(run) => run,
                         Err(Wrong::Say(text)) => {
-                            let mut page = paper.page();
                             let (first, rest) = text.split_at(text.floor_char_boundary(page.room()));
-                            paper.length = page.text(first).len();
+                            self.length.set(page.text(first).len());
                             *text = rest;
                             return Said::Next(if rest.is_empty() { Next::Done } else { Next::More }, Read::NOTHING);
                         }
-                        // It is on the paper.
+                        // It is in the line.
                         Err(Wrong::Argument(..) | Wrong::Unknown) => return Said::Next(Next::Done, Read::NOTHING),
                     };
-                    let mut page = paper.page();
                     let next = commands.next(run, Around { now, heard, page: &mut page }).await;
-                    paper.length = page.len();
+                    self.length.set(page.len());
                     let called = Read::of::<C>(run);
                     self.called.set(called);
                     Said::Next(next, called)
@@ -213,7 +236,7 @@ impl Meeting {
                 if until.is_some_and(|until| until <= now) {
                     stop.stop();
                 }
-                self.paper.borrow_mut().length = 0;
+                self.length.set(0);
                 Said::Next(Next::At(now + LOOK_EVERY), self.called.get())
             }
             Ask::Stop | Ask::Release => {
@@ -232,17 +255,13 @@ impl Meeting {
         done
     }
 
-    #[expect(clippy::await_holding_refcell_ref, reason = "whoever asked looks at them only once it has the answer")]
     async fn start<C: Takes>(&self, commands: &mut C) -> Result<C::Run, Wrong> {
-        let command = self.command.get().ok_or(Wrong::Unknown)?;
-        let (started, left) = {
-            let paper = self.paper.borrow();
-            let mut arguments = Arguments::new(paper.text());
-            let started = commands.start(command, &mut arguments).await;
-            (started, arguments.rest().len())
-        };
+        let (command, mut line) = self.command.get().zip(self.lent()).ok_or(Wrong::Unknown)?;
+        let mut arguments = Arguments::new(line.text());
+        let started = commands.start(command, &mut arguments).await;
+        let left = arguments.rest().len();
         if let Err(Wrong::Argument(name, usage)) = started {
-            self.paper.borrow_mut().say_usage(name, usage, left);
+            line.say_usage(name, usage, left);
         }
         started
     }

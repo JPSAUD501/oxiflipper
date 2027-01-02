@@ -40,8 +40,8 @@ use oxiflipper_parts::{
 use oxiflipper_ports::{Files as OnCard, Folder, ImageSlot, Path};
 use oxiflipper_protocol::oxi::{DiskLend, JobFound, ProblemCode, Request, ScreenContent};
 use oxiflipper_ui::{
-    App as _, Area as _, BadCard, Ending, Order, Permit, Place, SdCard, Settings, Shell, Ticket, Told, Work as _,
-    settings::LockAfter,
+    App as _, BadCard, Ending, KeptPath as _, Lasting, Order, Permit, Place, SdCard, Settings, Shell, Ticket, Told,
+    Work as _, settings::LockAfter,
 };
 use oxiflipper_usb::{By, Gone, Serial, User};
 use panic_probe as _;
@@ -74,6 +74,8 @@ mod gauge;
 mod header;
 #[path = "../src/held.rs"]
 mod held;
+#[path = "trial/in_flash.rs"]
+mod in_flash;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
 #[path = "../src/keys.rs"]
@@ -135,13 +137,9 @@ mod usb;
 #[path = "../src/watch.rs"]
 mod watch;
 
-mod made {
-    #![allow(dead_code, reason = "nothing here opens a part")]
-    include!(concat!(env!("OUT_DIR"), "/modules.rs"));
-}
-
 use arena::Arena;
 use board::Board;
+use in_flash::{InFlash, in_flash};
 use keys::Keys;
 use placed::Placed;
 use platform::{
@@ -149,7 +147,7 @@ use platform::{
     condition,
 };
 use ports::{clock::Ticking, disk::DiskRole, files::OwnDesk};
-use rooms::{Erased, Rooms, Shelves};
+use rooms::Erased;
 use shared::Shared;
 
 // As the catalog, which has all of them: those that are only begun do not fit on the device together.
@@ -158,7 +156,7 @@ oxiflipper_ui::areas! {
     files: Files = area::Files;
 }
 
-type Screens = Shell<System<Rooms>>;
+type Screens = Shell<System<InFlash>>;
 
 const NAME: Option<&str> = Some("usbmom-1");
 const FOLDER: Folder = Folder::new("disks");
@@ -457,8 +455,8 @@ async fn work_beside(bench: &'static Bench, disk: &'static OwnDisk) {
     loop {
         let (running, task) = bench.jobs.next_beside(0).await;
         // Whatever goes on there lasts.
-        let slips::Work::Lasts(what) = &task.work else { defmt::panic!("it is a disk") };
-        let work = defmt::unwrap!(Files::work_of(what));
+        let slips::Work::Lasts(Lasting::Disk { path, is_read_only }) = task.work else { defmt::panic!("it is a disk") };
+        let work = area::Work::Lend { path: defmt::unwrap!(path.read()), is_read_only };
         let telling = task.work.telling::<Files>(running.tell());
         let tell = Tell::new(&telling);
         let lends = Lends { clock: &Ticking, stop: running.stop(), tell: &tell, disk };
@@ -534,10 +532,8 @@ async fn interface(
             }
         }
         wishes.follow(bench, shell);
-        if shell.is_due()
-            && let Some(picture) = shell.picture()
-        {
-            display::show(picture).await;
+        if shell.is_due() {
+            display::change(|glass| shell.show_on(glass)).await;
         }
         write_down(bench, shell, arena);
     }
@@ -653,7 +649,7 @@ fn job(shell: &mut Screens, order: Order<Ticket>, held: Option<OfArea>) -> Resul
 fn shell(arena: &'static Arena) -> &'static mut Screens {
     let mut settings = Settings::default();
     settings.lock.after = LockAfter::Never;
-    Shell::new_in(kept(arena), || System::new(Rooms(Shelves::start(arena, &made::MANIFEST))), settings)
+    Shell::new_in(kept(arena), || System::new(in_flash(arena)), settings)
 }
 
 #[inline(never)]

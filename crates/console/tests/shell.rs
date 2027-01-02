@@ -168,7 +168,7 @@ struct Terminal {
 impl Terminal {
     fn open(trust: Trust) -> Self {
         let mut terminal = Self {
-            shell: Shell::new(&const { COMMANDS.with_ours() }),
+            shell: Shell::new(&const { COMMANDS.with_ours() }, Box::leak(Box::new([0; _]))),
             commands: Running::new(Some::default()),
             now: 1_000,
             work: Work::Again,

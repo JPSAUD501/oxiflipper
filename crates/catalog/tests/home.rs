@@ -15,7 +15,7 @@ use oxiflipper_area_home::{self as home, mine};
 use oxiflipper_area_ibutton as ibutton;
 use oxiflipper_area_nfc as nfc;
 use oxiflipper_catalog::{Found, Work};
-use oxiflipper_design::{About, HOLD, Key, Launch, Launcher, Line, Style, Text, Touch, Turn};
+use oxiflipper_design::{About, Frame, HOLD, Key, Launch, Launcher, Line, Style, Text, Touch, Turn};
 use oxiflipper_files::Place;
 use oxiflipper_packs::{Bubble, Form, Size, Stay, Stood};
 use oxiflipper_ports::{Desk, Files, Slot, mods::Mods, serve};
@@ -710,9 +710,9 @@ fn a_held_ok_moves_the_portrait_and_a_press_says_how_it_grows() {
         })
     };
     let of_level = points(&mut device);
-    let mut pictures = HashSet::new();
+    let (mut pictures, mut frame) = (HashSet::new(), Frame::new());
     device.press_for(Key::Ok, HOLD + 1_000, &mut |device| {
-        if let Some(frame) = device.shell.picture() {
+        if device.shell.show_on(&mut frame) {
             // The left part has the dolphin, and the bar with its glint is under it.
             let dots = (16..44).flat_map(|y| (0..36).map(move |x| (x, y)));
             pictures.insert(dots.map(|(x, y)| frame.is_dark(x, y)).collect::<Vec<_>>());

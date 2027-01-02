@@ -138,17 +138,16 @@ pub async fn keep(code: Code, mut drivers: Drivers, brings: impl AsyncFn(Asked<'
     code.calls.keep(async |wanted| brings((code, &mut drivers, wanted)).await).await
 }
 
-/// How many pins they can have at once. Each takes a kilobyte for as long as the device is on, whether a pin is set or not.
+/// How many pins they can have at once. Each takes memory for as long as the device is on, whether a pin is set or not.
 const HANDS: usize = 2;
 
 /// Keeps the pins as whoever types and the programs set them, whatever command runs meanwhile.
 #[embassy_executor::task(name = "typed pins")]
 pub async fn keep_pins(calls: &'static Calls, shared: &'static Shared) {
-    let kept = [(); HANDS].map(|()| pins::Kept::new("Pins", None));
-    let mut hands = kept.each_ref();
+    let kept = [(); HANDS].map(|()| pins::Kept::of_one("Pins"));
+    let hands = kept.each_ref().map(|kept| &**kept);
     let power = Given::to_person(shared);
-    select(calls.turns.keep_pins(&mut hands, &power, &Ticking), join_array(kept.each_ref().map(pins::Kept::keep)))
-        .await;
+    select(calls.turns.keep_pins(&mut { hands }, &power, &Ticking), join_array(hands.map(pins::Kept::keep))).await;
 }
 
 /// Commands that are there, and that whoever brought them has pinned: given by value they would be in memory twice.

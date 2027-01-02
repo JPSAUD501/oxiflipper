@@ -295,6 +295,8 @@ const ELSEWHERE: &[(Maker, &str, &str)] = &[
     (Maker::Kept, "oxiflipper_sandbox::window::Window", "an app that only says what went wrong"),
     (Maker::Kept, "oxiflipper_operations::nfc::files::CardDesk", "a command of a program for cards"),
     (Maker::Kept, "whole::voice::Samples", "while an app plays a sound of its own"),
+    (Maker::Kept, "oxiflipper_ui::arrows::Arrows", "a moment after another card, or after the person changed one"),
+    (Maker::Kept, "oxiflipper_ui::favorites::", "a moment after another card, or after the person changed a list"),
     (Maker::Kept, "[", "beside app-computer.piece"),
     (Maker::Shared, "whole::header::", "while an app watches the header"),
     (Maker::Boxed, "whole::header::modules::", "while a module is on the header"),

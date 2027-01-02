@@ -81,7 +81,8 @@ impl Flipper {
         let commands = SubGhzCommands::<_, Talks>::new(OnlyChat { name: self.name, desk: self.desk.clone() });
         let mut commands = Running::new(commands);
         tasks.add(async move {
-            let mut shell = Shell::new(&const { SubGhzCommands::<OnlyChat, Talks>::LIST.with_ours() });
+            let mut shell =
+                Shell::new(&const { SubGhzCommands::<OnlyChat, Talks>::LIST.with_ours() }, Box::leak(Box::new([0; _])));
             shell.open(Greeting { drawing: "", firmware: "Oxiflipper" }, Trust::Yes, clock.time());
             loop {
                 let taken = shell.feed(&typed.borrow());

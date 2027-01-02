@@ -40,8 +40,8 @@ async fn serve(ready: Ready, drivers: &mut Drivers, wanted: Wanted) -> Served {
     let sets = drivers.sets(ready.code);
     let card = drivers.desk.card();
     if wanted.needs.is_none() {
-        let kept = pins::Kept::new("Infrared", None);
-        let drivers = InfraredDrivers { card, light: None, pins: &mut &kept, clock: &Ticking };
+        let kept = pins::Kept::of_one("Infrared");
+        let drivers = InfraredDrivers { card, light: None, pins: &mut &*kept, clock: &Ticking };
         return ready.serve::<modules::InfraredKit>(Some(drivers)).await;
     }
     let mut ready = Some(ready);

@@ -149,12 +149,15 @@ impl Board {
 
     /// Whether somebody waits for the device to say yes, or a pin is free again and has to go back.
     pub(crate) fn wants_the_host(&self, loans: &Loans<'_>) -> bool {
-        self.steps().any(|(.., step)| matches!(step, Step::Asked(_)))
-            || loans.iter().enumerate().any(|(place, loan)| loan.is_some() && self.is_free(place))
+        self.steps().any(|(.., step)| matches!(step, Step::Asked(_))) || self.free().any(|(pin, _)| loans.has(pin))
     }
 
-    fn is_free(&self, place: usize) -> bool {
-        self.of(place).is_none() && PINS.get(place).is_some_and(|(_, pin, _)| self.taken.get() & pin.bit() == 0)
+    /// The pins that nobody has, and that no driver has any more.
+    fn free(&self) -> impl Iterator<Item = (Pin, Needs)> {
+        let is_free = |&(kept, (_, pin, _)): &(&Cell<Option<Kept>>, &(_, Pin, _))| {
+            kept.get().is_none() && self.taken.get() & pin.bit() == 0
+        };
+        self.kept.iter().zip(&PINS).filter(is_free).map(|(_, (_, pin, needs))| (*pin, *needs))
     }
 
     /// Nobody has anything any more, for this reason.
@@ -188,8 +191,34 @@ const fn not_set(why: ProblemCode) -> NotSet {
     }
 }
 
-/// What each pin that somebody has takes of the device.
-pub(crate) type Loans<'r> = [Option<Loan<'r>>; EVERY];
+/// What the pins that somebody has take of the device.
+pub(crate) struct Loans<'r> {
+    of: PinSet,
+    all: Option<Loan<'r>>,
+}
+
+impl<'r> Loans<'r> {
+    pub(crate) const NONE: Self = Self { of: 0, all: None };
+
+    fn has(&self, pin: Pin) -> bool {
+        self.of & pin.bit() != 0
+    }
+
+    fn add(&mut self, pin: Pin, new: Loan<'r>) {
+        self.of |= pin.bit();
+        match &mut self.all {
+            Some(all) => all.join(new),
+            none => *none = Some(new),
+        }
+    }
+
+    fn give_back(&mut self, pin: Pin, needs: Needs) {
+        if self.has(pin) {
+            self.of &= !pin.bit();
+            self.all.iter_mut().for_each(|all| all.give_back(needs));
+        }
+    }
+}
 
 /// The side of the shell: it says whether somebody may have a pin or 5 V, and shows what comes of it.
 pub(crate) fn look<'r, A: App, W, F, const FACTS: usize, const SIDES: usize>(
@@ -199,9 +228,7 @@ pub(crate) fn look<'r, A: App, W, F, const FACTS: usize, const SIDES: usize>(
     shell: &mut Shell<A>,
 ) {
     let board = &turns.pins;
-    for (place, loan) in loans.iter_mut().enumerate() {
-        loan.take_if(|_| board.is_free(place));
-    }
+    board.free().for_each(|(pin, needs)| loans.give_back(pin, needs));
     for (number, door, step) in board.steps() {
         match step {
             Step::Asked(Ask::Power { is_on }) => {
@@ -239,21 +266,16 @@ fn lend<'r, A: App, W, F, const FACTS: usize, const SIDES: usize>(
     place: usize,
 ) -> Result<(), NotSet> {
     let board = &turns.pins;
-    let (Some((_, pin, needs)), Some(loan)) = (PINS.get(place), loans.get_mut(place)) else {
-        return Err(NotSet::InUse);
-    };
+    let Some(&(_, pin, needs)) = PINS.get(place) else { return Err(NotSet::InUse) };
     if board.of(place).is_some_and(|other| other.door != kept.door) {
         return Err(NotSet::InUse);
     }
-    let new = match loan {
-        Some(_) => None,
-        None => Some(runners.lend(*needs).map_err(|_| NotSet::InUse)?),
-    };
+    let new = if loans.has(pin) { None } else { Some(runners.lend(needs).map_err(|_| NotSet::InUse)?) };
     let before = board.effect();
     let effect = kept.does.effect();
     shell.terminal(before.max(Some(effect))).map_err(not_set)?;
-    if new.is_some() {
-        *loan = new;
+    if let Some(new) = new {
+        loans.add(pin, new);
     }
     if effect == Effect::Sends {
         board.permit.set(shell.permit_terminal());
@@ -268,10 +290,9 @@ fn lend<'r, A: App, W, F, const FACTS: usize, const SIDES: usize>(
 }
 
 /// The drivers, and the pin that each of them has.
-struct Hands<'p, P: ports::Pins> {
-    drivers: &'p mut [P],
-    /// One for each pin is the most that there can be.
-    has: [Option<Has>; EVERY],
+struct Hands<'p, P: ports::Pins, const HANDS: usize> {
+    drivers: &'p mut [P; HANDS],
+    has: [Option<Has>; HANDS],
     permit: Option<Permit>,
 }
 
@@ -294,7 +315,7 @@ impl Has {
     }
 }
 
-impl<P: ports::Pins> Hands<'_, P> {
+impl<P: ports::Pins, const HANDS: usize> Hands<'_, P, HANDS> {
     /// Makes the pins what they are to be, and says when to look at them again if nobody asks for something before.
     fn look(&mut self, turns: &Turns, power: &dyn Power, now: u64) -> Option<u64> {
         let board = &turns.pins;
@@ -375,7 +396,7 @@ impl<P: ports::Pins> Hands<'_, P> {
     }
 }
 
-impl<P: ports::Pins> Drop for Hands<'_, P> {
+impl<P: ports::Pins, const HANDS: usize> Drop for Hands<'_, P, HANDS> {
     fn drop(&mut self) {
         for (_, pins) in self.has.iter().zip(&mut *self.drivers).filter(|(has, _)| has.is_some()) {
             pins.rest();
@@ -389,8 +410,13 @@ impl Turns {
     ///
     /// Each of `drivers` has one pin at most. So another pin changes nothing about those that are driven already. With fewer
     /// than there are pins, whoever wants one more hears that it is in use.
-    pub async fn keep_pins<P: ports::Pins>(&self, drivers: &mut [P], power: &dyn Power, clock: &dyn Clock) {
-        let mut hands = Hands { drivers, has: [None; EVERY], permit: None };
+    pub async fn keep_pins<P: ports::Pins, const HANDS: usize>(
+        &self,
+        drivers: &mut [P; HANDS],
+        power: &dyn Power,
+        clock: &dyn Clock,
+    ) {
+        let mut hands = Hands { drivers, has: [None; HANDS], permit: None };
         loop {
             let now = clock.now();
             let next = hands.look(self, power, now);

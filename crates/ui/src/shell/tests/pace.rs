@@ -63,7 +63,7 @@ fn act(shell: &mut Shell<Screen>, doing: Option<Doing>, now: u32) {
         shell.lock_is_kept(&record, true);
         shell.tick(now);
     }
-    shell.picture();
+    shell.show_on(&mut Frame::new());
 }
 
 /// Who only comes back when the shell says so sees what somebody sees who looks a hundred times a second, and as soon.
@@ -127,7 +127,7 @@ fn a_still_picture_lets_the_device_rest() {
     let mut looks = 0;
     while shell.now.wrapping_sub(now) < 10_000 {
         shell.tick(shell.now + shell.rests_for());
-        assert!(shell.picture().is_none());
+        assert!(!shell.show_on(&mut Frame::new()));
         looks += 1;
     }
     assert!(looks <= 14, "{looks}");

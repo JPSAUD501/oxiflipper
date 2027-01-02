@@ -12,6 +12,7 @@ use core::{
     ptr::NonNull,
 };
 
+use oxiflipper_design::Line;
 use oxiflipper_firmware_modules::{AREAS, Errand, Lent, Marked, Seen, Works};
 use oxiflipper_modules::{self as modules, Lack, Manifest, Refusal, Trouble};
 use oxiflipper_storage::Error;
@@ -23,13 +24,13 @@ use oxiflipper_ui::{
 use crate::{
     arena::{Arena, Block},
     loader::{Doing, Loaded, why_not},
-    slips::{Found, Slip, Work},
+    slips::{Found, LentDisk, PathOfDisk, Slip, Work},
 };
 
 pub type Store = modules::Store<&'static Arena, Error>;
 
 /// Whoever has the card runs its [`Store::run`], and whoever has the shell gives it a [`Rooms`] and all of its news.
-pub struct Shelves(pub Store);
+pub struct Shelves(pub Store, pub LentDisk);
 
 /// The memory of the shell. A trial with all code in its own flash says that nothing `IS_ON_CARD`.
 pub struct Rooms<const IS_ON_CARD: bool = true>(pub &'static Shelves);
@@ -73,8 +74,19 @@ pub enum Code {
 impl Shelves {
     /// There is one of them. Apart from who asks, which would keep the room for it on the stack.
     #[inline(never)]
+    pub fn start_in(
+        place: &'static mut MaybeUninit<Self>,
+        arena: &'static Arena,
+        manifest: &'static Manifest,
+    ) -> &'static Self {
+        place.write(Self(Store::new(arena, manifest), LentDisk::new()))
+    }
+
+    /// The same for a trial, which has no better place for it.
+    #[allow(dead_code, reason = "only a trial does")]
     pub fn start(arena: &'static Arena, manifest: &'static Manifest) -> &'static Self {
-        defmt::unwrap!(cortex_m::singleton!(: Shelves = Shelves(Store::new(arena, manifest))))
+        let place = cortex_m::singleton!(: MaybeUninit<Shelves> = MaybeUninit::uninit());
+        Self::start_in(defmt::unwrap!(place), arena, manifest)
     }
 
     /// For the shell: something came, or does not come, and why.
@@ -289,8 +301,13 @@ impl<const IS_ON_CARD: bool> Memory for Rooms<IS_ON_CARD> {
     type Work<R: Registry> = Work;
     type Found<R: Registry> = Found;
     type Held<R: Registry> = Erased<()>;
+    type Path = PathOfDisk;
 
     const LIBRARY: Library = Library::Whole { except: if IS_ON_CARD { AREAS } else { &[] } };
+
+    fn keep_path(&mut self, path: &Line) -> PathOfDisk {
+        self.0.1.keep(path)
+    }
 
     fn place<T: Stays + Default>(&mut self) -> Result<Room<T>, NotHere> {
         const { assert!(!needs_drop::<T>(), "nothing would drop it") }
@@ -324,9 +341,9 @@ impl<const IS_ON_CARD: bool> Memory for Rooms<IS_ON_CARD> {
         self.0.0.forget_codes();
     }
 
-    fn work<R: Registry>(&mut self, part: PartId, wanted: Wanted<'_, Marked>) -> Option<Work> {
+    fn work<R: Registry>(&mut self, part: PartId, wanted: Wanted<'_, Marked, PathOfDisk>) -> Option<Work> {
         Some(match wanted {
-            Wanted::Lasts(what) => Work::Lasts(what.clone()),
+            Wanted::Lasts(what) => Work::Lasts(what),
             Wanted::Work(work) => {
                 Work::Of(Slip::new(&self.0.0, &R::SHAPES.get(usize::from(part.area))?.job, part, work)?)
             }
@@ -335,7 +352,7 @@ impl<const IS_ON_CARD: bool> Memory for Rooms<IS_ON_CARD> {
 
     fn see<R: Registry>(found: &Found) -> oxiflipper_ui::Found<'_, Marked> {
         match found {
-            Found::Lasts(lasted) => oxiflipper_ui::Found::Lasts(lasted),
+            Found::Lasts(lasted) => oxiflipper_ui::Found::Lasts(lasted.with_user(|user| user.read())),
             Found::Of(fact) => oxiflipper_ui::Found::Of(fact.seen()),
         }
     }

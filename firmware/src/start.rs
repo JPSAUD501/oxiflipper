@@ -115,7 +115,7 @@ fn take_apart() -> (Parts, SCB) {
 fn make_first(shared: &'static Shared) -> First {
     let arena = arena();
     let store = store(shared, arena);
-    let shelves = Shelves::start(arena, &crate::made::MANIFEST);
+    let shelves = Shelves::start_in(defmt::unwrap!(beside!(Shelves, arena)), arena, &crate::made::MANIFEST);
     let begun = App::begin(Rooms(shelves));
     let place = defmt::unwrap!(beside!(Shell<App>, arena));
     First { arena, store, shelves, shell: interface::shell(place, begun, store) }

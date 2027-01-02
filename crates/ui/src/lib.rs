@@ -67,7 +67,7 @@ pub use leads::{ErrandKind, Lead};
 pub use loading::Loading;
 pub use lock::{Answer as PasscodeAnswer, Code, Erase, Erased, LockRecord, Tries, Unreadable};
 pub use look::Look;
-pub use memory::{Both as BothBlocks, Found, Library, Memory, NotHere, PartId, Typed, Wanted};
+pub use memory::{Both as BothBlocks, Found, KeptPath, Library, Memory, NotHere, PartId, Typed, Wanted};
 pub use naming::{NewNames, first_free};
 pub use note::{Note, Now, Remark, Sign};
 pub use opening::{Problem, Reason, Said};

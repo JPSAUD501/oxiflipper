@@ -4485,6 +4485,7 @@ dependencies = [
  "oxiflipper-rescue",
  "oxiflipper-rfid",
  "oxiflipper-second-core",
+ "oxiflipper-shortcuts",
  "oxiflipper-signal",
  "oxiflipper-storage",
  "oxiflipper-subghz",

@@ -26,7 +26,7 @@ use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
 use embassy_time::{Duration, Instant, Timer};
 use heapless::String;
 use oxiflipper_app_cable::{AppCommands, NEWS, TerminalDesk, Use as _};
-use oxiflipper_console::{Greeting, List, Running, Shell, Trust, Work};
+use oxiflipper_console::{Greeting, LONGEST_LINE, List, Running, Shell, Trust, Work};
 use oxiflipper_hid::{DiskIdentity, Key, Keyboard, Name, Report, UsbIdentity};
 use oxiflipper_kit::{
     Endpoint, EndpointKind, Leaves, News, Part, Request, SmartCard, Terminal as _, Usb as _, UsbClass, UsbInterface,
@@ -188,6 +188,7 @@ pub struct Bench {
     wish: Signal<NoopRawMutex, u8>,
     /// What the last app heard, and what it was refused. Until apps can open it is [`STARTING`].
     log: RefCell<String<200>>,
+    shell: RefCell<Shell>,
     /// How much of the arena there is, and how much of it the app and its role took.
     all: usize,
     took: Cell<usize>,
@@ -240,11 +241,13 @@ async fn begin(parts: Parts) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
     let arena: &Arena = defmt::unwrap!(singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    let line = defmt::unwrap!(singleton!(: [u8; LONGEST_LINE] = [0; _]));
     let bench: &Bench = defmt::unwrap!(singleton!(: Bench = Bench {
         users: Users::new(),
         desks: Desks::new(arena),
         wish: Signal::new(),
         log: RefCell::new(defmt::unwrap!(String::try_from(STARTING).ok())),
+        shell: RefCell::new(Shell::new(LIST, line)),
         all: arena.free(),
         took: Cell::new(0),
     }));
@@ -333,9 +336,10 @@ async fn answer(bench: &'static Bench, port: &mut Serial<'_>) -> Result<(), Gone
 }
 
 /// The command line of the firmware, which has no command but that of the app.
+#[expect(clippy::await_holding_refcell_ref, reason = "one session is there at a time")]
 async fn types(bench: &'static Bench, port: &mut Serial<'_>) -> Result<(), Gone> {
     let mut commands = Running::new(Commands::new(&bench.desks.terminal));
-    let mut shell = Shell::new(LIST);
+    let mut shell = bench.shell.borrow_mut();
     let now = || Instant::now().as_millis();
     shell.open(Greeting::default(), Trust::Yes, now());
     let mut packet = [0; 64];

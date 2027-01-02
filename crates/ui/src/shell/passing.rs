@@ -3,7 +3,7 @@
 //! Which way one picture becomes the next. Only the display knows of it: what the keys do, what a program reads and what
 //! every test of a screen looks at is the picture at rest, from the first step on.
 
-use oxiflipper_design::{FRAME, Frame, From, Key, Motion, Passage, Past, STEP, Turn, Way, Went};
+use oxiflipper_design::{Display, FRAME, Frame, From, Key, Motion, Passage, Past, STEP, Turn, Way, Went};
 
 use super::{BLINK, LIT, Scene, Shell};
 use crate::{
@@ -122,8 +122,14 @@ impl<A: App> Shell<A> {
             return;
         }
         let Some(way) = way else { return };
-        self.set_out(before, way);
-        let Some(passage) = &self.passing.passage else { return };
+        let (turn, now) = (self.settings.turn, self.now);
+        let passage = match &mut self.passing.passage {
+            Some(passage) => {
+                passage.turn_to(before, way, turn, now);
+                passage
+            }
+            passage => passage.insert(Passage::new(before, way, turn, now)),
+        };
         // First the picture comes, and then what moves on it.
         let time = passage.left(self.now);
         let keeps_scene = passage.keeps_scene(&self.shown);
@@ -137,34 +143,23 @@ impl<A: App> Shell<A> {
         }
     }
 
-    /// Apart, so that the room for a second picture is not on the stack while one is drawn.
-    #[inline(never)]
-    fn set_out(&mut self, before: &Frame, way: Way) {
-        let (passage, turn, now) = (&mut self.passing.passage, self.settings.turn, self.now);
-        match passage {
-            Some(passage) => passage.turn_to(before, way, turn, now),
-            None => *passage = Some(Passage::new(before.clone(), way, turn, now)),
-        }
-    }
-
     /// Whether the way to the picture that is there has another step to show.
     pub(super) fn is_step_due(&self) -> bool {
         self.passing.passage.as_ref().is_some_and(|passage| passage.next_in(self.now) == 0)
     }
 
-    /// The picture for the display, when there is another one than it has.
-    pub(super) fn passing_picture(&mut self) -> Option<&Frame> {
+    /// Takes the display on to the picture that is there. Says whether anything was left to show.
+    pub(super) fn pass_on(&mut self, display: &mut dyn Display) -> bool {
         let is_new = core::mem::take(&mut self.is_new);
         let shown = &self.shown;
         let passage = &mut self.passing.passage;
-        if passage.as_ref().is_some_and(|passage| passage.is_over(self.now)) {
-            *passage = None;
-            return Some(shown);
-        }
+        let is_over = passage.take_if(|passage| passage.is_over(self.now)).is_some();
         match passage {
-            Some(passage) => (is_new || passage.next_in(self.now) == 0).then(|| passage.step(shown, self.now)),
-            None => is_new.then_some(shown),
+            Some(passage) if is_new || passage.next_in(self.now) == 0 => passage.step(shown, self.now, display),
+            None if is_new || is_over => display.take(shown),
+            _ => return false,
         }
+        true
     }
 
     /// In how many milliseconds the picture may be another one without a key, an event or a change of what is told here:

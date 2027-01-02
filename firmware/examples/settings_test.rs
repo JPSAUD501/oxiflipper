@@ -20,7 +20,7 @@ use embassy_time::{Duration, Instant, Ticker};
 use oxiflipper_area_settings::{Answer, Answers};
 use oxiflipper_cc1101::{Place, Range, Rules};
 use oxiflipper_choices::{Choices, NAME};
-use oxiflipper_design::{Content, Name, Text, Touch, View};
+use oxiflipper_design::{Content, Frame, Name, Text, Touch, View};
 use oxiflipper_parts::identity;
 use oxiflipper_ports::{Limits, Store as _};
 use oxiflipper_protocol::oxi::{ProblemCode, Reply, Request, SettingsGet};
@@ -401,7 +401,7 @@ async fn run(
         }
         let now = Instant::now().as_millis() as u32;
         shell.tick(now);
-        shell.picture();
+        shell.show_on(&mut Frame::new());
         if choices.turn(shell, store, None).is_err() {
             REPORT.unkept.fetch_add(1, Relaxed);
         }

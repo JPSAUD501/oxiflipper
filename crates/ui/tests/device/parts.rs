@@ -2,7 +2,7 @@
 
 //! Code that is not always there: it makes room for other code, and comes from the card in its own time.
 
-use oxiflipper_design::Key;
+use oxiflipper_design::{Frame, Key};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_ui::Waited;
 
@@ -81,7 +81,7 @@ fn only_a_slow_part_has_a_picture() {
     let before = device.shell.draw();
     tap(&mut device, Key::Ok);
     device.wait(50);
-    assert!(device.shell.picture().is_none(), "what was there stays for a moment");
+    assert!(!device.shell.show_on(&mut Frame::new()), "what was there stays for a moment");
     device.wait(100);
     is_on(&mut device, "opening", "Area");
     assert!(device.shell.draw() != before);

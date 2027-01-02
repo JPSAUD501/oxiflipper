@@ -62,6 +62,7 @@ pub struct Stage<A> {
 /// The device in which an app is open. It does not know which one, so that it is built once, and not again for each app.
 pub struct Flipper {
     shell: Shell<Host>,
+    display: Frame,
     now: u32,
     lit: u32,
     /// The keys that a game knows to be down.
@@ -156,7 +157,7 @@ impl Flipper {
         // What a key does by itself is not what an app is tried for.
         settings.vibration.ticks = false;
         let (now, shell) = (START_TICK, Shell::begun(host, settings, START_TICK));
-        let mut flipper = Self { shell, now, lit: now, held: Vec::new(), said: Vec::new() };
+        let mut flipper = Self { shell, display: Frame::new(), now, lit: now, held: Vec::new(), said: Vec::new() };
         flipper.shell.tick(now);
         flipper.shell.went_on(|_| Change::Opened);
         flipper.wait(LOOK);
@@ -225,7 +226,7 @@ impl Flipper {
             }
             self.said.extend(self.shell.started());
             // The display shows it, and what the person saw there decides what the next key does.
-            self.shell.picture();
+            self.shell.show_on(&mut self.display);
         }
     }
 
@@ -566,7 +567,7 @@ impl Flipper {
 
     /// The picture, when there is another one for the display.
     pub fn picture(&mut self) -> Option<&Frame> {
-        self.shell.picture()
+        self.shell.show_on(&mut self.display).then_some(&self.display)
     }
 
     /// The color that the firmware gives to the light right now. The app may give another one: see [`Stage::light`].

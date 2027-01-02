@@ -468,7 +468,7 @@ fn note_rest() {
 #[embassy_executor::task]
 async fn outside() {
     let kept = Kept::new("Trial", None);
-    let mut pins = &kept;
+    let mut pins = &*kept;
     let wires = [Pin::C3, Pin::B2, Pin::B3, Pin::A4];
     defmt::unwrap!(pins.take(wires.iter().fold(0, |all, pin| all | pin.bit()), false).ok());
     wires.iter().for_each(|pin| pins.listen(*pin, Pull::Down));
@@ -537,10 +537,7 @@ async fn interface(
     shell.start_up(millis(now));
     let mut number = 0;
     loop {
-        if shell.is_due()
-            && let Some(picture) = shell.picture()
-        {
-            display::show(picture).await;
+        if shell.is_due() && display::change(|glass| shell.show_on(glass)).await {
             REPORT.pictures.fetch_add(1, Relaxed);
             // It takes longer than a picture, so nothing else waits for it.
             write_down(shell);

@@ -14,7 +14,7 @@ use oxiflipper_area_computer::{self as computer, Program, Tools};
 use oxiflipper_area_connection::{Answer, Link, Pairing};
 use oxiflipper_badusb::Layout;
 use oxiflipper_catalog::{Found, Work};
-use oxiflipper_design::{Fit, HOLD, Key, Text, Turn};
+use oxiflipper_design::{Fit, Frame, HOLD, Key, Text, Turn};
 use oxiflipper_hid::{Buttons, Key as Usage, Lamps, Media, Modifiers, Mouse, Report};
 use oxiflipper_ports::{
     Desk, Slot, Stop,
@@ -550,11 +550,11 @@ fn the_picture_says_at_once_that_the_keys_are_for_another_program() {
     let mut port = Port::on("meeting");
     port.press(&[Key::Ok]);
     assert_eq!(port.device.shell.change_for_program("computer.program", Some("signal")).ok(), Some(()));
-    port.device.shell.picture();
+    port.device.shell.show_on(&mut Frame::new());
     // The remote hears of it with the next thing that its work says.
     port.world.parts.computer.set_lamps(Lamps { num_lock: true, ..Lamps::default() });
     port.run();
-    assert!(port.device.shell.picture().is_some());
+    assert!(port.device.shell.show_on(&mut Frame::new()));
 }
 
 #[test]

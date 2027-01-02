@@ -4,6 +4,7 @@
 
 use core::ops::{Deref, DerefMut};
 
+use oxiflipper_design::Line;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_stays::Stays;
 
@@ -40,7 +41,12 @@ pub trait Memory: Sized + 'static {
     /// What the works of an area keep, as they have it.
     type Held<R: Registry>: 'static;
 
+    type Path: KeptPath;
+
     const LIBRARY: Library;
+
+    /// There is one place for it, because one disk is lent at a time.
+    fn keep_path(&mut self, path: &Line) -> Self::Path;
 
     /// A place as large as this type, with its empty value made in there.
     fn place<T: Stays + Default>(&mut self) -> Result<Self::Place<T>, NotHere>;
@@ -56,7 +62,8 @@ pub trait Memory: Sized + 'static {
     fn first_block<H: Stays + Default>(&mut self, shape: &'static Shape) -> Self::Block<H>;
 
     /// A work that this part wants, for whoever does it. There is none when it has no room.
-    fn work<R: Registry>(&mut self, part: PartId, wanted: Wanted<'_, Self::Cases>) -> Option<Self::Work<R>>;
+    fn work<R: Registry>(&mut self, part: PartId, wanted: Wanted<'_, Self::Cases, Self::Path>)
+    -> Option<Self::Work<R>>;
 
     fn see<R: Registry>(found: &Self::Found<R>) -> Found<'_, Self::Cases>;
     /// Gives it to whoever may keep it. What [lasts](Found::Lasts) is only to be seen.
@@ -97,15 +104,28 @@ pub trait Typed: Memory {
     fn block_of<A: Area>(held: Self::Place<A::Held>) -> Self::Block<()>;
 }
 
+/// Where the path of the disk is that the person lends.
+pub trait KeptPath: Clone + 'static {
+    /// None when another disk was lent since.
+    fn read(&self) -> Option<Line>;
+}
+
+/// Where there is room, it goes along itself.
+impl KeptPath for Line {
+    fn read(&self) -> Option<Line> {
+        Some(self.clone())
+    }
+}
+
 /// What somebody wants done.
-pub enum Wanted<'a, C: Cases> {
-    Lasts(&'a Lasting),
+pub enum Wanted<'a, C: Cases, P> {
+    Lasts(Lasting<P>),
     Work(C::Seen<'a>),
 }
 
 /// What there is to see of a find.
 pub enum Found<'a, C: Cases> {
-    Lasts(&'a Lasted),
+    Lasts(Lasted),
     Of(C::Seen<'a>),
 }
 

@@ -4,7 +4,7 @@
 
 use std::{collections::HashSet, thread};
 
-use oxiflipper_design::{Fit, HOLD, Key, Takes, Text, Turn};
+use oxiflipper_design::{Fit, Frame, HOLD, Key, Takes, Text, Turn};
 use oxiflipper_files::{Data, Line, Writer, parts};
 use oxiflipper_gallery::Child;
 use oxiflipper_protocol::oxi::{ProblemCode, ScreenAction, ScreenContent, ScreenKind, ScreenSays};
@@ -76,13 +76,13 @@ fn what_moves_says_so() {
         if at % 5 != 0 {
             return;
         }
-        device.shell.picture();
+        device.shell.show_on(&mut Frame::new());
         for _ in 0..40 {
             let (is_at_rest, before) = (device.shell.next_picture().is_none(), device.shell.revision());
             device.wait_and(110, &mut |_| {});
             // It is looked at whether it asks for that or not.
             _ = device.shell.happened(|_| Change::Progress);
-            let is_other = device.shell.picture().is_some() && device.shell.revision() == before;
+            let is_other = device.shell.show_on(&mut Frame::new()) && device.shell.revision() == before;
             assert!(!is_at_rest || !is_other, "{name} is another picture at {} ms", device.now);
             *if is_at_rest { &mut rested } else { &mut moved } += 1;
         }

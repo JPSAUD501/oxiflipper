@@ -26,6 +26,7 @@ use critical_section as _;
 
 mod air;
 mod bench;
+mod boxes;
 mod cable;
 mod card;
 mod chip;
@@ -55,6 +56,7 @@ mod things;
 
 pub use air::{Ear, Emitter, Play};
 pub use bench::{Bench, Did};
+pub use boxes::Boxes;
 pub use cable::Cable;
 pub use card::Card;
 pub use chip::{Chip, Em4305, T5577};

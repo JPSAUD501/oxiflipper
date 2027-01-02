@@ -73,8 +73,41 @@ mod answer {
 /// because nobody knows how far it came.
 pub struct Messages<const SESSIONS: usize> {
     slots: [Slot; SESSIONS],
-    other: Path,
-    room: [u8; NAMES],
+    spare: Spare,
+}
+
+/// What a step has only until it is over. None needs both.
+#[allow(clippy::large_enum_variant, reason = "they share the place, and nothing of either is moved")]
+enum Spare {
+    // The first, so an empty one is all zeros and takes no room in the flash.
+    Room([u8; NAMES]),
+    /// The second path that was asked for: where the first one goes.
+    Target(Path),
+}
+
+impl Spare {
+    const EMPTY: Self = Self::Room([0; NAMES]);
+
+    fn target(&self) -> Result<&Path, Failure> {
+        if let Self::Target(path) = self { Ok(path) } else { Err(Failure::Internal) }
+    }
+
+    fn set_target(&mut self, text: &str) -> Result<(), Failure> {
+        if let Self::Room(_) = self {
+            *self = Self::Target(Path::EMPTY);
+        }
+        if let Self::Target(path) = self { path.set(text) } else { Ok(()) }
+    }
+
+    fn room(&mut self) -> &mut [u8] {
+        if let Self::Target(_) = self {
+            *self = Self::EMPTY;
+        }
+        match self {
+            Self::Room(room) => room,
+            Self::Target(path) => path.lend(),
+        }
+    }
 }
 
 /// What the program in this place of the link waits for. Its next request comes after the answer to the one before.
@@ -180,7 +213,7 @@ impl<const SESSIONS: usize> Default for Messages<SESSIONS> {
 impl<const SESSIONS: usize> Messages<SESSIONS> {
     /// Build it where it stays, as with `StaticCell::init_with`.
     pub const fn new() -> Self {
-        Self { slots: [const { Slot::EMPTY }; SESSIONS], other: Path::EMPTY, room: [0; NAMES] }
+        Self { slots: [const { Slot::EMPTY }; SESSIONS], spare: Spare::EMPTY }
     }
 
     /// Whether the message with this number is about any of this. Another area has to answer the others.
@@ -221,9 +254,9 @@ impl<const SESSIONS: usize> Messages<SESSIONS> {
         for index in 0..SESSIONS {
             // The card can only have one archive open.
             let is_unpacking = self.slots.iter().any(|slot| slot.unpacks);
-            let Self { slots, other, room } = self;
+            let Self { slots, spare } = self;
             let slot = &mut slots[index];
-            slot.hear(index, other, &mut link.borrow_mut(), device);
+            slot.hear(index, spare, &mut link.borrow_mut(), device);
             let does = slot.does;
             match does {
                 Does::AsksPower => {
@@ -236,6 +269,7 @@ impl<const SESSIONS: usize> Messages<SESSIONS> {
                 }
                 Does::Unpack if is_unpacking => slot.ends(CommandStatus::ErrorStorageAlreadyOpen),
                 Does::Unpacks => {
+                    let room = spare.room();
                     let status = match card.go_on_unpacking(room).await {
                         Unpacked::More => None,
                         // It is not on the card yet. Programs that speak this know no other names.
@@ -261,7 +295,7 @@ impl<const SESSIONS: usize> Messages<SESSIONS> {
                     if forgets {
                         part::forget(files, hidden(index));
                     }
-                    slot.act(files, index, other, room, link)
+                    slot.act(files, index, spare, link)
                 };
                 let result = with_files(card, &mut act).await;
                 slot.is_begun = false;
@@ -291,7 +325,10 @@ impl<const SESSIONS: usize> Messages<SESSIONS> {
             }
             if slot.does == Does::Opens {
                 (slot.unpacks, slot.is_begun) = (true, true);
-                let result = card.unpack(slot.path.on_card(), other.on_card()).await;
+                let result = match spare.target() {
+                    Ok(target) => card.unpack(slot.path.on_card(), target.on_card()).await,
+                    Err(_) => Err(NotOpen::NoArchive),
+                };
                 slot.is_begun = false;
                 match result {
                     Ok(()) => slot.does = Does::Unpacks,
@@ -364,7 +401,7 @@ impl Slot {
     fn hear<const LINKED: usize, D: Device>(
         &mut self,
         index: usize,
-        other: &mut Path,
+        spare: &mut Spare,
         link: &mut Link<'_, LINKED>,
         device: &mut D,
     ) {
@@ -477,7 +514,7 @@ impl Slot {
             } else if let Err(failure) = self.path.set(text) {
                 if does == Does::Unpack { CommandStatus::ErrorStorageInvalidParameter } else { failure.status() }
             } else if matches!(does, Does::Rename | Does::Unpack)
-                && let Err(failure) = other.set(heard.text(RenameRequest::NEW_PATH))
+                && let Err(failure) = spare.set_target(heard.text(RenameRequest::NEW_PATH))
             {
                 failure.status()
             } else {
@@ -513,8 +550,7 @@ impl Slot {
         &mut self,
         files: &mut Volume<B>,
         index: usize,
-        other: &Path,
-        room: &mut [u8; NAMES],
+        spare: &mut Spare,
         link: &RefCell<Link<'_, LINKED>>,
     ) -> Result<(), Failure> {
         let does = self.does;
@@ -538,7 +574,7 @@ impl Slot {
                 }
                 (self.is_open, self.from, self.folder) = (true, Some(Place::START), self.path.len());
             }
-            Does::List => return self.list(files, room, link),
+            Does::List => return self.list(files, spare.room(), link),
             Does::Sums if self.info.is_none() => {
                 self.path.cut(self.folder);
                 let entry = match self.from {
@@ -567,7 +603,7 @@ impl Slot {
             }
             Does::Read | Does::Sum | Does::Sums => {
                 let Some(file) = &mut self.file else { return Ok(()) };
-                let room = &mut room[..PART];
+                let room = &mut spare.room()[..PART];
                 let from = if does == Does::Read { self.at } else { self.sum.count() };
                 let count = match files.read(file, from, room) {
                     Err(error) if does == Does::Sums && error != Error::Unfinished => {
@@ -604,7 +640,7 @@ impl Slot {
                 }
             }
             Does::Rename => {
-                rename(files, &self.path, other)?;
+                rename(files, &self.path, spare.target()?)?;
                 self.does = Does::Says;
             }
             Does::MakeFolder => {
@@ -612,9 +648,9 @@ impl Slot {
                 files.make_folder(self.path.on_card())?;
                 self.does = Does::Says;
             }
-            Does::Write => return self.write(files, index, room, link),
+            Does::Write => return self.write(files, index, spare.room(), link),
             Does::Unpack => {
-                other.prepare(files)?;
+                spare.target()?.prepare(files)?;
                 self.does = Does::Opens;
             }
             _ => {}
@@ -630,7 +666,7 @@ impl Slot {
     fn list<const LINKED: usize, B: Blocks>(
         &mut self,
         files: &mut Volume<B>,
-        room: &mut [u8; NAMES],
+        room: &mut [u8],
         link: &RefCell<Link<'_, LINKED>>,
     ) -> Result<(), Failure> {
         let mut found = [None; FILES];
@@ -659,7 +695,7 @@ impl Slot {
         &mut self,
         files: &mut Volume<B>,
         index: usize,
-        room: &mut [u8; NAMES],
+        room: &mut [u8],
         link: &RefCell<Link<'_, LINKED>>,
     ) -> Result<(), Failure> {
         let (_, part) = match &mut self.upload {

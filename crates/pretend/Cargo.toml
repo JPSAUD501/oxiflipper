@@ -28,6 +28,7 @@ oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-rescue.workspace = true
 oxiflipper-second-core = { path = "../second-core" }
+oxiflipper-shortcuts.workspace = true
 oxiflipper-signal.workspace = true
 oxiflipper-storage.workspace = true
 oxiflipper-theme.workspace = true
