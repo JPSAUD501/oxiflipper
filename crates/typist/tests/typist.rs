@@ -14,16 +14,16 @@ use std::{
     task::{Context, Poll, Wake, Waker},
 };
 
-use embassy_futures::join::join3;
+use embassy_futures::join::join;
 use embassy_time::{Duration, MockDriver};
-use oxiflipper_bluetooth::{Address, Name, Pairing};
+use oxiflipper_bluetooth::{Address, Name, Pairing, Profile};
 use oxiflipper_design::Text;
 use oxiflipper_hid::{Buttons, Key, Keyboard as Keys, Lamps, Media, Modifiers, Mouse, Report, Slots, UsbIdentity};
 use oxiflipper_ports::{
     Gone, Keyboard, Me, NotReady,
     computer::{Asker, Computer, Down, Identity, Link, Remote, Role, State, Way},
 };
-use oxiflipper_typist::{Owner, Standing, Typist, Ways, What, Wire};
+use oxiflipper_typist::{Owner, Standing, Typist, Ways, Wire};
 
 /// All tests share the clock.
 static TIME: Mutex<()> = Mutex::new(());
@@ -129,18 +129,19 @@ impl Ways for FakeWays {
         self.0.value.borrow().radio
     }
 
-    fn take(&mut self, owner: Owner, what: &What, takes_over: bool) -> Result<(), NotReady> {
+    fn take(&mut self, owner: Owner, profile: Option<&Profile>, takes_over: bool) -> Result<(), NotReady> {
+        let way = if profile.is_none() { Way::Cable } else { Way::Bluetooth };
         self.0.change(|outside| {
             assert_eq!(outside.taken, None, "what there was is given back before");
-            if what.way() == Way::Bluetooth && outside.radio {
+            if way == Way::Bluetooth && outside.radio {
                 if !takes_over {
                     return Err(in_use("Radio test"));
                 }
                 outside.radio = false;
             }
-            outside.taken = Some((owner, what.way()));
+            outside.taken = Some((owner, way));
             outside.is_lost = false;
-            outside.log.push(format!("{owner:?} on {:?}", what.way()));
+            outside.log.push(format!("{owner:?} on {:?}", way));
             Ok(())
         })
     }
@@ -211,15 +212,15 @@ impl World {
     }
 
     fn driver(typist: &Rc<Typist<FakeWays>>, cable: &Shared, air: &Shared) -> Task<()> {
-        let (typist, cable, air) = (typist.clone(), FakeWire(cable.clone()), FakeWire(air.clone()));
+        let (typist, mut cable, mut air) = (typist.clone(), FakeWire(cable.clone()), FakeWire(air.clone()));
         Task::new(async move {
-            let play = async |way, mut wire| {
+            let at_the_cable = async {
                 loop {
-                    let turn = typist.turn_on(way).await;
-                    typist.serve(turn, &mut wire).await;
+                    let turn = typist.next_turn().await;
+                    typist.serve(turn, &mut cable).await;
                 }
             };
-            join3(typist.run(), play(Way::Cable, cable), play(Way::Bluetooth, air)).await;
+            join(typist.run(&mut air), at_the_cable).await;
         })
     }
 

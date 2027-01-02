@@ -29,9 +29,11 @@ use defmt_rtt as _;
 use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_futures::select::{Either, select};
 use embassy_stm32::{
+    Peri,
     gpio::{Input, Pull},
     interrupt,
     interrupt::{InterruptExt, Priority},
+    peripherals::IPCC,
 };
 use embassy_time::{Duration, Ticker};
 use oxiflipper_bluetooth::{Address, AddressKind, Beacon, Name, Pace, Pairings, Power, battery, information};
@@ -41,13 +43,14 @@ use oxiflipper_second_core::{About, BeaconOf, Book, Kind, Me, Shelf, Use, Why};
 use oxiflipper_storage::Stamp;
 use panic_probe as _;
 
+#[path = "../src/arena.rs"]
+mod arena;
 #[expect(dead_code, reason = "it does not try all that there is")]
 #[path = "../src/bluetooth.rs"]
 mod bluetooth;
 #[path = "../src/clock.rs"]
 #[expect(dead_code, reason = "it has no date to put back")]
 mod clock;
-#[expect(dead_code, reason = "it does not try all that there is")]
 #[path = "../src/errand.rs"]
 mod errand;
 #[path = "../src/flash.rs"]
@@ -67,6 +70,8 @@ mod ports {
     #[expect(dead_code, reason = "it has a trial of its own")]
     pub mod store;
 }
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/random.rs"]
 mod random;
 #[expect(dead_code, reason = "it does not try all that there is")]
@@ -89,7 +94,7 @@ mod sleep {
     }
 }
 #[path = "../src/stand.rs"]
-#[expect(dead_code, reason = "only the one stack is used here")]
+#[expect(dead_code, reason = "only errands stand here")]
 mod stand;
 #[path = "../src/time.rs"]
 mod time;
@@ -100,6 +105,7 @@ mod platform {
     pub(crate) use crate::roles;
 }
 
+use arena::Arena;
 use bluetooth::{Bluetooth, Order, State};
 use flash::{Change, Flash, Page};
 use links::{Everybody, Programs};
@@ -233,7 +239,6 @@ impl Permit for Asked {}
 struct Parts {
     second_core: SecondCore,
     random: Random,
-    bluetooth: Bluetooth,
     secrets: Secrets,
     flash: Flash,
 }
@@ -262,7 +267,6 @@ fn main() -> ! {
     let parts: &Parts = defmt::unwrap!(cortex_m::singleton!(: Parts = Parts {
         second_core: SecondCore::new(),
         random: Random::new(p.RNG),
-        bluetooth: Bluetooth::new(),
         secrets: Secrets::new(p.AES1),
         flash: Flash::new(p.FLASH),
     }));
@@ -277,10 +281,7 @@ fn main() -> ! {
 
     interrupt::LCD.set_priority(Priority::P15);
     let spawner = EXECUTOR.start(interrupt::LCD);
-    spawner.spawn(defmt::unwrap!(bluetooth::run(p.IPCC, &parts.second_core, &parts.random, &parts.bluetooth)));
-    spawner.spawn(defmt::unwrap!(watch(&parts.bluetooth)));
-    spawner.spawn(defmt::unwrap!(answer(&parts.bluetooth)));
-    spawner.spawn(defmt::unwrap!(begin(keys, parts)));
+    spawner.spawn(defmt::unwrap!(begin(keys, p.IPCC, parts)));
     loop {
         asm::wfi();
     }
@@ -299,14 +300,20 @@ mod state {
 
 /// What only one executor can have.
 #[embassy_executor::task]
-async fn begin(keys: Keys, parts: &'static Parts) {
+async fn begin(keys: Keys, mailbox: Peri<'static, IPCC>, parts: &'static Parts) {
     // SAFETY: this is a task of that executor, and all of them are there until the power goes.
     let spawner = unsafe { Spawner::for_current_executor().await };
+    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    arena.share();
+    let bluetooth: &Bluetooth = defmt::unwrap!(cortex_m::singleton!(: Bluetooth = Bluetooth::new()));
+    spawner.spawn(defmt::unwrap!(bluetooth::run(mailbox, &parts.second_core, &parts.random, bluetooth)));
+    spawner.spawn(defmt::unwrap!(watch(bluetooth)));
+    spawner.spawn(defmt::unwrap!(answer(bluetooth)));
     let roles: &Roles =
-        defmt::unwrap!(cortex_m::singleton!(: Roles = Roles::new(&parts.bluetooth, &parts.random, about(), me())));
+        defmt::unwrap!(cortex_m::singleton!(: Roles = Roles::new(bluetooth, &parts.random, about(), me())));
     let store: &Store = defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&parts.flash, &parts.second_core)));
     spawner.spawn(defmt::unwrap!(store::run(store)));
-    spawner.spawn(defmt::unwrap!(own(&parts.bluetooth, roles, store)));
+    spawner.spawn(defmt::unwrap!(own(bluetooth, roles, store)));
     spawner.spawn(defmt::unwrap!(books(store)));
     spawner.spawn(defmt::unwrap!(person(keys, parts, roles)));
 }
@@ -336,7 +343,7 @@ async fn books(store: &'static Store) {
 /// Carries out what the person asks for with the keys.
 #[embassy_executor::task]
 async fn person(keys: Keys, parts: &'static Parts, roles: &'static Roles) {
-    let bluetooth = &parts.bluetooth;
+    let bluetooth = roles.bluetooth();
     let mut numbers = [0; 16];
     defmt::unwrap!(parts.random.fill(&mut numbers).await);
     for (to, word) in REPORT.random.iter().zip(numbers.as_chunks().0) {
@@ -396,7 +403,9 @@ async fn person(keys: Keys, parts: &'static Parts, roles: &'static Roles) {
                     let mut pressed = Keyboard::default();
                     pressed.keys.press(Key::A);
                     for keyboard in [pressed, Keyboard::default()] {
-                        bluetooth.report(Pressed::Keyboard(keyboard)).await;
+                        if bluetooth.try_report(Pressed::Keyboard(keyboard)) {
+                            poll_fn(|cx| bluetooth.poll_reported(cx)).await;
+                        }
                     }
                 }
                 _ => {
@@ -431,9 +440,10 @@ fn beacon() -> Option<Beacon> {
 /// Shows what the person would see.
 #[embassy_executor::task]
 async fn watch(bluetooth: &'static Bluetooth) {
-    let mut state = defmt::unwrap!(bluetooth.state());
+    let mut seen = 0;
     loop {
-        match select(state.changed(), bluetooth.lamps.wait()).await {
+        let state = poll_fn(|cx| bluetooth.poll_state(cx, &mut seen));
+        match select(state, bluetooth.hear(|said| said.lamps.take())).await {
             Either::First(now) => show(bluetooth, now),
             Either::Second(lamps) => {
                 let bits =
@@ -487,10 +497,13 @@ fn show(bluetooth: &Bluetooth, now: State) {
 
 #[embassy_executor::task]
 async fn answer(bluetooth: &'static Bluetooth) {
-    let mut state = defmt::unwrap!(bluetooth.state());
+    let mut seen = 0;
     loop {
-        state.get_and(|state| matches!(state, State::Paired(_))).await;
-        select(state.changed(), echo(bluetooth)).await;
+        let state = poll_fn(|cx| bluetooth.poll_state(cx, &mut seen)).await;
+        if let State::Paired(_) = state {
+            let mut same = seen;
+            select(poll_fn(|cx| bluetooth.poll_state(cx, &mut same)), echo(bluetooth)).await;
+        }
     }
 }
 
@@ -498,12 +511,13 @@ async fn answer(bluetooth: &'static Bluetooth) {
 async fn echo(bluetooth: &Bluetooth) {
     let mut bytes = [0; 200];
     loop {
-        let length = bluetooth.read(&mut bytes).await;
+        let length = bluetooth.hear(|_| Some(bluetooth.read(&mut bytes)).filter(|length| *length > 0)).await;
         let mut left = &bytes[..length];
         REPORT.sum.fetch_add(left.iter().map(|byte| u32::from(*byte)).sum(), Relaxed);
         REPORT.received.fetch_add(length as u32, Relaxed);
         while !left.is_empty() {
-            left = &left[bluetooth.write(left).await..];
+            let length = bluetooth.hear(|_| Some(bluetooth.try_write(left)).filter(|length| *length > 0)).await;
+            left = &left[length..];
         }
     }
 }

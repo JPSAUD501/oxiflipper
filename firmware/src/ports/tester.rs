@@ -69,10 +69,10 @@ impl Bluetooth for Tester {
             self.hold = None;
             return None;
         }
-        bluetooth.version.reset();
+        bluetooth.news().version = None;
         let answer = async {
             bluetooth.order(Order::Version);
-            bluetooth.version.wait().await
+            bluetooth.hear(|said| said.version.take()).await
         };
         let version = with_timeout(ANSWERED_WITHIN, answer).await.ok();
         if is_at_rest {
@@ -103,8 +103,10 @@ impl Bluetooth for Tester {
         self.counts = matches!(test, Test::SendPackets { .. } | Test::HearPackets { .. });
         self.strength = None;
         let bluetooth = self.roles.bluetooth();
-        bluetooth.strength.reset();
-        bluetooth.count.reset();
+        {
+            let mut said = bluetooth.news();
+            (said.strength, said.count) = (None, None);
+        }
         bluetooth.order(Order::Test(Some(trial)));
         Ok(())
     }
@@ -114,7 +116,7 @@ impl Bluetooth for Tester {
     }
 
     fn strength(&mut self) -> Option<i32> {
-        self.strength = self.roles.bluetooth().strength.try_take().or(self.strength);
+        self.strength = self.roles.bluetooth().news().strength.take().or(self.strength);
         self.strength.map(|dbm| i32::from(dbm) * 10)
     }
 
@@ -124,7 +126,7 @@ impl Bluetooth for Tester {
             let bluetooth = self.roles.bluetooth();
             let ending = async {
                 bluetooth.order(Order::Test(None));
-                if self.counts { bluetooth.count.wait().await } else { 0 }
+                if self.counts { bluetooth.hear(|said| said.count.take()).await } else { 0 }
             };
             count = with_timeout(ANSWERED_WITHIN, ending).await.unwrap_or(0);
         }

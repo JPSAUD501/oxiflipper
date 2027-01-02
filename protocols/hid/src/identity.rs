@@ -50,8 +50,13 @@ pub enum AppAddress {
 
 impl Default for UsbIdentity {
     fn default() -> Self {
-        Self { vendor: usb::VENDOR, product: usb::PRODUCT, manufacturer: Name::EMPTY, name: Name::EMPTY }
+        Self::COMMON
     }
+}
+
+impl UsbIdentity {
+    pub const COMMON: Self =
+        Self { vendor: usb::VENDOR, product: usb::PRODUCT, manufacturer: Name::EMPTY, name: Name::EMPTY };
 }
 
 /// The Flipper's own, as Momentum has it.

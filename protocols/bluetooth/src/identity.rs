@@ -36,21 +36,33 @@ impl<const N: usize> Name<N> {
 
     /// Adds as much of the text as there is room for, up to a whole letter.
     pub fn push(&mut self, text: &str) {
-        for letter in text.chars() {
-            let end = self.length + letter.len_utf8();
-            let Some(room) = self.bytes.get_mut(self.length..end) else { return };
-            letter.encode_utf8(room);
-            self.length = end;
-        }
+        self.length = push(&mut self.bytes, self.length, text);
     }
 
     pub fn as_str(&self) -> &str {
-        self.bytes.get(..self.length).and_then(|bytes| str::from_utf8(bytes).ok()).unwrap_or("")
+        text_of(&self.bytes, self.length)
     }
 
     pub const fn is_empty(&self) -> bool {
         self.length == 0
     }
+}
+
+/// The same for names of every length, and gives how long it is now.
+#[inline(never)]
+fn push(room: &mut [u8], from: usize, text: &str) -> usize {
+    let room = room.get_mut(from..).unwrap_or_default();
+    let mut length = text.len().min(room.len());
+    while !text.is_char_boundary(length) {
+        length -= 1;
+    }
+    room[..length].copy_from_slice(&text.as_bytes()[..length]);
+    from + length
+}
+
+#[inline(never)]
+fn text_of(bytes: &[u8], length: usize) -> &str {
+    bytes.get(..length).and_then(|bytes| str::from_utf8(bytes).ok()).unwrap_or("")
 }
 
 impl<const N: usize> fmt::Debug for Name<N> {

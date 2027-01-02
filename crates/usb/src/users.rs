@@ -365,8 +365,13 @@ impl<R: Copy> Claim<'_, R> {
         if Some(state) != known {
             return Poll::Ready(state);
         }
-        self.users.table.borrow_mut().claimant.register(context.waker());
+        self.wake_me(context);
         Poll::Pending
+    }
+
+    /// Once anything about the cable is another way.
+    pub fn wake_me(&self, context: &Context<'_>) {
+        self.users.table.borrow_mut().claimant.register(context.waker());
     }
 
     /// Nobody uses it any more. The role stays for this long, so that whoever [goes on](Self::goes_on) meanwhile finds

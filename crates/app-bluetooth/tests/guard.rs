@@ -119,8 +119,8 @@ impl Radio for Pretend {
         bytes.len()
     }
 
-    fn part(&self, channel: u8) -> Option<Characteristic> {
-        self.0.borrow().layout.part(channel).copied()
+    fn size(&self, channel: u8) -> Option<Size> {
+        self.0.borrow().layout.size(channel)
     }
 
     fn set(&mut self, channel: u8, value: &[u8]) -> bool {

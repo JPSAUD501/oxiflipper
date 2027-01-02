@@ -354,8 +354,8 @@ impl<R: Radio> Bluetooth for AppBluetooth<'_, R> {
     fn send(&mut self, channel: u8, bytes: &[u8]) -> Result<usize, Refusal> {
         match self.is {
             Some(AppRole::Own) => {
-                let part = self.radio.part(channel).ok_or(Refusal::NotPossible)?;
-                let fits = match part.size {
+                let size = self.radio.size(channel).ok_or(Refusal::NotPossible)?;
+                let fits = match size {
                     Size::Always(length) => bytes.len() == usize::from(length),
                     Size::UpTo(length) => bytes.len() <= usize::from(length),
                 };

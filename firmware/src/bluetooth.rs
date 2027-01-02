@@ -8,32 +8,27 @@
 //! `platform/roles.rs` has. Everybody else asks there.
 
 use core::{
-    cell::RefCell,
-    future::{pending, poll_fn},
+    cell::{Cell, RefCell, RefMut},
+    convert::Infallible,
+    future::poll_fn,
     mem,
-    pin::pin,
-    sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
-    task::{Context, Poll, ready},
+    task::{Context, Poll},
 };
 
 use embassy_futures::select::select;
 use embassy_stm32::{Peri, peripherals::IPCC};
-use embassy_sync::{
-    blocking_mutex::{Mutex, raw::CriticalSectionRawMutex as Raw},
-    pipe::Pipe,
-    signal::Signal,
-    watch::{Receiver, Watch},
-};
-use embassy_time::{Duration, Instant, with_timeout};
-use oxiflipper_bluetooth::{Beacon, Characteristic, RootKeys, serial};
+use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal, waitqueue::MultiWakerRegistration};
+use embassy_time::{Duration, Instant, Timer};
+use oxiflipper_bluetooth::{Beacon, RootKeys, Size, serial};
 use oxiflipper_hid::{Lamps, Report};
 use oxiflipper_second_core::{
-    Code, Device, Found, Head, Host, Kind, Layout, LocalVersion, News, Packet, Refusal, Role, Test, Unfit, Why,
-    system::SystemEvent,
+    Code, Device, Devices, Found, Head, Host, Kind, Layout, LocalVersion, News, Packet, Refusal, Role, Test, Unfit,
+    Why, system::SystemEvent,
 };
 
 use crate::{
     clock,
+    placed::Boxed,
     random::Random,
     second_core::{self, Heard, Known, Mailbox, SecondCore},
 };
@@ -46,12 +41,14 @@ const TO_PHONE: usize = Layout::LONGEST_VALUE + Head::LENGTH;
 const LONGEST_PIECE: usize = 255;
 /// The most that goes to a phone in one message.
 const LONGEST: usize = serial::LONGEST as usize;
-/// How many may look at the [`State`] at once.
-const LOOKERS: usize = 4;
+/// How many can wait for something here at once. When there are more, all of them look again.
+const WAITING: usize = 6;
 /// How many devices one answer can hold.
 const MOST_DEVICES: usize = 32;
 /// How often to see if the second core still runs, as upstream does.
 const LOOK_EVERY: Duration = Duration::from_secs(5);
+/// What takes the room of the arena is open for a while, so nobody has to look often.
+const ROOM_AGAIN: Duration = Duration::from_millis(500);
 /// Longer than the second core has for a command, so an answer that is not there by then does not come.
 const LISTED_WITHIN: Duration = Duration::from_secs(6);
 /// What it says of the pairings comes another way than the rest, and may be a moment behind.
@@ -145,7 +142,6 @@ enum Wish {
 }
 
 /// What is done one time, by the role that there is.
-#[derive(Default)]
 struct Once {
     answer: Option<bool>,
     disconnects: bool,
@@ -155,297 +151,435 @@ struct Once {
     forgets: Option<Device>,
 }
 
+impl Once {
+    const NOTHING: Self =
+        Self { answer: None, disconnects: false, test: None, asks_version: false, lists: false, forgets: None };
+}
+
+/// What was heard, for whoever wants to know. [`Bluetooth::poll_news`] waits for what is there once.
+pub struct Said {
+    state: State,
+    /// How often the state was said.
+    times: u32,
+    found: Option<Found>,
+    /// Goes up with each session.
+    sessions: u32,
+    /// A value of an app is out of `to_phone`.
+    was_taken: bool,
+    /// Whether the last report is on its way.
+    reported: Option<bool>,
+    pub lamps: Option<Lamps>,
+    /// A bit for each channel of an app where something is missing.
+    lost: u16,
+    /// The sheet is another one. See [`Giver::sheet`].
+    pub are_pairings_new: bool,
+    is_listed: bool,
+    /// The second core said no to the beacon that it was told last.
+    pub is_beacon_refused: bool,
+    /// The second core has no room for an app's services.
+    is_refused: bool,
+    /// What a test found.
+    pub count: Option<u32>,
+    pub strength: Option<i16>,
+    /// The test that somebody ordered does not go on.
+    pub is_test_refused: bool,
+    pub version: Option<LocalVersion>,
+}
+
 /// The right to say what the device is to others. It is borrowed until each change is over, so one comes after the
 /// other.
 pub struct Giver {
     bluetooth: &'static Bluetooth,
-    state: Looker<'static>,
+    /// Which state it saw last.
+    seen: u32,
 }
 
-pub type Devices = [Option<Device>; MOST_DEVICES];
-/// Sees each new [`State`].
-pub type Looker<'b> = Receiver<'b, Raw, State, LOOKERS>;
-
+/// Everybody who has a reference to it runs on one executor.
 pub struct Bluetooth {
-    wanted: Mutex<Raw, RefCell<Wanted>>,
-    /// Something is wanted, or one of the two pipes is another way than it was.
-    bell: Signal<Raw, ()>,
-    has_giver: AtomicBool,
-    state: Watch<Raw, State, LOOKERS>,
-    found: Mutex<Raw, Option<Found>>,
-    from_phone: Pipe<Raw, ROOM>,
-    to_phone: Pipe<Raw, TO_PHONE>,
-    /// A value of an app is out of `to_phone`.
-    was_taken: Signal<Raw, ()>,
-    /// Whether the last report is on its way.
-    reported: Signal<Raw, bool>,
-    pub lamps: Signal<Raw, Lamps>,
-    /// The computer went to sleep, or woke up.
-    pub sleeps: Signal<Raw, bool>,
-    /// The sheet is another one. See [`Giver::sheet`].
-    pub pairings_changed: Signal<Raw, ()>,
+    has_giver: Cell<bool>,
+    wanted: RefCell<Wanted>,
+    /// Something is wanted, or one of the two lines is another way than it was.
+    bell: Signal<NoopRawMutex, ()>,
+    said: RefCell<Said>,
+    waiting: RefCell<MultiWakerRegistration<WAITING>>,
+    /// There while there is a role.
+    pipes: RefCell<Option<Boxed<Pipes>>>,
+    /// What is in the next [`Role::Own`], while an app wants one.
+    layout: RefCell<Option<Boxed<Layout>>>,
+}
+
+/// What a role needs room for, next to its [`Host`].
+struct Pipes {
+    from_phone: Line<[u8; ROOM]>,
+    to_phone: Line<[u8; TO_PHONE]>,
     /// The devices that the second core said last.
-    devices: Mutex<Raw, RefCell<Devices>>,
-    listed: Signal<Raw, ()>,
-    /// The second core said no to the beacon that it was told last.
-    pub beacon_refused: Signal<Raw, ()>,
-    /// What is in the next [`Role::Own`].
-    layout: Mutex<Raw, RefCell<Layout>>,
-    /// The second core has no room for it.
-    refused: Signal<Raw, ()>,
-    /// Goes up with each session.
-    sessions: AtomicU32,
-    /// A bit for each channel of an app where something is missing.
-    lost: Signal<Raw, u16>,
-    /// What a test found.
-    pub count: Signal<Raw, u32>,
-    pub strength: Signal<Raw, i16>,
-    /// The test that somebody ordered does not go on.
-    pub test_refused: Signal<Raw, ()>,
-    pub version: Signal<Raw, LocalVersion>,
+    devices: Line<[u8; MOST_DEVICES * Devices::EACH]>,
+}
+
+impl Pipes {
+    const EMPTY: Self = Self { from_phone: Line::EMPTY, to_phone: Line::EMPTY, devices: Line::EMPTY };
+}
+
+/// Bytes that wait, the oldest first.
+struct Line<B: ?Sized> {
+    first: u16,
+    length: u16,
+    bytes: B,
+}
+
+impl<const N: usize> Line<[u8; N]> {
+    const EMPTY: Self = Self { first: 0, length: 0, bytes: [0; N] };
+}
+
+impl Line<[u8]> {
+    const fn has(&self) -> bool {
+        self.length > 0
+    }
+
+    fn clear(&mut self) {
+        (self.first, self.length) = (0, 0);
+    }
+
+    /// As many as there is room for, and says how many.
+    fn put(&mut self, more: &[u8]) -> usize {
+        let count = more.len().min(self.bytes.len() - usize::from(self.length));
+        let start = usize::from(self.first + self.length);
+        self.turn(start, count, &mut |place, at| *place = more[at]);
+        self.length += count as u16;
+        count
+    }
+
+    /// As many as there are, and says how many.
+    fn take(&mut self, into: &mut [u8]) -> usize {
+        let count = into.len().min(self.length.into());
+        let start = usize::from(self.first);
+        self.turn(start, count, &mut |place, at| into[at] = *place);
+        self.first = ((start + count) % self.bytes.len()) as u16;
+        self.length -= count as u16;
+        count
+    }
+
+    fn turn(&mut self, start: usize, count: usize, each: &mut dyn FnMut(&mut u8, usize)) {
+        let size = self.bytes.len();
+        for at in 0..count {
+            each(&mut self.bytes[(start + at) % size], at);
+        }
+    }
+
+    /// Lets a packet wait whole, or not at all.
+    fn put_packet(&mut self, head: Head, bytes: &[u8]) -> bool {
+        let has_room = self.bytes.len() - usize::from(self.length) >= Head::LENGTH + bytes.len();
+        if has_room {
+            self.put(&head.bytes());
+            self.put(bytes);
+        }
+        has_room
+    }
+
+    /// The next packet that waits. Its bytes are at the start of `into`.
+    fn take_packet(&mut self, into: &mut [u8]) -> Option<Head> {
+        let mut head = [0; Head::LENGTH];
+        if self.take(&mut head) == 0 {
+            return None;
+        }
+        let head = Head::read(head);
+        self.take(into.get_mut(..head.length.into()).unwrap_or_default());
+        Some(head)
+    }
 }
 
 impl Bluetooth {
     pub const fn new() -> Self {
         Self {
-            wanted: Mutex::new(RefCell::new(Wanted {
+            has_giver: Cell::new(false),
+            wanted: RefCell::new(Wanted {
                 role: Wish::Nothing,
                 is_over: false,
                 battery: None,
                 beacon: None,
                 is_new_beacon: false,
-                once: Once {
-                    answer: None,
-                    disconnects: false,
-                    test: None,
-                    asks_version: false,
-                    lists: false,
-                    forgets: None,
-                },
+                once: Once::NOTHING,
                 report: None,
-            })),
+            }),
             bell: Signal::new(),
-            has_giver: AtomicBool::new(false),
-            state: Watch::new_with(State::Starting),
-            found: Mutex::new(None),
-            from_phone: Pipe::new(),
-            to_phone: Pipe::new(),
-            was_taken: Signal::new(),
-            reported: Signal::new(),
-            lamps: Signal::new(),
-            sleeps: Signal::new(),
-            pairings_changed: Signal::new(),
-            devices: Mutex::new(RefCell::new([None; _])),
-            listed: Signal::new(),
-            beacon_refused: Signal::new(),
-            layout: Mutex::new(RefCell::new(Layout::EMPTY)),
-            refused: Signal::new(),
-            sessions: AtomicU32::new(0),
-            lost: Signal::new(),
-            count: Signal::new(),
-            strength: Signal::new(),
-            test_refused: Signal::new(),
-            version: Signal::new(),
+            said: RefCell::new(Said {
+                state: State::Starting,
+                times: 0,
+                found: None,
+                sessions: 0,
+                was_taken: false,
+                reported: None,
+                lamps: None,
+                lost: 0,
+                are_pairings_new: false,
+                is_listed: false,
+                is_beacon_refused: false,
+                is_refused: false,
+                count: None,
+                strength: None,
+                is_test_refused: false,
+                version: None,
+            }),
+            waiting: RefCell::new(MultiWakerRegistration::new()),
+            pipes: RefCell::new(None),
+            layout: RefCell::new(None),
         }
     }
 
-    fn look<T>(&self, look: impl FnOnce(&mut Wanted) -> T) -> T {
-        self.wanted.lock(|wanted| look(&mut wanted.borrow_mut()))
+    /// What somebody is about to want.
+    fn want(&self) -> RefMut<'_, Wanted> {
+        self.bell.signal(());
+        self.wanted.borrow_mut()
     }
 
-    fn want(&self, change: impl FnOnce(&mut Wanted)) {
-        self.look(change);
-        self.bell.signal(());
+    /// What is about to be known.
+    fn tell(&self) -> RefMut<'_, Said> {
+        self.waiting.borrow_mut().wake();
+        self.said.borrow_mut()
+    }
+
+    /// Forgets or takes what was heard once, without waiting for it.
+    pub fn news(&self) -> RefMut<'_, Said> {
+        self.said.borrow_mut()
+    }
+
+    /// Ready once `look` finds something.
+    pub fn poll_news<T>(&self, cx: &Context<'_>, look: impl FnOnce(&mut Said) -> Option<T>) -> Poll<T> {
+        if let Some(found) = look(&mut self.said.borrow_mut()) {
+            return Poll::Ready(found);
+        }
+        self.wake_me(cx);
+        Poll::Pending
+    }
+
+    /// The same for who waits for nothing else.
+    pub async fn hear<T>(&self, mut look: impl FnMut(&mut Said) -> Option<T>) -> T {
+        poll_fn(|cx| self.poll_news(cx, &mut look)).await
+    }
+
+    fn wake_me(&self, cx: &Context<'_>) {
+        self.waiting.borrow_mut().register(cx.waker());
     }
 
     pub fn order(&self, order: Order) {
-        self.want(|Wanted { once, .. }| match order {
+        let once = &mut self.want().once;
+        match order {
             Order::Answer(is_the_same) => once.answer = Some(is_the_same),
             Order::Disconnect => once.disconnects = true,
             Order::Test(test) => once.test = Some(test),
             Order::Version => once.asks_version = true,
-        });
+        }
     }
 
-    /// Once. None after that, and when too many look at the state.
+    /// Once. None after that.
     pub fn giver(&'static self) -> Option<Giver> {
-        let state = self.state()?;
-        (!self.has_giver.swap(true, Relaxed)).then_some(Giver { bluetooth: self, state })
+        (!self.has_giver.replace(true)).then_some(Giver { bluetooth: self, seen: 0 })
     }
 
     /// Ends the role that there is, and no other begins after it: the device itself ends. It is over once nobody hears
     /// anything of the device.
     pub async fn end(&self) {
-        // With too many who look it is never over, and then the restart after its limit is what stops the radio.
-        let Some(mut state) = self.state() else {
-            self.look(|wanted| wanted.is_over = true);
-            return pending().await;
-        };
-        state.try_get();
-        self.want(|wanted| (wanted.role, wanted.is_over) = (Wish::Rest, true));
-        rests(&mut state).await;
+        let mut seen = self.news().times;
+        {
+            let mut wanted = self.want();
+            (wanted.role, wanted.is_over) = (Wish::Rest, true);
+        }
+        poll_fn(|cx| self.poll_told(cx, &mut seen, Told::Rests)).await;
     }
 
     /// How it is now.
     pub fn now(&self) -> State {
-        self.state.try_get().unwrap_or(State::Starting)
+        self.said.borrow().state
     }
 
-    /// None when too many look already.
-    pub fn state(&self) -> Option<Looker<'_>> {
-        self.state.receiver()
+    /// The next [`State`]. `seen` is the number of the one that was seen last, from 0 on.
+    pub fn poll_state(&self, cx: &Context<'_>, seen: &mut u32) -> Poll<State> {
+        self.poll_news(cx, |said| (mem::replace(seen, said.times) != said.times).then_some(said.state))
     }
 
     /// What is on the second core. None until it started.
     pub fn found(&self) -> Option<Found> {
-        self.found.lock(|found| *found)
+        self.said.borrow().found
     }
 
-    /// Bytes from the phone, as soon as there are some. What was not read when the session ends is gone.
-    ///
-    /// This and [`Bluetooth::write`] do not end with the session. Look at the state beside them, and before them, and drop
-    /// both when it is another one:
-    ///
-    /// ```text
-    /// state.get_and(|state| matches!(state, State::Paired(_))).await;
-    /// select(state.changed(), talk(bluetooth)).await;
-    /// ```
-    pub async fn read(&self, bytes: &mut [u8]) -> usize {
-        let length = self.from_phone.read(bytes).await;
-        self.bell.signal(());
-        length
-    }
-
-    /// Bytes to the phone, as many as there is room for, and it says how many. They leave while there is a session, and
-    /// those that did not when it ends are gone. One that still waits for room then would write to the next session, so
-    /// it has to be dropped: see [`Bluetooth::read`].
-    pub async fn write(&self, bytes: &[u8]) -> usize {
-        let length = self.to_phone.write(bytes).await;
-        self.bell.signal(());
-        length
-    }
-
-    /// What is pressed on the keyboard, one report at a time. It ends once the second core has it, so nothing that waits
-    /// here is lost with the session. False when nobody is there. Drop it when the session ends: see
-    /// [`Bluetooth::read`].
-    pub async fn report(&self, report: Report) -> bool {
-        while !self.try_report(report) {
-            self.reported.wait().await;
-        }
-        self.reported.wait().await
-    }
-
-    /// The same for who is polled. False when another one still waits. [`Bluetooth::poll_reported`] says when it is on its
-    /// way.
-    pub fn try_report(&self, report: Report) -> bool {
-        let is_free = self.look(|wanted| {
-            let is_free = wanted.report.is_none();
-            wanted.report.get_or_insert(report);
-            is_free
-        });
-        if is_free {
-            self.reported.reset();
+    /// Bytes from the phone, as many as there are. What was not read when the session ends is gone.
+    pub fn read(&self, bytes: &mut [u8]) -> usize {
+        let length = self.line_from_phone().map_or(0, |mut line| line.take(bytes));
+        if length > 0 {
             self.bell.signal(());
+        }
+        length
+    }
+
+    /// Bytes to the phone, as many as there is room for, which may be none. They leave while there is a session, and those
+    /// that did not when it ends are gone.
+    pub fn try_write(&self, bytes: &[u8]) -> usize {
+        self.bell.signal(());
+        self.line_to_phone().map_or(0, |mut line| line.put(bytes))
+    }
+
+    fn pipes(&self) -> Option<RefMut<'_, Pipes>> {
+        RefMut::filter_map(self.pipes.borrow_mut(), |pipes| pipes.as_deref_mut()).ok()
+    }
+
+    fn line_from_phone(&self) -> Option<RefMut<'_, Line<[u8]>>> {
+        self.pipes().map(|pipes| RefMut::map(pipes, |pipes| &mut pipes.from_phone as _))
+    }
+
+    fn line_to_phone(&self) -> Option<RefMut<'_, Line<[u8]>>> {
+        self.pipes().map(|pipes| RefMut::map(pipes, |pipes| &mut pipes.to_phone as _))
+    }
+
+    /// What is pressed on the keyboard, one report at a time. False when another one still waits.
+    /// [`Bluetooth::poll_reported`] says when it is on its way.
+    pub fn try_report(&self, report: Report) -> bool {
+        let mut wanted = self.want();
+        let is_free = wanted.report.is_none();
+        if is_free {
+            wanted.report = Some(report);
+            self.news().reported = None;
         }
         is_free
     }
 
-    pub fn poll_reported(&self, cx: &mut Context<'_>) -> Poll<bool> {
-        self.reported.poll_wait(cx)
+    /// Ready once the second core has the report, so nothing that waits here is lost with the session. False when nobody
+    /// is there.
+    pub fn poll_reported(&self, cx: &Context<'_>) -> Poll<bool> {
+        self.poll_news(cx, |said| said.reported.take())
     }
 
-    /// [`Bluetooth::write`] for who does not wait: as many as there is room for, which may be none.
-    pub fn try_write(&self, bytes: &[u8]) -> usize {
-        let mut count = 0;
-        // The line ends somewhere in its room and goes on at the start, and it takes no more than up to there at once.
-        while let Ok(more @ 1..) = self.to_phone.try_write(bytes.get(count..).unwrap_or_default()) {
-            count += more;
-        }
-        self.bell.signal(());
-        count
-    }
-
-    /// What is in the next [`Role::Own`].
-    pub fn set_layout(&self, layout: &Layout) {
-        self.layout.lock(|room| room.borrow_mut().clone_from(layout));
+    /// What is in the next [`Role::Own`], for as long as somebody wants that. False when there is no room for it.
+    pub fn set_layout(&self, layout: Option<&Layout>) -> bool {
+        // First, so that this leaves room for the other.
+        *self.layout.borrow_mut() = None;
+        let Some(layout) = layout else { return true };
+        let kept = Boxed::new(|| *layout);
+        let is_there = kept.is_some();
+        *self.layout.borrow_mut() = kept;
+        is_there
     }
 
     /// What was [set](Bluetooth::set_layout) for this channel.
-    pub fn part(&self, channel: u8) -> Option<Characteristic> {
-        self.layout.lock(|layout| layout.borrow().part(channel).copied())
+    pub fn size(&self, channel: u8) -> Option<Size> {
+        self.layout.borrow().as_ref()?.size(channel)
     }
 
     /// The value of a channel of [`Role::Own`] from now on, whoever is there. False when there is no room for it yet.
     pub fn try_set(&self, channel: u8, value: &[u8]) -> bool {
-        let head = Head { channel, length: value.len() as u16, starts: true, goes_on: false };
-        let is_there = put(&self.to_phone, head, value);
         self.bell.signal(());
-        is_there
+        let head = Head { channel, length: value.len() as u16, starts: true, goes_on: false };
+        self.line_to_phone().is_some_and(|mut line| line.put_packet(head, value))
     }
 
     /// Something left since [`Bluetooth::try_set`] had no room.
-    pub fn poll_room(&self, cx: &mut Context<'_>) -> Poll<()> {
-        self.was_taken.poll_wait(cx)
+    pub fn poll_room(&self, cx: &Context<'_>) -> Poll<()> {
+        self.poll_news(cx, |said| mem::take(&mut said.was_taken).then_some(()))
     }
 
     /// A piece of what the other device wrote to an app. What it wrote just before it left is still here after that.
-    pub fn poll_written(&self, cx: &mut Context<'_>, piece: &mut [u8; LONGEST_PIECE]) -> Poll<Head> {
-        let head = ready!(pin!(take(&self.from_phone, piece)).poll(cx));
+    pub fn poll_written(&self, cx: &Context<'_>, piece: &mut [u8; LONGEST_PIECE]) -> Poll<Head> {
+        let Some(head) = self.line_from_phone().and_then(|mut line| line.take_packet(piece)) else {
+            self.wake_me(cx);
+            return Poll::Pending;
+        };
         self.bell.signal(());
         Poll::Ready(head)
     }
 
     /// The channels of an app where something is missing, a bit for each.
-    pub fn poll_lost(&self, cx: &mut Context<'_>) -> Poll<u16> {
-        self.lost.poll_wait(cx)
+    pub fn poll_lost(&self, cx: &Context<'_>) -> Poll<u16> {
+        self.poll_news(cx, |said| Some(mem::take(&mut said.lost)).filter(|lost| *lost != 0))
     }
 
     /// Another number is another session, also when nobody saw the one before end.
     pub fn sessions(&self) -> u32 {
-        self.sessions.load(Relaxed)
+        self.said.borrow().sessions
     }
 
     fn lose(&self, channel: u8) {
-        let before = self.lost.try_take().unwrap_or(0);
-        self.lost.signal(before | 1 << (channel & 0xF));
+        self.tell().lost |= 1 << (channel & 0xF);
     }
 
     fn say(&self, state: State) {
-        self.state.sender().send(state);
+        let mut said = self.tell();
+        said.state = state;
+        said.times = said.times.wrapping_add(1);
     }
 
-    /// The role that is wanted, from its start. None when that is none.
+    /// The role that is wanted, from its start, which is none when nobody wants one any more. None when there is no room
+    /// yet for what it needs.
     #[inline(never)]
-    fn host(&self, kind: Kind) -> Option<Host> {
-        self.look(|wanted| {
-            let Wish::Be(role, keys) = mem::replace(&mut wanted.role, Wish::Nothing) else { return None };
-            wanted.is_new_beacon = true;
-            Some(self.layout.lock(|layout| Host::new(role, &layout.borrow(), keys, chip(), kind)))
-        })
-    }
-
-    fn say_of_who_is_there(&self, state: impl FnOnce(Device) -> State) {
-        if let Some(device) = self.now().device() {
-            self.say(state(device));
+    fn begin(&self, kind: Kind) -> Option<Option<Boxed<Host>>> {
+        let wanted = &mut *self.wanted.borrow_mut();
+        let Wish::Be(role, keys) = wanted.role else {
+            wanted.role = Wish::Nothing;
+            return Some(None);
+        };
+        let layout = self.layout.borrow();
+        // An app that closed meanwhile took its layout along.
+        let is_whole = layout.is_some() || !matches!(role, Role::Own { .. });
+        let make = || Host::new(role, layout.as_deref(), keys, chip(), kind);
+        let host = if is_whole { Boxed::new(make) } else { None };
+        let pipes = Boxed::new(|| Pipes::EMPTY);
+        if host.is_none() || pipes.is_none() {
+            // The app that is open is what takes the room, so it hears that there is none.
+            if !matches!(role, Role::Own { .. } | Role::Serial { .. }) {
+                return None;
+            }
+            wanted.role = Wish::Nothing;
+            self.tell().is_refused = true;
+            return Some(None);
         }
+        *self.pipes.borrow_mut() = pipes;
+        (wanted.role, wanted.is_new_beacon) = (Wish::Nothing, true);
+        self.tell().was_taken = true;
+        Some(host)
     }
 
     /// The values of an app are not of a session: whoever comes next can read them.
     fn forget_the_session(&self, role: &Role) {
-        if !matches!(role, Role::Own { .. }) {
-            self.to_phone.clear();
+        if !matches!(role, Role::Own { .. })
+            && let Some(mut line) = self.line_to_phone()
+        {
+            line.clear();
         }
-        self.look(|wanted| wanted.report = None);
-        self.reported.reset();
-        self.lamps.reset();
-        self.sleeps.reset();
+        self.wanted.borrow_mut().report = None;
+        let mut said = self.news();
+        (said.reported, said.lamps) = (None, None);
     }
 
     fn forget_the_role(&self) {
         self.forget_the_session(&Role::Alone);
-        self.from_phone.clear();
-        self.lost.reset();
+        *self.pipes.borrow_mut() = None;
+        self.news().lost = 0;
     }
+
+    /// Whether what somebody waits for is so. The state counts when it was said after the one that was `seen`.
+    fn poll_told(&self, cx: &Context<'_>, seen: &mut u32, what: Told) -> Poll<bool> {
+        self.poll_news(cx, |said| {
+            if what == Told::Listed {
+                return said.is_listed.then_some(true);
+            }
+            let is_new = mem::replace(seen, said.times) != said.times;
+            match (what, said.state) {
+                (Told::IsOn, _) if said.is_refused => Some(true),
+                _ if !is_new => None,
+                (Told::Rests, State::Resting) => Some(true),
+                (Told::Rests, State::Broken(_)) => Some(false),
+                (Told::Rests, _) | (_, State::Starting | State::Resting) => None,
+                _ => Some(true),
+            }
+        })
+    }
+}
+
+/// What the owner waits for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Told {
+    Rests,
+    /// Or it cannot be.
+    IsOn,
+    Listed,
 }
 
 impl State {
@@ -461,67 +595,91 @@ impl State {
     }
 }
 
-impl Giver {
+/// What a [`Giver`] does that takes a while.
+pub enum Gives {
     /// Ends the role, until nobody hears anything of the device. False when there is no Bluetooth.
-    pub async fn rest(&mut self) -> bool {
-        // It is said once more after the question, because one from before it may still be on its way.
-        self.state.try_get();
-        self.bluetooth.want(|wanted| wanted.role = Wish::Rest);
-        rests(&mut self.state).await
-    }
-
-    /// The sheet, and whether something on it changed since this gave it last. The second core does not write to it while
-    /// somebody has it.
-    pub async fn sheet(&mut self) -> (Known, bool) {
-        let known = Known::take().await;
-        (known, self.bluetooth.pairings_changed.try_take().is_some())
-    }
-
-    /// Begins a role with the pairings that are on the sheet, after [`Giver::rest`]. The keys are what they come from. What
+    Rest,
+    /// Begins a role with the pairings that are on the sheet, after [`Gives::Rest`]. The keys are what they come from. What
     /// is in [`Role::Own`] was [set](Bluetooth::set_layout) before. When the second core has no room for that, this ends
     /// all the same, and then it rests again.
-    pub async fn be(&mut self, role: Role, keys: RootKeys) {
-        self.bluetooth.refused.reset();
-        self.bluetooth.want(|wanted| {
-            if !wanted.is_over {
-                wanted.role = Wish::Be(role, keys);
+    Be(Role, RootKeys),
+    /// Asks who is on the sheet, for [`Giver::look_at_the_list`]. False when the second core does not say.
+    List,
+}
+
+impl Giver {
+    pub async fn give(&mut self, gives: Gives) -> bool {
+        let bluetooth = self.bluetooth;
+        // What was said before does not count.
+        {
+            let mut said = bluetooth.news();
+            (said.is_listed, said.is_refused) = (false, false);
+            if let Gives::Rest = gives {
+                self.seen = said.times;
             }
-        });
-        let is_on = self.state.changed_and(|state| !matches!(state, State::Starting | State::Resting));
-        select(is_on, self.bluetooth.refused.wait()).await;
+        }
+        let mut until = Instant::MAX;
+        let what = {
+            let mut wanted = bluetooth.want();
+            match gives {
+                Gives::Rest => {
+                    wanted.role = Wish::Rest;
+                    Told::Rests
+                }
+                Gives::Be(role, keys) => {
+                    if !wanted.is_over {
+                        wanted.role = Wish::Be(role, keys);
+                    }
+                    Told::IsOn
+                }
+                Gives::List => {
+                    wanted.once.lists = true;
+                    until = Instant::now() + LISTED_WITHIN;
+                    Told::Listed
+                }
+            }
+        };
+        poll_fn(|cx| {
+            let told = bluetooth.poll_told(cx, &mut self.seen, what);
+            if told.is_pending() && what == Told::Listed {
+                if Instant::now() >= until {
+                    return Poll::Ready(false);
+                }
+                embassy_time_driver::schedule_wake(until.as_ticks(), cx.waker());
+            }
+            told
+        })
+        .await
     }
 
     /// The next [`State`].
-    pub fn poll_changed(&mut self, cx: &mut Context<'_>) -> Poll<State> {
-        pin!(self.state.changed()).poll(cx)
+    pub fn poll_changed(&mut self, cx: &Context<'_>) -> Poll<State> {
+        self.bluetooth.poll_state(cx, &mut self.seen)
     }
 
     /// The level, and what `battery::state` says. It stays from one role to the next.
-    pub fn battery(&mut self, level: u8, state: u8) {
-        self.bluetooth.want(|wanted| wanted.battery = Some((level, state)));
+    pub fn battery(&self, battery: Option<(u8, u8)>) {
+        self.bluetooth.want().battery = battery;
     }
 
     /// It stays from one role to the next.
-    pub fn beacon(&mut self, beacon: Option<Beacon>) {
-        self.bluetooth.want(|wanted| (wanted.beacon, wanted.is_new_beacon) = (beacon, true));
+    pub fn beacon(&self, beacon: Option<Beacon>) {
+        let mut wanted = self.bluetooth.want();
+        (wanted.beacon, wanted.is_new_beacon) = (beacon, true);
         // What it said of the one before does not count any more.
-        self.bluetooth.beacon_refused.reset();
+        self.bluetooth.news().is_beacon_refused = false;
     }
 
-    /// Asks who is on the sheet, for [`Giver::listed`]. False when the second core does not say.
-    pub async fn list(&mut self) -> bool {
-        self.bluetooth.listed.reset();
-        self.bluetooth.want(|wanted| wanted.once.lists = true);
-        with_timeout(LISTED_WITHIN, self.bluetooth.listed.wait()).await.is_ok()
+    /// What the second core said of who is on the sheet.
+    pub fn look_at_the_list<T>(&self, look: impl FnOnce(Devices<'_>) -> T) -> T {
+        let pipes = self.bluetooth.pipes();
+        let said = pipes.as_ref().and_then(|pipes| pipes.devices.bytes.get(..pipes.devices.length.into()));
+        look(Devices(said.unwrap_or_default()))
     }
 
-    pub fn listed(&self) -> Devices {
-        self.bluetooth.devices.lock(|devices| *devices.borrow())
-    }
-
-    /// Takes one from the sheet. [`Giver::list`] says if it did.
-    pub fn forget(&mut self, device: Device) {
-        self.bluetooth.want(|wanted| wanted.once.forgets = Some(device));
+    /// Takes one from the sheet. [`Gives::List`] says if it did.
+    pub fn forget(&self, device: Device) {
+        self.bluetooth.want().once.forgets = Some(device);
     }
 }
 
@@ -538,7 +696,9 @@ pub async fn run(
     }
     let fault = if clock::is_exact() {
         let mailbox = Mailbox::new(mailbox, core);
-        Driver { mailbox, random, bluetooth, is_broken: false, is_reporting: false, over_at: None }.go_on().await
+        let Err(fault) =
+            Driver { mailbox, random, bluetooth, is_broken: false, is_reporting: false, over_at: None }.go_on().await;
+        fault
     } else {
         Fault::NoCrystal
     };
@@ -547,7 +707,7 @@ pub async fn run(
     // Nobody waits for a role that cannot begin.
     loop {
         bluetooth.say(State::Broken(fault));
-        while matches!(bluetooth.look(|wanted| mem::replace(&mut wanted.role, Wish::Nothing)), Wish::Nothing) {
+        while matches!(mem::replace(&mut bluetooth.wanted.borrow_mut().role, Wish::Nothing), Wish::Nothing) {
             bluetooth.bell.wait().await;
         }
     }
@@ -575,56 +735,59 @@ enum Stop {
 
 const SILENT: Fault = Fault::SecondCore(second_core::Fault::Silent);
 
+impl From<second_core::Fault> for Fault {
+    fn from(fault: second_core::Fault) -> Self {
+        Self::SecondCore(fault)
+    }
+}
+
 impl Driver {
-    /// Until something is so wrong that nothing can be done.
-    async fn go_on(&mut self) -> Fault {
+    /// One role after another, until something is so wrong that nothing can be done.
+    async fn go_on(&mut self) -> Result<Infallible, Fault> {
         loop {
-            match self.one_role().await {
-                Ok(()) => {}
-                Err(fault) => return fault,
-            }
-        }
-    }
-
-    async fn one_role(&mut self) -> Result<(), Fault> {
-        self.bluetooth.say(State::Starting);
-        let kind = self.start().await?;
-        self.rest().await;
-        self.bluetooth.say(State::Starting);
-        self.mailbox.start_bluetooth().await.map_err(Fault::SecondCore)?;
-        // Somebody may have changed their mind meanwhile.
-        let Some(mut host) = self.bluetooth.host(kind) else {
-            return self.mailbox.stop().await.map_err(Fault::SecondCore);
-        };
-        (self.is_broken, self.is_reporting, self.over_at) = (false, false, None);
-        loop {
-            match poll_fn(|cx| self.poll_role(cx, &mut host)).await {
-                Stop::Over => break,
-                Stop::CodeWanted => match self.random.code().await {
-                    Ok(code) => {
-                        host.show(code);
-                        self.bluetooth.say_of_who_is_there(|device| State::ShowsCode(device, code));
+            self.bluetooth.say(State::Starting);
+            let is_the_installer = self.mailbox.start().await?;
+            let kind = self.check(is_the_installer)?;
+            self.rest().await;
+            self.bluetooth.say(State::Starting);
+            self.mailbox.start_bluetooth().await?;
+            // Somebody may have changed their mind meanwhile.
+            if let Some(mut host) = self.begin(kind).await {
+                (self.is_broken, self.is_reporting, self.over_at) = (false, false, None);
+                loop {
+                    match poll_fn(|cx| self.poll_role(cx, &mut host)).await {
+                        Stop::Over => break,
+                        Stop::Broken(fault) => return Err(fault),
+                        Stop::CodeWanted => match self.random.code().await {
+                            Ok(code) => {
+                                host.show(code);
+                                self.say_of_who_is_there(|device| State::ShowsCode(device, code));
+                            }
+                            // A code that somebody could guess proves nothing, so nobody pairs.
+                            Err(_) => host.disconnect(),
+                        },
                     }
-                    // A code that somebody could guess proves nothing, so nobody pairs.
-                    Err(_) => host.disconnect(),
-                },
-                Stop::Broken(fault) => {
-                    if fault == SILENT {
-                        self.mailbox.lose().await;
-                    }
-                    return Err(fault);
                 }
+                self.bluetooth.forget_the_role();
             }
+            self.mailbox.stop().await?;
         }
-        self.bluetooth.forget_the_role();
-        self.mailbox.stop().await.map_err(Fault::SecondCore)
     }
 
-    async fn start(&mut self) -> Result<Kind, Fault> {
-        let started = self.mailbox.start().await.map_err(Fault::SecondCore)?;
-        self.bluetooth.found.lock(|found| *found = Some(started.found));
-        let stack = started.found.stack.ok_or(Fault::NoStack)?;
-        if started.is_the_installer {
+    async fn begin(&self, kind: Kind) -> Option<Boxed<Host>> {
+        loop {
+            if let Some(begun) = self.bluetooth.begin(kind) {
+                return begun;
+            }
+            select(Timer::after(ROOM_AGAIN), self.bluetooth.bell.wait()).await;
+        }
+    }
+
+    fn check(&self, is_the_installer: bool) -> Result<Kind, Fault> {
+        let found = Mailbox::found();
+        self.bluetooth.news().found = Some(found);
+        let stack = found.stack.ok_or(Fault::NoStack)?;
+        if is_the_installer {
             return Err(Fault::InTheInstaller);
         }
         stack.check().map_err(Fault::Unfit)?;
@@ -634,25 +797,27 @@ impl Driver {
     /// Until somebody wants a role.
     async fn rest(&self) {
         let mut is_told = false;
-        loop {
-            let (begins, is_asked) = self.bluetooth.look(|wanted| {
-                if matches!(wanted.role, Wish::Be(..)) {
-                    return (true, false);
+        poll_fn(|cx| {
+            loop {
+                {
+                    let mut wanted = self.bluetooth.wanted.borrow_mut();
+                    if let Wish::Be(..) = wanted.role {
+                        return Poll::Ready(());
+                    }
+                    // There is nobody to do any of it with.
+                    wanted.once = Once::NOTHING;
+                    // Said again, for who asks when it rests already.
+                    is_told &= !matches!(mem::replace(&mut wanted.role, Wish::Nothing), Wish::Rest);
                 }
-                // There is nobody to do any of it with.
-                wanted.once = Once::default();
-                (false, matches!(mem::replace(&mut wanted.role, Wish::Nothing), Wish::Rest))
-            });
-            if begins {
-                return;
+                if !mem::replace(&mut is_told, true) {
+                    self.bluetooth.say(State::Resting);
+                }
+                if self.bluetooth.bell.poll_wait(cx).is_pending() {
+                    return Poll::Pending;
+                }
             }
-            // Said again, for who asks when it rests already.
-            if is_asked || !is_told {
-                self.bluetooth.say(State::Resting);
-            }
-            is_told = true;
-            self.bluetooth.bell.wait().await;
-        }
+        })
+        .await;
     }
 
     /// Does all that there is to do now, and waits for what comes next.
@@ -662,24 +827,34 @@ impl Driver {
             // All of it is looked at each time, so it does not matter for what the bell rang.
             let has_rung = self.bluetooth.bell.poll_wait(cx).is_ready();
             if !host.is_stopped() {
-                self.hear_what_is_wanted(host);
+                self.do_what_is_wanted(host);
             }
-            self.say_all(host);
+            let mut packet = Packet::EMPTY;
+            while self.mailbox.can_say() && host.next(now(), &mut packet) {
+                self.mailbox.say(&packet);
+            }
             if let Some(Refusal { command, status }) = host.take_refusal() {
                 defmt::warn!("the second core refused {=u16:#x}: {=u8:#x}", command, status);
             }
             if self.is_reporting && host.is_free() {
                 self.is_reporting = false;
-                self.bluetooth.reported.signal(true);
+                self.bluetooth.tell().reported = Some(true);
             }
             if host.is_dead(now()) || second_core::has_crashed() {
+                self.mailbox.lose();
                 return Poll::Ready(Stop::Broken(SILENT));
             }
             match self.mailbox.poll_hear(cx) {
                 Poll::Ready(heard) => {
                     self.over_at = None;
                     match heard {
-                        Heard::System(event) => tell(self.bluetooth, event),
+                        Heard::System(event) => match event {
+                            SystemEvent::PairingsChanged => self.bluetooth.tell().are_pairings_new = true,
+                            SystemEvent::Trouble(why) => {
+                                defmt::error!("the second core has trouble: {=u8:#x}", why);
+                            }
+                            SystemEvent::Up { .. } | SystemEvent::Other => {}
+                        },
                         Heard::Radio(_) if host.is_stopped() => {}
                         Heard::Radio(packet) => {
                             if let Some(stop) = hear(self.bluetooth, host, packet, &mut self.is_broken) {
@@ -697,7 +872,8 @@ impl Driver {
                             return Poll::Ready(Stop::Over);
                         }
                     } else if let Some(at) = host.deadline() {
-                        wake = wake.min(Instant::from_millis(at));
+                        let left = at.wrapping_sub(now());
+                        wake = wake.min(Instant::now() + Duration::from_millis(left.into()));
                     }
                     embassy_time_driver::schedule_wake(wake.as_ticks(), cx.waker());
                     return Poll::Pending;
@@ -706,24 +882,16 @@ impl Driver {
         }
     }
 
-    fn say_all(&mut self, host: &mut Host) {
-        let mut packet = Packet::EMPTY;
-        while self.mailbox.can_say() && host.next(now(), &mut packet) {
-            self.mailbox.say(&packet);
-        }
-    }
-
-    fn hear_what_is_wanted(&mut self, host: &mut Host) {
+    fn do_what_is_wanted(&mut self, host: &mut Host) {
         let bluetooth = self.bluetooth;
-        let (once, ends) = bluetooth.look(|wanted| {
-            if let Some((level, state)) = wanted.battery {
-                host.battery(level, state);
-            }
-            if mem::take(&mut wanted.is_new_beacon) {
-                host.beacon(wanted.beacon);
-            }
-            (mem::take(&mut wanted.once), !matches!(wanted.role, Wish::Nothing))
-        });
+        let wanted = &mut *bluetooth.wanted.borrow_mut();
+        if let Some((level, state)) = wanted.battery {
+            host.battery(level, state);
+        }
+        if mem::take(&mut wanted.is_new_beacon) {
+            host.beacon(wanted.beacon);
+        }
+        let once = mem::replace(&mut wanted.once, Once::NOTHING);
         if let Some(is_the_same) = once.answer {
             host.answer(is_the_same);
         }
@@ -734,7 +902,7 @@ impl Driver {
             && host.test(test).is_err()
         {
             defmt::warn!("this stack or this role has no tests");
-            bluetooth.test_refused.signal(());
+            bluetooth.tell().is_test_refused = true;
         }
         if once.asks_version {
             host.ask_version();
@@ -746,31 +914,36 @@ impl Driver {
             host.forget(device);
         }
         // The wish stays for after that.
-        if ends {
+        if !matches!(wanted.role, Wish::Nothing) {
             host.stop(now());
         }
 
-        if bluetooth.from_phone.is_empty() {
+        if !bluetooth.line_from_phone().is_some_and(|line| line.has()) {
             host.emptied();
         }
         if !host.is_free() {
             return;
         }
-        let has_words = !bluetooth.to_phone.is_empty();
         if let Some(room) = host.longest() {
-            if has_words {
-                pass_words(bluetooth, host, room.into());
-            }
-        } else if matches!(host.role(), Role::Own { .. }) {
-            if has_words {
-                pass_value(bluetooth, host);
-            }
-        } else if let Some(report) = bluetooth.look(|wanted| wanted.report.take()) {
+            pass_words(bluetooth, host, room.into());
+        } else if let Role::Own { .. } = host.role() {
+            pass_value(bluetooth, host);
+        } else if let Some(report) = wanted.report.take() {
             self.is_reporting = host.report(report);
             if !self.is_reporting {
-                bluetooth.reported.signal(false);
+                bluetooth.tell().reported = Some(false);
             }
         }
+    }
+
+    fn say_of_who_is_there(&self, state: impl FnOnce(Device) -> State) {
+        say_of_who_is_there(self.bluetooth, state);
+    }
+}
+
+fn say_of_who_is_there(bluetooth: &Bluetooth, state: impl FnOnce(Device) -> State) {
+    if let Some(device) = bluetooth.now().device() {
+        bluetooth.say(state(device));
     }
 }
 
@@ -779,127 +952,95 @@ impl Driver {
 fn hear(bluetooth: &Bluetooth, host: &mut Host, packet: &[u8], is_broken: &mut bool) -> Option<Stop> {
     let news = host.heard(packet, now());
     if let Some(version) = host.take_version() {
-        bluetooth.version.signal(version);
+        bluetooth.tell().version = Some(version);
     }
     match news? {
         News::CodeWanted => return Some(Stop::CodeWanted),
         News::Broken(refusal) => return Some(Stop::Broken(Fault::Refused(refusal))),
         News::Received(bytes) => {
-            if bluetooth.from_phone.try_write_all(bytes).is_err() {
+            if bluetooth.line_from_phone().map_or(0, |mut line| line.put(bytes)) < bytes.len() {
                 host.overrun();
             }
+            bluetooth.tell();
         }
         News::Written { channel, starts, goes_on, bytes } => {
             let head = Head { channel, length: bytes.len() as u16, starts, goes_on };
             *is_broken &= !starts;
-            if !*is_broken && !put(&bluetooth.from_phone, head, bytes) {
+            if !*is_broken && !bluetooth.line_from_phone().is_some_and(|mut line| line.put_packet(head, bytes)) {
                 *is_broken = true;
                 bluetooth.lose(channel);
             }
+            bluetooth.tell();
         }
         News::Ready => bluetooth.say(State::Alone(None)),
         News::Connected(device) => bluetooth.say(State::Connected(device)),
-        News::CodesToCompare(code) => bluetooth.say_of_who_is_there(|device| State::ComparesCodes(device, code)),
+        News::CodesToCompare(code) => say_of_who_is_there(bluetooth, |device| State::ComparesCodes(device, code)),
         News::Paired => {
             bluetooth.forget_the_session(host.role());
-            bluetooth.from_phone.clear();
-            bluetooth.sessions.fetch_add(1, Relaxed);
-            bluetooth.say_of_who_is_there(State::Paired);
+            if let Some(mut line) = bluetooth.line_from_phone() {
+                line.clear();
+            }
+            bluetooth.news().sessions += 1;
+            say_of_who_is_there(bluetooth, State::Paired);
         }
         News::Closed(why) => {
             bluetooth.forget_the_session(host.role());
-            if !matches!(host.role(), Role::Own { .. } | Role::Serial { .. }) {
-                bluetooth.from_phone.clear();
+            if !matches!(host.role(), Role::Own { .. } | Role::Serial { .. })
+                && let Some(mut line) = bluetooth.line_from_phone()
+            {
+                line.clear();
             }
             bluetooth.say(State::Alone(Some(why)));
         }
-        News::Lamps(lamps) => bluetooth.lamps.signal(lamps),
-        News::Sleeps(is_asleep) => bluetooth.sleeps.signal(is_asleep),
-        News::Known(known) => {
-            let mut known = known.into_iter();
-            bluetooth.devices.lock(|devices| devices.borrow_mut().fill_with(|| known.next()));
-            bluetooth.listed.signal(());
+        News::Lamps(lamps) => bluetooth.tell().lamps = Some(lamps),
+        // Nobody has to know.
+        News::Sleeps(_) => {}
+        News::Known(Devices(said)) => {
+            if let Some(mut pipes) = bluetooth.pipes() {
+                let devices: &mut Line<[u8]> = &mut pipes.devices;
+                devices.clear();
+                devices.put(said);
+            }
+            bluetooth.tell().is_listed = true;
         }
-        News::Counted(count) => bluetooth.count.signal(count),
-        News::Strength(dbm) => bluetooth.strength.signal(dbm),
-        News::TestRefused => bluetooth.test_refused.signal(()),
-        News::BeaconRefused => bluetooth.beacon_refused.signal(()),
+        News::Counted(count) => bluetooth.tell().count = Some(count),
+        News::Strength(dbm) => bluetooth.tell().strength = Some(dbm),
+        News::TestRefused => bluetooth.tell().is_test_refused = true,
+        News::BeaconRefused => bluetooth.tell().is_beacon_refused = true,
         News::Impossible(Refusal { command, status }) => {
             defmt::warn!("no room for the services of an app: {=u16:#x} gave {=u8:#x}", command, status);
-            bluetooth.refused.signal(());
+            bluetooth.tell().is_refused = true;
         }
         News::Missed(channel) => bluetooth.lose(channel),
     }
     None
 }
 
-/// Waits for the next time that it is said. False when there is no Bluetooth.
-async fn rests(state: &mut Looker<'_>) -> bool {
-    let is_over = |state: &State| matches!(state, State::Resting | State::Broken(_));
-    matches!(state.changed_and(is_over).await, State::Resting)
-}
-
 /// Apart, because the message is only there while it goes from one to the other.
 #[inline(never)]
 fn pass_words(bluetooth: &Bluetooth, host: &mut Host, room: usize) {
     let mut message = [0; LONGEST];
-    let message = &mut message[..room.min(LONGEST)];
-    if let Ok(length) = bluetooth.to_phone.try_read(message) {
-        _ = host.send(&message[..length]);
+    let length = bluetooth.line_to_phone().map_or(0, |mut line| line.take(&mut message[..room.min(LONGEST)]));
+    // None is no message.
+    if host.send(&message[..length]) {
+        bluetooth.tell();
     }
 }
 
 /// The same for the next value of an app.
 #[inline(never)]
 fn pass_value(bluetooth: &Bluetooth, host: &mut Host) {
-    let (mut head, mut value) = ([0; Head::LENGTH], [0; Layout::LONGEST_VALUE]);
-    take_rest(&bluetooth.to_phone, &mut head);
-    let Head { channel, length, .. } = Head::read(head);
-    let value = value.get_mut(..length.into()).unwrap_or_default();
-    take_rest(&bluetooth.to_phone, value);
-    bluetooth.was_taken.signal(());
-    if !host.set(channel, value) {
-        bluetooth.lose(channel);
+    let mut value = [0; Layout::LONGEST_VALUE];
+    let Some(head) = bluetooth.line_to_phone().and_then(|mut line| line.take_packet(&mut value)) else { return };
+    bluetooth.tell().was_taken = true;
+    if !host.set(head.channel, value.get(..head.length.into()).unwrap_or_default()) {
+        bluetooth.lose(head.channel);
     }
 }
 
-/// Lets a packet wait whole, or not at all.
-fn put<const N: usize>(line: &Pipe<Raw, N>, head: Head, bytes: &[u8]) -> bool {
-    // So that nobody takes the head before the rest is there.
-    cortex_m::interrupt::free(|_| {
-        let has_room = line.free_capacity() >= Head::LENGTH + bytes.len();
-        has_room && line.try_write_all(&head.bytes()).is_ok() && line.try_write_all(bytes).is_ok()
-    })
-}
-
-/// The next packet that [`put`] let wait. Its bytes are at the start of `into`. It can be dropped while it waits, and then
-/// nothing is lost.
-async fn take<const N: usize>(line: &Pipe<Raw, N>, into: &mut [u8]) -> Head {
-    let mut head = [0; Head::LENGTH];
-    let length = line.read(&mut head).await;
-    take_rest(line, head.get_mut(length..).unwrap_or_default());
-    let head = Head::read(head);
-    take_rest(line, into.get_mut(..head.length.into()).unwrap_or_default());
-    head
-}
-
-/// All of it is there, but the line may give it in two parts.
-fn take_rest<const N: usize>(line: &Pipe<Raw, N>, mut into: &mut [u8]) {
-    while let Some(length) = line.try_read(into).ok().filter(|length| *length > 0) {
-        into = into.get_mut(length..).unwrap_or_default();
-    }
-}
-
-fn tell(bluetooth: &Bluetooth, event: SystemEvent) {
-    match event {
-        SystemEvent::PairingsChanged => bluetooth.pairings_changed.signal(()),
-        SystemEvent::Trouble(why) => defmt::error!("the second core has trouble: {=u8:#x}", why),
-        SystemEvent::Up { .. } | SystemEvent::Other => {}
-    }
-}
-
-fn now() -> u64 {
-    Instant::now().as_millis()
+/// In milliseconds, which go round.
+fn now() -> u32 {
+    Instant::now().as_millis() as u32
 }
 
 /// The number of the chip, which ST calls UDN. The address that the phone apps look for is made of it.
