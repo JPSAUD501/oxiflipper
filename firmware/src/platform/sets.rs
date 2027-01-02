@@ -7,7 +7,12 @@
 //! as a `dyn`, so the same piece is for whoever asks. What the drivers need beside the bench is there for as long, such as
 //! the rings of the DMA.
 
-use core::{alloc::Layout, cell::Cell, marker::PhantomData, sync::atomic::AtomicU32};
+use core::{
+    alloc::Layout,
+    cell::Cell,
+    marker::PhantomData,
+    sync::atomic::{AtomicU16, AtomicU32},
+};
 
 use oxiflipper_area_infrared::Light;
 use oxiflipper_firmware_modules::{Antenna, KeyPins};
@@ -326,6 +331,13 @@ impl Sets {
         block.bytes().fill(0);
         Some(Space(block))
     }
+
+    /// What the speaker plays from while a radio is heard.
+    pub fn samples(&self) -> Option<Samples> {
+        let mut block = self.shelves.0.block_now(Layout::new::<[AtomicU16; PLACES]>())?;
+        block.bytes().fill(0);
+        Some(Samples(block))
+    }
 }
 
 /// The two channels that every radio but Sub-GHz has, with their rings.
@@ -339,6 +351,16 @@ macro_rules! dma {
     };
 }
 pub(crate) use dma;
+
+pub struct Samples(Block<'static>);
+
+impl Samples {
+    pub fn places(&mut self) -> &[AtomicU16] {
+        // SAFETY: the block has the size and the alignment of them, every bit in it is one that they can have, and nobody else
+        // has it. Whoever plays from it stops the DMA before this is free again.
+        unsafe { self.0.start().cast::<[AtomicU16; PLACES]>().as_ref() }
+    }
+}
 
 pub type Both<const PLACES: usize> = [[AtomicU32; PLACES]; 2];
 
