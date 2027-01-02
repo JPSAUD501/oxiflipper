@@ -22,7 +22,7 @@ use crate::{
 pub fn first(store: &Store) -> Settings {
     let new = Settings { sound: Some(true), ..Settings::default() };
     let mut has_own = false;
-    ports::Store::show(store, SETTINGS.key.name(), &mut |_| has_own = true);
+    ports::Store::show(store, SETTINGS.name, &mut |_| has_own = true);
     if has_own {
         return new;
     }

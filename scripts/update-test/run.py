@@ -55,6 +55,7 @@ from pathlib import Path
 from typing import NoReturn
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "emulator"))
+import store
 from boot import (
     EMULATOR,
     HEIGHT,
@@ -105,9 +106,6 @@ BEFORE = {f"{LOADED}/{name}.piece": f"{name} of the firmware before".encode() fo
 """What the older firmware has on the card. The new one has other code for the first and nothing like the second."""
 SHORTEST = 100
 """In ns. Neither data sheet asks for more between two edges, or between two times that a chip is selected."""
-
-STORE = 209 * PAGE
-"""The first page with what outlives an update."""
 
 TAIL = 200 << 10
 """How much each firmware has at most that the other one has not."""
@@ -1303,12 +1301,9 @@ class Port(Walk):
         """The new firmware finds settings in the flash that it cannot read, and says so with the update."""
         self.only_new()
         self.leave_word("Result: done\n")
-        number = struct.pack("<I", 1)
-        head = number + struct.pack("<I", zlib.crc32(b"OXK1" + number))
-        # The length, the version and the length of the name.
-        body = struct.pack("<HBB", 4, 200, 8) + b"settings" + b"what".ljust(8, b"\0")
-        store = head * 2 + struct.pack("<I", zlib.crc32(body)) + body
-        flash = self.new[:STORE] + store + self.new[STORE + len(store) :]
+        # Their number, as in firmware/src/ports/store/table.rs, with a version that no firmware has yet.
+        page = store.name(5, 0) * 2 + store.whole(1, bytes([200]) + b"what")
+        flash = self.new[: store.STORE.start] + page + self.new[store.STORE.start + len(page) :]
         with self.held(flash) as flipper:
             flipper.on()
             flipper.sees("mine.news.settings")

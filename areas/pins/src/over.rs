@@ -4,7 +4,7 @@
 
 use oxiflipper_design::{Action, Content, Icon, Name, Picture, Question, Signal, View};
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Arrival, Both, Guest, Language, Rank, Shown, Sight, Spot, Stays, words::common};
+use oxiflipper_ui::{Arrival, Both, Guest, Language, Posed, Rank, Shown, Sight, Spot, Stays, words::common};
 
 use crate::{
     naming::Naming,
@@ -124,7 +124,9 @@ impl Guest for LostPower {
     fn opens(&self, _: &Arrival) -> Option<Spot> {
         Some(Spot::new("pins"))
     }
+}
 
+impl Posed for LostPower {
     fn scene(&'static self) -> Arrival {
         Arrival::new(self)
     }

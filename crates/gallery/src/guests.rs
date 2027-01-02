@@ -6,7 +6,7 @@ use oxiflipper_design::{
     Action, Content, Icon, Line, Message, Name, Picture, Question, View,
     system::{Prompt, Who},
 };
-use oxiflipper_ui::{Arrival, Guest, Language, Rank, Shown};
+use oxiflipper_ui::{Arrival, Guest, Language, Posed, Rank, Shown};
 
 use crate::say;
 
@@ -105,7 +105,9 @@ impl Guest for Made {
             }
         }
     }
+}
 
+impl Posed for Made {
     fn scene(&'static self) -> Arrival {
         let arrival = Arrival::new(self);
         match self.kind {

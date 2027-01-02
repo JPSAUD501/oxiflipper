@@ -29,10 +29,11 @@ from pathlib import Path
 from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "emulator"))
+import store
 from trial import PATIENCE, NoEmulator, Trial
 
 MARK = b"oxi theme test1\0"
-THEME, THEME_SIZE = 0xCC000, 5 * 4096
+THEME, THEME_SIZE = store.region("THEME").start, 5 * 4096
 """Where the pages of the theme are in the flash."""
 PIECE = 8
 BLANK = b"\xff"

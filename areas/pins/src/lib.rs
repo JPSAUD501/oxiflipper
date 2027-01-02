@@ -12,8 +12,8 @@
 use oxiflipper_design::{Icon, Touch, step};
 use oxiflipper_protocol::oxi::{Effect, Operation, ProblemCode};
 use oxiflipper_ui::{
-    Area, Around, Arrival, Beside, Card, Change, Ending, Entry, Lasted, Lasting, Lead, NewNames, Route, Shown, Sight,
-    Stays, Step, To, Told, Work as _,
+    Area, Around, Arrival, Beside, Card, Change, Ending, Entry, Lasted, Lasting, Lead, NewNames, Posed, Route, Shown,
+    Sight, Stays, Step, To, Told, Work as _,
 };
 
 mod baud;
@@ -325,8 +325,9 @@ impl Area for Pins {
             Operation::SerialRead,
             Operation::SerialPass,
         ],
-        guests: &[&over::LOST_POWER],
+        guests: &[],
     };
+    const GUESTS: &'static [&'static dyn Posed] = &[&over::LOST_POWER];
     const PARTS: u8 = part::COUNT;
     const LEADS: &'static [(Lead, u8)] = &[
         (Lead::Entry("serial"), Uart::PART),

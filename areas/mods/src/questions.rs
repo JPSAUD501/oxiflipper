@@ -8,7 +8,7 @@ use oxiflipper_design::{
     system::{Prompt, Who},
 };
 use oxiflipper_ports::mods::Right;
-use oxiflipper_ui::{Arrival, Both, Guest, Language, Rank, Shown};
+use oxiflipper_ui::{Arrival, Both, Guest, Language, Posed, Rank, Shown};
 
 use crate::words::{ALLOW, NO, WRITE_TO_IT};
 
@@ -36,7 +36,7 @@ static QUESTIONS: [Question; 11] = [
     Question(Wants::WritesCard),
 ];
 
-pub(crate) const GUESTS: &[&dyn Guest] = &[
+pub(crate) const GUESTS: &[&dyn Posed] = &[
     &QUESTIONS[0],
     &QUESTIONS[1],
     &QUESTIONS[2],
@@ -112,7 +112,9 @@ impl Guest for Question {
         let who = Who::Mod(arrival.who.as_str());
         to.prompt(name, &Prompt { who, what: words.of(language), no: NO.of(language), yes });
     }
+}
 
+impl Posed for Question {
     fn scene(&'static self) -> Arrival {
         let mut arrival = Arrival::new(self);
         arrival.who = Text::of("Weather Station");

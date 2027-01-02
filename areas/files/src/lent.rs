@@ -11,8 +11,8 @@ use oxiflipper_ports::disk::{End, Passed, State, User};
 use oxiflipper_protocol::oxi::{DiskLendResult, DiskLendResultState, ProblemCode};
 use oxiflipper_trash::split;
 use oxiflipper_ui::{
-    Arrival, Both, Ending, Guest, Language, Lasting, NoOptions, Rank, Says, Shown, Stays, Told,
-    options::{self, Described, Plain, Table},
+    Arrival, Both, Ending, Guest, Language, Lasting, NoOptions, Posed, Rank, Says, Shown, Stays, Told,
+    options::{self, Described, Numbers, Table},
     words::{card, common},
 };
 
@@ -42,18 +42,16 @@ pub struct Options {
 }
 
 impl oxiflipper_ui::Options for Options {
-    fn value(&self, _: usize) -> Option<Plain<'_>> {
-        None
-    }
+    fn numbers(&self, _: &mut Numbers) {}
 
-    fn change(&mut self, _: usize, _: Plain<'_>) -> bool {
-        false
-    }
+    fn take(&mut self, _: &Numbers) {}
 }
 
 impl Described for Options {
     const TABLE: &'static Table = NoOptions::TABLE;
     const WORDS: &'static [options::Words] = &[];
+    const NEW: &'static NoOptions = &NoOptions;
+    type New = NoOptions;
 }
 
 #[derive(Clone, Stays)]
@@ -327,7 +325,9 @@ impl Guest for Notice {
         let action = Some(Action::press(common::CLOSE.of(language)));
         to.view("lent-over", &View { action, ..View::new(Name(arrival.thing.as_str()), content) });
     }
+}
 
+impl Posed for Notice {
     fn scene(&'static self) -> Arrival {
         let mut arrival = Arrival::new(self).with(Over::UnpluggedWritten as u32);
         arrival.thing = oxiflipper_design::Text::of("Pendrive.img");

@@ -3,7 +3,7 @@
 use oxiflipper_stays::Stays;
 
 use crate::{
-    options::{Counts, Described, Kind, Options, Page, Plain, Row, Table, Words},
+    options::{Counts, Described, Kind, Numbers, Options, Page, Row, Table, Words},
     words::Both,
 };
 
@@ -168,25 +168,25 @@ impl Described for Alarms {
             }
             rows
         },
-        first: &Self([None; Self::MOST]),
     };
 
     const WORDS: &'static [Words] = &[Words::of(Both("Alarm", "Alarme")); Self::MOST];
+
+    const NEW: &'static Self = &Self([None; Self::MOST]);
+    type New = Self;
 }
 
 impl Options for Alarms {
-    fn value(&self, at: usize) -> Option<Plain<'_>> {
-        self.0.get(at).map(|alarm| Plain::Number(number_of(*alarm)))
+    fn numbers(&self, into: &mut Numbers) {
+        into.iter_mut().zip(self.0).for_each(|(number, alarm)| *number = number_of(alarm));
     }
 
-    fn change(&mut self, at: usize, to: Plain<'_>) -> bool {
-        if let (Some(place), Plain::Number(number)) = (self.0.get_mut(at), to)
-            && let Some(alarm) = alarm_of(number)
-        {
-            *place = alarm;
-            true
-        } else {
-            false
+    fn take(&mut self, from: &Numbers) {
+        for (place, number) in self.0.iter_mut().zip(from) {
+            // One that is put off and stays as it was still rings again.
+            if let Some(alarm) = alarm_of(*number).filter(|_| *number != number_of(*place)) {
+                *place = alarm;
+            }
         }
     }
 }

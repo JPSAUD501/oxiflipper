@@ -26,6 +26,8 @@ pub struct Setting<'a> {
     pub page: &'static str,
     pub counts: Counts,
     pub now: &'a str,
+    /// The same without words, for whoever keeps it.
+    pub plain: Plain<'a>,
     /// What it is until somebody changes it.
     pub first: &'a str,
 }
@@ -113,15 +115,40 @@ impl Kind {
         }))
     }
 
-    /// Gives a value as a text, and [`Kind::read`] takes the same.
-    pub fn say(self, value: Plain<'_>, give: &mut dyn FnMut(&str)) {
-        match (self, value) {
-            (_, Plain::Text(text)) => give(text),
-            (Self::Switch, Plain::Number(number)) => give(if number == 0 { "off" } else { "on" }),
-            (Self::Choice(keys), Plain::Number(at)) => give(keys.get(at as usize).copied().unwrap_or_default()),
-            (Self::Color, Plain::Number(color)) => give(Text::<12>::from_format(format_args!("#{color:06X}")).as_str()),
-            (_, Plain::Number(number)) => give(Text::<12>::from_format(format_args!("{number}")).as_str()),
+    /// A value as a text, which [`Kind::read`] takes again. What has no words of its own is written into `room`.
+    pub fn say<'a>(self, value: Plain<'a>, room: &'a mut Text<12>) -> &'a str {
+        let number = match value {
+            Plain::Text(text) => return text,
+            Plain::Number(number) => number,
+        };
+        *room = Text::EMPTY;
+        match self {
+            Self::Switch => return if number == 0 { "off" } else { "on" },
+            Self::Choice(keys) => return keys.get(number as usize).copied().unwrap_or_default(),
+            Self::Color => {
+                room.push('#');
+                digits(number.cast_unsigned(), 16, 6, room);
+            }
+            Self::Number { .. } | Self::Text { .. } => {
+                if number < 0 {
+                    room.push('-');
+                }
+                digits(number.unsigned_abs(), 10, 1, room);
+            }
         }
+        room.as_str()
+    }
+}
+
+/// Writes at least so many digits.
+fn digits(number: u32, base: u32, least: usize, to: &mut Text<12>) {
+    let (mut digits, mut left, mut count) = ([b'0'; 10], number, 0);
+    while left > 0 || count < least {
+        digits[count] = b"0123456789ABCDEF"[(left % base) as usize];
+        (left, count) = (left / base, count + 1);
+    }
+    for digit in digits[..count].iter().rev() {
+        to.push(char::from(*digit));
     }
 }
 
@@ -132,38 +159,32 @@ pub trait Value: Sized {
     /// See [`Words::values`].
     const WORDS: &'static [Both] = &[];
 
-    fn plain(&self) -> Plain<'_>;
+    /// See [`Plain::Number`]. A text has none.
+    fn number(&self) -> i32 {
+        0
+    }
 
     /// From what its [`Kind`] allows. There is none for what is still wrong with that.
-    fn from_plain(value: Plain<'_>) -> Option<Self>;
+    fn from_number(_: i32) -> Option<Self> {
+        None
+    }
 
-    /// Gives it as a text, and [`Value::read`] takes the same.
-    fn say(&self, give: &mut dyn FnMut(&str)) {
-        Self::KIND.say(self.plain(), give);
+    /// Empty for what is no text.
+    fn text(&self) -> &str {
+        ""
+    }
+
+    /// As [`Value::from_number`].
+    fn from_text(_: &str) -> Option<Self> {
+        None
     }
 
     /// There is none for what its [`Kind`] does not allow.
     fn read(text: &str) -> Option<Self> {
-        Self::KIND.read(text).and_then(Self::from_plain)
-    }
-}
-
-/// A [`Value`] in its place, whatever its type. So each type has its code once, however many settings are of it.
-#[doc(hidden)]
-pub trait Field {
-    fn as_plain(&self) -> Plain<'_>;
-
-    /// Says whether it is that now.
-    fn take(&mut self, to: Plain<'_>) -> bool;
-}
-
-impl<V: Value> Field for V {
-    fn as_plain(&self) -> Plain<'_> {
-        self.plain()
-    }
-
-    fn take(&mut self, to: Plain<'_>) -> bool {
-        V::from_plain(to).map(|to| *self = to).is_some()
+        match Self::KIND.read(text)? {
+            Plain::Number(number) => Self::from_number(number),
+            Plain::Text(text) => Self::from_text(text),
+        }
     }
 }
 
@@ -180,6 +201,11 @@ pub trait Choice: Copy + PartialEq + 'static {
     /// Its place among [`Choice::ALL`].
     fn place(self) -> usize {
         Self::ALL.iter().position(|one| *one == self).unwrap_or(0)
+    }
+
+    /// The one in this place.
+    fn at(place: usize) -> Option<Self> {
+        Self::ALL.get(place).copied()
     }
 
     /// The same in every language: "as_heard".
@@ -226,6 +252,14 @@ macro_rules! choice {
                 }
                 self as usize
             }
+
+            // The compiler sees that the place is the value, and no list has to be there for it.
+            fn at(place: usize) -> Option<Self> {
+                match place {
+                    $(at if at == Self::$one as usize => Some(Self::$one),)*
+                    _ => None,
+                }
+            }
         }
     };
 }
@@ -238,26 +272,24 @@ impl<C: Choice> Value for C {
 
     const WORDS: &'static [Both] = <C as Choice>::WORDS;
 
-    fn plain(&self) -> Plain<'_> {
-        Plain::Number(self.place() as i32)
+    fn number(&self) -> i32 {
+        self.place() as i32
     }
 
-    fn from_plain(value: Plain<'_>) -> Option<Self> {
-        let Plain::Number(at) = value else { return None };
-        Self::ALL.get(at as usize).copied()
+    fn from_number(number: i32) -> Option<Self> {
+        Self::at(number as usize)
     }
 }
 
 impl Value for bool {
     const KIND: Kind = Kind::Switch;
 
-    fn plain(&self) -> Plain<'_> {
-        Plain::Number((*self).into())
+    fn number(&self) -> i32 {
+        (*self).into()
     }
 
-    fn from_plain(value: Plain<'_>) -> Option<Self> {
-        let Plain::Number(is_on) = value else { return None };
-        Some(is_on != 0)
+    fn from_number(number: i32) -> Option<Self> {
+        Some(number != 0)
     }
 }
 
@@ -289,13 +321,12 @@ impl<const LEAST: i32, const MOST: i32, const STEP: i32> Number<LEAST, MOST, STE
 impl<const LEAST: i32, const MOST: i32, const STEP: i32> Value for Number<LEAST, MOST, STEP> {
     const KIND: Kind = Kind::Number { least: LEAST, most: MOST, step: STEP };
 
-    fn plain(&self) -> Plain<'_> {
-        Plain::Number(self.0)
+    fn number(&self) -> i32 {
+        self.0
     }
 
-    fn from_plain(value: Plain<'_>) -> Option<Self> {
-        let Plain::Number(number) = value else { return None };
-        Some(Self::near(number))
+    fn from_number(number: i32) -> Option<Self> {
+        Some(Self(number))
     }
 }
 
@@ -308,12 +339,11 @@ impl<const MOST: usize> Value for Text<MOST> {
         Kind::Text { least: 0, most: MOST }
     };
 
-    fn plain(&self) -> Plain<'_> {
-        Plain::Text(self.as_str())
+    fn text(&self) -> &str {
+        self.as_str()
     }
 
-    fn from_plain(value: Plain<'_>) -> Option<Self> {
-        let Plain::Text(text) = value else { return None };
+    fn from_text(text: &str) -> Option<Self> {
         Self::whole(text)
     }
 }
@@ -325,14 +355,13 @@ pub struct Rgb(pub [u8; 3]);
 impl Value for Rgb {
     const KIND: Kind = Kind::Color;
 
-    fn plain(&self) -> Plain<'_> {
+    fn number(&self) -> i32 {
         let [red, green, blue] = self.0;
-        Plain::Number(i32::from_be_bytes([0, red, green, blue]))
+        i32::from_be_bytes([0, red, green, blue])
     }
 
-    fn from_plain(value: Plain<'_>) -> Option<Self> {
-        let Plain::Number(color) = value else { return None };
-        let [_, red, green, blue] = color.to_be_bytes();
+    fn from_number(number: i32) -> Option<Self> {
+        let [_, red, green, blue] = number.to_be_bytes();
         Some(Self([red, green, blue]))
     }
 }
@@ -358,12 +387,10 @@ pub struct Row {
     pub counts: Counts,
 }
 
-/// The settings of a group, before there is a value.
+/// The settings of a group, before there is a value. They are at most [`MOST`].
 pub struct Table {
     pub page: Page,
     pub rows: &'static [Row],
-    /// What each is until somebody changes it.
-    pub first: &'static (dyn Options + Sync),
 }
 
 /// The [`Setting::page`] of the settings of a group.
@@ -383,21 +410,44 @@ impl Page {
     }
 }
 
-/// The values of the settings of a group, by their places in its [`Table`]. [`options!`](crate::options) makes one.
-pub trait Options {
-    /// There is none for one that this device does not have.
-    fn value(&self, at: usize) -> Option<Plain<'_>>;
+/// How many settings a group has at most.
+pub const MOST: usize = 32;
 
-    /// Changes one to what its [`Kind`] allows. Says whether it is that now.
-    fn change(&mut self, at: usize, to: Plain<'_>) -> bool;
+/// What each setting of a group is, by its place in the [`Table`]: see [`Plain::Number`]. All of them go at once, so that a
+/// setting needs no code of its own for being read and another one for being set.
+pub type Numbers = [i32; MOST];
+
+/// In the place of a setting that this device does not have.
+pub const NOT_HERE: i32 = i32::MIN;
+
+/// The values of the settings of a group. [`options!`](crate::options) makes one.
+pub trait Options {
+    fn numbers(&self, into: &mut Numbers);
+
+    /// Each becomes what its number says, and stays as it was where no value has that one.
+    fn take(&mut self, from: &Numbers);
+
+    /// The one in this place, when it is a text.
+    fn text(&self, _: usize) -> &str {
+        ""
+    }
+
+    /// Says whether it is that now.
+    fn put_text(&mut self, _: usize, _: &str) -> bool {
+        false
+    }
 }
 
-/// What is known of the settings of an area before there are any. It is not in [`Options`], which is used as a `dyn`.
+/// What is known of the settings of an area before there are any.
 pub trait Described {
     const TABLE: &'static Table;
 
     /// For each of its rows.
     const WORDS: &'static [Words];
+
+    /// What each is until somebody changes it.
+    const NEW: &'static Self::New;
+    type New: Options + 'static;
 }
 
 /// The settings of several groups, each with a name of its own: those of an area have the name of the area.
@@ -437,12 +487,21 @@ pub fn words<L: Listed>(name: &str) -> Option<&'static Words> {
     L::WORDS.get(group)?.get(row)
 }
 
-/// The values of each group, by its place in [`Listed::GROUPS`].
+/// The [`Options`] of each group, by its place in [`Listed::GROUPS`].
 #[doc(hidden)]
 pub trait Grouped {
-    fn group(&self, at: usize) -> Option<&dyn Options>;
+    fn numbers(&self, group: usize, into: &mut Numbers);
 
-    fn group_mut(&mut self, at: usize) -> Option<&mut dyn Options>;
+    /// As [`Described::NEW`] has them.
+    fn new_numbers(&self, group: usize, into: &mut Numbers);
+
+    fn take(&mut self, group: usize, from: &Numbers);
+
+    fn text(&self, group: usize, at: usize) -> &str;
+
+    fn new_text(&self, group: usize, at: usize) -> &'static str;
+
+    fn put_text(&mut self, group: usize, at: usize, text: &str) -> bool;
 }
 
 /// [`Described::TABLE`] of a field, whose type a macro does not know.
@@ -458,39 +517,130 @@ pub const fn words_of<S, O: Described>(_: fn(&S) -> &O) -> &'static [Words] {
     O::WORDS
 }
 
-/// [`Groups::each`] for all that has groups.
+/// [`Described::NEW`] of a field.
 #[doc(hidden)]
-pub fn each(list: &'static [Group], all: &dyn Grouped, give: &mut dyn FnMut(&'static str, &Setting<'_>)) {
-    for (at, group) in list.iter().enumerate() {
-        let Some(values) = all.group(at) else { continue };
-        for row in 0..group.table.rows.len() {
-            tell(group.table, values, row, &mut |setting| give(group.name, setting));
+pub const fn new_of<S, O: Described>(_: fn(&S) -> &O) -> &'static O::New {
+    O::NEW
+}
+
+impl<G: Grouped + Listed> Groups for G {
+    fn each(&self, give: &mut dyn FnMut(&'static str, &Setting<'_>)) {
+        for (at, group) in G::GROUPS.iter().enumerate() {
+            tell(group, self, at, None, give);
         }
     }
-}
 
-/// [`Groups::find`] for all that has groups.
-#[doc(hidden)]
-pub fn find(list: &'static [Group], all: &dyn Grouped, name: &str, give: &mut dyn FnMut(&Setting<'_>)) {
-    if let Some((group, row)) = place_of(list, name)
-        && let (Some(of), Some(values)) = (list.get(group), all.group(group))
-    {
-        tell(of.table, values, row, give);
+    fn find(&self, name: &str, give: &mut dyn FnMut(&Setting<'_>)) {
+        if let Some((group, row)) = place_of(G::GROUPS, name) {
+            tell(&G::GROUPS[group], self, group, Some(row), &mut |_, setting| give(setting));
+        }
+    }
+
+    fn set(&mut self, name: &str, to: Option<&str>, by: By) -> Result<(), Unset> {
+        let (group, row) = place_of(G::GROUPS, name).ok_or(Unset::NotFound)?;
+        set(G::GROUPS[group].table, self, (group, row), to, by)
     }
 }
 
-/// [`Groups::set`] for all that has groups.
-#[doc(hidden)]
-pub fn set(list: &'static [Group], all: &mut dyn Grouped, name: &str, to: Option<&str>, by: By) -> Result<(), Unset> {
-    let (group, at) = place_of(list, name).ok_or(Unset::NotFound)?;
-    let table = list[group].table;
-    let values = all.group_mut(group).filter(|values| values.value(at).is_some()).ok_or(Unset::NotFound)?;
+fn set(table: &Table, all: &mut dyn Grouped, place: (usize, usize), to: Option<&str>, by: By) -> Result<(), Unset> {
+    let ((group, at), mut numbers) = (place, [0; MOST]);
+    all.numbers(group, &mut numbers);
+    if numbers[at] == NOT_HERE {
+        return Err(Unset::NotFound);
+    }
     let row = &table.rows[at];
     if row.asks.is_some() && by != By::Person {
         return Err(Unset::OnlyForPerson(table.page.of(at)));
     }
-    let to = to.map_or_else(|| table.first.value(at), |text| row.kind.read(text));
-    to.filter(|to| values.change(at, *to)).map(|_| ()).ok_or(Unset::Invalid(*row.kind))
+    let to = match (to, row.kind) {
+        (Some(text), kind) => kind.read(text),
+        (None, Kind::Text { .. }) => Some(Plain::Text(all.new_text(group, at))),
+        (None, _) => {
+            let mut new = [0; MOST];
+            all.new_numbers(group, &mut new);
+            Some(Plain::Number(new[at]))
+        }
+    };
+    let is_set = match to {
+        None => false,
+        Some(Plain::Text(text)) => all.put_text(group, at, text),
+        Some(Plain::Number(number)) => {
+            numbers[at] = number;
+            all.take(group, &numbers);
+            all.numbers(group, &mut numbers);
+            numbers[at] == number
+        }
+    };
+    if is_set { Ok(()) } else { Err(Unset::Invalid(*row.kind)) }
+}
+
+/// Where a setting is: its group in the list, and its row in the table of that.
+#[derive(Clone, Copy)]
+pub struct Place {
+    group: u8,
+    row: u8,
+}
+
+impl Place {
+    /// For a program that names the setting itself, such as "lock.after". A name that there is not does not compile.
+    pub const fn of<L: Listed>(name: &str) -> Self {
+        let mut group = 0;
+        while group < L::GROUPS.len() {
+            let (of, rows) = (L::GROUPS[group].name, L::GROUPS[group].table.rows);
+            let mut row = 0;
+            while row < rows.len() {
+                if is_called(name.as_bytes(), of.as_bytes(), rows[row].key.as_bytes()) {
+                    return Self { group: group as u8, row: row as u8 };
+                }
+                row += 1;
+            }
+            group += 1;
+        }
+        panic!("there is no such setting")
+    }
+
+    pub const fn kind<L: Listed>(self) -> &'static Kind {
+        L::GROUPS[self.group as usize].table.rows[self.row as usize].kind
+    }
+
+    /// What it is now, where it is no text: see [`Plain::Number`].
+    pub fn number(self, all: &dyn Grouped) -> i32 {
+        let mut numbers = [0; MOST];
+        all.numbers(self.group.into(), &mut numbers);
+        numbers[usize::from(self.row)]
+    }
+
+    /// Makes it what comes so many after it. A choice goes round, and a number stops at its ends.
+    pub fn step<G: Grouped + Listed>(self, all: &mut G, steps: i32) {
+        let (group, mut numbers) = (usize::from(self.group), [0; MOST]);
+        all.numbers(group, &mut numbers);
+        let number = &mut numbers[usize::from(self.row)];
+        *number = match *self.kind::<G>() {
+            Kind::Switch => i32::from(*number == 0),
+            Kind::Choice(keys) => (*number + steps).rem_euclid(keys.len() as i32),
+            Kind::Number { least, most, step } => number.saturating_add(steps * step).clamp(least, most),
+            Kind::Color | Kind::Text { .. } => *number,
+        };
+        all.take(group, &numbers);
+    }
+}
+
+/// Whether the name is that of the group and then, after a dot, the key.
+const fn is_called(name: &[u8], group: &[u8], key: &[u8]) -> bool {
+    let mut at = 0;
+    while at < name.len() {
+        let wanted = match at {
+            at if at < group.len() => group[at],
+            at if at == group.len() => b'.',
+            at if at - group.len() <= key.len() => key[at - group.len() - 1],
+            _ => return false,
+        };
+        if name[at] != wanted {
+            return false;
+        }
+        at += 1;
+    }
+    name.len() == group.len() + 1 + key.len()
 }
 
 /// The place of a group in the list, and that of the setting in its table.
@@ -500,75 +650,98 @@ fn place_of(list: &[Group], name: &str) -> Option<(usize, usize)> {
     Some((group, list[group].table.rows.iter().position(|row| row.key == key)?))
 }
 
-/// Gives a setting with both of its values as texts, when the device has it.
-fn tell(table: &Table, values: &dyn Options, at: usize, give: &mut dyn FnMut(&Setting<'_>)) {
-    let &Row { key, kind, asks, counts } = &table.rows[at];
-    let (Some(now), Some(first)) = (values.value(at), table.first.value(at)) else { return };
-    let page = table.page.of(at);
-    kind.say(first, &mut |first| {
-        kind.say(now, &mut |now| {
-            give(&Setting { key, kind: *kind, is_only_for_person: asks.is_some(), asks, page, counts, now, first });
-        });
-    });
+/// Gives the settings of a group that the device has, or only this one.
+fn tell(
+    of: &Group,
+    all: &dyn Grouped,
+    group: usize,
+    only: Option<usize>,
+    give: &mut dyn FnMut(&'static str, &Setting<'_>),
+) {
+    let (mut numbers, mut new) = ([0; MOST], [0; MOST]);
+    all.numbers(group, &mut numbers);
+    all.new_numbers(group, &mut new);
+    for (at, &Row { key, kind, asks, counts }) in of.table.rows.iter().enumerate() {
+        if numbers[at] == NOT_HERE || only.is_some_and(|only| only != at) {
+            continue;
+        }
+        let (plain, first) = match kind {
+            Kind::Text { .. } => (Plain::Text(all.text(group, at)), Plain::Text(all.new_text(group, at))),
+            _ => (Plain::Number(numbers[at]), Plain::Number(new[at])),
+        };
+        let (mut room, mut first_room) = (Text::EMPTY, Text::EMPTY);
+        let (now, first) = (kind.say(plain, &mut room), kind.say(first, &mut first_room));
+        let (page, is_only_for_person) = (of.table.page.of(at), asks.is_some());
+        give(of.name, &Setting { key, kind: *kind, is_only_for_person, asks, page, counts, now, plain, first });
+    }
 }
 
-/// Says that each of these fields has the settings of one group, whose name is that of the field.
+/// Says that each of these fields has the settings of one group, whose name is that of the field. With `own "device"` after
+/// the name of the type, that is the first group, and the type has the settings of it itself.
 #[macro_export]
 macro_rules! groups {
-    ($name:ident { $($field:ident)* }) => {
+    ($name:ident $(own $own:literal)? { $($field:ident)* }) => {
+        $crate::groups! { @all $name { $(own_group $own ())? $($field (stringify!($field)) (.$field))* } }
+    };
+    (@all $name:ident { $($group:ident $called:tt ($($path:tt)*))* }) => {
         impl $crate::options::Listed for $name {
             const GROUPS: &'static [$crate::options::Group] = &[$($crate::options::Group {
-                name: stringify!($field),
-                table: $crate::options::table_of(|all: &$name| &all.$field),
+                name: $called,
+                table: $crate::options::table_of(|all: &$name| &(*all) $($path)*),
             }),*];
 
             const WORDS: &'static [&'static [$crate::options::Words]] =
-                &[$($crate::options::words_of(|all: &$name| &all.$field)),*];
+                &[$($crate::options::words_of(|all: &$name| &(*all) $($path)*)),*];
         }
 
         impl $crate::options::Grouped for $name {
-            fn group(&self, at: usize) -> ::core::option::Option<&dyn $crate::Options> {
-                $crate::by_place!(at { $($field => &self.$field,)* })
+            fn numbers(&self, group: usize, into: &mut $crate::options::Numbers) {
+                $crate::by_place!(group { $($group => $crate::Options::numbers(&(*self) $($path)*, into),)* } else {})
             }
 
-            fn group_mut(&mut self, at: usize) -> ::core::option::Option<&mut dyn $crate::Options> {
-                $crate::by_place!(at { $($field => &mut self.$field,)* })
-            }
-        }
-
-        impl $crate::Groups for $name {
-            fn each(&self, give: &mut dyn FnMut(&'static str, &$crate::options::Setting<'_>)) {
-                $crate::options::each(<Self as $crate::options::Listed>::GROUPS, self, give);
+            fn new_numbers(&self, group: usize, into: &mut $crate::options::Numbers) {
+                $crate::by_place!(group { $($group => $crate::Options::numbers(
+                    const { $crate::options::new_of(|all: &$name| &(*all) $($path)*) },
+                    into,
+                ),)* } else {})
             }
 
-            fn find(&self, name: &str, give: &mut dyn FnMut(&$crate::options::Setting<'_>)) {
-                $crate::options::find(<Self as $crate::options::Listed>::GROUPS, self, name, give);
+            fn take(&mut self, group: usize, from: &$crate::options::Numbers) {
+                $crate::by_place!(group { $($group => $crate::Options::take(&mut (*self) $($path)*, from),)* } else {})
             }
 
-            fn set(
-                &mut self,
-                name: &str,
-                to: Option<&str>,
-                by: $crate::By,
-            ) -> Result<(), $crate::options::Unset> {
-                $crate::options::set(<Self as $crate::options::Listed>::GROUPS, self, name, to, by)
+            fn text(&self, group: usize, at: usize) -> &str {
+                $crate::by_place!(group { $($group => $crate::Options::text(&(*self) $($path)*, at),)* } else { "" })
+            }
+
+            fn new_text(&self, group: usize, at: usize) -> &'static str {
+                $crate::by_place!(group { $($group => $crate::Options::text(
+                    const { $crate::options::new_of(|all: &$name| &(*all) $($path)*) },
+                    at,
+                ),)* } else { "" })
+            }
+
+            fn put_text(&mut self, group: usize, at: usize, text: &str) -> bool {
+                $crate::by_place!(group {
+                    $($group => $crate::Options::put_text(&mut (*self) $($path)*, at, text),)*
+                } else { false })
             }
         }
     };
 }
 
-/// What stands at this place in the list, or none after its end.
+/// What stands at this place in the list, or the last one after its end.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! by_place {
-    ($at:ident { $($field:ident => $what:expr,)* }) => {{
+    ($at:ident { $($field:ident => $what:expr,)* } else $none:block) => {{
         #[allow(non_camel_case_types, dead_code)]
         enum Place {
             $($field,)*
         }
         match $at {
-            $(at if at == Place::$field as usize => Some($what),)*
-            _ => None,
+            $(at if at == Place::$field as usize => $what,)*
+            _ => $none,
         }
     }};
 }
@@ -579,12 +752,14 @@ pub struct NoOptions;
 
 impl NoOptions {
     /// For whatever is kept in the place of the settings of an area that has none.
-    pub const TABLE: &'static Table = &Table { page: Page::One(""), rows: &[], first: &Self };
+    pub const TABLE: &'static Table = &Table { page: Page::One(""), rows: &[] };
 }
 
 impl Described for NoOptions {
     const TABLE: &'static Table = Self::TABLE;
     const WORDS: &'static [Words] = &[];
+    const NEW: &'static Self = &Self;
+    type New = Self;
 }
 
 impl Listed for NoOptions {
@@ -593,13 +768,9 @@ impl Listed for NoOptions {
 }
 
 impl Options for NoOptions {
-    fn value(&self, _: usize) -> Option<Plain<'_>> {
-        None
-    }
+    fn numbers(&self, _: &mut Numbers) {}
 
-    fn change(&mut self, _: usize, _: Plain<'_>) -> bool {
-        false
-    }
+    fn take(&mut self, _: &Numbers) {}
 }
 
 impl Groups for NoOptions {
@@ -686,23 +857,47 @@ macro_rules! options {
                     asks: $crate::options!(@asks $kind, $words, $($mark)*),
                     counts: $crate::options!(@counts $($mark)*),
                 }),*],
-                first: &Self::FIRST,
             };
 
             const WORDS: &'static [$crate::options::Words] = &[$($crate::options!(@words $kind, $words)),*];
+
+            const NEW: &'static Self = &Self::FIRST;
+            type New = Self;
         }
 
-        impl $crate::Options for $name {
-            fn value(&self, at: usize) -> Option<$crate::options::Plain<'_>> {
-                let field: Option<&dyn $crate::options::Field> = $crate::by_place!(at { $($field => &self.$field,)* });
-                field.map($crate::options::Field::as_plain)
+        const _: () = {
+            #[allow(non_camel_case_types)]
+            enum Place {
+                $($field,)*
             }
 
-            fn change(&mut self, at: usize, to: $crate::options::Plain<'_>) -> bool {
-                let field: Option<&mut dyn $crate::options::Field> =
-                    $crate::by_place!(at { $($field => &mut self.$field,)* });
-                field.is_some_and(|field| field.take(to))
+            impl $crate::Options for $name {
+                fn numbers(&self, into: &mut $crate::options::Numbers) {
+                    $(into[Place::$field as usize] = $crate::options::Value::number(&self.$field);)*
+                }
+
+                fn take(&mut self, from: &$crate::options::Numbers) {
+                    $(if let Some(value) = $crate::options::Value::from_number(from[Place::$field as usize]) {
+                        self.$field = value;
+                    })*
+                }
+
+                fn text(&self, at: usize) -> &str {
+                    match at {
+                        $(at if at == Place::$field as usize => $crate::options::Value::text(&self.$field),)*
+                        _ => "",
+                    }
+                }
+
+                fn put_text(&mut self, at: usize, text: &str) -> bool {
+                    match at {
+                        $(at if at == Place::$field as usize => {
+                            $crate::options::Value::from_text(text).map(|value| self.$field = value).is_some()
+                        })*
+                        _ => false,
+                    }
+                }
             }
-        }
+        };
     };
 }
