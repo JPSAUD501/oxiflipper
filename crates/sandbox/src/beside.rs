@@ -5,8 +5,9 @@ use core::cell::Cell;
 use oxiflipper_design::{DELAY, Key, REPEAT, Touch};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
 use oxiflipper_ui::{
-    App, Arrival, Backdrop, Beside as Lasting, Change, Device, Favorites, Groups, Guest as Card, Loading, MemoryIs,
-    Nature, Place, SdCard, Settings, Shell, Shown, Spot, Told, Written,
+    App, Arrival, Backdrop, Beside as Lasting, Change, Device, Favorites, Groups, Guest as Card, Loading, Memory,
+    MemoryIs, Nature, Place, Registry, SdCard, Settings, Shell, Shown, Spot, System, Told, WithSystem, Written,
+    options::Words,
 };
 
 use crate::{
@@ -195,6 +196,10 @@ impl<A: App, D: Door> App for Beside<A, D> {
         self.system.work()
     }
 
+    fn has_unsaved(&self, area: &str) -> bool {
+        self.system.has_unsaved(area)
+    }
+
     fn place(&self) -> Place {
         self.system.place()
     }
@@ -273,6 +278,10 @@ impl<A: App, D: Door> App for Beside<A, D> {
         self.system.does(request, device)
     }
 
+    fn takes(&mut self, request: &Request<'_>) -> Option<Result<(), ProblemCode>> {
+        self.system.takes(request)
+    }
+
     fn is_done(&mut self) {
         self.system.is_done();
     }
@@ -347,6 +356,10 @@ impl<A: App, D: Door> App for Beside<A, D> {
         self.system.options_mut()
     }
 
+    fn words_of(name: &str) -> Option<&'static Words> {
+        A::words_of(name)
+    }
+
     fn is_unsaved(&self) -> bool {
         self.system.is_unsaved()
     }
@@ -357,6 +370,12 @@ impl<A: App, D: Door> App for Beside<A, D> {
 
     fn answer(&self, request: &Request<'_>, now: u32, give: &mut dyn FnMut(Written<Reply<'_>>)) -> bool {
         self.system.answer(request, now, give)
+    }
+}
+
+impl<R: Registry, M: Memory, A: WithSystem<R, M>, D: Door> WithSystem<R, M> for Beside<A, D> {
+    fn system_mut(&mut self) -> &mut System<R, M> {
+        self.system.system_mut()
     }
 }
 
