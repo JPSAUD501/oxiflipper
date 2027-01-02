@@ -216,19 +216,19 @@ What moves fast gets a picture every 33 ms, and a slow scene one every 80 ms. To
 
 | | With what is mostly there | With the hardest texts |
 | --- | --- | --- |
-| Lists, menus and the launcher | 1.5 to 2.7 ms | 4.1 to 7.7 ms |
-| Messages, questions and what was found | 0.7 to 1.8 ms | 3.9 to 6.3 ms |
-| Pages to read | 1.2 to 2.4 ms | 4.5 to 7.6 ms |
-| Details to read | 2 ms | 11.5 ms |
-| Pages and details that OK runs or writes | 1.6 to 1.8 ms | 17.5 to 20 ms |
-| A number with facts, and a pad | 1.3 to 2 ms | 11.9 to 15 ms |
-| Words of several kinds in a bubble, and one along the edge | 2.6 ms | 14.6 ms |
-| The lock | 5.7 ms | 8.8 ms |
-| Everything else | 0.1 to 6 ms | 0.1 to 8.1 ms |
+| Lists, menus and the launcher | 1.4 to 2.7 ms | 4.2 to 7.3 ms |
+| Messages, questions and what was found | 1.1 to 1.6 ms | 4 to 6.9 ms |
+| Pages to read | 1.1 to 2.3 ms | 4.5 to 7.4 ms |
+| Details to read | 1.6 ms | 11.3 ms |
+| Pages and details that OK runs or writes | 1.7 ms | 16.1 to 18.2 ms |
+| A number with facts, and a pad | 1.3 to 1.8 ms | 11.4 to 11.8 ms |
+| Words of several kinds in a bubble, and one along the edge | 2.4 ms | 14.8 ms |
+| The lock | 5.4 ms | 8.7 ms |
+| Everything else | 0.1 to 5.8 ms | 0.1 to 8.4 ms |
 
-Ten shapes as large as the picture take 11 ms together.
+Ten shapes as large as the picture take 10 ms together.
 
-**What a person mostly sees is within the goal, and so are the hardest texts of most kinds.** All code is made small (`opt-level = "z"`), because the firmware would not fit in the flash otherwise. Only the innermost loops are made to be quick: they are in [`crates/quick`](../../crates/quick/src/lib.rs), which finds letters and lines in a text and puts dots in a picture, 32 bits at once where it can. It is 5 KB at `opt-level = 2`, and to make all of the drawing larger takes 41 KB. An app, a part from the card and the updater have a copy of what they draw with and less room than time, so there the same loops are made small. The trial knows how long each kind over the goal may take, and says no when one takes longer.
+**What a person mostly sees is within the goal, and so are the hardest texts of most kinds.** All code is made small (`opt-level = "z"`), because the firmware would not fit in the flash otherwise. Only the innermost loops are made to be quick: they are in [`crates/quick`](../../crates/quick/src/lib.rs), which has the letters, finds lines in a text and puts dots in a picture, 32 bits at once where it can. It is 10 KB at `opt-level = 2`, and to make all of the drawing larger takes 41 KB. An app, a part from the card and the updater have a copy of what they draw with and less room than time, so there the same loops are made small. The trial knows how long each kind over the goal may take, and says no when one takes longer.
 
 Some are over it by far for a reason of their own. Details with 48 names and values lay all of them out to say how long they are. Where OK runs or writes a text, each letter that the display does not have is spelled by its number, and a text of nothing else has thousands of lines. A number with 48 facts, or a pad with hundreds of letters on each key, draws all of them although they do not fit, and says that the picture is broken. And a text of several kinds of words is measured to its end, however long it is.
 
