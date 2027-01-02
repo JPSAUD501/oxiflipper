@@ -89,6 +89,7 @@ pub fn find(files: PlainFiles<'_>, wanted: Option<Version>) -> Result<Option<Sai
 }
 
 /// What this one says, when it is of this version, or of any when it is all the same.
+#[inline(never)] // Or what it needs stays on the stack for whatever comes after it.
 pub fn said(files: PlainFiles<'_>, place: Place, wanted: Option<Version>) -> Result<Option<Said>, Missed> {
     let value = |wanted: &str| {
         let mut said = Text::<64>::default();
@@ -105,6 +106,7 @@ pub fn said(files: PlainFiles<'_>, place: Place, wanted: Option<Version>) -> Res
         return Ok(None);
     }
     let mut needs = Some(0);
+    // Each has to be there, and the last one is what is unpacked on the card.
     for key in ["Loader", "Firmware", "Resources"] {
         needs = size(files, beside(&place, value(key)?.as_str()).as_str())?.filter(|_| needs.is_some());
     }
@@ -161,6 +163,7 @@ pub fn put_back(files: PlainFiles<'_>) -> Result<Option<(Text<32>, Option<Reason
 
 /// Writes down which package it is, for the updater, and who asked for it, for the screens after it. What the person set
 /// goes to the card too, for the copy that the updater makes before it changes anything.
+#[inline(never)] // As above.
 pub fn leave(files: PlainFiles<'_>, place: &Place, word: Word<'_>, own: Own<'_>) -> Result<(), Missed> {
     own.leave(files)?;
     let mut speed = word.speed.map(|speed| Text::<16>::from_format(format_args!("{}", speed.0)));

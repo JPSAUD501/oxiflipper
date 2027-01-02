@@ -505,6 +505,8 @@ impl<G: Ground, E> Store<G, E> {
         self.wish.get() == Wish::Wanted
     }
 
+    // Of this and the next two only one is on the stack at a time, and it has what the others need to itself.
+    #[inline(never)]
     fn load(
         &self,
         part: &'static Listed,
@@ -519,6 +521,7 @@ impl<G: Ground, E> Store<G, E> {
         Ok(self.ground.begin(part, block))
     }
 
+    #[inline(never)]
     fn fetch(
         &self,
         at: usize,
@@ -535,6 +538,7 @@ impl<G: Ground, E> Store<G, E> {
     }
 
     /// The hash of both, or none when it was needed here again, or by nobody.
+    #[inline(never)]
     fn save(&self, area: usize, both: &mut Both<G>, files: &mut impl Files<Error = E>) -> Result<Option<[u8; 32]>, E> {
         let (mut at, mut all) = (0, Sha256::new());
         for block in both {
