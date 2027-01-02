@@ -20,8 +20,8 @@ use oxiflipper_area_parts as mend;
 use oxiflipper_area_pins::Does;
 use oxiflipper_firmware_modules::{
     BadusbPorts, ComputerPorts, ConnectionPorts, Curve as Signer, Errand, FilesPorts, FindPorts, IbuttonPorts,
-    InfraredPorts, LentAntenna, LoginChip, LoginPorts, LookPorts, Marked, MinePorts, ModsPorts, NfcPorts, PartsPorts, PinsPorts,
-    RfidPorts, SettingsPorts, SubghzPorts, UpdatePorts, Works,
+    InfraredPorts, LentAntenna, LoginChip, LoginPorts, LookPorts, Marked, MinePorts, ModsPorts, NfcPorts, PartsPorts,
+    PinsPorts, RfidPorts, SettingsPorts, SubghzPorts, UpdatePorts, Works,
 };
 use oxiflipper_packages::Asker;
 use oxiflipper_ports::{

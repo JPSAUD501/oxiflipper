@@ -15,7 +15,7 @@ use crate::{
     is_draft,
     work::{
         Answers, Copied, Data, Edit, Entry, Exchange, Level, Lines, LogWindow, Opening, Opens, Paged, Part,
-        Place as Where, Risk, Secret, Talked, There, Unlocked, Wants, Window, Written,
+        Place as Where, Risk, Secret, Speaks, Talked, There, Unlocked, Wants, Window, Written,
     },
 };
 
@@ -241,6 +241,8 @@ pub(crate) enum Screen {
     At(Place),
     Read {
         hearing: Hearing,
+        /// How far a scan is that a program wants.
+        scanned: Option<Speaks>,
     },
     Reading {
         /// It goes on with the card in hand.
@@ -305,7 +307,9 @@ pub(crate) enum Screen {
     },
     Part {
         part: Part,
-        lines: Option<Lines>,
+        /// They come some at a time.
+        lines: Lines,
+        is_asking: bool,
         scroll: Scroll,
     },
     Contents(Rows),

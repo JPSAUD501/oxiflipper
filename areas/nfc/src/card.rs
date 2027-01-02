@@ -329,8 +329,9 @@ impl Unread {
 }
 
 /// What the device has in hand. The memory of the card is with the work, and this is what the screens say of it.
+/// `Names` is what people call it, which a work finds out after it told of the card.
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
-pub struct InHand {
+pub struct InHand<Names = Known> {
     pub kind: Kind,
     pub uid: Uid,
     /// What a card of type A says before its number, in the order in which it says it.
@@ -347,7 +348,9 @@ pub struct InHand {
     /// Its file does not have the last change.
     pub is_unkept: bool,
     pub has: Has,
-    pub known: Known,
+    pub known: Names,
+    /// As it is written when it has a name.
+    pub title: Option<Line>,
     /// How many bytes it has, as far as this version reads them.
     pub memory: u32,
     /// Of the file, and none for one that is not saved.
@@ -411,8 +414,40 @@ const fn rows(has_use: bool, has_rest: bool, can_copy: bool, has_numbers: bool) 
     }
 }
 
-impl InHand {
-    pub fn new(kind: Kind, uid: Uid) -> Self {
+/// One of which nobody looked for the name yet.
+pub type Unnamed = InHand<()>;
+
+impl Unnamed {
+    pub fn unnamed(kind: Kind, uid: Uid) -> Self {
+        Self::with(kind, uid, ())
+    }
+
+    pub(crate) fn named(self, known: Known, title: Option<Line>) -> InHand {
+        let Self { kind, uid, answers, read, total, lacks, unread, was_stopped, is_changed, is_unkept, has, .. } = self;
+        let Self { memory, path, revision, .. } = self;
+        InHand {
+            kind,
+            uid,
+            answers,
+            read,
+            total,
+            lacks,
+            unread,
+            was_stopped,
+            is_changed,
+            is_unkept,
+            has,
+            known,
+            title,
+            memory,
+            path,
+            revision,
+        }
+    }
+}
+
+impl<Names> InHand<Names> {
+    fn with(kind: Kind, uid: Uid, known: Names) -> Self {
         Self {
             kind,
             uid,
@@ -425,7 +460,8 @@ impl InHand {
             is_changed: false,
             is_unkept: false,
             has: Has::default(),
-            known: Known::default(),
+            known,
+            title: None,
             memory: 0,
             path: None,
             revision: 0,
@@ -439,6 +475,24 @@ impl InHand {
 
     pub const fn is_whole(&self) -> bool {
         self.read >= self.total && matches!(self.lacks, Lacks::Nothing)
+    }
+
+    /// The number of who made the chip, when the card says it.
+    pub(crate) fn maker_code(&self) -> Option<u8> {
+        match (self.kind, self.uid.bytes()) {
+            (Kind::V | Kind::Slix(_), [_, maker, ..]) => Some(*maker),
+            (Kind::St25tb(_), _) => Some(0x02),
+            // A number of four bytes says nothing, and that of FeliCa is not one of these.
+            (Kind::Felica(_) | Kind::B { .. } | Kind::Bank, _) => None,
+            (_, [maker, _, _, _, _, ..]) => Some(*maker),
+            _ => None,
+        }
+    }
+}
+
+impl InHand {
+    pub fn new(kind: Kind, uid: Uid) -> Self {
+        Self::with(kind, uid, Known::default())
     }
 
     pub fn second(&self) -> Second {
@@ -487,7 +541,7 @@ impl InHand {
     }
 
     fn titled(&self, style: Style, number: fmt::Arguments<'_>) -> Line {
-        if let Some(title) = self.known.title() {
+        if let Some(title) = &self.title {
             return title.clone();
         }
         let kind = self.kind.name(style.language);
@@ -559,18 +613,6 @@ impl InHand {
             facts.push(What::MissingList.words(), format_args!("{}", self.known.missing));
         }
         facts
-    }
-
-    /// The number of who made the chip, when the card says it.
-    pub(crate) fn maker_code(&self) -> Option<u8> {
-        match (self.kind, self.uid.bytes()) {
-            (Kind::V | Kind::Slix(_), [_, maker, ..]) => Some(*maker),
-            (Kind::St25tb(_), _) => Some(0x02),
-            // A number of four bytes says nothing, and that of FeliCa is not one of these.
-            (Kind::Felica(_) | Kind::B { .. } | Kind::Bank, _) => None,
-            (_, [maker, _, _, _, _, ..]) => Some(*maker),
-            _ => None,
-        }
     }
 
     /// Who made the chip. The others have their name in a list on the SD card, and so in what is [`Known`].
@@ -662,7 +704,7 @@ pub enum Number {
 }
 
 impl Numbers {
-    pub fn of(hand: &InHand) -> Self {
+    pub fn of<Names>(hand: &InHand<Names>) -> Self {
         Self { uid: hand.uid, answers: hand.answers }
     }
 

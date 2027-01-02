@@ -22,7 +22,7 @@ use oxiflipper_ui::{Both, Language, words::common};
 use oxiflipper_ultralight::{Counters, Limit, Model};
 
 use crate::{
-    card::{Felica, Has, Hex, InHand, Kind, Lacks, NO, Plus, Secrets, Uid, Unread, YES},
+    card::{Felica, Has, Hex, InHand, Kind, Lacks, NO, Plus, Secrets, Uid, Unnamed, Unread, YES},
     facts::{Style, Value, Word},
     held::{Dump, Held, Stayed},
     known::{About, each},
@@ -110,11 +110,11 @@ pub(crate) fn lacks<C: Cards>(dump: &mut Dump) -> Lacks {
 }
 
 /// What the screens say of the card in hand, but for the facts that somebody knows of it. None is when there is none.
-pub(crate) fn sum<C: Cards>(dump: &mut Dump) -> Option<InHand> {
+pub(crate) fn sum<C: Cards>(dump: &mut Dump) -> Option<Unnamed> {
     if matches!(dump, Dump::Nothing) || !dump.is_of::<C>() {
         return None;
     }
-    let mut hand = InHand::new(kind_of::<C>(dump), Uid::new(dump.uid()));
+    let mut hand = InHand::unnamed(kind_of::<C>(dump), Uid::new(dump.uid()));
     hand.answers = dump.identity().map(|identity| (identity.atqa, identity.sak));
     let (read, total, has) = match dump {
         Dump::Ultralight(card) if const { takes::<C>(Family::Ultralight) } => {

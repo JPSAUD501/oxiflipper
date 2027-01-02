@@ -103,7 +103,8 @@ impl Card {
             Work::Home(_) | Work::Mine(_) => work,
             Work::Nfc(nfc::Work::Open { path }) => {
                 let uid = nfc::Uid::new(&[0x04, 0x3C, 0x11, 0x52, 0x6A, 0x71, 0x80]);
-                let card = nfc::InHand { path: Some(path), revision: 1, ..nfc::InHand::new(nfc::Kind::Type4, uid) };
+                let card =
+                    nfc::Unnamed { path: Some(path), revision: 1, ..nfc::Unnamed::unnamed(nfc::Kind::Type4, uid) };
                 device.shell.tell(number, Told::Found(Found::Nfc(nfc::Found::Card(card))));
                 device.shell.tell(number, Told::Over(Ending::Done));
                 return;

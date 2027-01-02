@@ -24,7 +24,7 @@ use super::{
 };
 use crate::{
     CHANGES, DRAFT, ENDING, FOLDER,
-    card::{InHand, Kind, without},
+    card::{InHand, Kind, Unnamed, without},
     held::{BLOCKS, Dump, Held, Log, MESSAGE, ROOM},
     part::{Cards, Every, Family, takes},
     said,
@@ -99,7 +99,7 @@ pub(super) async fn free_path(files: &mut Files<'_>, path: &str) -> Result<Line,
 }
 
 /// Reads a card into the memory, with what was changed of it.
-pub(super) async fn open(files: &mut Files<'_>, path: &Line, held: &mut Held) -> Result<InHand, Trouble> {
+pub(super) async fn open(files: &mut Files<'_>, path: &Line, held: &mut Held) -> Result<Unnamed, Trouble> {
     (held.log, held.is_unkept) = (Log::default(), false);
     held.is_in(None);
     let mut changed = None;

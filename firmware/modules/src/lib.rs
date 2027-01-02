@@ -118,7 +118,7 @@ parts! {
         23, "nfc-change.mod", |job| nfc::parts::changes_tags(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell);
         24, "nfc-change-other.mod", |job| nfc::parts::changes_others(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell);
         25, "nfc-act.mod", |job| nfc::parts::acts_as_tag(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell);
-        26, "nfc-act-other.mod", |job| nfc::parts::acts_as_other(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell);
+        26, "nfc-act-v.mod", |job| nfc::parts::acts_as_v(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell);
         27, "nfc-act-number.mod", |job| nfc::parts::acts_as_number(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell);
         28, "nfc-copy.mod", |job| nfc::parts::copies(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell);
         29, "nfc-unlock.mod", |job| nfc::parts::unlocks_tags(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell);
@@ -126,6 +126,10 @@ parts! {
         31, "nfc-unlock-felica.mod", |job| nfc::parts::unlocks_felica(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell);
         32, "nfc-scan.mod", |job| nfc::parts::scans(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell);
         33, "nfc-talk.mod", |job| nfc::parts::talks(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell);
+        34, "nfc-act-felica.mod", |job| nfc::parts::acts_as_felica(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell);
+        35, "nfc-act-type4.mod", |job| nfc::parts::acts_as_type_4(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell);
+        36, "nfc-log.mod", |job| nfc::parts::logs(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell);
+        37, "nfc-scan-blocks.mod", |job| nfc::parts::scans_blocks(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell);
     }
     "parts", parts::Parts, for<'p> PartsPorts<'p> {
         0, "parts.mod", |job| ports::parts::work(&mut job);

@@ -33,6 +33,7 @@ impl Nfc {
             Group::Saves if const { has::<C>(Group::Saves) } => self.wanted_of_saves(deed),
             Group::Changes if const { has::<C>(Group::Changes) } => self.wanted_of_changes(deed),
             Group::Acts if const { has::<C>(Group::Acts) } => self.wanted_of_acts(deed),
+            Group::Log if const { has::<C>(Group::Log) } => self.wanted_of_log(deed),
             Group::Copies if const { has::<C>(Group::Copies) } => self.wanted_of_copies(deed),
             Group::Unlocks if const { has::<C>(Group::Unlocks) } => self.wanted_of_unlocks(deed),
             Group::Scans if const { has::<C>(Group::Scans) } => self.wanted_of_scans(),
@@ -104,12 +105,19 @@ impl Nfc {
     }
 
     fn wanted_of_acts(&self, deed: Deed) -> Option<Work> {
-        let (style, language) = (self.style, self.style.language);
+        let language = self.style.language;
         Some(match (deed, &self.screen) {
             (Deed::Use, Screen::Use { seconds, .. }) => Work::Use { of: self.source(), language, seconds: *seconds },
-            (Deed::SaveLog, _) => Work::SaveLog { name: file_name(self.hand.card()?.whole_name(style).as_str()) },
-            (Deed::Log, Screen::Log { scroll, .. }) => Work::Log { from: place_of(scroll), language },
             (Deed::Listen, Screen::Listening { seconds, .. }) => Work::Listen { of: self.source(), seconds: *seconds },
+            _ => return None,
+        })
+    }
+
+    fn wanted_of_log(&self, deed: Deed) -> Option<Work> {
+        let style = self.style;
+        Some(match (deed, &self.screen) {
+            (Deed::SaveLog, _) => Work::SaveLog { name: file_name(self.hand.card()?.whole_name(style).as_str()) },
+            (Deed::Log, Screen::Log { scroll, .. }) => Work::Log { from: place_of(scroll), language: style.language },
             _ => return None,
         })
     }
@@ -141,7 +149,8 @@ impl Nfc {
     }
 
     fn wanted_of_scans(&self) -> Option<Work> {
-        Some(Work::Scan { seconds: self.asked.as_ref()?.scans_for()? })
+        let Screen::Read { scanned, .. } = &self.screen else { return None };
+        Some(Work::Scan { seconds: self.asked.as_ref()?.scans_for()?, scanned: scanned.clone() })
     }
 
     fn wanted_of_talks(&self, deed: Deed) -> Option<Work> {

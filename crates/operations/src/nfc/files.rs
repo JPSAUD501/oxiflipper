@@ -14,7 +14,8 @@ use embassy_futures::select::select;
 use oxiflipper_app::{Hears, Progress, Tell};
 use oxiflipper_area_nfc::As;
 use oxiflipper_area_nfc::{
-    self as area, Found as Its, Held, Method, Risk, Room, Secret, Source, Unlocked, Wants, Work, parts::typed::Typed,
+    self as area, Found as Its, Held, Method, Risk, Room, Secret, Source, Speaks, Unlocked, Wants, Work,
+    parts::typed::Typed,
 };
 use oxiflipper_console::{Effect, Wrong};
 use oxiflipper_design::Line;
@@ -76,6 +77,8 @@ struct Found {
     /// What the card is told when it is known that it wants that.
     ready: Option<(Secret, Risk)>,
     unlocked: Option<Unlocked>,
+    /// How far a scan is, when another part goes on with it. Without a card it begins again.
+    scanned: Option<Option<Speaks>>,
     room: Option<Room>,
     is_saved: bool,
     sees: Sees,
@@ -106,7 +109,8 @@ impl Hears<Its> for Findings {
         let found = &mut *self.0.borrow_mut();
         match fact.take() {
             Some(Its::Card(card)) => found.card = Some(card.kind),
-            Some(Its::Speaks(_, _, scan)) => found.kinds = kinds_of(&scan),
+            Some(Its::Speaks(speaks)) => found.kinds = kinds_of(&speaks.scan),
+            Some(Its::Scanned(scanned)) => found.scanned = Some(scanned),
             Some(Its::Prepared { secret, risk }) => found.ready = Some((secret, risk)),
             Some(Its::Unlocked(unlocked)) => found.unlocked = Some(unlocked),
             Some(Its::Room(room)) => found.room = Some(room),
@@ -226,11 +230,15 @@ impl Door<'_> {
 
     /// The work did all that it was there for. Says how that was when there is nothing more to do.
     fn is_over(&self) -> Option<Result<(), CardTrouble>> {
-        let (ready, unlocked) = {
+        let (ready, unlocked, scanned) = {
             let mut found = self.found.0.borrow_mut();
-            (found.ready.take(), found.unlocked.take())
+            (found.ready.take(), found.unlocked.take(), found.scanned.take())
         };
         match self.stage.get() {
+            Stage::Scans if let Some(scanned) = scanned => {
+                self.go_on(Stage::Scans, Work::Scan { seconds: 0, scanned });
+                None
+            }
             Stage::Reads(Some(secret)) => {
                 self.go_on(Stage::Prepares, Work::Prepare { method: Method::Typed(secret), of: Wants::Hand });
                 None
@@ -265,7 +273,7 @@ impl commands::Nfc for Door<'_> {
         match work {
             Asked::Scan => {
                 self.found.0.take();
-                self.go_on(Stage::Scans, Work::Scan { seconds: 0 });
+                self.go_on(Stage::Scans, Work::Scan { seconds: 0, scanned: None });
             }
             Asked::Dump(kind, key) => {
                 self.found.0.take();

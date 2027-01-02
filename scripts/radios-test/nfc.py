@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Runs firmware/examples/nfc_radio_test.rs in the emulator, is the cards and the readers around its ST25R3916, and breaks
 it. Then it holds a tag to the parts of the area, pulls it away while they read and write it, and reads the one that they
-are. It says how long they took for an answer.
+are. At last they scan a card that leaves before the second part of that is there. It says how long an answer took.
 
     cargo modules --example nfc_radio_test
     nfc.py target/thumbv7em-none-eabihf/release/examples/nfc_radio_test EMULATOR
@@ -265,6 +265,24 @@ def a_tag(trial: Trial) -> Known:
     yield f"{slowest:.1f} us for {length} bytes to {question} at most, which is in time", slowest < IN_TIME, True
     yield from until(trial, "a part is that tag until OK")
     yield "and the chip rests", trial.look_at("nfc", "radio"), "idle"
+    yield "what the data sheet forbids", trial.look_at("nfc", "misuse"), ""
+    yield from a_scan(trial, "\n".join(tag))
+
+
+def a_scan(trial: Trial, tag: str) -> Known:
+    """Every way in which a card answers. With commands, a second part comes for the rest of them."""
+    card = made("desfire", OTHER)[0]
+    trial.give("nfc", "card", tag)
+    trial.press()
+    yield from until(trial, "one part finds all that a tag is")
+    trial.give("nfc", "card", card)
+    trial.press()
+    yield from until(trial, "it is pulled away before the second one is there")
+    trial.give("nfc", "card", "none")
+    trial.press()
+    yield from until(trial, "and the first one looks for it again")
+    trial.give("nfc", "card", card)
+    yield from until(trial, "until it is back")
     yield "what the data sheet forbids", trial.look_at("nfc", "misuse"), ""
 
 

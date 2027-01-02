@@ -282,7 +282,7 @@ pub(crate) fn show<C: Cut>(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoO
     }
     match &area.screen {
         Screen::At(place) => show_place::<C>(area, *place, name, to, sight),
-        Screen::Read { hearing } if const { has::<C>(Group::Read) } => show_read(*hearing, to, sight),
+        Screen::Read { hearing, .. } if const { has::<C>(Group::Read) } => show_read(*hearing, to, sight),
         Screen::Reading { place, done, total, .. } if const { has::<C>(Group::Read) } => {
             let count = if *total > 0 { parts(*done, *total, language) } else { Text::default() };
             let (heading, body) = match place {
@@ -338,8 +338,8 @@ pub(crate) fn show<C: Cut>(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoO
         Screen::Inside { selected, .. } if const { has::<C>(Group::Inside) } => {
             show_inside(area, *selected, name, to, sight)
         }
-        Screen::Part { part, lines, scroll } if const { has::<C>(Group::Inside) } => {
-            show_part(*part, lines.as_ref(), scroll, name, to, sight)
+        Screen::Part { part, lines, is_asking, scroll } if const { has::<C>(Group::Inside) } => {
+            show_part(*part, (!*is_asking).then_some(lines), scroll, name, to, sight)
         }
         Screen::Contents(rows) if const { has::<C>(Group::Inside) } => show_contents(rows, to, sight),
         Screen::Data { data, window, scroll, is_text } if const { has::<C>(Group::Inside) } => {

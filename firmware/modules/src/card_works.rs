@@ -18,6 +18,7 @@ pub const fn file_of(typed: Typed) -> &'static str {
     use commands::Serves;
     match typed {
         Typed::Scans => commands::CardScans::FILE,
+        Typed::ScansBlocks => commands::ScansBlocks::FILE,
         Typed::ReadsTags => commands::ReadsTags::FILE,
         Typed::ReadsBlocks => commands::ReadsBlocks::FILE,
         Typed::ReadsOthers => commands::ReadsOthers::FILE,
@@ -28,7 +29,9 @@ pub const fn file_of(typed: Typed) -> &'static str {
         Typed::SavesOthers => commands::SavesOthers::FILE,
         Typed::Opens => commands::OpensCards::FILE,
         Typed::ActsAsTag => commands::ActsAsTag::FILE,
-        Typed::ActsAsOther => commands::ActsAsOther::FILE,
+        Typed::ActsAsType4 => commands::ActsAsType4::FILE,
+        Typed::ActsAsV => commands::ActsAsV::FILE,
+        Typed::ActsAsFelica => commands::ActsAsFelica::FILE,
         Typed::ActsAsNumber => commands::ActsAsNumber::FILE,
     }
 }

@@ -239,7 +239,7 @@ impl Nfc {
     fn start(&mut self, request: &Request<'_>, is_here: bool, asked: &mut Asked) -> Result<Hand, ProblemCode> {
         Ok(match request {
             Request::TagRead(request) if request.technology == TagReadTechnology::Nfc => {
-                self.screen = Screen::Read { hearing: Hearing::Nothing };
+                self.screen = Screen::Read { hearing: Hearing::Nothing, scanned: None };
                 Hand::Nothing
             }
             Request::TagFacts(request) => {
@@ -351,7 +351,7 @@ impl Nfc {
             }
             Request::NfcScan(request) => {
                 asked.from = request.seconds;
-                self.screen = Screen::Read { hearing: Hearing::Nothing };
+                self.screen = Screen::Read { hearing: Hearing::Nothing, scanned: None };
                 Hand::Nothing
             }
             Request::NfcSend(request) => {

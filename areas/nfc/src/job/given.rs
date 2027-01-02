@@ -9,7 +9,7 @@ use oxiflipper_storage::Error;
 
 use super::{Trouble, file, make, renumber, take_any};
 use crate::{
-    card::{InHand, New, Numbers, Uid},
+    card::{New, Numbers, Uid, Unnamed},
     held::{Dump, Held},
     part::Cards,
     said,
@@ -22,7 +22,7 @@ fn made(new: New, uid: Uid, held: &mut Held) {
 }
 
 /// Makes the card that a program said, when that is what a work is about. One that is in a file is in hand by now.
-pub(super) fn bring<C: Cards>(of: &Source, held: &mut Held) -> Result<Option<InHand>, Trouble> {
+pub(super) fn bring<C: Cards>(of: &Source, held: &mut Held) -> Result<Option<Unnamed>, Trouble> {
     match of {
         _ if !held.is_empty() => Ok(None),
         Source::Hand | Source::File(_) => Err(Error::NotFound.into()),
@@ -44,12 +44,12 @@ pub(super) async fn plan(files: &mut Files<'_>, path: &Line, is_numbered: bool) 
     file::free_path(files, path.as_str()).await
 }
 
-pub(super) fn store<C: Cards>(new: New, uid: Uid, held: &mut Held) -> Option<InHand> {
+pub(super) fn store<C: Cards>(new: New, uid: Uid, held: &mut Held) -> Option<Unnamed> {
     made(new, uid, held);
     said::sum::<C>(&mut held.dump)
 }
 
-pub(super) fn edit(edit: &Edit, card: &InHand, dump: &mut Dump) -> Result<(), ProblemCode> {
+pub(super) fn edit(edit: &Edit, card: &Unnamed, dump: &mut Dump) -> Result<(), ProblemCode> {
     match edit {
         Edit::Number(uid) => {
             if !card.kind.has_numbers() {

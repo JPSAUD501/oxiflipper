@@ -240,8 +240,7 @@ pub(super) async fn be_it<C: Cards, N: Near>(
                     .flatten()
             }
             Dump::Type4 { rest, .. } if rest.container.is_none() => {
-                only!(takes::<C>(Family::Plain) || takes::<C>(Family::Blocks), air.be_number(permit, dump, log, say))
-                    .flatten()
+                only!(takes::<C>(Family::Type4), air.be_number(permit, dump, log, say)).flatten()
             }
             Dump::Type4 { .. } => only!(takes::<C>(Family::Type4), air.be_type_4(permit, dump, log, say)).flatten(),
             Dump::Ultralight(_) => {

@@ -8,20 +8,22 @@ use oxiflipper_tags::{Broken, Reader};
 use oxiflipper_ui::{Change, Ending, Step, Told};
 
 use crate::{
-    Came, Facts, Found, InHand, Kept, Method, New, Nfc, Numbers, Source, Unlocked, Wants, Where, Work,
+    Came, Facts, Found, Kept, Method, New, Nfc, Numbers, Source, Unlocked, Wants, Where, Work,
     asked::name_of,
-    card::Acts,
+    card::{Acts, Unnamed},
+    known::Known,
     part::{Cut, Group, has},
     screen::{Hand, Place, SaveLog, Screen, Undoing},
 };
 
 impl Nfc {
-    fn heard_card<C: Cut>(&mut self, work: &Work, mut card: InHand) -> Step {
+    fn heard_card<C: Cut>(&mut self, work: &Work, card: Unnamed) -> Step {
+        let mut card = card.named(Known::default(), None);
         // The same card is back from its file, with what a person was doing with it.
         if self.is_gone {
             self.is_gone = false;
             if let Hand::Card(hand) = &self.hand {
-                (card.path, card.known) = (hand.path.clone(), hand.known.clone());
+                (card.path, card.known, card.title) = (hand.path.clone(), hand.known.clone(), hand.title.clone());
                 self.hand = Hand::Card(card);
                 return Change::Stay.into();
             }
@@ -159,6 +161,7 @@ impl Nfc {
                 Group::Saves if const { has::<C>(Group::Saves) } => self.hear_saves(work, told),
                 Group::Changes if const { has::<C>(Group::Changes) } => self.hear_changes(work, told),
                 Group::Acts if const { has::<C>(Group::Acts) } => self.hear_acts(work, told),
+                Group::Log if const { has::<C>(Group::Log) } => self.hear_log(work, told),
                 Group::Copies if const { has::<C>(Group::Copies) } => self.hear_copies(work, told),
                 Group::Unlocks if const { has::<C>(Group::Unlocks) } => self.hear_unlocks(work, told),
                 Group::Scans if const { has::<C>(Group::Scans) } => self.hear_scans(told),
@@ -180,7 +183,7 @@ impl Nfc {
                 Change::Progress.into()
             }
             (Work::Read { .. }, Told::Found(Found::Hearing(new))) => {
-                if let Screen::Read { hearing } = &mut self.screen {
+                if let Screen::Read { hearing, .. } = &mut self.screen {
                     *hearing = new;
                 }
                 Change::Progress.into()
@@ -210,7 +213,16 @@ impl Nfc {
 
     /// What the card in hand says.
     fn hear_knows(&mut self, told: Told<Found>) -> Step {
-        let Told::Found(Found::Known(known)) = told else { return Change::Stay.into() };
+        let known = match told {
+            Told::Found(Found::Title(title)) => {
+                if let Some(hand) = self.hand.card_mut() {
+                    hand.title = title;
+                }
+                return Change::Stay.into();
+            }
+            Told::Found(Found::Known(known)) => known,
+            _ => return Change::Stay.into(),
+        };
         self.is_known = true;
         if let Some(hand) = self.hand.card_mut() {
             hand.known = known;
@@ -256,11 +268,11 @@ impl Nfc {
     /// The rows and the lines on the screens about the inside of a card, from either of the parts that have them.
     fn hear_inside(&mut self, told: Told<Found>) -> Step {
         match told {
-            Told::Found(Found::Lines(new)) => {
-                if let Screen::Part { lines, .. } = &mut self.screen {
-                    *lines = Some(new);
-                }
-                Change::Keys.into()
+            Told::Found(Found::Lines(some)) => {
+                let Screen::Part { lines, is_asking, .. } = &mut self.screen else { return Change::Stay.into() };
+                *is_asking = !some.is_last;
+                lines.add(some);
+                if *is_asking { Change::Stay } else { Change::Keys }.into()
             }
             Told::Found(Found::Row { at, entry }) => {
                 if let Screen::Contents(rows) = &mut self.screen {
@@ -420,6 +432,23 @@ impl Nfc {
                 }
                 Change::Progress.into()
             }
+            (Work::Listen { .. }, Told::Found(Found::Said(password))) => {
+                self.method = Method::Reader(password);
+                self.turn(Place::OpenReady)
+            }
+            (Work::Listen { .. }, Told::Found(Found::SaysNothing)) => {
+                if let Screen::Listening { says_nothing, .. } = &mut self.screen {
+                    *says_nothing = true;
+                }
+                Change::Progress.into()
+            }
+            _ => Change::Stay.into(),
+        }
+    }
+
+    /// What they said to each other.
+    fn hear_log(&mut self, work: &Work, told: Told<Found>) -> Step {
+        match (work, told) {
             (Work::Log { .. }, Told::Found(Found::Log(new))) => {
                 if let Screen::Log { window, .. } = &mut self.screen {
                     *window = Some(new);
@@ -431,16 +460,6 @@ impl Nfc {
                 Ending::Failed(code) => SaveLog::Failed(code),
                 Ending::Stopped => SaveLog::Asked,
             })),
-            (Work::Listen { .. }, Told::Found(Found::Said(password))) => {
-                self.method = Method::Reader(password);
-                self.turn(Place::OpenReady)
-            }
-            (Work::Listen { .. }, Told::Found(Found::SaysNothing)) => {
-                if let Screen::Listening { says_nothing, .. } = &mut self.screen {
-                    *says_nothing = true;
-                }
-                Change::Progress.into()
-            }
             _ => Change::Stay.into(),
         }
     }
@@ -504,11 +523,17 @@ impl Nfc {
     fn hear_scans(&mut self, told: Told<Found>) -> Step {
         match told {
             Told::Found(Found::NoCard) => self.turn_screen(Screen::NoTag),
-            Told::Found(Found::Speaks(lines, text, _)) => {
-                if let Some(asked) = &mut self.asked {
-                    asked.told.facts = text;
+            Told::Found(Found::Scanned(now)) => {
+                if let Screen::Read { scanned, .. } = &mut self.screen {
+                    *scanned = now;
                 }
-                self.turn_screen(Screen::Speaks { lines, scroll: Scroll::default() })
+                Change::Progress.into()
+            }
+            Told::Found(Found::Speaks(speaks)) => {
+                if let Some(asked) = &mut self.asked {
+                    asked.told.facts = speaks.text();
+                }
+                self.turn_screen(Screen::Speaks { lines: speaks.lines(), scroll: Scroll::default() })
             }
             _ => Change::Stay.into(),
         }
