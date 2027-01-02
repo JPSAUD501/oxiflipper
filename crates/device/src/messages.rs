@@ -77,6 +77,7 @@ pub struct Messages<const SESSIONS: usize> {
 }
 
 /// What a step has only until it is over. None needs both.
+#[allow(clippy::large_enum_variant, reason = "they share the place, and nothing of either is moved")]
 enum Spare {
     /// The second path that was asked for: where the first one goes.
     Target(Path),
