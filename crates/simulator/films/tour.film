@@ -6,7 +6,7 @@ wait 500
 press right x4
 screen home.more
 wait 600
-press down ok
+press down x2 ok
 screen files.list
 wait 900
 press back
