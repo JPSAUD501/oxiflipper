@@ -6,11 +6,10 @@ use oxiflipper_stays::Stays;
 use crate::word::Content;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
-#[repr(u16)]
 pub enum Speed {
-    Baud512 = 512,
-    Baud1200 = 1200,
-    Baud2400 = 2400,
+    Baud512,
+    Baud1200,
+    Baud2400,
 }
 
 /// What the network says that a page is. The standard has four without a meaning, and people call them A to D.
@@ -76,7 +75,11 @@ impl Speed {
     pub const ALL: [Self; 3] = [Self::Baud512, Self::Baud1200, Self::Baud2400];
 
     pub const fn bits_per_second(self) -> u32 {
-        self as u32
+        match self {
+            Self::Baud512 => 512,
+            Self::Baud1200 => 1200,
+            Self::Baud2400 => 2400,
+        }
     }
 }
 

@@ -80,6 +80,8 @@ struct Item {
     due: Due,
 }
 
+const _: () = assert!(size_of::<Option<Item>>() == 40, "one more byte is eight in each of a hundred");
+
 /// Its tuning in the lowest four bits, then the list that it is in, and whether it is saved.
 #[derive(Clone, Copy, Stays)]
 struct Mark(u8);
