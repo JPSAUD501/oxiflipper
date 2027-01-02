@@ -5339,6 +5339,7 @@ dependencies = [
  "oxiflipper-app",
  "oxiflipper-design",
  "oxiflipper-files",
+ "oxiflipper-packed",
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-protocol",

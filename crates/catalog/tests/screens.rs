@@ -372,7 +372,7 @@ fn every_setting_can_be_given_back_as_it_was_read() {
             // What it says that it can be, it can be.
             let ends = match kind {
                 Kind::Switch => vec!["on".to_owned(), "off".to_owned()],
-                Kind::Choice(names) => names.iter().map(|choice| (*choice).to_owned()).collect(),
+                Kind::Choice(names) => names.iter().map(str::to_owned).collect(),
                 Kind::Number { least, most, step } => {
                     [least, least + step, most].into_iter().map(|number| number.to_string()).collect()
                 }

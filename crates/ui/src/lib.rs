@@ -70,6 +70,7 @@ pub use note::{Note, Now, Remark, Sign};
 pub use opening::{Problem, Reason, Said};
 pub use options::{Choice, Groups, NoOptions, Options};
 pub use oxiflipper_app::Needs;
+pub use oxiflipper_packed as packed;
 pub use oxiflipper_protocol::{REFUSED_FOR, Written};
 pub use oxiflipper_stays::Stays;
 pub use sdcard::{BadCard, CardProblem, CardTrouble, SdCard, card_code};

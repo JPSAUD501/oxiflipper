@@ -20,12 +20,17 @@ pub struct Names(Rows);
 impl Names {
     pub const NONE: Self = Self(Rows::NONE);
 
-    /// Of rows in which nothing else is but the names.
+    /// Of rows in which nothing else is but the names, such as what `packed!(Names::write, LIST)` makes of a list that a
+    /// constant puts together.
     pub const fn of(rows: Rows) -> Self {
         Self(rows)
     }
 
-    #[doc(hidden)]
+    pub const fn rows(self) -> Rows {
+        self.0
+    }
+
+    /// One of them.
     pub const fn write<const ROOM: usize>(name: &&str, to: &mut Pack<ROOM>) {
         to.text(name);
     }

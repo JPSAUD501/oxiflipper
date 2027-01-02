@@ -3,7 +3,8 @@
 use oxiflipper_stays::Stays;
 
 use crate::{
-    options::{Counts, Described, Kind, Numbers, Options, Page, Row, Table, Words},
+    options::{Described, Kind, Numbers, Options, Row, Table, Words},
+    table,
     words::Both,
 };
 
@@ -152,23 +153,15 @@ fn alarm_of(number: i32) -> Option<Option<Alarm>> {
 }
 
 impl Described for Alarms {
-    const TABLE: &'static Table = &Table {
-        page: Page::One("settings.alarms"),
-        rows: &{
-            let mut rows = [Row {
-                key: "",
-                kind: &Kind::Number { least: 0, most: ALARMS, step: 1 },
-                asks: None,
-                counts: Counts::AtOnce,
-            }; Self::MOST];
-            let mut at = 0;
-            while at < Self::MOST {
-                rows[at].key = Self::KEYS[at];
-                at += 1;
-            }
-            rows
-        },
-    };
+    const TABLE: &'static Table = &table!("settings.alarms", {
+        let mut rows = [Row::new("", Kind::Number { least: 0, most: ALARMS, step: 1 }); Alarms::MOST];
+        let mut at = 0;
+        while at < Alarms::MOST {
+            rows[at].key = Alarms::KEYS[at];
+            at += 1;
+        }
+        rows
+    });
 
     const WORDS: &'static [Words] = &[Words::of(Both("Alarm", "Alarme")); Self::MOST];
 

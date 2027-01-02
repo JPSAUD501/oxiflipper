@@ -121,7 +121,7 @@ impl<'a> Value<'a> {
             (ON, []) => (Kind::Switch, 1),
             (CHOICE, &[a, b, c]) => {
                 let Kind::Choice(keys) = kind else { return None };
-                return keys.iter().copied().find(|key| Number::of(key).bytes() == [a, b, c]);
+                return keys.iter().find(|key| Number::of(key).bytes() == [a, b, c]);
             }
             (COLOR, &[red, green, blue]) => (Kind::Color, i32::from_be_bytes([0, red, green, blue])),
             _ => (Kind::Number { least: i32::MIN, most: i32::MAX, step: 1 }, self.as_number()?),
@@ -340,16 +340,14 @@ pub const fn longest<O: Listed>(own: &[&str]) -> usize {
     while of < groups.len() {
         let mut group = 0;
         while group < groups[of].len() {
-            let (name, rows) = (groups[of][group].name, groups[of][group].table.rows);
-            let mut at = 0;
-            while at < rows.len() {
-                let Row { key, kind: &kind, asks, .. } = rows[at];
+            let (name, mut table) = (groups[of][group].name, *groups[of][group].table);
+            while let Some(Row { key, kind, asks, .. }) = table.pop() {
                 assert!(name.len() + 1 + key.len() <= NAME, "a name is too long");
                 let line = name.len() + key.len() + longest_value(kind) + ". \n".len();
                 assert!(asks.is_none() || line <= Arrival::LONGEST, "no question has room for it");
                 numbers[count] = Number::of_setting(name, key).0;
                 longest += HEAD + longest_value(kind);
-                (count, at) = (count + 1, at + 1);
+                count += 1;
             }
             group += 1;
         }

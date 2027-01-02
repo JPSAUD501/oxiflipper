@@ -6,6 +6,7 @@ use oxiflipper_ports::{Copies, Limits, SerialPins};
 use oxiflipper_ui::{
     Both, Choice, Stays, options,
     options::{Kind, Number, Value},
+    packed::{Names, packed},
 };
 
 use crate::{Brand, Serial, words};
@@ -194,16 +195,6 @@ impl<const LEFT_OUT: usize> Loud<LEFT_OUT> {
         each
     };
 
-    const KEYS: [&'static str; LOUD.len() + 1] = {
-        let mut keys = ["off"; LOUD.len() + 1];
-        let mut at = 1;
-        while at + LEFT_OUT < keys.len() {
-            keys[at] = LOUD[at - 1 + LEFT_OUT].0;
-            at += 1;
-        }
-        keys
-    };
-
     const WORDS: [Both; LOUD.len() + 1] = {
         let mut all = [if LEFT_OUT == 0 { words::OFF } else { words::ALL_OF_IT }; LOUD.len() + 1];
         let mut at = 1;
@@ -223,12 +214,27 @@ impl<const LEFT_OUT: usize> Loud<LEFT_OUT> {
 
 impl<const LEFT_OUT: usize> Choice for Loud<LEFT_OUT> {
     const ALL: &'static [Self] = Self::EACH.split_at(LOUD.len() + 1 - LEFT_OUT).0;
-    const KEYS: &'static [&'static str] = Self::KEYS.split_at(LOUD.len() + 1 - LEFT_OUT).0;
+    const KEYS: Names = Names::of(match LEFT_OUT {
+        0 => packed!(Names::write, keys_of_loud::<{ LOUD.len() + 1 }>()),
+        1 => packed!(Names::write, keys_of_loud::<{ LOUD.len() }>()),
+        _ => panic!("nobody leaves out so many"),
+    });
     const WORDS: &'static [Both] = Self::WORDS.split_at(LOUD.len() + 1 - LEFT_OUT).0;
 
     fn place(self) -> usize {
         self.0.into()
     }
+}
+
+/// The keys of all that are louder than the first ones, which are left out.
+const fn keys_of_loud<const COUNT: usize>() -> [&'static str; COUNT] {
+    let mut keys = ["off"; COUNT];
+    let mut at = 1;
+    while at < COUNT {
+        keys[at] = LOUD[at + LOUD.len() - COUNT].0;
+        at += 1;
+    }
+    keys
 }
 
 /// A choice from its keys and words, in the order in which the person goes through them.
