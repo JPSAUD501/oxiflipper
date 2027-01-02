@@ -1847,7 +1847,8 @@ macro_rules! areas {
             type Options = Options;
             type Held<M: $crate::Memory> = Held<M>;
             const CARDS: &'static [&'static $crate::Card] = CARDS;
-            const GUESTS: &'static [&'static [&'static dyn $crate::Posed]] = &[$(<$Name as $crate::Area>::GUESTS),*];
+            const GUESTS: &'static [&'static [&'static dyn $crate::Posed]] =
+                &[<$First as $crate::Area>::GUESTS, $(<$Name as $crate::Area>::GUESTS),*];
             const AREAS: &'static [$crate::Resident] = AREAS;
             const SHAPES: &'static [$crate::Shapes] = {
                 // With a name, so that `cargo budget --arena` finds it in the program.
