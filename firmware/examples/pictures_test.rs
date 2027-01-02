@@ -16,6 +16,13 @@ use oxiflipper_design::{
 };
 use panic_probe as _;
 
+#[allow(dead_code, unused_macros, reason = "only for the cage")]
+#[path = "../src/arena.rs"]
+mod arena;
+// With the handlers of short calls, or it would be quicker than the firmware.
+#[allow(dead_code, reason = "no app runs")]
+#[path = "../src/cage.rs"]
+mod cage;
 #[path = "../src/clock.rs"]
 #[expect(dead_code, reason = "it has no date to put back")]
 mod clock;

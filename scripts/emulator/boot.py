@@ -48,14 +48,13 @@ from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
 
 from built import complaint
-from trial import end_when_stopped, more_flash
+from trial import end_when_stopped, more_flash, true_fault
 
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
 EMULATOR = Path(os.environ.get("OXIFLIPPER_EMULATOR") or CACHE / "oxiflipper/emulator").absolute()
 KEYS = ("up", "down", "left", "right", "ok", "back")
 WIDTH, HEIGHT = 128, 64
 RAM, RAM_SIZE = 0x2000_0000, 192 * 1024
-CPU = "/machine/soc/armv7m/nvic"
 CRASH = b"oxi crash 1\0"
 """How the record of a crash of ours starts, in crates/services/src/record.rs. It stays there after the start that told it."""
 
@@ -286,7 +285,7 @@ class Flipper:
 
     def check(self) -> None:
         assert self.monitor
-        fault = json.loads(self.command(f"qom-get {CPU} last-fault"))  # A text, empty when there was none.
+        fault = true_fault(self.command)
         # Momentum crashes without a fault: it writes why to its log and halts, or leaves a note and starts again.
         halt = flipperemu.firmware_halt(flipperemu.Device(self.name), self.monitor)
         note = flipperemu.last_fault(self.monitor)

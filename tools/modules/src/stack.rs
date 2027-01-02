@@ -13,6 +13,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::built::{Function, Program};
 
+/// What the core puts on the stack for a moment when a short call goes through its handler: 26 words, from the architecture
+/// manual. Without floats it is 8, and nobody can say here when that is.
+const EXCEPTION: u64 = 26 * 4;
+
 /// How much one function takes for itself, and whom it calls.
 #[derive(Default, Debug, PartialEq, Eq)]
 struct Frame {
@@ -21,6 +25,8 @@ struct Frame {
     /// Whom it goes on to when its own stack is already given back.
     ends_in: Vec<u64>,
     has_pointer: bool,
+    /// Some of its calls go through the handler of an exception.
+    has_short: bool,
     /// It moves the stack in a way that is not understood here.
     is_unclear: bool,
 }
@@ -53,8 +59,11 @@ pub struct Stack {
 impl Stack {
     /// `ends` says which functions end the program, such as a panic. What comes after them is not counted.
     pub fn of(program: &Program, ends: impl Fn(&Function) -> bool) -> Self {
-        let mut frames: HashMap<u64, Frame> =
-            program.functions.iter().map(|function| (function.address, Frame::read(function))).collect();
+        let mut frames: HashMap<u64, Frame> = program
+            .functions
+            .iter()
+            .map(|function| (function.address, Frame::read(function, &program.short_calls)))
+            .collect();
         for function in program.functions.iter().filter(|function| ends(function)) {
             for frame in frames.values_mut() {
                 frame.calls.retain(|call| *call != function.address);
@@ -188,10 +197,14 @@ impl Walk<'_> {
         let within = deepest(&mut frames().flat_map(|frame| &frame.calls));
         let behind = deepest(&mut frames().flat_map(|frame| &frame.ends_in));
         let bytes = |way: Option<(Depth, u64)>| way.map_or(0, |(depth, _)| depth.bytes);
-        let (all, step) = if bytes(behind) > own + bytes(within) {
+        let exception = if frames().any(|frame| frame.has_short) { EXCEPTION } else { 0 };
+        // What a handler takes is gone when the function begins.
+        let within = within.filter(|(depth, _)| depth.bytes >= exception);
+        let inside = bytes(within).max(exception);
+        let (all, step) = if bytes(behind) > own + inside {
             (bytes(behind), (0, behind.map(|(_, call)| call)))
         } else {
-            (own + bytes(within), (own, within.map(|(_, call)| call)))
+            (own + inside, (own, within.map(|(_, call)| call)))
         };
         let is_open = frames().any(|frame| {
             let mut calls = frame.calls.iter().chain(&frame.ends_in).filter_map(known);
@@ -203,7 +216,7 @@ impl Walk<'_> {
 }
 
 impl Frame {
-    fn read(function: &Function) -> Self {
+    fn read(function: &Function, short_calls: &[u32]) -> Self {
         let mut frame = Self::default();
         let within = function.address..function.address + function.size;
         for (start, bytes) in &function.code {
@@ -217,7 +230,7 @@ impl Frame {
                     frame.long(first, second, address, &within);
                     at += 4;
                 } else {
-                    frame.short(first);
+                    frame.short(first, short_calls);
                     at += 2;
                 }
             }
@@ -225,12 +238,23 @@ impl Frame {
         frame
     }
 
-    fn short(&mut self, code: u16) {
+    fn short(&mut self, code: u16, short_calls: &[u32]) {
         match code {
             // push {..}, with the return address in the bit after the 8 registers.
             0xb400..=0xb5ff => self.bytes += 4 * u64::from((code & 0x1ff).count_ones()),
             // sub sp, #n
             0xb080..=0xb0ff => self.bytes += 4 * u64::from(code & 0x7f),
+            // svc, and udf but for the one that the compiler puts where nobody gets. 0 is none of ours.
+            0xdf01..=0xdfff | 0xde01..=0xdefd => {
+                let number = usize::from(code & 0xff) + if code < 0xdf00 { 256 } else { 0 };
+                self.has_short = true;
+                match short_calls.get(number) {
+                    Some(to) if to & 1 == 1 => self.calls.push(u64::from(to & !1)),
+                    Some(to) => self.ends_in.push((*to).into()),
+                    // Of a piece, whose numbers are in the firmware.
+                    None => self.has_pointer = true,
+                }
+            }
             // blx register
             _ if code & 0xff87 == 0x4780 => self.has_pointer = true,
             // bx register, but not the return address
@@ -323,7 +347,7 @@ mod tests {
             (&[0xf6ad, 0x2d44], 2_628),      // subw sp, sp, #2628
             (&[0xb580, 0xb082, 0x4770], 16), // both, and bx lr
         ] {
-            let frame = Frame::read(&function(0x0800_0000, halves));
+            let frame = Frame::read(&function(0x0800_0000, halves), &[]);
             assert_eq!(frame, Frame { bytes, ..Frame::default() }, "{halves:04x?}");
         }
     }
@@ -350,5 +374,22 @@ mod tests {
         assert_eq!(stack.between(0x0800_0bcc, 0x0800_8fe4, &[]), Some(vec![(0x0800_0bcc, 8), (0x0800_8fe4, 8)]));
         assert_eq!(stack.between(0x0800_01d2, 0x0800_9b84, &[]), Some(vec![(0x0800_01d2, 0), (0x0800_9b84, 8)]));
         assert_eq!(stack.between(0x0800_0bcc, 0x0800_9b84, &[]), None);
+    }
+
+    #[test]
+    fn a_short_call_takes_what_its_handler_needs_or_what_the_function_needs() {
+        let functions = vec![
+            // svc 1, which calls the next one.
+            function(0x0800_0100, &[0xdf01]),
+            // sub sp, #8, and udf 1, which goes on to the last.
+            function(0x0800_0200, &[0xb082, 0xde01]),
+            // sub sp, #256
+            function(0x0800_0300, &[0xb0c0]),
+        ];
+        let mut short_calls = vec![0; 258];
+        (short_calls[1], short_calls[257]) = (0x0800_0201, 0x0800_0300);
+        let stack = Stack::of(&Program { functions, short_calls, ..Program::default() }, |_| false);
+        assert_eq!(stack.from(0x0800_0200), Depth { bytes: 256, is_open: false });
+        assert_eq!(stack.way(0x0800_0100), [(0x0800_0100, 0), (0x0800_0200, 0), (0x0800_0300, 256)]);
     }
 }

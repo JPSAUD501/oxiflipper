@@ -49,6 +49,22 @@ def more_flash(elf: bytes) -> bytes | None:
     return None
 
 
+def true_fault(ask: Callable[[str], str]) -> str:
+    """The last fault that the emulator noted, or nothing. A short call is none, though some come as one:
+    docs/architecture/short-calls.md."""
+    said = json.loads(ask("qom-get /machine/soc/armv7m/nvic last-fault"))  # A text, empty when there was none.
+    if not said:
+        return said
+    fault = json.loads(said)
+    at, usage = int(fault["pc"], 16), 6
+    # It notes an `udf` before the core says why. An `svc` that may not come says nothing at all, and the core is behind it.
+    begin, numbers = (at, range(0xDE01, 0xDEFE)) if fault["exception"] == usage else (at - 2, range(0xDF01, 0xE000))
+    if int(fault["cfsr"], 16) not in (0, 1 << 16):
+        return said
+    instruction = re.search(r": 0x(\w+)", ask(f"xp /1hx {begin:#x}"))
+    return "" if instruction and int(instruction[1], 16) in numbers else said
+
+
 def end_when_stopped() -> None:
     """Has whoever stops this script end it as an error does, so that no emulator is left behind."""
 
@@ -190,7 +206,7 @@ class Trial:
 
     def fault(self) -> str:
         """What stopped the chip, or nothing. A panic is one too."""
-        return json.loads(self.ask("qom-get /machine/soc/armv7m/nvic last-fault"))
+        return true_fault(self.ask)
 
     def give(self, part: str, name: str, value: str) -> None:
         """Sets what a part of the board has around it, such as `subghz` and what is on its air."""

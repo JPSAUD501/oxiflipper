@@ -30,6 +30,9 @@ enum Deed {
     JumpToData,
     BadLength,
     BadCall,
+    /// Calls as the firmware calls its own functions, which has to be worth no more than any other call.
+    EveryNumber,
+    NoInstruction,
     BadStack,
     FillStack,
     AskForever,
@@ -89,6 +92,8 @@ impl App for Hostile {
             Some("/jump to its data") => Deed::JumpToData,
             Some("/bad length") => Deed::BadLength,
             Some("/bad call") => Deed::BadCall,
+            Some("/every number") => Deed::EveryNumber,
+            Some("/no instruction") => Deed::NoInstruction,
             Some("/bad stack") => Deed::BadStack,
             Some("/fill the stack") => Deed::FillStack,
             Some("/ask forever") => Deed::AskForever,
@@ -248,6 +253,9 @@ impl Hostile {
             }
             Deed::BadLength => call(0, u32::MAX),
             Deed::BadCall => call(77, 0),
+            Deed::EveryNumber => every_number(),
+            // SAFETY: it is not safe, and that is what it is for.
+            Deed::NoInstruction => unsafe { asm!("udf 1") },
             // SAFETY: it is not safe, and that is what it is for.
             Deed::BadStack => unsafe {
                 asm!("mov sp, {}", "svc 0", in(reg) 0x2000_1000, options(noreturn));
@@ -299,6 +307,35 @@ fn jump(to: usize) {
 fn call(number: u32, length: u32) {
     // SAFETY: as above.
     unsafe { asm!("svc 0", inout("r0") number => _, in("r1") length) };
+}
+
+/// `svc` with every number that it can have, and `bx lr`.
+static NUMBERS: [[u16; 2]; 256] = {
+    let mut all = [[0xdf00, 0x4770]; 256];
+    let mut number = 0;
+    while number < all.len() {
+        all[number][0] += number as u16;
+        number += 1;
+    }
+    all
+};
+
+/// Reads the same file with each of them. When all answers are the same it calls for nothing that there is.
+fn every_number() {
+    let request = *b"\x01\x04\0Book\0\0\0\0\x08\0";
+    let ask = |way: &[u16; 2]| {
+        // SAFETY: its own desk, which nobody else uses now.
+        unsafe { core::ptr::copy_nonoverlapping(request.as_ptr(), desk() as *mut u8, request.len()) };
+        let mut answer = 1;
+        let way = way.as_ptr() as usize | 1;
+        // SAFETY: an app may run what it reads, and this is a call and the way back.
+        unsafe { asm!("blx {}", in(reg) way, inout("r0") answer, in("r1") request.len(), out("lr") _) };
+        // SAFETY: as above.
+        (answer, unsafe { *(desk() as *const [u8; 8]) })
+    };
+    let first = ask(&NUMBERS[0]);
+    assert!(NUMBERS.iter().all(|way| ask(way) == first));
+    call(77, 0);
 }
 
 /// How much the core puts on the stack of an app that comes out: 26 words. The seventh is where the app goes on, and the one

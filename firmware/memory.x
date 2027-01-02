@@ -71,6 +71,9 @@ PROVIDE(_embassy_trace_v2_task_name_set = DefaultPreInit);
 PROVIDE(_embassy_trace_v2_task_priority_set = DefaultPreInit);
 PROVIDE(_embassy_trace_v2_task_deadline_set = DefaultPreInit);
 
+/* Of short.rs. tools/cut writes the table in a program that it gives short calls. */
+PROVIDE(_short_calls = 0);
+
 ASSERT(ORIGIN(FLASH) + LENGTH(FLASH) <= _theme_start, "the firmware ends before the pages that it keeps things in");
 ASSERT(_theme_end == _store_start && _store_end == 0x080D7000, "and these end where the radio stack starts");
 ASSERT(ORIGIN(RAM) + LENGTH(RAM) == _arena_start, "what is always there ends where the arena starts");

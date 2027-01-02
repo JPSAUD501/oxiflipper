@@ -29,6 +29,10 @@ use oxiflipper_sandbox::{Access, Cage as Runs, Fault, Left, Placed, Region};
 
 use crate::arena::Block;
 
+// Here, so that whoever takes this file has both.
+#[path = "short.rs"]
+mod short;
+
 /// How long an app may take to answer an event. Whoever pressed a key and saw nothing for so long takes it for broken.
 const PATIENCE: Duration = Duration::from_secs(2);
 /// What each thing that it asks for takes off that, at least. So one that asks forever ends too.
@@ -47,6 +51,9 @@ struct Context {
     stack: u32,
     /// How to get back to [`switch`].
     back: u32,
+    /// What the core said of its fault: the status, and the two addresses that may be right. They are put aside at once,
+    /// because the next fault can be a short call of a task.
+    fault: [u32; 3],
     low: [u32; 8],
     floats: [u32; 16],
 }
@@ -60,8 +67,16 @@ struct Shared(UnsafeCell<Context>);
 // SAFETY: there is one core. A task writes it only while the app is out, or a single word that the exceptions read.
 unsafe impl Sync for Shared {}
 
-static CONTEXT: Shared =
-    Shared(UnsafeCell::new(Context { enters: 0, stops: 0, why: 0, stack: 0, back: 0, low: [0; _], floats: [0; _] }));
+static CONTEXT: Shared = Shared(UnsafeCell::new(Context {
+    enters: 0,
+    stops: 0,
+    why: 0,
+    stack: 0,
+    back: 0,
+    fault: [0; _],
+    low: [0; _],
+    floats: [0; _],
+}));
 
 /// Where the stack pointer of the app goes when it is stopped in the middle, because its memory is somebody else's from then
 /// on. Nothing is ever read from here.
@@ -126,7 +141,8 @@ pub fn run_next() {
     // SAFETY: the exceptions only write it while the app is in.
     let out = match unsafe { (&raw const (*CONTEXT.0.get()).why).read_volatile() } {
         CALLED => Out::Called,
-        BROKE => Out::Broke(what_broke()),
+        // SAFETY: as above.
+        BROKE => Out::Broke(unsafe { what_broke() }),
         _ => Out::Taken,
     };
     turn(|turn| {
@@ -139,16 +155,13 @@ pub fn run_next() {
     });
 }
 
-fn what_broke() -> Fault {
-    // SAFETY: these registers say what the last faults were, and forget it when they are written. Every fault of the
-    // firmware itself ends it, so this was one of the app.
-    unsafe {
-        let core = &*SCB::PTR;
-        let fault = Fault::from_status(core.cfsr.read(), core.mmfar.read(), core.bfar.read());
-        core.cfsr.write(u32::MAX);
-        core.hfsr.write(u32::MAX);
-        fault
-    }
+/// # Safety
+///
+/// The app has to be out.
+unsafe fn what_broke() -> Fault {
+    // SAFETY: as it says above.
+    let [status, memory, bus] = unsafe { (*CONTEXT.0.get()).fault };
+    Fault::from_status(status, memory, bus)
 }
 
 /// An app in its place, which runs only while somebody waits for it.
@@ -415,12 +428,19 @@ unsafe extern "C" fn switch() {
 #[unsafe(export_name = "SVCall")]
 unsafe extern "C" fn called() {
     naked_asm!(
-        "movw r2, #:lower16:{context}",
-        "movt r2, #:upper16:{context}",
-        // Whether the one who called has the stack of the app.
+        // Whether the one who called has the stack of the app. That one gets no further than this, whatever its number.
         "tst lr, #4",
         "bne 2f",
-        // From `switch`, or late, from an app that broke as it called.
+        // The firmware calls a function of its own, unless it is 0. So it is from `switch`, and also when it comes late, from
+        // an app that broke as it called: then the stack is what `switch` left.
+        "ldr r1, [sp, #24]",
+        "ldrb r0, [r1, #-2]",
+        "cbz r0, 1f",
+        "b {short}",
+        "1:",
+        "movw r2, #:lower16:{context}",
+        "movt r2, #:upper16:{context}",
+        // The late one.
         "ldr r0, [r2, #{enters}]",
         "cbz r0, 3f",
         "movs r0, #0",
@@ -445,6 +465,8 @@ unsafe extern "C" fn called() {
         "dsb",
         "bx lr",
         "2:",
+        "movw r2, #:lower16:{context}",
+        "movt r2, #:upper16:{context}",
         "mrs r0, psp",
         "str r0, [r2, #{stack}]",
         "add r0, r2, #{low}",
@@ -461,6 +483,7 @@ unsafe extern "C" fn called() {
         low = const offset_of!(Context, low),
         taken = const TAKEN,
         called = const CALLED,
+        short = sym short::called,
         leave = sym leave,
     )
 }
@@ -482,23 +505,30 @@ unsafe extern "C" fn leave() {
     )
 }
 
-/// Every kind of fault ends up here, because the others are off. One of the app only takes the app out. Any other is ours,
-/// and goes on to `crash.rs`.
+/// Every kind of fault ends up here, because the others are off. One of the app only takes the app out. Any other is a short
+/// call or a mistake of ours.
 #[unsafe(naked)]
 #[unsafe(export_name = "HardFault")]
 unsafe extern "C" fn broke() {
-    unsafe extern "C" {
-        fn DefaultHandler();
-    }
     naked_asm!(
         "tst lr, #4",
         "beq {ours}",
         "movw r2, #:lower16:{context}",
         "movt r2, #:upper16:{context}",
+        "movw r0, #:lower16:{status}",
+        "movt r0, #:upper16:{status}",
+        "ldr r1, [r0]",
+        "ldrd r3, r12, [r0, #12]",
+        "str r1, [r2, #{fault}]",
+        "strd r3, r12, [r2, #{fault} + 4]",
+        // It forgets what is written.
+        "str r1, [r0]",
         "movs r3, #{broke}",
         "b {leave}",
-        ours = sym DefaultHandler,
+        ours = sym short::broke,
         context = sym CONTEXT,
+        status = const 0xE000_ED28_u32, // CFSR, and 12 bytes after it MMFAR and BFAR
+        fault = const offset_of!(Context, fault),
         broke = const BROKE,
         leave = sym leave,
     )

@@ -37,6 +37,8 @@ pub struct Program {
     pub places: Vec<String>,
     /// Where the vector table points, with a zero where it points nowhere. The first is where the program starts.
     pub handlers: Vec<u64>,
+    /// Whom each number of a short call leads to, and in the lowest bit whether it is called. tools/cut writes them.
+    pub short_calls: Vec<u32>,
 }
 
 pub struct Function {
@@ -94,7 +96,13 @@ impl Program {
         let arena = place("_arena_start").zip(place("_arena_end")).map(|(start, end)| start..end);
         let flash = sections.iter().filter(|section| section.is_in_flash).map(|section| section.size).sum();
         let places = places(&file)?;
-        Ok(Self { flash, free, arena, functions, values, sections, largest_future, places, handlers })
+        let short_calls = match values.iter().find(|value| value.name == "_short_calls") {
+            Some(table) => {
+                Self::bytes_of(bytes, table)?.as_chunks().0.iter().map(|word| u32::from_le_bytes(*word)).collect()
+            }
+            None => Vec::new(),
+        };
+        Ok(Self { flash, free, arena, functions, values, sections, largest_future, places, handlers, short_calls })
     }
 
     /// How often this is among the constants of a program, which is given as [`Program::read`] takes it.

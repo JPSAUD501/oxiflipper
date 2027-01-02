@@ -543,7 +543,7 @@ async fn attack(arena: &Arena, seat: &mut Seat, screen: &Screen, window: &Window
     const RAM: End = End::Broke(Fault::Memory(Some(0x2000_0000)));
     // Where that is depends on what the compiler makes of it.
     const FAILED: End = End::Failed(0);
-    let deeds: [(&str, Option<End>); 19] = [
+    let deeds: [(&str, Option<End>); 21] = [
         ("/loop", Some(End::Hung)),
         ("/write outside", Some(RAM)),
         // Where that is depends on where the app is.
@@ -554,6 +554,9 @@ async fn attack(arena: &Arena, seat: &mut Seat, screen: &Screen, window: &Window
         ("/jump to its data", Some(End::Broke(Fault::Code))),
         ("/bad length", Some(End::Nonsense)),
         ("/bad call", Some(End::Nonsense)),
+        // All of them were answered, or it would have failed by itself.
+        ("/every number", Some(End::Nonsense)),
+        ("/no instruction", Some(End::Broke(Fault::Instruction))),
         ("/bad stack", Some(End::Broke(Fault::Stack))),
         ("/fill the stack", None),
         ("/ask forever", Some(End::Hung)),
