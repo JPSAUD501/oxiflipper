@@ -143,7 +143,9 @@ impl Packed {
 }
 
 /// Makes a list of what an area says, each with a name of its own. A [`Both`] takes 16 bytes wherever it is used, before
-/// its letters. A name from a list takes one or two, and 4 in the list, so an area with many words is KBs smaller.
+/// its letters. A name from a list takes one or two, and 4 in the list, so an area with many words is KBs smaller. What
+/// says one of them has the whole list with it: what stays in the firmware and what comes from the card have lists of
+/// their own.
 ///
 /// ```
 /// use oxiflipper_ui::{Both, Language, words, words::common};
@@ -280,54 +282,9 @@ pub const fn turn(turn: Turn) -> Both {
 /// What the settings of the device are called.
 pub const GRIP: Both = Both("Grip", "Posição");
 pub const LANGUAGE: Both = Both("Language", "Idioma");
-
-pub(crate) const QUICK: Both = Both("Shortcuts", "Atalhos");
-pub(crate) const LOCK: Both = Both("Lock", "Bloquear");
-pub(crate) const TURN: Both = Both("Turn", "Girar tela");
 pub const SOUND: Both = Both("Sound", "Som");
 pub const VIBRATION: Both = Both("Vibration", "Vibração");
 pub const VOLUME: Both = Both("Volume", "Volume");
 pub const DISPLAY_LIGHT: Both = Both("Display light", "Luz da tela");
-pub(crate) const SETTINGS: Both = Both("Settings", "Ajustes");
-/// The same beside its bar.
-pub(crate) const LIGHT: Both = Both("Light", "Luz");
 pub const BLUETOOTH: Both = Both("Bluetooth", "Bluetooth");
-/// The mod or the script that is open.
-pub(crate) const CLOSE: Both = Both("Close", "Fechar");
 pub const TURN_OFF: Both = Both("Turn off", "Desligar");
-pub(crate) const WAITING: Both = Both("Something is waiting", "Algo espera você");
-pub(crate) const PASSCODE: Both = Both("Passcode", "Código");
-pub(crate) const ARROWS_AND_OK: Both = Both("Arrows and\u{a0}OK", "Setas e\u{a0}OK");
-pub(crate) const ONE_WRONG: Both = Both("1 wrong. Try again", "1 erro. Tente de novo");
-pub(crate) const LAST_TRY: Both = Both("Last try, then it deletes everything", "Última chance antes de apagar tudo");
-/// Followed by how many seconds are left.
-pub(crate) const WRONG_WAIT: Both = Both("Wrong. Wait", "Errado. Espere");
-/// That it was wrong could not be written down, which helps nobody to know. Followed by how many seconds are left.
-pub(crate) const NOT_COUNTED: Both = Both("Wait", "Espere");
-pub(crate) const LOCKED: Both = Both("Locked", "Bloqueado");
-pub(crate) const ERASING: Both = Both("Deleting all", "Apagando tudo");
-pub(crate) const TEN_WRONG: Both = Both("Ten wrong passcodes", "Dez códigos errados");
-pub(crate) const NOT_ERASED: Both = Both("It did not finish", "Não terminou");
-pub(crate) const STAYS_LOCKED: Both = Both("It stays locked until all is deleted", "Fica bloqueado até apagar tudo");
-pub(crate) const ERASED: Both = Both("All deleted", "Tudo apagado");
-/// Nothing that could say which of the two it was is left.
-pub(crate) const IS_AS_NEW: Both =
-    Both("You chose this, or ten passcodes were wrong", "Você pediu, ou erraram dez códigos");
-pub(crate) const CARD_STAYED: Both = Both("Not all of it", "Não foi tudo");
-pub(crate) const CARD_IS_READABLE: Both = Both(
-    "The settings are gone. Some of the card may be readable",
-    "Os ajustes sumiram. Ainda dá para ler algo do cartão",
-);
-pub(crate) const RESET: Both = Both("Reset", "Restaurado");
-pub(crate) const CARD_IS_AS_IT_WAS: Both =
-    Both("Settings and passcode are gone. The card is as it was", "Sem ajustes nem código. O cartão está como estava");
-/// It was kept, and nothing here can read it.
-pub(crate) const CODE_LOST: Both = Both("Passcode lost", "Código perdido");
-pub(crate) const ONLY_ERASING: Both = Both("It only opens if you delete everything", "Só abre se você apagar tudo");
-pub(crate) const DELETE: Both = Both("Delete", "Apagar");
-pub(crate) const IS_OFF: Both = Both("It is off", "Está desligado");
-pub(crate) const UNPLUG: Both = Both("Unplug the cable. Any key turns it on", "Tire o cabo. Uma tecla liga de novo");
-pub(crate) const REMOVE_PASSCODE: Both = Both("Remove passcode?", "Tirar o código?");
-pub(crate) const REST_STAYS: Both = Both("Everything else stays", "O resto fica como está");
-pub(crate) const KEEP: Both = Both("Keep", "Manter");
-pub(crate) const REMOVE: Both = Both("Remove", "Tirar");

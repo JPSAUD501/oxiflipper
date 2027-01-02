@@ -11,8 +11,9 @@ use oxiflipper_storage::Error;
 use crate::{
     app::{Change, Nature, Says},
     area::{Card, Errand, Kinds, Route, Spot, Thing, Title},
+    own::*,
     shown::{Notice, Shown},
-    words::{Both, Language, Words, card, common},
+    words::{Both, Language, Words},
 };
 
 /// How the card is, as whoever has it says with [`Shell::sd_card`](crate::Shell::sd_card).
@@ -125,23 +126,6 @@ impl CardTrouble {
     }
 }
 
-pub(crate) const READING: Both = Both("Reading the SD card", "Lendo o cartão SD");
-const STEP: Both = Both("What failed", "O que falhou");
-const START: Both = Both("Start", "Início");
-const READ: Both = Both("Read", "Leitura");
-const FILE_SYSTEM: Both = Both("File system", "Formato");
-const FORMAT: Both = Both("Format", "Formatar");
-const TRASH: Both = Both("Open trash", "Abrir lixeira");
-const EMPTY_IT: Both = Both("Empty the trash", "Esvazie a lixeira");
-const FILES: Both = Both("Files", "Arquivos");
-const FOLDER_FULL: Both = Both("The folder is full", "A pasta está cheia");
-const DELETE_IN_IT: Both = Both("Delete something in it first", "Apague algo dela antes");
-const BLOCKED: Both = Both("A file is in the way", "Um arquivo atrapalha");
-const DELETE_IT: Both = Both("Delete OXIFLIP.LOG to save again", "Apague OXIFLIP.LOG para salvar");
-const IN_USE: Both = Both("This file is in use", "Este arquivo está em uso");
-const COMPUTER_MAY: Both = Both("A computer may have it", "Pode estar no PC");
-const DELETE: Both = Both("Delete", "Apagar");
-
 const IN_THE_WAY: &str = "OXIFLIP.LOG";
 const FORMAT_PAGE: &str = "settings.card.format";
 const TRASH_PAGE: &str = "files.trash";
@@ -164,7 +148,7 @@ enum Looks {
 /// What a key leads to.
 #[derive(Clone, Copy)]
 enum Lead {
-    Page(Both, &'static str),
+    Page(Own, &'static str),
     Again,
     Delete,
     Details(BadCard),
@@ -266,7 +250,7 @@ impl Stand {
 
     #[inline(never)]
     pub fn show(&self, to: &mut Shown<'_>, area: &Card, card: Option<SdCard>, cards: &[&Card], language: Language) {
-        let say = |words: Both| words.of(language);
+        let say = |words: Own| words.of(language);
         let to = &mut to.of("sdcard");
         if let Some(step) = self.details {
             let step = match step {
@@ -276,50 +260,50 @@ impl Stand {
             };
             let facts = &[Fact::new(say(STEP), say(step))];
             let details = Details { facts, scroll: &Scroll::default() };
-            return to.view("details", &View::new(say(card::TITLE), Content::Details(details)));
+            return to.view("details", &View::new(say(CARD), Content::Details(details)));
         }
-        let title = self.trouble.title.as_ref().map_or(say(area.title).into(), |title| title.label(language));
+        let title = self.trouble.title.as_ref().map_or(area.title.of(language).into(), |title| title.label(language));
         let [ok, down] = self.leads(card, cards);
         let needed;
         let put_one_in = self.trouble.put_one_in.as_ref();
-        let put_one_in = put_one_in.map_or(say(card::PUT_ONE_IN), |words| words.of(language));
+        let put_one_in = put_one_in.map_or(say(PUT_ONE_IN), |words| words.of(language));
         let (name, heading, body) = match self.looks(card) {
             Looks::Reading => return to.view("reading", &View::new(title, Content::Loading(say(READING)))),
-            Looks::Missing => ("missing", card::MISSING, put_one_in),
-            Looks::Gone => ("gone", card::GONE, say(card::PUT_BACK)),
-            Looks::Bad(_) => ("bad", card::NOT_READ, say(card::TRY_ANOTHER)),
+            Looks::Missing => ("missing", NO_CARD, put_one_in),
+            Looks::Gone => ("gone", CARD_GONE, say(PUT_IT_BACK)),
+            Looks::Bad(_) => ("bad", NOT_READ, say(TRY_ANOTHER)),
             Looks::Full(None) => {
                 let has_trash = matches!(ok, Some(Lead::Page(_, TRASH_PAGE)));
-                ("full", card::FULL, say(if has_trash { EMPTY_IT } else { card::DELETE_FIRST }))
+                ("full", FULL, say(if has_trash { EMPTY_IT } else { DELETE_FIRST }))
             }
             Looks::Full(Some(bytes)) => {
                 needed = more_room(bytes, language);
-                ("full", card::FULL, needed.as_str())
+                ("full", FULL, needed.as_str())
             }
             Looks::FolderFull => ("folder-full", FOLDER_FULL, say(DELETE_IN_IT)),
-            Looks::Locked => ("locked", card::LOCKED, say(card::ONLY_OPENS)),
-            Looks::Blocked => ("blocked", BLOCKED, say(DELETE_IT)),
+            Looks::Locked => ("locked", CARD_LOCKED, say(ONLY_OPENS)),
+            Looks::Blocked => ("blocked", BLOCKED, say(DELETE_LOG)),
             Looks::InUse => ("in-use", IN_USE, say(COMPUTER_MAY)),
         };
         let body = match self.refused {
-            Some(ProblemCode::TooManyOpen) => say(common::GO_BACK_FIRST),
-            Some(_) => say(common::FAILED),
+            Some(ProblemCode::TooManyOpen) => say(GO_BACK_FIRST),
+            Some(_) => say(FAILED),
             None => body,
         };
         let is_out = matches!(self.looks(card), Looks::Missing | Looks::Gone);
         let picture = if is_out { Picture::Act(Act::Misses) } else { Picture::Icon(Icon::SdCard) };
         let words = |lead: Lead| match lead {
             Lead::Page(words, _) => words,
-            Lead::Again => common::TRY_AGAIN,
+            Lead::Again => TRY_AGAIN,
             Lead::Delete => DELETE,
-            Lead::Details(_) => common::DETAILS,
+            Lead::Details(_) => DETAILS,
         };
         let action = ok.map(|lead| {
             let action = Action::press(say(words(lead)));
             // To try again is to begin the work that writes.
             if matches!(lead, Lead::Again) { action.commits() } else { action }
         });
-        let back = (name == "gone").then_some(say(card::LEAVE));
+        let back = (name == "gone").then_some(say(LEAVE));
         let more = down.map(|lead| say(words(lead)));
         to.notice(name, &Notice { action, more, back, ..Notice::new(title, picture, say(heading), body) });
     }

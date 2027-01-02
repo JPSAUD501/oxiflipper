@@ -29,7 +29,6 @@ use crate::{
     shell::LentPicture,
     shown::Shown,
     ticket::{Lasts, Ticket},
-    words::Both,
     work::{Ending, Order, Place, Told, Work, needs_permit},
 };
 
@@ -1399,7 +1398,8 @@ impl<R: Registry, M: Memory> App for System<R, M> {
 
     fn show(&self, to: &mut Shown<'_>, settings: &Settings, favorites: &Favorites) {
         if let Some(loading) = &self.loading {
-            let title = R::CARDS.get(usize::from(loading.part.area)).map_or(Both("", ""), |card| card.title);
+            let title =
+                R::CARDS.get(usize::from(loading.part.area)).map_or("", |card| card.title.of(settings.language));
             let (can_repair, can_leave) = (self.can_repair(loading), self.can_leave(loading));
             return loading.show(to, title, self.card, can_repair, can_leave, settings.language);
         }

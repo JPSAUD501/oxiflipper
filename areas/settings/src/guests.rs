@@ -8,7 +8,7 @@ use oxiflipper_ports::machine::Trouble;
 use oxiflipper_protocol::oxi::{Operation, ProblemCode};
 use oxiflipper_storage::Error;
 use oxiflipper_ui::{
-    Arrival, Both, Everything, Guest, Language, Note, Now, Posed, Rank, Shown, Sign, Spot, card_code,
+    Arrival, Everything, Guest, Language, Note, Now, Posed, Rank, Shown, Sign, Spot, card_code,
     options::{Kind, Setting},
 };
 use oxiflipper_whole::Wiped;
@@ -269,8 +269,8 @@ impl Guest for Asks {
         Some(1)
     }
 
-    fn done(&self) -> Both {
-        const { IN_USE.both() }
+    fn done(&self, language: Language) -> &'static str {
+        IN_USE.of(language)
     }
 
     fn show(&self, arrival: &Arrival, selected: usize, to: &mut Shown<'_>, language: Language) {

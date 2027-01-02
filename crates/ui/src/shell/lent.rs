@@ -15,13 +15,9 @@ use oxiflipper_stays::Stays;
 use super::Shell;
 use crate::{
     app::App,
+    own::*,
     shown::{Eye, Notice, Seen},
-    words::Both,
 };
-
-const HAS_IT: Both = Both("It has the display", "Está com a tela");
-const COMES_HERE: Both = Both("What it shows comes here", "O que ele mostra vem aqui");
-const TAKE_BACK: Both = Both("Take back", "Retomar");
 
 /// How long the person has to read whose the pictures are, in milliseconds. No key is for the program before that.
 const READ: u32 = 1_500;
@@ -280,7 +276,7 @@ impl<A: App> Shell<A> {
 
     #[inline(never)]
     pub(super) fn show_lent(&self, eye: &mut dyn Eye, lent: &Lent<A::Picture>) {
-        let say = |words: Both| words.of(self.settings.language);
+        let say = |words: Own| words.of(self.settings.language);
         let title: Label<'_> =
             if lent.who.as_str().is_empty() { say(nameless(lent.way)).into() } else { Name(lent.who.as_str()).into() };
         let picture = (lent.is_read && lent.has_picture).then(|| Drawing::of(128, 64, &lent.picture.0)).flatten();
@@ -300,12 +296,12 @@ impl<A: App> Shell<A> {
 }
 
 /// What the person knows of a program that never said its name: where it comes from.
-const fn nameless(way: ActorWay) -> Both {
+const fn nameless(way: ActorWay) -> Own {
     match way {
-        ActorWay::Bluetooth => Both("By Bluetooth", "Por Bluetooth"),
-        ActorWay::Header => Both("A module", "Um módulo"),
-        ActorWay::Usb | ActorWay::Simulator => Both("By cable", "Pelo cabo"),
-        ActorWay::App => Both("An app", "Um app"),
+        ActorWay::Bluetooth => BY_BLUETOOTH,
+        ActorWay::Header => A_MODULE,
+        ActorWay::Usb | ActorWay::Simulator => BY_CABLE,
+        ActorWay::App => AN_APP,
     }
 }
 

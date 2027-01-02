@@ -30,11 +30,11 @@ use crate::{
     look::Digest,
     opening::{self, Opening, Problem, Said},
     options::Number,
+    own::{self, Own},
     sdcard::SdCard,
     settings::{Lock, Settings},
     shown::{Eye, Known, Notice, Painter, Seen, Shown},
     system::DEEPEST_CHAIN,
-    words::{self, common},
     work::{By, Order, Permit, Place, Program, Told, Work, is_same, needs_permit},
 };
 
@@ -2241,56 +2241,60 @@ impl<A: App> Shell<A> {
 
     #[inline(never)]
     fn show_off(&self, eye: &mut dyn Eye) {
-        let say = |words: words::Both| words.of(self.settings.language);
-        let notice = Notice::new("", Picture::Icon(Icon::Power), say(words::IS_OFF), say(words::UNPLUG));
+        let say = |words: Own| words.of(self.settings.language);
+        let notice = Notice::new("", Picture::Icon(Icon::Power), say(own::IS_OFF), say(own::UNPLUG));
         notice.show("", "notice.off", eye);
     }
 
     #[inline(never)]
     fn show_forgot(&self, eye: &mut dyn Eye) {
-        let say = |words: words::Both| words.of(self.settings.language);
-        let (heading, body) = (say(words::REMOVE_PASSCODE), say(words::REST_STAYS));
-        let notice = Notice::new(say(words::PASSCODE), Picture::Icon(Icon::Lock), heading, body);
-        let (action, back) = (Some(Action::press(say(words::REMOVE)).commits()), Some(say(words::KEEP)));
+        let say = |words: Own| words.of(self.settings.language);
+        let (heading, body) = (say(own::REMOVE_PASSCODE), say(own::REST_STAYS));
+        let notice = Notice::new(say(own::PASSCODE), Picture::Icon(Icon::Lock), heading, body);
+        let (action, back) = (Some(Action::press(say(own::REMOVE)).commits()), Some(say(own::KEEP)));
         Notice { action, back, ..notice }.show("", "start.forgot", eye);
     }
 
     #[inline(never)]
     fn show_panel(&self, eye: &mut dyn Eye, selected: usize) {
-        let say = |words: words::Both| words.of(self.settings.language);
+        let say = |words: Own| words.of(self.settings.language);
         // OK does nothing with it: the row for sound is for silence.
-        let level = |words: words::Both, icon, now: i32| {
+        let level = |words: Own, icon, now: i32| {
             Row::fact(say(words), "").icon(icon).detail(Detail::Level(now.clamp(0, 100) as u8))
         };
         // Upright, the whole word has no room between its rune and the switch.
-        let bluetooth = if self.settings.turn == Turn::Portrait { "Bluet." } else { say(words::BLUETOOTH) };
+        let bluetooth = if self.settings.turn == Turn::Portrait { "Bluet." } else { say(own::BLUETOOTH) };
         let row = |index: usize, show: &mut dyn FnMut(Row<'_>)| {
             let Some(row) = self.quick().nth(index) else { return };
             match row {
-                Quick::Lock => show(Row::of(Action::press(say(words::LOCK))).icon(Icon::Lock)),
+                Quick::Lock => show(Row::of(Action::press(say(own::LOCK))).icon(Icon::Lock)),
                 Quick::Beside(beside) => {
                     let is_on = self.goes_on(beside);
-                    let action = Action::press(say(common::CHANGE));
+                    let action = Action::press(say(own::CHANGE));
                     let action = if is_on { action } else { action.commits() };
-                    show(Row::new(say(beside.words()), action).icon(beside.icon()).detail(Detail::Switch(is_on)));
+                    show(
+                        Row::new(beside.words().of(self.settings.language), action)
+                            .icon(beside.icon())
+                            .detail(Detail::Switch(is_on)),
+                    );
                 }
-                Quick::Volume => show(level(words::VOLUME, Icon::Sound, self.settings.speaker.volume.get())),
-                Quick::Light => show(level(words::LIGHT, Icon::Light, self.settings.display.light.get())),
-                Quick::Settings => show(Row::of(Action::press(say(words::SETTINGS))).icon(Icon::Settings)),
+                Quick::Volume => show(level(own::VOLUME, Icon::Sound, self.settings.speaker.volume.get())),
+                Quick::Light => show(level(own::LIGHT, Icon::Light, self.settings.display.light.get())),
+                Quick::Settings => show(Row::of(Action::press(say(own::SETTINGS))).icon(Icon::Settings)),
                 Quick::Bluetooth => show(
-                    Row::new(bluetooth, Action::press(say(common::CHANGE)))
+                    Row::new(bluetooth, Action::press(say(own::CHANGE)))
                         .icon(Icon::Bluetooth)
                         .detail(Detail::Switch(self.settings.connection.bluetooth)),
                 ),
-                Quick::Turn => show(Row::of(Action::press(say(words::TURN))).icon(Icon::Turn)),
+                Quick::Turn => show(Row::of(Action::press(say(own::TURN))).icon(Icon::Turn)),
                 Quick::Sound => show(lock::sound(&self.settings)),
-                Quick::Close => show(Row::of(Action::press(say(words::CLOSE))).icon(Icon::Cross)),
+                Quick::Close => show(Row::of(Action::press(say(own::CLOSE))).icon(Icon::Cross)),
                 // The panel does not ask again, so this takes more than a press.
-                Quick::Off => show(Row::of(Action::hold(say(words::TURN_OFF))).icon(Icon::Power)),
+                Quick::Off => show(Row::of(Action::hold(say(own::TURN_OFF))).icon(Icon::Power)),
             }
         };
         let list = List { count: self.quick().count(), selected, row: &row, empty: None };
-        let title = say(if self.is_full { common::GO_BACK_FIRST } else { words::QUICK });
+        let title = say(if self.is_full { own::GO_BACK_FIRST } else { own::QUICK });
         let known = self.known();
         let marks = known.marks(&self.settings);
         let status = known.status(&self.settings, &marks);

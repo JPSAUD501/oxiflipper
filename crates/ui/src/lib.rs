@@ -32,6 +32,7 @@ mod naming;
 mod note;
 mod opening;
 pub mod options;
+mod own;
 mod sdcard;
 mod seat;
 pub mod settings;

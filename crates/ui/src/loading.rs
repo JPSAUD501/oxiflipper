@@ -11,24 +11,15 @@ use crate::{
     app::{Nature, Says},
     area::{Answer, Returned, Route},
     memory::PartId,
-    sdcard::{READING, SdCard},
+    own::*,
+    sdcard::SdCard,
     shown::{Notice, Shown},
-    words::{Both, Language, card, common},
+    words::Language,
 };
 
 /// For how long nothing says so, in milliseconds. Most parts are there by then, and a picture that only flashes makes a
 /// device look slow.
 const SILENT: u32 = 150;
-
-const PUT_ONE_IN: Both = Both("Put one in to open this", "Coloque um para abrir isto");
-const PART_MISSING: Both = Both("Part missing", "Falta uma parte");
-const NOT_ON_IT: Both = Both("It is not on the SD card", "Não está no cartão SD");
-const PART_DAMAGED: Both = Both("Part damaged", "Parte com defeito");
-const OTHER_VERSION: Both = Both("Another version", "Outra versão");
-const OF_OTHER_VERSION: Both = Both("Update with this card in it", "Atualize com este cartão nele");
-const FILE_IS_ON_IT: Both = Both("Its file is on the SD card", "O arquivo está no cartão SD");
-const DOES_NOT_OPEN: Both = Both("It does not open", "Não abre");
-const HAD_PROBLEM: Both = Both("It had a problem", "Teve um problema");
 
 /// What waits for code that is on its way, and what stands in its place when that does not come.
 ///
@@ -195,32 +186,32 @@ impl Loading {
     pub(crate) fn show(
         &self,
         to: &mut Shown<'_>,
-        title: Both,
+        title: &str,
         card: Option<SdCard>,
         can_repair: bool,
         can_leave: bool,
         language: Language,
     ) {
-        let say = |words: Both| words.of(language);
-        let (to, title) = (&mut to.of("opening"), say(title));
+        let say = |words: Own| words.of(language);
+        let to = &mut to.of("opening");
         let Some(trouble) = self.trouble(card) else {
-            return to.view("", &View::new(title, Content::Loading(say(common::OPENING))));
+            return to.view("", &View::new(title, Content::Loading(say(OPENING))));
         };
         let (name, icon, heading, body) = match trouble {
             Trouble::Reading => return to.view("reading", &View::new(title, Content::Loading(say(READING)))),
-            Trouble::NoCard => ("no-card", Icon::SdCard, card::MISSING, PUT_ONE_IN),
-            Trouble::NotRead => ("not-read", Icon::SdCard, card::NOT_READ, card::TRY_ANOTHER),
+            Trouble::NoCard => ("no-card", Icon::SdCard, NO_CARD, ONE_TO_OPEN_THIS),
+            Trouble::NotRead => ("not-read", Icon::SdCard, NOT_READ, TRY_ANOTHER),
             Trouble::Missing => ("missing", Icon::SdCard, PART_MISSING, NOT_ON_IT),
             Trouble::OtherVersion => ("other-version", Icon::SdCard, OTHER_VERSION, OF_OTHER_VERSION),
             Trouble::Damaged => ("damaged", Icon::SdCard, PART_DAMAGED, FILE_IS_ON_IT),
-            Trouble::Full => ("full", Icon::SdCard, card::FULL, card::DELETE_FIRST),
+            Trouble::Full => ("full", Icon::SdCard, FULL, DELETE_FIRST),
             Trouble::Other => ("failed", Icon::Warning, DOES_NOT_OPEN, HAD_PROBLEM),
         };
         let action = self.lead(card, can_repair).map(|lead| match lead {
-            Lead::Again => Action::press(say(common::TRY_AGAIN)),
-            Lead::Repair => Action::press(say(common::PUT_BACK)),
+            Lead::Again => Action::press(say(TRY_AGAIN)),
+            Lead::Repair => Action::press(say(PUT_BACK)),
         });
-        let back = can_leave.then_some(say(card::LEAVE));
+        let back = can_leave.then_some(say(LEAVE));
         let notice = Notice::new(title, Picture::Icon(icon), say(heading), say(body));
         to.notice(name, &Notice { action, back, ..notice });
     }

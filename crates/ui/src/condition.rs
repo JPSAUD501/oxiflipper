@@ -79,29 +79,34 @@ pub struct Date {
     pub month: u8,
 }
 
-const DAYS: [Both; 7] = [
-    Both("Sunday", "Domingo"),
-    Both("Monday", "Segunda"),
-    Both("Tuesday", "Terça"),
-    Both("Wednesday", "Quarta"),
-    Both("Thursday", "Quinta"),
-    Both("Friday", "Sexta"),
-    Both("Saturday", "Sábado"),
-];
-const MONTHS: [Both; 12] = [
-    Both("January", "janeiro"),
-    Both("February", "fevereiro"),
-    Both("March", "março"),
-    Both("April", "abril"),
-    Both("May", "maio"),
-    Both("June", "junho"),
-    Both("July", "julho"),
-    Both("August", "agosto"),
-    Both("September", "setembro"),
-    Both("October", "outubro"),
-    Both("November", "novembro"),
-    Both("December", "dezembro"),
-];
+crate::words! {
+    /// The days of the week, and after them the months.
+    enum Called {
+        SUNDAY = Both("Sunday", "Domingo"),
+        MONDAY = Both("Monday", "Segunda"),
+        TUESDAY = Both("Tuesday", "Terça"),
+        WEDNESDAY = Both("Wednesday", "Quarta"),
+        THURSDAY = Both("Thursday", "Quinta"),
+        FRIDAY = Both("Friday", "Sexta"),
+        SATURDAY = Both("Saturday", "Sábado"),
+        JANUARY = Both("January", "janeiro"),
+        FEBRUARY = Both("February", "fevereiro"),
+        MARCH = Both("March", "março"),
+        APRIL = Both("April", "abril"),
+        MAY = Both("May", "maio"),
+        JUNE = Both("June", "junho"),
+        JULY = Both("July", "julho"),
+        AUGUST = Both("August", "agosto"),
+        SEPTEMBER = Both("September", "setembro"),
+        OCTOBER = Both("October", "outubro"),
+        NOVEMBER = Both("November", "novembro"),
+        DECEMBER = Both("December", "dezembro"),
+    }
+}
+
+const DAYS: [Called; 7] = [SUNDAY, MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY];
+const MONTHS: [Called; 12] =
+    [JANUARY, FEBRUARY, MARCH, APRIL, MAY, JUNE, JULY, AUGUST, SEPTEMBER, OCTOBER, NOVEMBER, DECEMBER];
 
 impl Date {
     /// "Friday, 25 December". Where it takes two lines, the month is whole on the second one.
