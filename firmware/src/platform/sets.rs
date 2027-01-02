@@ -228,6 +228,14 @@ unsafe impl Piece for DoorDriver {
     }
 }
 
+/// Takes memory beside what is open. Code that nobody uses goes when there is no room with it.
+pub fn find_room<T>(shelves: &Shelves, take: impl Fn() -> Option<T>) -> Option<T> {
+    take().or_else(|| {
+        shelves.0.forget_codes();
+        take()
+    })
+}
+
 impl Sets {
     /// Each of these gives its set to `does`. It is there until the end of what that begins.
     pub async fn infrared<'j>(&self, stop: &'j Stop, does: WithInfrared<'j>) -> Done {

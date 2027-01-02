@@ -35,7 +35,7 @@ use crate::{
     card::Keeper,
     kept::Kept,
     loader::{Doing, Loaded},
-    platform::{ending, rooms::OnCard},
+    platform::{ending, rooms::OnCard, sets::find_room},
     ports::{
         app_air::Choices,
         clock::Ticking,
@@ -63,15 +63,15 @@ struct With<T>(T);
 /// Waits for this in memory of the arena that is as large as it. Most of the time no command runs, so nobody keeps what the
 /// drivers and the wait for the card take.
 macro_rules! in_room {
-    ($arena:expr, $does:path, $with:expr) => {
-        in_room!($arena, $does, $with, Asked<'_>)
+    ($code:expr, $does:path, $with:expr) => {
+        in_room!($code, $does, $with, Asked<'_>)
     };
-    ($arena:expr, $does:path, $with:expr, $With:ty) => {{
+    ($code:expr, $does:path, $with:expr, $With:ty) => {{
         async fn wait(With(with): With<$With>, (): ()) -> Absent {
             $does(with).await
         }
         const ROOM: usize = wait_room::size(wait);
-        match WaitRoom::<ROOM>::new($arena) {
+        match find_room($code.shelves, || WaitRoom::<ROOM>::new($code.arena)) {
             Some(mut room) => room.begin(|| wait(With($with), ())).await,
             None => Absent::NoRoom,
         }
@@ -110,21 +110,21 @@ pub type Asked<'a> = (Code, &'a mut Drivers, Wanted);
 #[embassy_executor::task(name = "commands")]
 pub async fn run(code: Code, drivers: Drivers) {
     let brings = async |asked: Asked<'_>| match asked.2.family {
-        Family::Updates => in_room!(code.arena, install, asked),
-        Family::Files | Family::Device => in_room!(code.arena, own, asked),
+        Family::Updates => in_room!(code, install, asked),
+        Family::Files | Family::Device => in_room!(code, own, asked),
         Family::Infrared | Family::InfraredUniversal | Family::InfraredFiles => {
-            in_room!(code.arena, in_parts::infrared::bring, asked)
+            in_room!(code, in_parts::infrared::bring, asked)
         }
         Family::Rfid | Family::RfidWrites | Family::RfidActs | Family::RfidRaw => {
-            in_room!(code.arena, in_parts::rfid::bring, asked)
+            in_room!(code, in_parts::rfid::bring, asked)
         }
-        Family::Ibutton => in_room!(code.arena, in_parts::ibutton::bring, asked),
-        Family::Nfc | Family::NfcPages | Family::NfcFiles => in_room!(code.arena, in_parts::nfc::bring, asked),
+        Family::Ibutton => in_room!(code, in_parts::ibutton::bring, asked),
+        Family::Nfc | Family::NfcPages | Family::NfcFiles => in_room!(code, in_parts::nfc::bring, asked),
         Family::Subghz | Family::SubghzSends | Family::SubghzFiles | Family::SubghzChat | Family::SubghzKeys => {
-            in_room!(code.arena, in_parts::subghz::bring, asked)
+            in_room!(code, in_parts::subghz::bring, asked)
         }
         Family::Bluetooth | Family::Buzzer | Family::Pins | Family::Copies => {
-            in_room!(code.arena, in_parts::others::bring, asked)
+            in_room!(code, in_parts::others::bring, asked)
         }
     };
     keep(code, drivers, brings).await
@@ -168,9 +168,7 @@ async fn until_the_end(is_critical: bool, serves: Serving<'_>) -> Absent {
 /// Takes archives apart for the command line and for programs. It is no command, so it goes on beside one.
 #[embassy_executor::task(name = "archives")]
 pub async fn take_apart(code: Code, unpacking: &'static Unpacking, mut desk: OwnDesk) {
-    unpacking
-        .keep(async || in_room!(code.arena, unpack, (code, unpacking, desk.card()), (Code, &Unpacking, &dyn Card)))
-        .await
+    unpacking.keep(async || in_room!(code, unpack, (code, unpacking, desk.card()), (Code, &Unpacking, &dyn Card))).await
 }
 
 async fn unpack((code, unpacking, card): (Code, &Unpacking, &dyn Card)) -> Absent {
