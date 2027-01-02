@@ -17,7 +17,7 @@ use oxiflipper_ui::{
 };
 
 use crate::{
-    job::GONE,
+    job,
     work::{Found, Work},
 };
 
@@ -25,15 +25,34 @@ use crate::{
 /// In milliseconds. Assumed: a computer writes what it holds back within a few seconds.
 const STILL_WRITES: u32 = 3_000;
 
-const PLUG_IN: Both = Both("Plug in the cable", "Ligue o cabo");
-const WAITS: Both = Both("Waiting for the computer", "Esperando o PC");
-const NO_ROOM: Both = Both("Waiting for memory", "Esperando memória");
-const OUT: Both = Both("On the computer", "No PC");
-const EJECT: Both = Both("Eject it there first", "Ejete lá antes de parar");
-const ENDING: Both = Both("Ending", "Encerrando");
-const LEAVE_ON: Both = Both("Leave it on", "Manter");
-const MISSING: Both = Both("The last changes may be missing", "As últimas mudanças podem faltar");
-const NOTHING: Both = Both("", "");
+oxiflipper_ui::words! {
+    enum Said {
+        PLUG_IN = Both("Plug in the cable", "Ligue o cabo"),
+        WAITS = Both("Waiting for the computer", "Esperando o PC"),
+        NO_ROOM = Both("Waiting for memory", "Esperando memória"),
+        OUT = Both("On the computer", "No PC"),
+        EJECT = Both("Eject it there first", "Ejete lá antes de parar"),
+        ENDING = Both("Ending", "Encerrando"),
+        LEAVE_ON = Both("Leave it on", "Manter"),
+        MISSING = Both("The last changes may be missing", "As últimas mudanças podem faltar"),
+        NOTHING = Both("", ""),
+        EJECTED = Both("Ejected", "Ejetado"),
+        ALL_IS_SAVED = Both("All is saved", "Tudo foi salvo"),
+        STOPPED = Both("Stopped", "Parado"),
+        STILL_WRITING = Both("The computer was still writing", "O PC ainda gravava"),
+        UNPLUGGED = Both("The cable came out", "O cabo saiu"),
+        TAKEN = Both("Something else uses the cable", "Outra coisa usa o cabo"),
+        NOT_A_DISK = Both("This file is not a disk", "Este arquivo não é um disco"),
+        IN_USE = Both("This file is in use", "Este arquivo está em uso"),
+        CARD_GONE = card::GONE,
+        GONE = job::GONE,
+        CARD_NOT_READ = card::NOT_READ,
+        TRY_AGAIN = common::TRY_AGAIN,
+        OPENING = common::OPENING,
+        STOP = common::STOP,
+        CLOSE = common::CLOSE,
+    }
+}
 
 /// This area has no settings. This is what goes on while none of its screens is open.
 #[derive(Default, Stays)]
@@ -117,19 +136,19 @@ impl Over {
         }
     }
 
-    const fn words(self) -> (Both, Both) {
+    const fn words(self) -> (Said, Said) {
         match self {
-            Self::Ejected => (Both("Ejected", "Ejetado"), Both("All is saved", "Tudo foi salvo")),
-            Self::Stopped => (Both("Stopped", "Parado"), NOTHING),
-            Self::StillWriting => (Both("The computer was still writing", "O PC ainda gravava"), MISSING),
-            Self::Unplugged => (Both("The cable came out", "O cabo saiu"), NOTHING),
-            Self::UnpluggedWritten => (Both("The cable came out", "O cabo saiu"), MISSING),
-            Self::Taken => (Both("Something else uses the cable", "Outra coisa usa o cabo"), NOTHING),
-            Self::NotADisk => (Both("This file is not a disk", "Este arquivo não é um disco"), NOTHING),
-            Self::InUse => (Both("This file is in use", "Este arquivo está em uso"), NOTHING),
-            Self::NoCard => (card::GONE, NOTHING),
+            Self::Ejected => (EJECTED, ALL_IS_SAVED),
+            Self::Stopped => (STOPPED, NOTHING),
+            Self::StillWriting => (STILL_WRITING, MISSING),
+            Self::Unplugged => (UNPLUGGED, NOTHING),
+            Self::UnpluggedWritten => (UNPLUGGED, MISSING),
+            Self::Taken => (TAKEN, NOTHING),
+            Self::NotADisk => (NOT_A_DISK, NOTHING),
+            Self::InUse => (IN_USE, NOTHING),
+            Self::NoCard => (CARD_GONE, NOTHING),
             Self::NotFound => (GONE, NOTHING),
-            Self::NotRead => (card::NOT_READ, NOTHING),
+            Self::NotRead => (CARD_NOT_READ, NOTHING),
         }
     }
 
@@ -250,9 +269,9 @@ impl Lent {
     }
 
     pub fn show(&self, how: How, to: &mut Shown<'_>, language: Language) {
-        let say = |words: Both| words.of(language);
+        let say = |words: Said| words.of(language);
         let title = Name(split(self.path.as_str()).1);
-        let message = |picture, (heading, body): (Both, Both)| {
+        let message = |picture, (heading, body): (Said, Said)| {
             Content::Message(Message { picture, heading: say(heading), body: say(body), progress: None })
         };
         let content = match self.stage {
@@ -261,14 +280,14 @@ impl Lent {
                 let body = if over == Over::Taken { self.user.as_str() } else { say(body) };
                 let picture = Picture::Icon(over.icon());
                 let content = Content::Message(Message { picture, heading: say(heading), body, progress: None });
-                let again = Action::press(say(common::TRY_AGAIN)).commits();
+                let again = Action::press(say(TRY_AGAIN)).commits();
                 let action = (over.can_go_again() && how != How::Here).then_some(again);
                 return to.view("lent", &View { action, ..View::new(title, content) });
             }
             _ if how == How::Ending => {
                 return to.view("lent", &View::new(title, Content::Loading(say(ENDING))));
             }
-            Stage::Begins | Stage::Goes(State::Over(_)) => Content::Loading(say(common::OPENING)),
+            Stage::Begins | Stage::Goes(State::Over(_)) => Content::Loading(say(OPENING)),
             Stage::Goes(State::NoCable) => message(Picture::Icon(Icon::Usb), (PLUG_IN, NOTHING)),
             Stage::Goes(State::Waits) => message(Picture::Receiving(Icon::Computer), (WAITS, NOTHING)),
             Stage::Goes(State::NoRoom) => message(Picture::Receiving(Icon::Computer), (NO_ROOM, NOTHING)),
@@ -278,7 +297,7 @@ impl Lent {
             }
         };
         let action = (how == How::Beside).then(|| Action::press(say(LEAVE_ON)));
-        to.view("lent", &View { action, back: Some(say(common::STOP)), ..View::new(title, content) });
+        to.view("lent", &View { action, back: Some(say(STOP)), ..View::new(title, content) });
     }
 
     /// For the program that asked for it.
@@ -322,7 +341,7 @@ impl Guest for Notice {
         let (heading, body) = over.words();
         let (heading, body) = (heading.of(language), body.of(language));
         let content = Content::Message(Message { picture: Picture::Icon(over.icon()), heading, body, progress: None });
-        let action = Some(Action::press(common::CLOSE.of(language)));
+        let action = Some(Action::press(CLOSE.of(language)));
         to.view("lent-over", &View { action, ..View::new(Name(arrival.thing.as_str()), content) });
     }
 }

@@ -2,7 +2,7 @@
 
 //! All that this area says. What the tabs are called is where the tabs are.
 
-use oxiflipper_shortcuts::TABS;
+use oxiflipper_shortcuts::tab;
 use oxiflipper_ui::{
     Both,
     words::{card, common},
@@ -10,11 +10,11 @@ use oxiflipper_ui::{
 
 oxiflipper_ui::words! {
     pub(crate) enum Word {
-        READ = TABS[0].words,
-        FAVORITES = TABS[1].words,
-        REMOTES = TABS[2].words,
-        CARDS = TABS[3].words,
-        MORE = TABS[4].words,
+        READ = tab(0).words,
+        FAVORITES = tab(1).words,
+        REMOTES = tab(2).words,
+        CARDS = tab(3).words,
+        MORE = tab(4).words,
         CLOSE = common::CLOSE,
         DETAILS = common::DETAILS,
         TRY_AGAIN = common::TRY_AGAIN,

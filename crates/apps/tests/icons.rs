@@ -20,7 +20,7 @@ impl Visit for Apps {
 fn no_app_looks_like_another_or_like_an_icon_of_the_firmware() {
     let mut apps = Apps::default();
     each(&mut apps);
-    let ours: Vec<_> = Icon::ALL.iter().map(|icon| (format!("{icon:?}"), *icon.drawing())).collect();
+    let ours: Vec<_> = Icon::ALL.iter().map(|icon| (format!("{icon:?}"), icon.drawing())).collect();
     for (at, (id, icon)) in apps.0.iter().enumerate() {
         let others = apps.0[at + 1..].iter().map(|(id, icon)| (String::from(*id), *icon));
         for (other, drawing) in others.chain(ours.iter().cloned()) {

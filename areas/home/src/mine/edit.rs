@@ -10,7 +10,7 @@ use oxiflipper_design::{
     drawing, leap, step,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_shortcuts::{Kind, List, Ours, Place, TABS, first_menu, icon, label, places};
+use oxiflipper_shortcuts::{Kind, List, Ours, Place, first_menu, icon, label, places, tab};
 use oxiflipper_ui::{
     Answer, Around, Arrow, CardProblem, CardTrouble, Change, Errand, Favorites, Kinds, NoOptions, Pick, Remark, Route,
     SdCard, Shown, Sight, Sign, Stays, Step, Target, Title,
@@ -302,28 +302,20 @@ impl Choices {
 
     const fn numbers(self) -> Range<usize> {
         match self {
-            // With one more, for the row that leads to the pages.
-            Self::Places => Ours::PLACES.start..Ours::PLACES.end + 1,
+            Self::Places => Ours::PLACES,
             Self::Pages => Ours::PAGES,
             Self::Actions => Ours::ACTIONS,
         }
     }
 
-    /// What has this number, if it leads somewhere on this device.
-    fn at(self, number: usize, has: &dyn Fn(&str) -> bool) -> Option<Choice> {
-        if self == Self::Places && number == Ours::PLACES.end {
-            return Some(Choice::Pages);
-        }
-        let ours = Ours::at(number)?;
-        let is_there = match ours {
-            Ours::Place(place) => has(place.screen),
-            Ours::Action(does) => page_of(does).is_none_or(has),
-        };
-        is_there.then_some(Choice::Ours(ours))
-    }
-
+    /// What leads somewhere on this device.
     fn all(self, has: &dyn Fn(&str) -> bool) -> impl Iterator<Item = Choice> {
-        self.numbers().filter_map(move |number| self.at(number, has))
+        let is_there = move |ours: &Ours| match ours {
+            Ours::Place(place) => has(place.screen),
+            Ours::Action(does) => page_of(*does).is_none_or(has),
+        };
+        let pages = (self == Self::Places).then_some(Choice::Pages);
+        Ours::of(self.numbers()).filter(is_there).map(Choice::Ours).chain(pages)
     }
 }
 
@@ -713,7 +705,7 @@ impl Mine {
 
     /// The row of the file among those that are shown, which have none that leads nowhere on this device.
     fn shown_row(list: List, row: usize, around: &mut Around<'_, '_, NoOptions>) -> usize {
-        let is_hidden_before = |place: &&Place| {
+        let is_hidden_before = |place: &Place| {
             !around.has(place.screen)
                 && Self::list_of(list, around).row(&place.target()).is_some_and(|other| other < row)
         };
@@ -752,7 +744,7 @@ impl Mine {
                     let title = Line::of(self.editor.what.title().of(around.settings().language));
                     return match CardTrouble::of(code) {
                         Some(trouble) => Step::Card(trouble.titled(Title::Theirs(title))),
-                        None => self.fail(Target::Place(Text::of(TABS[4].name)), Why::NotSaved(code, Again::Resets)),
+                        None => self.fail(Target::Place(Text::of(tab(4).name)), Why::NotSaved(code, Again::Resets)),
                     };
                 }
                 self.memory.forget_rows();
@@ -766,7 +758,7 @@ impl Mine {
 
 pub fn scenes(give: &mut dyn FnMut(&'static str, Mine)) {
     let thing = |path| Target::Thing(Line::of(path));
-    let menu = || TABS[1..2].iter().chain(&oxiflipper_shortcuts::MENU).map(Place::target);
+    let menu = || core::iter::once(tab(1).target()).chain(first_menu());
     let filled = |what, row, page, targets: &mut dyn Iterator<Item = Target>| {
         let mut mine = Mine { editor: Editor { what, row }, ..Mine::on(Screen::Edit(page)) };
         let mut count = 0;

@@ -10,7 +10,27 @@ use oxiflipper_design::{
 use oxiflipper_ports::mods::Right;
 use oxiflipper_ui::{Arrival, Both, Guest, Language, Posed, Rank, Shown};
 
-use crate::words::{ALLOW, NO, WRITE_TO_IT};
+use crate::words;
+
+oxiflipper_ui::words! {
+    enum Asked {
+        NO = words::NO,
+        ALLOW = words::ALLOW,
+        WRITE_TO_IT = words::WRITE_TO_IT,
+        TYPE = Both("Let it always type on the computer?", "Deixar sempre digitar no computador?"),
+        SEE_FILES = Both("Let it always see your files?", "Deixar sempre ver seus arquivos?"),
+        CHANGE_FILES = Both("Let it always change your files?", "Deixar sempre mudar seus arquivos?"),
+        USE_PINS = Both("Let it always use the pins?", "Deixar sempre usar os pinos?"),
+        LISTEN = Both("Let it always listen to the radio?", "Deixar sempre ouvir o rádio?"),
+        READ_CARDS = Both("Let it always read cards?", "Deixar sempre ler cartões?"),
+        USE_INTERNET = Both("Let it always use the internet?", "Deixar sempre usar a internet?"),
+        BE_ACCESSORY = Both("Let it always act as an accessory?", "Deixar sempre ser um acessório?"),
+        USE_TERMINAL = Both("Let it always use the terminal?", "Deixar sempre usar o terminal?"),
+        KNOW_WHICH = Both("Let it know which Flipper this is?", "Deixar saber qual Flipper é este?"),
+        // "Card" alone is the SD card on every other screen, and a yes here can end a badge.
+        WRITE_CARD = Both("Write to the tag held here?", "Gravar na tag encostada?"),
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Wants {
@@ -58,38 +78,19 @@ pub fn question(wants: Wants, name: &str) -> Option<Arrival> {
 
 impl Question {
     /// What a program knows it by, and what it says.
-    const fn words(&self) -> (&'static str, Both) {
+    const fn words(&self) -> (&'static str, Asked) {
         match self.0 {
-            Wants::Right(Right::Keyboard) => {
-                ("ask.keyboard", Both("Let it always type on the computer?", "Deixar sempre digitar no computador?"))
-            }
-            Wants::Right(Right::AllFiles) => {
-                ("ask.files", Both("Let it always see your files?", "Deixar sempre ver seus arquivos?"))
-            }
-            Wants::Right(Right::Write) => {
-                ("ask.write", Both("Let it always change your files?", "Deixar sempre mudar seus arquivos?"))
-            }
-            Wants::Right(Right::Pins) => {
-                ("ask.pins", Both("Let it always use the pins?", "Deixar sempre usar os pinos?"))
-            }
-            Wants::Right(Right::Radio) => {
-                ("ask.radio", Both("Let it always listen to the radio?", "Deixar sempre ouvir o rádio?"))
-            }
-            Wants::Right(Right::Card) => ("ask.card", Both("Let it always read cards?", "Deixar sempre ler cartões?")),
-            Wants::Right(Right::Internet) => {
-                ("ask.internet", Both("Let it always use the internet?", "Deixar sempre usar a internet?"))
-            }
-            Wants::Right(Right::Accessory) => {
-                ("ask.accessory", Both("Let it always act as an accessory?", "Deixar sempre ser um acessório?"))
-            }
-            Wants::Right(Right::Terminal) => {
-                ("ask.terminal", Both("Let it always use the terminal?", "Deixar sempre usar o terminal?"))
-            }
-            Wants::Right(Right::Identity) => {
-                ("ask.identity", Both("Let it know which Flipper this is?", "Deixar saber qual Flipper é este?"))
-            }
-            // "Card" alone is the SD card on every other screen, and a yes here can end a badge.
-            Wants::WritesCard => ("ask.write-card", Both("Write to the tag held here?", "Gravar na tag encostada?")),
+            Wants::Right(Right::Keyboard) => ("ask.keyboard", TYPE),
+            Wants::Right(Right::AllFiles) => ("ask.files", SEE_FILES),
+            Wants::Right(Right::Write) => ("ask.write", CHANGE_FILES),
+            Wants::Right(Right::Pins) => ("ask.pins", USE_PINS),
+            Wants::Right(Right::Radio) => ("ask.radio", LISTEN),
+            Wants::Right(Right::Card) => ("ask.card", READ_CARDS),
+            Wants::Right(Right::Internet) => ("ask.internet", USE_INTERNET),
+            Wants::Right(Right::Accessory) => ("ask.accessory", BE_ACCESSORY),
+            Wants::Right(Right::Terminal) => ("ask.terminal", USE_TERMINAL),
+            Wants::Right(Right::Identity) => ("ask.identity", KNOW_WHICH),
+            Wants::WritesCard => ("ask.write-card", WRITE_CARD),
         }
     }
 }

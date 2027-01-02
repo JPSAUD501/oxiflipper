@@ -23,7 +23,7 @@ use crate::{
     door::{Door, Whole},
     favorites::{Favorites, Target},
     guests::{Arrival, Guest, Posed},
-    leads::Lead,
+    leads::{Lead, PackedCard},
     options::{NoOptions, Options},
     sdcard::{CardTrouble, SdCard},
     settings::Settings,
@@ -32,7 +32,7 @@ use crate::{
     work::{NoWork, Told, Work},
 };
 
-/// What the rest of the device knows about an area without running it.
+/// What the rest of the device knows about an area without running it. The program has it as a [`PackedCard`].
 #[derive(Clone, Copy)]
 pub struct Card {
     /// The same in every language, and never another one: "infrared". The names of its screens begin with it.
@@ -57,6 +57,7 @@ pub struct Card {
 pub struct Entry {
     /// The name of the screen: "learn".
     pub name: &'static str,
+    /// What it is for. Nothing shows this yet, so it is not in the program.
     pub words: Both,
 }
 
@@ -64,11 +65,6 @@ impl Card {
     /// Whether it opens this file.
     pub fn opens(&self, path: &str) -> bool {
         self.files.iter().any(|files| is_for(files, path))
-    }
-
-    /// Whether it is asked for the files that no area opens.
-    pub fn finds_who_opens(&self) -> bool {
-        self.files.contains(&Kinds::ANY)
     }
 }
 
@@ -204,7 +200,7 @@ pub enum Title {
 }
 
 impl Title {
-    pub fn ours(words: Both) -> Self {
+    pub fn ours(words: impl Into<Words>) -> Self {
         Self::Ours(words.into())
     }
 
@@ -266,11 +262,11 @@ pub struct Around<'a, 'b, O> {
     pub options: &'a mut O,
     device: &'a mut Device<'b>,
     pub now: u32,
-    cards: &'static [&'static Card],
+    cards: &'static [PackedCard],
 }
 
 impl<'a, 'b, O> Around<'a, 'b, O> {
-    pub fn new(options: &'a mut O, device: &'a mut Device<'b>, cards: &'static [&'static Card]) -> Self {
+    pub fn new(options: &'a mut O, device: &'a mut Device<'b>, cards: &'static [PackedCard]) -> Self {
         Self { options, now: device.now, device, cards }
     }
 
@@ -329,7 +325,7 @@ impl<'a, 'b, O> Around<'a, 'b, O> {
     }
 
     /// The area of a screen that only its name is known of, such as one from a file.
-    pub fn area_of(&self, screen: &str) -> Option<&'static Card> {
+    pub fn area_of(&self, screen: &str) -> Option<&'static PackedCard> {
         area_of(self.cards, screen)
     }
 
@@ -379,7 +375,7 @@ impl<'a, 'b, O> Around<'a, 'b, O> {
     }
 
     /// The areas that the menu shows, in its order.
-    pub fn menu(&self) -> impl Iterator<Item = &'static Card> + Clone + use<O> {
+    pub fn menu(&self) -> impl Iterator<Item = &'static PackedCard> + Clone + use<O> {
         menu(self.cards)
     }
 }
@@ -424,7 +420,7 @@ pub struct Sight<'a, O> {
     pub settings: &'a Settings,
     pub favorites: &'a Favorites,
     known: Known<'a>,
-    cards: &'static [&'static Card],
+    cards: &'static [PackedCard],
 }
 
 impl<'a, O> Sight<'a, O> {
@@ -433,7 +429,7 @@ impl<'a, O> Sight<'a, O> {
         settings: &'a Settings,
         favorites: &'a Favorites,
         known: Known<'a>,
-        cards: &'static [&'static Card],
+        cards: &'static [PackedCard],
     ) -> Self {
         Self { options, settings, favorites, known, cards }
     }
@@ -482,7 +478,7 @@ impl<'a, O> Sight<'a, O> {
     }
 
     /// The area of a screen that only its name is known of, such as one from a file.
-    pub fn area_of(&self, screen: &str) -> Option<&'static Card> {
+    pub fn area_of(&self, screen: &str) -> Option<&'static PackedCard> {
         area_of(self.cards, screen)
     }
 
@@ -496,24 +492,23 @@ impl<'a, O> Sight<'a, O> {
     }
 
     /// The areas that the menu shows, in its order.
-    pub fn menu(&self) -> impl Iterator<Item = &'static Card> + Clone + use<O> {
+    pub fn menu(&self) -> impl Iterator<Item = &'static PackedCard> + Clone + use<O> {
         menu(self.cards)
     }
 }
 
-pub(crate) fn has(cards: &[&Card], screen: &str) -> bool {
+pub(crate) fn has(cards: &[PackedCard], screen: &str) -> bool {
     let (area, entry) = screen.split_once('.').unwrap_or((screen, ""));
-    let has_entry = |card: &Card| entry.is_empty() || card.entries.iter().any(|one| one.name == entry);
-    cards.iter().any(|card| card.name == area && has_entry(card))
+    cards.iter().any(|card| card.name() == area && card.has(entry))
 }
 
-fn area_of(cards: &'static [&'static Card], screen: &str) -> Option<&'static Card> {
+fn area_of(cards: &'static [PackedCard], screen: &str) -> Option<&'static PackedCard> {
     let (area, _) = screen.split_once('.').unwrap_or((screen, ""));
-    cards.iter().copied().find(|card| card.name == area && !area.is_empty())
+    cards.iter().find(|card| card.name() == area && !area.is_empty())
 }
 
-fn menu(cards: &'static [&'static Card]) -> impl Iterator<Item = &'static Card> + Clone {
-    cards.iter().copied().filter(|card| card.is_in_menu)
+fn menu(cards: &'static [PackedCard]) -> impl Iterator<Item = &'static PackedCard> + Clone {
+    cards.iter().filter(|card| card.is_in_menu())
 }
 
 /// What came of a touch, the time or a work.
@@ -626,6 +621,8 @@ pub trait Area: Default + Stays + Sized {
     const IN_HAND: &'static [Operation] = &[];
     /// The operations that [`Area::answer`] has an answer for. Every part has what writes it.
     const ANSWERS: &'static [Operation] = &[];
+    /// The operations that [`Area::does`] has a work for. What reads them is always in the program.
+    const DOES: &'static [Operation] = &[];
     type Options: Options + Default + Stays;
     /// What its screens want done. [`NoWork`] when there is nothing.
     type Work: Work + Stays;

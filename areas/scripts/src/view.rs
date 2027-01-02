@@ -8,11 +8,14 @@ use oxiflipper_design::{
     Keyboard, Launch, Launcher, Line, List, Message, Name, Page, Panel, Picture, Reading, Row, Scroll, Style, Takes,
     Text, Touch, Turn, Typing, View as Picturing, Weight, leap, within, wrap,
 };
-use oxiflipper_ui::{Both, MenuFacts, Shown, Sight, Stays, settings::Menu, words::common};
+use oxiflipper_ui::{MenuFacts, Shown, Sight, Stays, settings::Menu};
 
 use crate::Options;
+use crate::always::{
+    CHOOSE, CHOOSE_ALL, END, ERASE, FROM, IT_WORKS, NEW_BELOW, NO_CHOICES, NONE_HERE, OPEN, PAUSE, RUNNING, SAVE,
+    SAYS_NOTHING, SPACE, UP_TO,
+};
 use crate::bodies::{Rows, Window};
-use crate::words::{self, CHOOSE, IT_WORKS, NEW_BELOW, NO_CHOICES, NONE_HERE, RUNNING, SAVE, SAYS_NOTHING};
 use crate::work::{Act, BYTES, DOTS, Found, ListOf, ListRow, Press, ROWS, Screen, Shows, Side};
 
 #[derive(Stays)]
@@ -151,8 +154,8 @@ impl View {
         let name = match (&self.shows.what, &self.body) {
             (Screen::Printed, Body::Text(window)) => {
                 view.title = Name(script).into();
-                view.action = Some(Action::press(sight.say(words::END)));
-                view.back = Some(sight.say(words::PAUSE));
+                view.action = Some(Action::press(sight.say(END)));
+                view.back = Some(sight.say(PAUSE));
                 let state = if window.has_news() { sight.say(NEW_BELOW) } else { "" };
                 view.content = if window.is_empty() {
                     message(sight.say(RUNNING), sight.say(SAYS_NOTHING))
@@ -183,11 +186,14 @@ impl View {
                 };
             }
             (what @ (Screen::Text { .. } | Screen::Bytes { .. }), Body::Keyboard(keyboard)) => {
-                view.content = Content::Keyboard { keyboard, words: commands(sight, SAVE) };
+                let (save, space) = (sight.say(SAVE), sight.say(SPACE));
+                let (erase, all) = (sight.say(ERASE), sight.say(CHOOSE_ALL));
+                let words = Commands { save, space, erase, all, taken: "" };
+                view.content = Content::Keyboard { keyboard, words };
                 if matches!(what, Screen::Text { .. }) { "view.text" } else { "view.bytes" }
             }
             (Screen::Number { least, most, .. }, Body::Dial(dial)) => {
-                let (from, up_to) = (sight.say(Both("", "De ")), sight.say(Both("to", "a")));
+                let (from, up_to) = (sight.say(FROM), sight.say(UP_TO));
                 range = Line::from_format(format_args!("{from}{least} {up_to} {most}"));
                 let is_in = number(dial, *least, *most).is_some();
                 view.action = is_in.then(|| Action::press(sight.say(SAVE)));
@@ -258,7 +264,7 @@ impl View {
             count: count as usize,
             selected: self.selected,
             launch: &launch,
-            open: sight.say(common::OPEN),
+            open: sight.say(OPEN),
             empty: sight.say(NONE_HERE),
             about: facts.about(sight),
         };
@@ -446,14 +452,4 @@ fn number(dial: &Dial, least: i32, most: i32) -> Option<i32> {
 /// The one beside a row.
 fn picture(row: &ListRow) -> Option<Drawing<'_>> {
     row.icon.as_ref().and_then(|icon| Drawing::of(icon.width.into(), icon.height.into(), &icon.bits))
-}
-
-pub fn commands<'a>(sight: &Sight<'_, Options>, save: Both) -> Commands<'a> {
-    Commands {
-        save: sight.say(save),
-        space: sight.say(words::SPACE),
-        erase: sight.say(words::ERASE),
-        all: sight.say(words::ALL),
-        taken: "",
-    }
 }

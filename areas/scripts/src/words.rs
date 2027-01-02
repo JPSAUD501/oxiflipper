@@ -42,22 +42,8 @@ pub const IT_ENDS_FIRST: Both = Both("It has to end first", "Ele precisa termina
 pub const END_IT: Both = Both("End it", "Encerrar");
 pub const ENDING: Both = Both("Ending it", "Encerrando");
 
-pub const FOR_A_NEWER: Both = Both("Made for a newer Flipper", "É para um Flipper mais novo");
-pub const FOR_AN_OLDER: Both = Both("Made for an older Flipper", "É para um Flipper antigo");
-pub const MAY_NOT_WORK: Both = Both("It may not work here", "Talvez não funcione aqui");
-pub const RUN_ANYWAY: Both = Both("Run anyway", "Rodar assim");
-pub const WANTS: Both = Both("It wants", "Ele quer");
-pub const HERE: Both = Both("Here", "Aqui");
-pub const LACKS: Both = Both("Missing", "Falta");
-
 pub const RUNNING: Both = Both("Running", "Rodando");
-pub const SAYS_NOTHING: Both = Both("It says nothing yet", "Ainda não disse nada");
 pub const END: Both = Both("End", "Encerrar");
-pub const PAUSE: Both = Both("Pause", "Pausar");
-pub const NEW_BELOW: Both = Both("New below", "Mais abaixo");
-pub const PLACE_KEPT: Both = Both("Its place is kept", "O lugar fica guardado");
-pub const GO_ON: Both = Both("Go on", "Continuar");
-pub const BEFORE: Both = Both("Screen before", "Tela anterior");
 pub const FINISHED: Both = Both("Finished", "Terminou");
 pub const TO_THE_END: Both = Both("It ran to the end", "Rodou até o fim");
 pub const STOPPED: Both = Both("Stopped", "Parado");
@@ -78,15 +64,9 @@ pub const MEMORY_LEFT: Both = Both("Memory left", "Memória livre");
 
 pub const NEW_LINE: Both = Both("New line", "Linha nova");
 pub const NEXT: Both = Both("Next", "Próximo");
-pub const CHOOSE: Both = Both("Choose", "Escolher");
-pub const NONE_HERE: Both = Both("None here", "Nenhum aqui");
-pub const NO_CHOICES: Both = Both("The script gave no choices", "O script não deu opções");
-pub const SAVE: Both = Both("Save", "Salvar");
 pub const SPACE: Both = Both("Space", "Espaço");
 pub const ERASE: Both = Both("Erase", "Apagar");
 pub const ALL: Both = Both("All", "Tudo");
-pub const IT_WORKS: Both = Both("It works", "Trabalhando");
-pub const CHOOSE_A_FILE: Both = Both("Choose a file", "Escolha o arquivo");
 
 /// What a script can do outside of its own screens. The first four are what its OK is the yes for.
 pub const fn can(one: Use) -> Both {

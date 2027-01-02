@@ -14,12 +14,10 @@ use crate::{
     app::{Nature, Says},
     area::Spot,
     options::Setting,
+    own,
     shown::{Notice, Shown},
-    words::{Both, Language, common},
+    words::Language,
 };
-
-/// A yes that led nowhere is over, and whoever asked is not told to ask once more.
-const CAN_ASK_AGAIN: Both = Both("It can ask again", "Pode pedir de novo");
 
 /// How much it matters, from less to more. When several wait, the one that matters most comes first, and then the one that
 /// waits longest. One that matters more also takes the place of one that is on, which comes again afterwards.
@@ -120,8 +118,8 @@ pub trait Guest: Sync {
     fn show_details(&self, _: &Arrival, _: &Scroll, _: Everything<'_>, _: &mut Shown<'_>, _: Language) {}
 
     /// What is said after the yes to a question.
-    fn done(&self) -> Both {
-        common::ALLOWED
+    fn done(&self, language: Language) -> &'static str {
+        own::ALLOWED.of(language)
     }
 
     /// Whoever asked says what came of the yes, with a screen of its own, because a yes alone does not do it: the phone
@@ -482,19 +480,21 @@ impl Guests {
     pub fn show(&self, everything: Everything<'_>, to: &mut Shown<'_>, language: Language, now: u32) {
         let Some((on, arrival, since)) = self.here_since() else { return };
         let to = &mut to.of_guest(arrival, since, now);
-        let close = Some(Action::press(common::CLOSE.of(language)));
-        let (name, icon, words, body, action) = match on.stage {
+        let say = |words: own::Own| words.of(language);
+        let close = Some(Action::press(say(own::CLOSE)));
+        let (name, icon, heading, body, action) = match on.stage {
             Stage::Asks { selected } => return arrival.guest.show(arrival, selected, to, language),
             Stage::Details => return arrival.guest.show_details(arrival, &self.scroll, everything, to, language),
-            Stage::Done => ("done", Icon::Check, arrival.guest.done(), Both("", ""), None),
-            Stage::Expired => ("expired", Icon::Clock, common::EXPIRED, Both("", ""), close),
+            Stage::Done => ("done", Icon::Check, arrival.guest.done(language), "", None),
+            Stage::Expired => ("expired", Icon::Clock, say(own::EXPIRED), "", close),
             Stage::NotDone { is_full: true } => {
-                ("failed", Icon::Warning, common::TOO_MANY, common::GO_BACK_A_FEW, close)
+                ("failed", Icon::Warning, say(own::TOO_MANY), say(own::GO_BACK_A_FEW), close)
             }
-            Stage::NotDone { is_full: false } => ("failed", Icon::Warning, common::FAILED, CAN_ASK_AGAIN, close),
+            Stage::NotDone { is_full: false } => {
+                ("failed", Icon::Warning, say(own::FAILED), say(own::CAN_ASK_AGAIN), close)
+            }
         };
         let title = if arrival.who.as_str().is_empty() { arrival.thing.as_str() } else { arrival.who.as_str() };
-        let (heading, body) = (words.of(language), body.of(language));
         to.notice(name, &Notice { action, ..Notice::new(Name(title), Picture::Icon(icon), heading, body) });
     }
 

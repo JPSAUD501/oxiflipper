@@ -246,7 +246,7 @@ impl<'s> Device<'s> {
         let order = defmt::unwrap!(self.shell.whole(order).ok(), "its screen is gone");
         let number = order.number;
         let held = defmt::unwrap!(self.shell.lend(order.place), "somebody else has it");
-        let area = Areas::CARDS.get(usize::from(part.area)).map_or("", |card| card.name);
+        let area = Areas::CARDS.get(usize::from(part.area)).map_or("", |card| card.name());
         let work = (order, held, self.store.code(area, part.part));
         let job = AppJob { number, effect, needs: Needs::NOTHING, work };
         defmt::assert!(self.bench.jobs.start(job).is_ok(), "another work goes on");

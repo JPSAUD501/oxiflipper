@@ -120,13 +120,13 @@ impl Prompt<'_> {
         let large = if portrait { Scale::over_icon(left) } else { None };
         let edge = (BAND - Icon::SIZE) / 2;
         if let Some((scale, left)) = large {
-            canvas.draw(Icon::Shield.drawing(), (band.width - Icon::SIZE) / 2, band.y + edge);
+            canvas.draw(&Icon::Shield.drawing(), (band.width - Icon::SIZE) / 2, band.y + edge);
             let top = room.y + above(left);
-            scale.draw(canvas, icon.drawing(), (canvas.width() - scale.icon()) / 2, top);
+            scale.draw(canvas, &icon.drawing(), (canvas.width() - scale.icon()) / 2, top);
             room.take_top(above(left) + scale.icon() + AIR);
         } else {
-            canvas.draw(Icon::Shield.drawing(), band.x + edge, band.y + edge);
-            canvas.draw(icon.drawing(), band.right() - edge - Icon::SIZE, band.bottom() - edge - Icon::SIZE);
+            canvas.draw(&Icon::Shield.drawing(), band.x + edge, band.y + edge);
+            canvas.draw(&icon.drawing(), band.right() - edge - Icon::SIZE, band.bottom() - edge - Icon::SIZE);
         }
         canvas.fill(band, Ink::Flip);
 
@@ -398,7 +398,7 @@ impl Passcode<'_> {
         if self.waits > 0 {
             canvas.moves((self.waits - 1) % 1000 + 1);
         }
-        canvas.draw(Icon::Lock.drawing(), x - Icon::SIZE / 2 + aside, slots.y - 24);
+        canvas.draw(&Icon::Lock.drawing(), x - Icon::SIZE / 2 + aside, slots.y - 24);
         canvas.write(self.heading, x, slots.y - 11, Align::Center, Weight::Bold);
         // The one that came last grows into its place, and one that is taken back goes the same way.
         let given = canvas.glide(Part::Dots, self.given as i32 * GROWN, SLIDES);

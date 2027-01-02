@@ -4,33 +4,52 @@
 //! the SD card.
 
 use oxiflipper_design::{Line, Text};
-use oxiflipper_ui::{Both, Language};
+use oxiflipper_packages::words as package;
+use oxiflipper_ui::{Both, Language, words::common};
 
-pub const TITLE: Both = Both("SD card", "Cartão SD");
-pub const ENDED: Both = Both("How it ended", "Como terminou");
-pub const ON_IT: Both = Both("Part of the Flipper is on it", "Parte do Flipper está nele");
-pub const LOOKING: Both = Both("Looking at the SD card", "Olhando o cartão SD");
-
-pub const MISSING: Both = Both("Not on the SD card", "Falta no cartão SD");
-pub const DAMAGED: Both = Both("Damaged", "Com defeito");
-pub const OLDER: Both = Both("Older version", "Versão antiga");
-pub const NEWER: Both = Both("Newer version", "Versão nova");
-pub const OTHER: Both = Both("Another version", "Outra versão");
-
-pub const RESTARTS: Both = Both("The Flipper puts it back and restarts", "O Flipper repõe e reinicia");
-pub const CHANGES: Both = Both("The Flipper changes to it, and restarts", "O Flipper muda para ela e reinicia");
-
-pub const HOW: Both = Both("How", "Como");
-pub const LOOK_AGAIN: Both = Both("Look again", "Olhar");
-
-pub const IN_USE: Both = Both("In use", "Em uso");
-pub const LET_GO: Both = Both("Something else is using the SD card", "Algo mais está usando o cartão SD");
-
-pub const ALL_HERE: Both = Both("All there", "Tudo no lugar");
-pub const CAN_OPEN: Both = Both("It opens again", "Já abre de novo");
-pub const NOT_BACK: Both = Both("Not put back", "Não repôs");
-pub const DAMAGED_AGAIN: Both = Both("Damaged again", "Estragou de novo");
-pub const TRY_ANOTHER: Both = Both("Try another SD card", "Tente outro cartão SD");
+oxiflipper_ui::words! {
+    pub(crate) enum Word {
+        TITLE = Both("SD card", "Cartão SD"),
+        ENDED = Both("How it ended", "Como terminou"),
+        ON_IT = Both("Part of the Flipper is on it", "Parte do Flipper está nele"),
+        LOOKING = Both("Looking at the SD card", "Olhando o cartão SD"),
+        MISSING = Both("Not on the SD card", "Falta no cartão SD"),
+        DAMAGED = Both("Damaged", "Com defeito"),
+        OLDER = Both("Older version", "Versão antiga"),
+        NEWER = Both("Newer version", "Versão nova"),
+        OTHER = Both("Another version", "Outra versão"),
+        RESTARTS = Both("The Flipper puts it back and restarts", "O Flipper repõe e reinicia"),
+        CHANGES = Both("The Flipper changes to it, and restarts", "O Flipper muda para ela e reinicia"),
+        HOW = Both("How", "Como"),
+        LOOK_AGAIN = Both("Look again", "Olhar"),
+        IN_USE = Both("In use", "Em uso"),
+        LET_GO = Both("Something else is using the SD card", "Algo mais está usando o cartão SD"),
+        ALL_HERE = Both("All there", "Tudo no lugar"),
+        CAN_OPEN = Both("It opens again", "Já abre de novo"),
+        NOT_BACK = Both("Not put back", "Não repôs"),
+        DAMAGED_AGAIN = Both("Damaged again", "Estragou de novo"),
+        TRY_ANOTHER = Both("Try another SD card", "Tente outro cartão SD"),
+        INSTALL = package::INSTALL,
+        PUT_BACK = package::PUT_BACK,
+        TRUST = package::TRUST,
+        UNSIGNED = package::UNSIGNED,
+        BATTERY = package::BATTERY,
+        PLUG_IT = package::PLUG_IT,
+        NOT_WHOLE = package::NOT_WHOLE,
+        COPY_ALL = package::COPY_ALL,
+        BAD_PACKAGE = package::DAMAGED,
+        COPY_AGAIN = package::COPY_AGAIN,
+        NOT_OFF = package::NOT_OFF,
+        DID_NOT_START = package::DID_NOT_START,
+        NOTHING_CHANGED = package::NOTHING_CHANGED,
+        INSTALLING = oxiflipper_updating::INSTALLING,
+        TRY_AGAIN = common::TRY_AGAIN,
+        STOP = common::STOP,
+        NO = common::NO,
+        CLOSE = common::CLOSE,
+        OPEN = common::OPEN,
+    }
+}
 
 pub fn versions(card: &str, here: &str, language: Language) -> Line {
     match language {

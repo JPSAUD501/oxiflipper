@@ -163,11 +163,11 @@ fn draw_problem(canvas: &mut Canvas<'_>, area: Area, heading: &str, words: [Opti
     let mut area = area.inset(2, 0);
     let mut place = area;
     if portrait {
-        canvas.draw_large(Icon::Warning.drawing(), (canvas.width() - 2 * Icon::SIZE) / 2, area.y);
+        canvas.draw_large(&Icon::Warning.drawing(), (canvas.width() - 2 * Icon::SIZE) / 2, area.y);
         area.take_top(2 * Icon::SIZE + AIR);
         place = area;
     } else {
-        canvas.draw(Icon::Warning.drawing(), area.x, area.y);
+        canvas.draw(&Icon::Warning.drawing(), area.x, area.y);
         place.take_left(Icon::SIZE + AIR + 1);
     }
     let mut taken = canvas.write_lines(heading, place, align, Weight::Bold);

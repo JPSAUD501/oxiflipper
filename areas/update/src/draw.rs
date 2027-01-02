@@ -189,7 +189,7 @@ pub fn page(canvas: &mut Canvas<'_>, picture: Option<&Drawing<'_>>, words: &str,
     draw_place(canvas, at, count);
     let mut area = canvas.area();
     area.take_top(5);
-    let star = Icon::Star.drawing();
+    let star = &Icon::Star.drawing();
     let size = |picture: &Drawing<'_>| {
         let is_large = picture.width() > 64 || picture.height() > 40;
         if is_large {

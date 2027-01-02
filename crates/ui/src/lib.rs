@@ -32,6 +32,7 @@ mod naming;
 mod note;
 mod opening;
 pub mod options;
+mod own;
 mod sdcard;
 mod seat;
 pub mod settings;
@@ -87,7 +88,8 @@ pub use work::{By, Ending, NoWork, Order, Permit, Place, Program, Told, Work};
 pub use {
     cases::have_own_marks,
     gate::{About, gate_of, resident_gate_of},
-    leads::{Resident, are_apart, leads_somewhere},
+    leads::{PackedCard, Unpacked, are_apart, leads_somewhere, write_area},
+    oxiflipper_packed::{Rows, packed},
     oxiflipper_protocol::oxi,
     seat::{Front, Seat},
     system::{Make, Registry, Scene, Scenes, With, does_in, gave_in, is_name, lasting_in},

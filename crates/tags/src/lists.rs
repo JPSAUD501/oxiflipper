@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Action, Content, Icon, List, Row, View};
-use oxiflipper_ui::{Both, Card, Language, Shown, Stays, words::common};
+use oxiflipper_ui::{Both, Language, PackedCard, Shown, Stays, words::common};
 
 const TOOLS: Both = Both("Card tools", "Mais para cartões");
 const NEW: Both = Both("New", "Novo");
@@ -57,7 +57,7 @@ const UNLOCK_DOORS: &[Door] = &[
 
 impl Doors {
     /// The rows that lead somewhere on this device. `cards` are those of the areas in the menu.
-    pub fn open(self, cards: impl Iterator<Item = &'static Card> + Clone) -> impl Iterator<Item = &'static Door> {
+    pub fn open(self, cards: impl Iterator<Item = &'static PackedCard> + Clone) -> impl Iterator<Item = &'static Door> {
         let all = match self {
             Self::Tools => TOOL_DOORS,
             Self::New => NEW_DOORS,
@@ -65,13 +65,13 @@ impl Doors {
         };
         all.iter().filter(move |door| {
             let Some((area, entry)) = door.screen.split_once('.') else { return false };
-            cards.clone().any(|card| card.name == area && card.entries.iter().any(|known| known.name == entry))
+            cards.clone().any(|card| card.name() == area && card.has(entry))
         })
     }
 
     pub fn show(
         self,
-        cards: impl Iterator<Item = &'static Card> + Clone,
+        cards: impl Iterator<Item = &'static PackedCard> + Clone,
         selected: usize,
         to: &mut Shown<'_>,
         language: Language,

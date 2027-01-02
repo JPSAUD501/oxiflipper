@@ -115,7 +115,7 @@ fn each_screen_has_a_name_that_no_other_one_has() {
         assert!(names.insert(name.clone()), "there are two of {name:?}");
         // What is wrong with the card is said over whatever is open, and so is what is on its way from there.
         let is_known = System::cards()
-            .map(|card| card.name)
+            .map(|card| card.name())
             .chain(["sdcard", "opening"])
             .any(|area| name.0.strip_prefix(area).is_some_and(|screen| screen.is_empty() || screen.starts_with('.')));
         assert!(is_known, "{name:?} is of no area");
@@ -125,12 +125,20 @@ fn each_screen_has_a_name_that_no_other_one_has() {
 #[test]
 fn what_an_area_offers_opens_by_its_name() {
     for card in System::cards() {
-        for entry in card.entries {
+        for entry in card.entries() {
             let mut device = Device::new(System::default(), Turn::Landscape, Language::English);
-            let name = format!("{}.{}", card.name, entry.name);
+            let name = format!("{}.{entry}", card.name());
             assert!(device.shell.open(&name, None).is_ok(), "{name}");
             assert_eq!(device.screen(), name);
         }
+    }
+}
+
+#[test]
+fn every_place_is_in_an_area() {
+    for place in oxiflipper_shortcuts::places() {
+        let area = place.screen.split('.').next();
+        assert!(System::cards().any(|card| Some(card.name()) == area), "{} leads to {}", place.name, place.screen);
     }
 }
 

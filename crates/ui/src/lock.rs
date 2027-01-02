@@ -10,9 +10,10 @@ use crate::{
     area::Backdrop,
     beside::Goes,
     condition::Condition,
+    own::{self, Own},
     settings::Settings,
     shown::{Eye, Known, Notice, Seen},
-    words::{self, Language, common},
+    words::Language,
 };
 
 /// How many steps a passcode has.
@@ -209,18 +210,18 @@ impl Tries {
 
     /// What to say under the places of the steps, before the first one is given again.
     pub fn hint(&self, language: Language, erases: bool) -> Line {
-        let say = |words: words::Both| words.of(language);
+        let say = |words: Own| words.of(language);
         let left = self.wait().div_ceil(1000);
         match (self.stands, self.wrong) {
             (Stands::Waits { is_kept: true, .. }, _) => {
-                Line::from_format(format_args!("{} {left}\u{a0}s", say(words::WRONG_WAIT)))
+                Line::from_format(format_args!("{} {left}\u{a0}s", say(own::WRONG_WAIT)))
             }
             (Stands::Waits { is_kept: false, .. }, _) => {
-                Line::from_format(format_args!("{} {left}\u{a0}s", say(words::NOT_COUNTED)))
+                Line::from_format(format_args!("{} {left}\u{a0}s", say(own::NOT_COUNTED)))
             }
-            (Stands::Checks, _) | (Stands::Takes, 0) => Line::of(say(words::ARROWS_AND_OK)),
-            (_, wrong) if erases && wrong >= LAST - 1 => Line::of(say(words::LAST_TRY)),
-            (_, 1) => Line::of(say(words::ONE_WRONG)),
+            (Stands::Checks, _) | (Stands::Takes, 0) => Line::of(say(own::ARROWS_AND_OK)),
+            (_, wrong) if erases && wrong >= LAST - 1 => Line::of(say(own::LAST_TRY)),
+            (_, 1) => Line::of(say(own::ONE_WRONG)),
             (_, wrong) => match language {
                 Language::English => Line::from_format(format_args!("{wrong} wrong. Try again")),
                 Language::Portuguese => Line::from_format(format_args!("{wrong} erros. Tente de novo")),
@@ -533,54 +534,54 @@ impl Locked {
     #[inline(never)]
     pub fn show(&self, to: &mut dyn Eye, state: &State<'_>) {
         let settings = state.settings;
-        let say = |words: words::Both| words.of(settings.language);
+        let say = |words: Own| words.of(settings.language);
         match (self.screen, &self.opens) {
             (Screen::Asks(given), Opens::Code(code)) => {
                 let tries = &settings.tries;
                 let hint = if given.count() == 0 {
                     tries.hint(settings.language, settings.lock.erase_after_ten)
                 } else {
-                    Line::of(say(words::ARROWS_AND_OK))
+                    Line::of(say(own::ARROWS_AND_OK))
                 };
                 let refused_for = tries.refused_for().filter(|_| given.count() == 0);
-                let (heading, given, hint) = (say(words::PASSCODE), given.count(), hint.as_str());
+                let (heading, given, hint) = (say(own::PASSCODE), given.count(), hint.as_str());
                 let (length, waits) = (code.count(), tries.wait());
                 let passcode = Passcode { heading, length, given, last: None, refused_for, waits, hint };
                 to.see("", "lock.passcode", Seen::Passcode(&passcode));
             }
             (Screen::Lost, _) => {
-                let erase = Action::hold(say(words::DELETE)).commits();
-                notice(to, "lock.lost", settings, (Icon::Warning, words::CODE_LOST, words::ONLY_ERASING, erase));
+                let erase = Action::hold(say(own::DELETE)).commits();
+                notice(to, "lock.lost", settings, (Icon::Warning, own::CODE_LOST, own::ONLY_ERASING, erase));
             }
             (Screen::Panel(selected), _) => {
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match quick(settings, state.turns_off).nth(at) {
-                    Some(Quick::Unlock) => show(Row::of(Action::press(say(common::OPEN))).icon(Icon::Key)),
-                    Some(Quick::TurnOff) => show(Row::of(Action::hold(say(words::TURN_OFF))).icon(Icon::Power)),
+                    Some(Quick::Unlock) => show(Row::of(Action::press(say(own::OPEN))).icon(Icon::Key)),
+                    Some(Quick::TurnOff) => show(Row::of(Action::hold(say(own::TURN_OFF))).icon(Icon::Power)),
                     Some(Quick::Sound) => show(sound(settings)),
                     None => {}
                 };
                 let count = quick(settings, state.turns_off).count();
                 let list = List { count, selected, row: &row, empty: None };
-                let view = View::new(say(words::LOCKED), Content::List(list));
+                let view = View::new(say(own::LOCKED), Content::List(list));
                 with_status(state, true, |status| to.see("", "lock.panel", Seen::View(&View { status, ..view })));
             }
             (Screen::Erases(percent), _) => {
-                let why = if settings.tries.wrong() >= LAST { words::TEN_WRONG } else { words::CODE_LOST };
-                let journey = Journey { heading: say(words::ERASING), body: say(why), percent };
+                let why = if settings.tries.wrong() >= LAST { own::TEN_WRONG } else { own::CODE_LOST };
+                let journey = Journey { heading: say(own::ERASING), body: say(why), percent };
                 to.see("", "lock.erasing", Seen::View(&View::new("", Content::Journey(journey))));
             }
             (Screen::NotErased, _) => {
-                let (heading, body) = (words::NOT_ERASED, words::STAYS_LOCKED);
-                let again = Action::press(say(common::TRY_AGAIN));
+                let (heading, body) = (own::NOT_ERASED, own::STAYS_LOCKED);
+                let again = Action::press(say(own::TRY_AGAIN));
                 notice(to, "lock.not-erased", settings, (Icon::Warning, heading, body, again));
             }
             (Screen::Erased(what), _) => {
                 let (icon, heading, body) = match what {
-                    Erased::All => (Icon::Trash, words::ERASED, words::IS_AS_NEW),
-                    Erased::AllButCard => (Icon::Warning, words::CARD_STAYED, words::CARD_IS_READABLE),
-                    Erased::Settings => (Icon::Check, words::RESET, words::CARD_IS_AS_IT_WAS),
+                    Erased::All => (Icon::Trash, own::ERASED, own::IS_AS_NEW),
+                    Erased::AllButCard => (Icon::Warning, own::CARD_STAYED, own::CARD_IS_READABLE),
+                    Erased::Settings => (Icon::Check, own::RESET, own::CARD_IS_AS_IT_WAS),
                 };
-                notice(to, "lock.erased", settings, (icon, heading, body, Action::press(say(common::GOT_IT))));
+                notice(to, "lock.erased", settings, (icon, heading, body, Action::press(say(own::GOT_IT))));
             }
             _ => self.show_closed(to, state),
         }
@@ -590,7 +591,7 @@ impl Locked {
     #[inline(never)]
     fn show_closed(&self, to: &mut dyn Eye, state: &State<'_>) {
         let (settings, shows) = (state.settings, &state.settings.lock_shows);
-        let say = |words: words::Both| words.of(settings.language);
+        let say = |words: Own| words.of(settings.language);
         let known = state.known.condition;
         let time = known.filter(|known| shows.time && !known.time.as_str().is_empty()).map(|known| {
             let time = known.time.as_str();
@@ -603,13 +604,13 @@ impl Locked {
         });
         let date = known.and_then(|known| known.date).filter(|_| shows.date).map(|date| date.say(settings.language));
         let is_held = matches!(self.opens, Opens::Back);
-        let (hint, down_for) = if is_held { (common::OPEN, state.down_for) } else { (words::PASSCODE, 0) };
+        let (hint, down_for) = if is_held { (own::OPEN, state.down_for) } else { (own::PASSCODE, 0) };
         let draw = state.behind.map(|behind| move |canvas: &mut Canvas<'_>| behind.draw(canvas));
         let lock = Lock {
             time: time.as_ref().map_or("", Text::as_str),
             half: known.filter(|_| time.is_some()).map_or("", Condition::half),
             date: date.as_ref().map_or("", Line::as_str),
-            note: if state.is_waiting { say(words::WAITING) } else { "" },
+            note: if state.is_waiting { say(own::WAITING) } else { "" },
             hint: if shows.hint { say(hint) } else { "" },
             is_held,
             moon: known.and_then(|known| moon(known.clock, settings.language)).unwrap_or_default(),
@@ -633,15 +634,10 @@ fn moon(clock: u64, language: Language) -> Option<Moon> {
 }
 
 /// How it stands with what is deleted, with what OK does.
-fn notice(
-    to: &mut dyn Eye,
-    name: &'static str,
-    settings: &Settings,
-    what: (Icon, words::Both, words::Both, Action<'_>),
-) {
-    let say = |words: words::Both| words.of(settings.language);
+fn notice(to: &mut dyn Eye, name: &'static str, settings: &Settings, what: (Icon, Own, Own, Action<'_>)) {
+    let say = |words: Own| words.of(settings.language);
     let (icon, heading, body, action) = what;
-    let notice = Notice::new(say(words::PASSCODE), Picture::Icon(icon), say(heading), say(body));
+    let notice = Notice::new(say(own::PASSCODE), Picture::Icon(icon), say(heading), say(body));
     Notice { action: Some(action), ..notice }.show("", name, to);
 }
 
@@ -659,7 +655,7 @@ fn with_status(state: &State<'_>, is_wanted: bool, show: impl FnOnce(Option<Stat
 /// The row of silence, in the quick panel and on the lock.
 pub(crate) fn sound(settings: &Settings) -> Row<'static> {
     let is_on = settings.sound.unwrap_or_default();
-    Row::new(words::SOUND.of(settings.language), Action::press(common::CHANGE.of(settings.language)))
+    Row::new(own::SOUND.of(settings.language), Action::press(own::CHANGE.of(settings.language)))
         .icon(if is_on { Icon::Sound } else { Icon::Mute })
         .detail(Detail::Switch(is_on))
 }

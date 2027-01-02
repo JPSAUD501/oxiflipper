@@ -47,7 +47,7 @@ impl Player<'_> {
 
     fn draw_volume_icon(&self, canvas: &mut Canvas<'_>, x: i32, y: i32) {
         let icon = if self.volume.steps() == 0 { Icon::Mute } else { Icon::Sound };
-        canvas.draw(icon.drawing(), x, y);
+        canvas.draw(&icon.drawing(), x, y);
     }
 
     fn draw_times(&self, canvas: &mut Canvas<'_>, y: i32, right: i32) {

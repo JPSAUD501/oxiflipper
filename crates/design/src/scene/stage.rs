@@ -152,7 +152,7 @@ impl<'a> Stage<'a> {
     /// The same with ours, whatever theme there is: what goes on is drawn around its shape.
     pub fn own_icon(&mut self, icon: Icon, scale: Scale, x: i32, y: i32) {
         let half = scale.icon() / 2;
-        scale.draw(&mut self.canvas, icon.drawing(), self.x + x - half, self.y + y - half);
+        scale.draw(&mut self.canvas, &icon.drawing(), self.x + x - half, self.y + y - half);
     }
 
     pub fn disc(&mut self, x: i32, y: i32, radius: i32, ink: Ink) {

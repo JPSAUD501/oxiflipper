@@ -7,7 +7,7 @@ use core::ops::Range;
 
 use oxiflipper_design::{About, Icon, Key, Launch, Launcher, Line, Style, Text, Touch, Turn, within};
 use oxiflipper_ports::mods::{Dots, picture};
-use oxiflipper_shortcuts::{Action as Does, List, TABS, icon};
+use oxiflipper_shortcuts::{Action as Does, List, icon, tab as tab_at};
 use oxiflipper_ui::{Around, Change, Language, MenuFacts, NoOptions, Route, Shown, Sight, Spot, Step, Target};
 
 use crate::{
@@ -106,7 +106,7 @@ impl Mine {
         let rows = self.memory.count_menu(&has);
         let launch = |at: usize, show: &mut dyn FnMut(Launch<'_>)| match place(at, rows) {
             Place::Tab(tab) => {
-                let known = TABS[tab as usize];
+                let known = tab_at(tab as usize);
                 let launch = Launch::new(sight.say(known.words), known.icon);
                 show(match short_of(tab) {
                     Some(words) => launch.short(sight.say(words)),
@@ -179,7 +179,7 @@ impl Mine {
         let row = match place(at, self.memory.count_menu(&has)) {
             Place::Tab(tab) => {
                 self.keeps_place(around);
-                return Step::Go(from_menu(TABS[tab as usize].screen));
+                return Step::Go(from_menu(tab_at(tab as usize).screen));
             }
             Place::Row(row) => row,
         };
@@ -193,7 +193,7 @@ impl Mine {
         if takes_a_hold {
             // Here OK only opens. In the list it says what a held key does.
             self.keeps_place(around);
-            let more = TABS[Tab::More as usize].screen;
+            let more = tab_at(Tab::More as usize).screen;
             return Step::Go(Route::Spot(Spot::new(more).about(Line::of(FROM_MENU)).on_row(row)));
         }
         self.lead(&target, around)

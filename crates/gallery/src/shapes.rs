@@ -249,10 +249,10 @@ fn turned(canvas: &mut Canvas<'_>) {
     for toward in Toward::ALL {
         let mut side = canvas.turned(square, toward);
         side.write("Turned", 30, 4, Align::Center, Weight::Bold);
-        side.draw(Icon::Gate.drawing(), 26, 14);
+        side.draw(&Icon::Gate.drawing(), 26, 14);
     }
     for (toward, at) in Toward::ALL.into_iter().zip(0..) {
-        canvas.draw_turned(Icon::Remote.drawing(), 68 + 14 * at, 4, toward);
+        canvas.draw_turned(&Icon::Remote.drawing(), 68 + 14 * at, 4, toward);
     }
     canvas.scroll_bar(4, 6, 20);
     canvas.part(Area::new(68, 20, 52, 40)).scroll_bar_across(4, 6, 20);
@@ -263,7 +263,7 @@ fn inks(canvas: &mut Canvas<'_>) {
     let mut clear = canvas.with_ink(Ink::Clear);
     clear.write("Clear", 6, 6, Align::Left, Weight::Bold);
     clear.write("on dark", 6, 17, Align::Left, Weight::Regular);
-    clear.draw(Icon::Star.drawing(), 48, 6);
+    clear.draw(&Icon::Star.drawing(), 48, 6);
     canvas.round_box(Area::new(66, 2, 30, 28), 4, Ink::Dark);
     canvas.with_ink(Ink::Flip).write("The other", 96, 12, Align::Center, Weight::Bold);
     for (key, at) in Key::ALL.into_iter().zip(0..) {

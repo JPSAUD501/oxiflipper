@@ -16,12 +16,12 @@ use oxiflipper_stays::Stays;
 
 use crate::{
     app::{Change, Device, Nature},
-    area::{Area, Around, Backdrop, Card, Returned, Sight, Spot, Step, To},
+    area::{Area, Around, Backdrop, Returned, Sight, Spot, Step, To},
     beside::Beside,
     cases::{Cases, sort},
     door::Door,
     favorites::Favorites,
-    leads::led_to,
+    leads::{PackedCard, led_to},
     sdcard::SdCard,
     settings::Settings,
     shown::{Known, Shown},
@@ -102,7 +102,7 @@ impl About {
 pub struct Within<'a, 'b, C: Cases> {
     pub(crate) options: C::Lent<'a>,
     pub(crate) device: &'a mut Device<'b>,
-    pub(crate) cards: &'static [&'static Card],
+    pub(crate) cards: &'static [PackedCard],
 }
 
 /// What is at hand when an area is shown: a [`Sight`] whose options are only lent.
@@ -111,7 +111,7 @@ pub struct Looks<'a, C: Cases> {
     pub(crate) settings: &'a Settings,
     pub(crate) favorites: &'a Favorites,
     pub(crate) known: Known<'a>,
-    pub(crate) cards: &'static [&'static Card],
+    pub(crate) cards: &'static [PackedCard],
 }
 
 /// Whoever is given a value, for as long as the call takes.

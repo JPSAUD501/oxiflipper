@@ -19,8 +19,8 @@ use oxiflipper_ports::parts::{Part, State};
 use oxiflipper_protocol::oxi::{JobFound, Operation, PartsListResult, ProblemCode, Request, UpdateProblem};
 use oxiflipper_shortcuts as shortcuts;
 use oxiflipper_ui::{
-    Area, Around, At, Both, Card, CardProblem, CardTrouble, Change, Door, Ending, Entry, Lead, Nature, NoOptions, Says,
-    SdCard, Shown, Sight, Stays, Step, Title, To, Told, Whole, Words,
+    Area, Around, At, Both, Card, CardProblem, CardTrouble, Change, Door, Ending, Entry, Lead, Nature, NoOptions,
+    PackedCard, Says, SdCard, Shown, Sight, Stays, Step, Title, To, Told, Whole, Words,
 };
 use oxiflipper_update::{Reason, Step as Stage};
 use oxiflipper_updating::Reader;
@@ -36,6 +36,7 @@ pub use mend::mend;
 pub use work::{Found, Offer, Work, work};
 
 use bare::{BARE, Bare};
+use words::{ENDED, ON_IT, TITLE};
 
 #[derive(Default, Stays)]
 pub struct Parts {
@@ -300,9 +301,9 @@ impl Parts {
             (_, ProblemCode::Full) => self.waits(CardProblem::Full(self.lacks).into()),
             _ => {
                 let wants = self.wants.as_str();
-                let title = title_of(wants, around.area_of(wants)).unwrap_or(words::TITLE);
+                let title = title_of(wants, around.area_of(wants)).map_or_else(|| TITLE.into(), Into::into);
                 let trouble = CardTrouble::of(code).unwrap_or(CardProblem::Unusable.into());
-                self.waits(trouble.titled(Title::Ours(title.into())).saying(words::ON_IT))
+                self.waits(trouble.titled(Title::Ours(title)).saying(ON_IT))
             }
         }
     }
@@ -317,19 +318,19 @@ impl Parts {
 }
 
 /// What the person calls the area of a screen. One that this device cannot open now still has its name.
-fn title_of(screen: &str, area: Option<&Card>) -> Option<Both> {
-    let area = area.map(|card| card.title);
+fn title_of(screen: &str, area: Option<&PackedCard>) -> Option<Both> {
+    let area = area.map(PackedCard::title);
     area.or_else(|| shortcuts::find(screen.split('.').next()?).map(|place| place.words))
 }
 
 impl Area for Parts {
     const CARD: Card = Card {
         name: "parts",
-        title: words::TITLE,
+        title: TITLE.both(),
         icon: Icon::SdCard,
         is_in_menu: false,
         // The first start after a repair opens this one.
-        entries: &[Entry { name: "done", words: words::ENDED }],
+        entries: &[Entry { name: "done", words: ENDED.both() }],
         files: &[],
         operations: &[Operation::PartsList, Operation::PartsRepair],
         guests: &[],

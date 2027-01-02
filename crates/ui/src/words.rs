@@ -4,6 +4,7 @@
 //! warning, because each is a constant of its own.
 
 use oxiflipper_design::{Text, Turn};
+use oxiflipper_packed::{Pack, Rows};
 use oxiflipper_stays::Stays;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
@@ -38,6 +39,20 @@ impl Both {
             Language::Portuguese => self.1,
         }
     }
+
+    /// Into a table of [`Rows`], where what is the same in both languages is there once.
+    pub const fn write<const ROOM: usize>(self, to: &mut Pack<ROOM>) {
+        assert!(!self.1.is_empty() || self.0.is_empty(), "nothing for the second would be read as the first");
+        to.text(self.0);
+        to.text(if is_same(self) { "" } else { self.1 });
+    }
+
+    /// As [`Both::write`] put it there.
+    #[inline(never)]
+    pub const fn read(rows: &mut Rows) -> Self {
+        let (english, portuguese) = (rows.text(), rows.text());
+        Self(english, if portuguese.is_empty() { english } else { portuguese })
+    }
 }
 
 /// Words that are ours, in the language of the person: [`Both`], or a name from a [`words!`](crate::words!) list.
@@ -56,11 +71,12 @@ impl Spoken for Both {
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Words([Text<80>; 2]);
 
-impl From<Both> for Words {
-    fn from(Both(english, portuguese): Both) -> Self {
-        let words = Self([Text::of(english), Text::of(portuguese)]);
-        debug_assert!(words.0[0].as_str() == english && words.0[1].as_str() == portuguese, "it is too long to keep");
-        words
+impl<Said: Spoken + Copy> From<Said> for Words {
+    fn from(words: Said) -> Self {
+        let kept = Language::ALL.map(|language| Text::of(words.within(language)));
+        debug_assert!(kept[0].as_str() == words.within(Language::English), "it is too long to keep");
+        debug_assert!(kept[1].as_str() == words.within(Language::Portuguese), "it is too long to keep");
+        Self(kept)
     }
 }
 
@@ -73,13 +89,15 @@ impl Words {
     }
 }
 
-/// The words of a [`words!`](crate::words!) list, one after the other in one text.
+/// The words of a [`words!`](crate::words!) list.
 #[doc(hidden)]
 pub struct Packed {
-    pub text: &'static str,
-    /// Where each of them begins, and at the end where the last one ends.
+    pub rows: Rows,
+    /// Where every one of [`STEP`] begins. The others are a few texts from there.
     pub starts: &'static [u16],
 }
+
+const STEP: usize = 8;
 
 /// What is the same in both languages is there once.
 const fn is_same(both: Both) -> bool {
@@ -91,51 +109,34 @@ const fn is_same(both: Both) -> bool {
     at == one.len() && at == other.len()
 }
 
-/// As it is in the list, from `at`, which counts the languages too.
-const fn part(all: &[Both], at: usize) -> &'static str {
-    let both = all[at / 2];
-    if at.is_multiple_of(2) {
-        both.0
-    } else if is_same(both) {
-        ""
-    } else {
-        both.1
-    }
-}
-
 impl Packed {
+    #[inline(never)]
     pub fn get(&self, at: usize, language: Language) -> &'static str {
-        let Some(&[english, portuguese, end]) = self.starts.get(at * 2..at * 2 + 3) else { return "" };
-        let is_second = language == Language::Portuguese && portuguese < end;
-        let (start, end) = if is_second { (portuguese, end) } else { (english, portuguese) };
-        self.text.get(start.into()..end.into()).unwrap_or_default()
-    }
-
-    pub const fn length(all: &[Both]) -> usize {
-        let (mut length, mut at) = (0, 0);
-        while at < all.len() * 2 {
-            length += part(all, at).len();
-            at += 1;
+        let start = self.starts.get(at / STEP).copied().unwrap_or(u16::MAX);
+        let mut rows = self.rows.from(start.into());
+        for _ in 0..at % STEP {
+            Both::read(&mut rows);
         }
-        assert!(length <= u16::MAX as usize, "the list is too long, so make two of it");
-        length
+        Both::read(&mut rows).of(language)
     }
 
-    pub const fn letters<const LENGTH: usize>(all: &[Both]) -> [u8; LENGTH] {
-        let (mut letters, mut end, mut at) = ([0; LENGTH], 0, 0);
-        while at < all.len() * 2 {
-            let words = part(all, at).as_bytes();
-            letters.split_at_mut(end).1.split_at_mut(words.len()).0.copy_from_slice(words);
-            end += words.len();
-            at += 1;
-        }
-        letters
+    pub const fn write<const ROOM: usize>(words: &Both, to: &mut Pack<ROOM>) {
+        words.write(to);
     }
 
-    pub const fn starts<const COUNT: usize>(all: &[Both]) -> [u16; COUNT] {
-        let (mut starts, mut at) = ([0; COUNT], 1);
-        while at < COUNT {
-            starts[at] = starts[at - 1] + part(all, at - 1).len() as u16;
+    pub const fn count(words: usize) -> usize {
+        words.div_ceil(STEP)
+    }
+
+    pub const fn starts<const COUNT: usize>(all: Rows) -> [u16; COUNT] {
+        let (mut starts, mut rows, mut at) = ([0; COUNT], all, 0);
+        while !rows.is_over() {
+            if at % STEP == 0 {
+                let start = all.left() - rows.left();
+                assert!(start < u16::MAX as usize, "the list is too long, so make two of it");
+                starts[at / STEP] = start as u16;
+            }
+            Both::read(&mut rows);
             at += 1;
         }
         starts
@@ -143,7 +144,9 @@ impl Packed {
 }
 
 /// Makes a list of what an area says, each with a name of its own. A [`Both`] takes 16 bytes wherever it is used, before
-/// its letters. A name from a list takes one or two, and 4 in the list, so an area with many words is KBs smaller.
+/// its letters. A name from a list takes one or two, and a little more than 2 in the list, so an area with many words is
+/// KBs smaller. What says one of them has the whole list with it: what stays in the firmware and what comes from the card
+/// have lists of their own.
 ///
 /// ```
 /// use oxiflipper_ui::{Both, Language, words, words::common};
@@ -175,15 +178,10 @@ macro_rules! words {
             #[inline(never)]
             $vis fn of(self, language: $crate::Language) -> &'static str {
                 use $crate::words::Packed;
-                const TEXT: &str = {
-                    const LETTERS: [u8; Packed::length($Word::ALL)] = Packed::letters($Word::ALL);
-                    match core::str::from_utf8(&LETTERS) {
-                        Ok(text) => text,
-                        Err(_) => panic!(),
-                    }
-                };
-                static STARTS: [u16; $Word::ALL.len() * 2 + 1] = Packed::starts($Word::ALL);
-                Packed { text: TEXT, starts: &STARTS }.get(self as usize, language)
+                const ROWS: $crate::Rows = $crate::packed!(Packed::write, $Word::ALL);
+                static WORDS: Packed =
+                    Packed { rows: ROWS, starts: &Packed::starts::<{ Packed::count($Word::ALL.len()) }>(ROWS) };
+                WORDS.get(self as usize, language)
             }
 
             /// For what wants a [`Both`], and only in a constant: elsewhere it brings a second list with it.
@@ -280,54 +278,9 @@ pub const fn turn(turn: Turn) -> Both {
 /// What the settings of the device are called.
 pub const GRIP: Both = Both("Grip", "Posição");
 pub const LANGUAGE: Both = Both("Language", "Idioma");
-
-pub(crate) const QUICK: Both = Both("Shortcuts", "Atalhos");
-pub(crate) const LOCK: Both = Both("Lock", "Bloquear");
-pub(crate) const TURN: Both = Both("Turn", "Girar tela");
 pub const SOUND: Both = Both("Sound", "Som");
 pub const VIBRATION: Both = Both("Vibration", "Vibração");
 pub const VOLUME: Both = Both("Volume", "Volume");
 pub const DISPLAY_LIGHT: Both = Both("Display light", "Luz da tela");
-pub(crate) const SETTINGS: Both = Both("Settings", "Ajustes");
-/// The same beside its bar.
-pub(crate) const LIGHT: Both = Both("Light", "Luz");
 pub const BLUETOOTH: Both = Both("Bluetooth", "Bluetooth");
-/// The mod or the script that is open.
-pub(crate) const CLOSE: Both = Both("Close", "Fechar");
 pub const TURN_OFF: Both = Both("Turn off", "Desligar");
-pub(crate) const WAITING: Both = Both("Something is waiting", "Algo espera você");
-pub(crate) const PASSCODE: Both = Both("Passcode", "Código");
-pub(crate) const ARROWS_AND_OK: Both = Both("Arrows and\u{a0}OK", "Setas e\u{a0}OK");
-pub(crate) const ONE_WRONG: Both = Both("1 wrong. Try again", "1 erro. Tente de novo");
-pub(crate) const LAST_TRY: Both = Both("Last try, then it deletes everything", "Última chance antes de apagar tudo");
-/// Followed by how many seconds are left.
-pub(crate) const WRONG_WAIT: Both = Both("Wrong. Wait", "Errado. Espere");
-/// That it was wrong could not be written down, which helps nobody to know. Followed by how many seconds are left.
-pub(crate) const NOT_COUNTED: Both = Both("Wait", "Espere");
-pub(crate) const LOCKED: Both = Both("Locked", "Bloqueado");
-pub(crate) const ERASING: Both = Both("Deleting all", "Apagando tudo");
-pub(crate) const TEN_WRONG: Both = Both("Ten wrong passcodes", "Dez códigos errados");
-pub(crate) const NOT_ERASED: Both = Both("It did not finish", "Não terminou");
-pub(crate) const STAYS_LOCKED: Both = Both("It stays locked until all is deleted", "Fica bloqueado até apagar tudo");
-pub(crate) const ERASED: Both = Both("All deleted", "Tudo apagado");
-/// Nothing that could say which of the two it was is left.
-pub(crate) const IS_AS_NEW: Both =
-    Both("You chose this, or ten passcodes were wrong", "Você pediu, ou erraram dez códigos");
-pub(crate) const CARD_STAYED: Both = Both("Not all of it", "Não foi tudo");
-pub(crate) const CARD_IS_READABLE: Both = Both(
-    "The settings are gone. Some of the card may be readable",
-    "Os ajustes sumiram. Ainda dá para ler algo do cartão",
-);
-pub(crate) const RESET: Both = Both("Reset", "Restaurado");
-pub(crate) const CARD_IS_AS_IT_WAS: Both =
-    Both("Settings and passcode are gone. The card is as it was", "Sem ajustes nem código. O cartão está como estava");
-/// It was kept, and nothing here can read it.
-pub(crate) const CODE_LOST: Both = Both("Passcode lost", "Código perdido");
-pub(crate) const ONLY_ERASING: Both = Both("It only opens if you delete everything", "Só abre se você apagar tudo");
-pub(crate) const DELETE: Both = Both("Delete", "Apagar");
-pub(crate) const IS_OFF: Both = Both("It is off", "Está desligado");
-pub(crate) const UNPLUG: Both = Both("Unplug the cable. Any key turns it on", "Tire o cabo. Uma tecla liga de novo");
-pub(crate) const REMOVE_PASSCODE: Both = Both("Remove passcode?", "Tirar o código?");
-pub(crate) const REST_STAYS: Both = Both("Everything else stays", "O resto fica como está");
-pub(crate) const KEEP: Both = Both("Keep", "Manter");
-pub(crate) const REMOVE: Both = Both("Remove", "Tirar");

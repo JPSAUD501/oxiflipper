@@ -189,7 +189,7 @@ impl<'f> Canvas<'f> {
 
     /// The one of the theme, or ours. Both are as large.
     pub fn icon(&self, icon: Icon) -> Drawing<'f> {
-        self.theme().and_then(|theme| theme.icon(icon)).unwrap_or(*icon.drawing())
+        self.theme().and_then(|theme| theme.icon(icon)).unwrap_or_else(|| icon.drawing())
     }
 
     pub(crate) const fn theme(&self) -> Option<&'f Theme<'f>> {

@@ -19,6 +19,7 @@ use oxiflipper_ui::{
     words::common,
 };
 
+mod always;
 mod area;
 mod bodies;
 pub mod engine;

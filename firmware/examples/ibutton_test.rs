@@ -569,7 +569,7 @@ async fn run(device: Device, display: display::Wires, keys: keys::Wires, arena: 
         match (order.work.look::<home::Home>(), order.work.look::<area::Ibutton>()) {
             // It is over in a moment, and nobody presses a key meanwhile.
             (Some(work), _) => {
-                let has = |screen: &str| System::cards().any(|card| screen.split('.').next() == Some(card.name));
+                let has = |screen: &str| System::cards().any(|card| screen.split('.').next() == Some(card.name()));
                 let give = &mut |new| _ = found.push(new);
                 let mut files = Files::new(desk.card());
                 let ending = match home::run(&mut files, &mut Mods::new(&NoMods), work, &has, give).await {

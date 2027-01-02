@@ -43,7 +43,7 @@ pub fn draw_on(canvas: &mut Canvas<'_>, heading: &str, left: &str, bar: u8, lang
     let words = words::KEEP_ON.of(language);
     let wide = Icon::SIZE + 3 + Weight::Regular.width(words);
     let x = if canvas.is_portrait() { (foot.width - wide) / 2 } else { 2 };
-    canvas.draw(Icon::Power.drawing(), x, foot.y + 2);
+    canvas.draw(&Icon::Power.drawing(), x, foot.y + 2);
     canvas.write(words, x + wide, foot.y + 3, Align::Right, Weight::Regular);
 }
 

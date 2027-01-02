@@ -390,9 +390,9 @@ fn one_question_loads_at_most_one_part() {
         assert!(asked.len() <= 1, "{name} {file:?} loads {asked:?}");
     };
     for card in System::cards() {
-        opens(card.name, None);
-        card.entries.iter().for_each(|entry| opens(&format!("{}.{}", card.name, entry.name), None));
-        card.files.iter().for_each(|files| {
+        opens(card.name(), None);
+        card.entries().for_each(|entry| opens(&format!("{}.{entry}", card.name()), None));
+        card.files().for_each(|files| {
             let (folder, ending) = files.split_once('*').unwrap_or(("apps/", files));
             opens("", Some(&format!("/ext/{folder}A{ending}")));
         });

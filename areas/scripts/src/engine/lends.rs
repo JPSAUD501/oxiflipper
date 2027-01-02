@@ -18,7 +18,7 @@ pub struct Lends {
     /// A canvas on a frame, which also knows [how to write](Canvas).
     pub canvas: for<'f> fn(&'f mut Frame, Turn) -> Canvas<'f>,
     /// The picture with this number.
-    pub icon: fn(u8) -> &'static Drawing<'static>,
+    pub icon: fn(u8) -> Drawing<'static>,
     pub lines: Lines,
     /// The start of a text that has no room for all of it, with dots after it.
     pub started: fn(&str, i32) -> Line,

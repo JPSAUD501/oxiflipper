@@ -513,7 +513,7 @@ fn panel(canvas: &mut Canvas<'_>, language: Language, is_pressed: bool) {
     let button = |x, y, column, row, picture| Button { x, y, column, row, picture, selected: None };
     let fixtures = [
         words(4, 4, say(language, "Gates", "Portões"), Weight::Bold),
-        Fixture::Picture { x: 51, y: 3, picture: Icon::Gate.drawing() },
+        Fixture::Picture { x: 51, y: 3, picture: const { &Icon::Gate.drawing() } },
         words(8, 20, say(language, "Front", "Frente"), Weight::Regular),
         words(8, 72, say(language, "Back", "Fundos"), Weight::Regular),
     ];
