@@ -49,6 +49,8 @@ mod clock;
 mod crash;
 #[path = "../src/curve/mod.rs"]
 mod curve;
+#[path = "whole/cut.rs"]
+mod cut;
 #[path = "whole/diagnostics.rs"]
 mod diagnostics;
 #[path = "../src/display.rs"]
@@ -269,6 +271,7 @@ fn handed<T>() -> T {
 #[cortex_m_rt::entry]
 fn main() -> ! {
     let mut core = start::start();
+    cut::ask();
     loop {
         cage::run_next();
         sleep::rest(&mut core, cage::is_wanted);

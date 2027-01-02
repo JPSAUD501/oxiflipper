@@ -203,6 +203,12 @@ fn modules(folder: &Path) -> Result<String, Box<dyn Error>> {
             ["lent", name] => lent.push(name.to_owned()),
             ["module", name, hash, image, cold, zeros, moves, _] => {
                 let hash = bytes(hash)?;
+                // `cargo firmware` cuts these out itself, and then it also writes down what the firmware knows of them. See
+                // examples/whole/cut.rs, which is the only program that has them.
+                let is_cut = ["pins", "subghz"].iter().any(|area| name.starts_with(area)) && !name.ends_with("-commands.mod");
+                if is_cut && env::var_os(OVERSIZED).is_some() {
+                    continue;
+                }
                 write!(listed, "listed({name:?}, &{hash:?}, Lengths::new({image}, {cold}, {zeros}, {moves})),")?;
                 write!(files, "({name:?}, include_bytes!({:?})),", folder.join(name))?;
             }

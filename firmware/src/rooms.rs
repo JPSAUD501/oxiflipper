@@ -91,6 +91,25 @@ impl Shelves {
         let place = self.0.block_now(code.room()?)?;
         code.begin::<A>(place, errand, ports)
     }
+
+    /// The same for a part that has its joint with it. It is once there for all areas.
+    ///
+    /// # Safety
+    /// The ports are those of the joints of the area with this name, and are the part's from here on.
+    #[allow(dead_code, reason = "only the whole firmware has such parts")]
+    pub unsafe fn begin_joint<'j>(
+        &self,
+        area: &'static str,
+        part: u8,
+        errand: Errand<'j>,
+        ports: NonNull<()>,
+    ) -> Option<Doing<'j>> {
+        let part = self.0.find(Listed::file_of(area, part)?)?;
+        let code = self.0.code_here(part)?;
+        let place = self.0.block_now(code.room()?)?;
+        // SAFETY: as the caller promises.
+        unsafe { code.begin_in(area, place, errand, ports) }
+    }
 }
 
 /// What is said of it to a person or to a program.

@@ -8,6 +8,7 @@ use core::{
     marker::PhantomData,
     mem::MaybeUninit,
     pin::Pin,
+    ptr::NonNull,
     task::{Context, Poll},
 };
 
@@ -38,6 +39,7 @@ use crate::{
     arena::Arena,
     at_cable::BridgeDriver,
     card::{Keeper, Socket},
+    cut,
     errand::Worker,
     handed,
     header::owner::Brings,
@@ -119,6 +121,20 @@ impl<'o> Doing<'o> {
         'o: 'j,
     {
         Going(self.begin::<A>(ports))
+    }
+
+    /// Begins it with what its joint gets, for a part that has that with it.
+    ///
+    /// # Safety
+    /// It is a work of the area with this name, and that is an area with joints.
+    unsafe fn join<'j>(self, area: &'static str, ports: &cut::Ports<'j>) -> Put<'j>
+    where
+        'o: 'j,
+    {
+        let Self { part, errand, world } = self;
+        // SAFETY: as the caller promises. They only lead to things, so nobody misses them here.
+        let doing = unsafe { world.shelves.begin_joint(area, part, errand, NonNull::from(ports).cast()) };
+        doing.map(Goes::There).ok_or(NO_ROOM)
     }
 
     /// For ports that are all there already, so nothing has to wait beside the part.
@@ -279,6 +295,16 @@ fn on_card<'j>(doing: Doing<'j>, running: &'j Running<'_>, order: &'j Order<Work
         Connection => connection();
         Parts => parts(card);
     }
+    let has = (doing.world, card);
+    macro_rules! with_joints {
+        ($($Area:ident)*) => {
+            $(if doing.work::<area::$Area>().is_some() {
+                // SAFETY: it is of this area, and these are what its joint gets.
+                return unsafe { doing.join(<area::$Area as Area>::CARD.name, &has) };
+            })*
+        };
+    }
+    with_joints! { Pins Subghz }
     macro_rules! areas {
         ($($(#[$when:meta])* $Area:ident => $does:expr;)*) => {
             $($(#[$when])* if doing.work::<area::$Area>().is_some() {
@@ -288,14 +314,12 @@ fn on_card<'j>(doing: Doing<'j>, running: &'j Running<'_>, order: &'j Order<Work
     }
     areas! {
         Infrared => infrared(doing, card);
-        Subghz => subghz(doing, card);
         Nfc => nfc(doing, card);
         Rfid => rfid(doing, card);
         Ibutton => ibutton(doing, card, order.place.opening);
         Files => files(doing, card);
         Badusb => badusb(doing, card);
         Login => login(doing, card);
-        Pins => pins(doing, card);
         Look => look(doing, card);
         Update => update(doing, card);
         #[cfg(feature = "scripts")]
@@ -305,7 +329,7 @@ fn on_card<'j>(doing: Doing<'j>, running: &'j Running<'_>, order: &'j Order<Work
     Err(Ending::Failed(ProblemCode::Unsupported))
 }
 
-mod area {
+pub mod area {
     pub use oxiflipper_area_badusb::Badusb;
     pub use oxiflipper_area_computer::Computer;
     pub use oxiflipper_area_connection::Connection;
@@ -377,7 +401,7 @@ impl Cipher for Makers {
     }
 }
 
-async fn subghz(doing: Doing<'_>, card: &dyn Card) -> Ending {
+pub async fn subghz(doing: cut::Doing<'_>, card: &dyn Card) -> Ending {
     let (sets, stop) = (doing.world.sets(), doing.errand.stop);
     let World { shared, country, random, .. } = *doing.world;
     let Some(copies) = doing.work::<area::Subghz>().map(|work| work.copies()) else { return NO_ROOM };
@@ -567,7 +591,7 @@ impl Idle<'_, '_> {
     }
 }
 
-async fn pins(doing: Doing<'_>, card: &dyn Card) -> Ending {
+pub async fn pins(doing: cut::Doing<'_>, card: &dyn Card) -> Ending {
     let Some(work) = doing.work::<area::Pins>() else { return Ending::Failed(ProblemCode::Failed) };
     let (sets, stop) = (doing.world.sets(), doing.errand.stop);
     let shared = sets.shared;

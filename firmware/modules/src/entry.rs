@@ -19,8 +19,10 @@ use oxiflipper_ui::{Area, Cases as _, Ending, Gate, Gated, Label, Permit, sort};
 
 #[cfg(any(not(feature = "code"), feature = "commands"))]
 use crate::commands::{Kit, Serves, Visit};
+#[cfg(feature = "code")]
+use crate::known::KNOWN;
 use crate::{
-    known::{KNOWN, Known, Panicked, Stacks},
+    known::{Known, Panicked, Stacks},
     marked::{Lent, Marked, Seen},
 };
 
@@ -127,14 +129,37 @@ pub struct Head {
     /// the first one.
     size: usize,
     align: usize,
-    known: &'static Known,
+    /// A part that was cut out of the firmware calls it where it is, and has to know nothing.
+    known: Option<&'static Known>,
     gate: &'static dyn Gate<Marked>,
     /// It is a `Begin`, or a `BeginVisit` for a part with commands.
     begin: *const (),
 }
 
+#[cfg(feature = "code")]
+const MET: Option<&'static Known> = Some(&KNOWN);
+#[cfg(not(feature = "code"))]
+const MET: Option<&'static Known> = None;
+
 // SAFETY: it does not change, and what it leads to is code.
 unsafe impl Sync for Head {}
+
+/// What is between the loader and the work of a part: it gets the drivers and gives them back.
+#[cfg(not(feature = "code"))]
+pub trait Joint: 'static {
+    /// What the firmware has for every work.
+    type Ports<'j>;
+
+    fn join<'j>(joined: Joined<'j, Self::Ports<'j>>) -> impl Future<Output = Ending>;
+}
+
+/// It is as [`Job`] in its place.
+#[cfg(not(feature = "code"))]
+#[repr(align(8))]
+pub struct Joined<'j, P> {
+    pub errand: Errand<'j>,
+    pub ports: P,
+}
 
 impl Head {
     pub const fn new<A: Part<NUMBER>, const NUMBER: u8>() -> Self {
@@ -142,9 +167,22 @@ impl Head {
         Self {
             size: room.size(),
             align: room.align(),
-            known: &KNOWN,
+            known: MET,
             gate: Gated::<A, oxiflipper_ui::Part<NUMBER>>::PART,
             begin: begin::<A, NUMBER> as Begin as *const (),
+        }
+    }
+
+    /// Of a part that brings its joint along. What it begins is that, and the joint begins the work.
+    #[cfg(not(feature = "code"))]
+    pub const fn with_joint<A: Area, const NUMBER: u8, J: Joint>() -> Self {
+        let room = room(J::join);
+        Self {
+            size: room.size(),
+            align: room.align(),
+            known: None,
+            gate: Gated::<A, oxiflipper_ui::Part<NUMBER>>::PART,
+            begin: join::<J> as Begin as *const (),
         }
     }
 
@@ -155,7 +193,7 @@ impl Head {
         Self {
             size: room.size(),
             align: room.align(),
-            known: &KNOWN,
+            known: MET,
             gate: &oxiflipper_ui::NoScreens,
             begin: visit::<F> as BeginVisit<Visit<'static, F::Kit>> as *const (),
         }
@@ -163,7 +201,9 @@ impl Head {
 
     /// Before anything of the part runs.
     pub fn meet(&self, panicked: Panicked, stacks: &'static dyn Stacks) {
-        self.known.meet(panicked, stacks);
+        if let Some(known) = self.known {
+            known.meet(panicked, stacks);
+        }
     }
 
     /// The memory that a work of this part needs, whichever it is.
@@ -258,6 +298,14 @@ unsafe fn begin<A: Part<NUMBER>, const NUMBER: u8>(
 ) -> Option<NonNull<Doing>> {
     // SAFETY: the same promise, and `Head::new` asked for the size of the same functions.
     unsafe { put_beside(place, errand, ports, latest::<A>, <A as Part<NUMBER>>::perform) }
+}
+
+#[cfg(not(feature = "code"))]
+unsafe fn join<J: Joint>(place: NonNull<u8>, errand: Errand<'static>, ports: NonNull<()>) -> Option<NonNull<Doing>> {
+    // SAFETY: they are of this type, and nobody else reads them.
+    let ports = unsafe { ports.cast::<J::Ports<'static>>().read() };
+    // SAFETY: the same promise, and `Head::with_joint` asked for the size of the same function.
+    Some(unsafe { put(place, Joined { errand, ports }, J::join) })
 }
 
 unsafe fn put_beside<A: Works, C: Fn() -> Option<A::Work> + 'static, F: Future<Output = Ending> + 'static>(

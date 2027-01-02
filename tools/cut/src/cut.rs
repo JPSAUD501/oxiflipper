@@ -2,6 +2,7 @@
 
 //! Stands in for the linker. A program that has no piece is linked as it would be without this.
 
+use std::env;
 use std::error::Error;
 use std::ffi::OsString;
 use std::fs;
@@ -23,6 +24,10 @@ use crate::whole::Whole;
 const AT_ONCE: usize = 4;
 /// Before the numbers of a record are the address and the length of its name.
 const AFTER_NAME: usize = 8;
+/// Where to put the program that has the parts in its flash as well, for who wants it.
+const ALL_IN: &str = "OXIFLIPPER_ALL_IN";
+/// The size of `Head` in firmware/modules/src/entry.rs. That of a piece is shorter.
+const PART_HEAD: usize = 24;
 
 pub fn link(
     workspace: &Workspace,
@@ -70,6 +75,17 @@ fn made(
     Ok(wrong)
 }
 
+/// The firmware as it would be with the parts of its areas in the flash, for who counts what only these lead to, and beside
+/// it the one that has none of them, also when something is wrong with a piece.
+fn with_parts(given: &Given, whole: &Whole, scratch: &Path, into: &Path) -> Result<(), Box<dyn Error>> {
+    let all = whole.names(PIECE).map(|name| format!("{name}{PIECE}"));
+    let parts = all.filter(|name| whole.bytes_of(name).is_some_and(|head| head.len() == PART_HEAD));
+    let heads: Vec<_> = parts.map(|name| format!("--undefined={name}")).collect();
+    given.link(&scratch.join("base.o"), into, &heads.iter().map(String::as_str).collect::<Vec<_>>())?;
+    fs::copy(scratch.join("base"), into.with_extension("base"))?;
+    Ok(())
+}
+
 /// The same for a program that has some.
 fn cut(
     workspace: &Workspace,
@@ -81,6 +97,9 @@ fn cut(
 ) -> Result<Vec<String>, Box<dyn Error>> {
     let base = Base::link(given, whole, &scratch.join("base"))?;
     beside.begin(&whole.beside(&base.places, &base.others), given.libraries())?;
+    if let Some(into) = env::var_os(ALL_IN) {
+        with_parts(given, whole, scratch, Path::new(&into))?;
+    }
     let (pieces, unused) = Piece::all(whole, &base)?;
     // A quick one does not say of which file its code is.
     let lines = if is_quick { None } else { Some(lines(&pieces, whole, workspace)?) };

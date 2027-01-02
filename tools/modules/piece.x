@@ -13,4 +13,5 @@ SECTIONS
   /DISCARD/ : { *(.ARM.exidx .ARM.exidx.*) *(.ARM.extab .ARM.extab.*) *(.defmt .defmt.*) }
 }
 ENTRY("NAME")
-ASSERT(SIZEOF(.head) == 12, "the head is not where the firmware looks for it")
+/* Of a piece, or of a part that was cut out like one. */
+ASSERT(SIZEOF(.head) == 12 || SIZEOF(.head) == 24, "the head is not where the firmware looks for it")

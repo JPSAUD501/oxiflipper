@@ -83,6 +83,37 @@ impl<'j> Doing<'j> {
     }
 }
 
+/// For a part that has its joint with it: one of the two heads that are in it begins the other.
+#[allow(dead_code, reason = "only the whole firmware has such parts")]
+impl<'j> Doing<'j> {
+    /// Begins the work of a part that runs already.
+    pub fn of_own<A: Works>(
+        arena: &'static Arena,
+        head: &'static Head,
+        errand: Errand<'j>,
+        ports: A::Ports<'j>,
+    ) -> Option<Self> {
+        let ports = ManuallyDrop::new(ports);
+        // SAFETY: they are the ports of this area, and nobody has them after this.
+        unsafe { Self::begin_own(arena, head, errand, NonNull::from(&ports).cast()) }
+    }
+
+    /// # Safety
+    /// The head is of a part of the area that the ports are of, and they are the part's from here on.
+    unsafe fn begin_own(
+        arena: &'static Arena,
+        head: &'static Head,
+        errand: Errand<'j>,
+        ports: NonNull<()>,
+    ) -> Option<Self> {
+        let place = arena.block_beside(head.room()?)?;
+        // SAFETY: as the caller promises. The place is as large as the head says, and stays until this is dropped. Who calls
+        // this is code of the same part, so that stays too.
+        let begun = unsafe { head.begin(place.start(), errand, ports) }?;
+        Some(Self { begun, _place: place, _code: None })
+    }
+}
+
 /// Where a part is in its block, which is where it starts, and what is behind it.
 fn layout(part: &Listed) -> Option<(Layout, usize)> {
     Layout::from_size_align(part.room(), ALIGN).and_then(|part| part.extend(Layout::new::<Kept>())).ok()
@@ -162,8 +193,9 @@ impl Loaded {
     }
 
     /// # Safety
-    /// The ports are those of the area with this name, and are the part's from here on.
-    unsafe fn begin_in<'j>(
+    /// The ports are those of the area with this name, and are the part's from here on. For a part that has its joint with
+    /// it they are those of the joint.
+    pub unsafe fn begin_in<'j>(
         self,
         area: &str,
         place: Block<'static>,

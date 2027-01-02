@@ -31,6 +31,8 @@ oxiflipper_modules::borrow_from_the_firmware!();
 use cortex_m as _;
 
 pub use entry::{Begun, Errand, Head, Job, Line, Part, Told, Works, ended};
+#[cfg(not(feature = "code"))]
+pub use entry::{Joined, Joint};
 pub use known::{OwnStack, Stacks};
 pub use list::Listed;
 pub use marked::{Lent, Marked, Seen};
