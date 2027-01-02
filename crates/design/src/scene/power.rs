@@ -10,7 +10,10 @@ use crate::{
     signal::Signal,
 };
 
-use super::{GESTURE, Time, stage::Stage};
+use super::{
+    GESTURE, Time,
+    stage::{Piece, Stage},
+};
 
 /// The row where the device begins, with the slot in it.
 const SLOT: i32 = 6;
@@ -18,20 +21,19 @@ const SLOT: i32 = 6;
 const OUT: i32 = -14;
 const DEEP: i32 = 14;
 
-/// Its contacts go in first.
-fn sd_card(stage: &mut Stage<'_>, y: i32) {
-    const HIGH: i32 = 18;
-    stage.body(-7, y, 14, HIGH);
-    stage.fill(-5, y + 2, 10, HIGH - 4, Ink::Clear);
-    for x in [-4, -1, 2] {
-        stage.dark(x, y + HIGH - 6, 2, 4);
-    }
-    // One corner is cut, so that it only goes in one way.
-    for cut in 0..4 {
-        stage.fill(3 + cut, y + HIGH - 1 - cut, 4, 1, Ink::Clear);
-    }
-    stage.line((2, y + HIGH - 2), (5, y + HIGH - 5), 2);
-}
+/// Its contacts go in first. One corner is cut, so that it only goes in one way.
+const SD_CARD: [Piece; 10] = [
+    Piece::body(-7, 0, 14, 18),
+    Piece::clear(-5, 2, 10, 14),
+    Piece::dark(-4, 12, 2, 4),
+    Piece::dark(-1, 12, 2, 4),
+    Piece::dark(2, 12, 2, 4),
+    Piece::clear(3, 17, 4, 1),
+    Piece::clear(4, 16, 4, 1),
+    Piece::clear(5, 15, 4, 1),
+    Piece::clear(6, 14, 4, 1),
+    Piece::line((2, 16), (5, 13), 2),
+];
 
 /// `inside` says how deep the card is, from 0 to [`WHOLE`].
 fn slot(stage: &mut Stage<'_>, inside: i32) {
@@ -40,7 +42,7 @@ fn slot(stage: &mut Stage<'_>, inside: i32) {
     stage.body(-half, SLOT, 2 * half, 6);
     stage.fill(-8, SLOT, 16, 2, Ink::Clear);
     stage.fill(half - 4, SLOT + 3, 2, 1, Ink::Clear);
-    sd_card(&mut stage.over(SLOT + 2), y);
+    stage.over(SLOT + 2).build(0, y, &SD_CARD);
 }
 
 pub(super) fn card_in(stage: &mut Stage<'_>, time: Time) {
@@ -121,25 +123,31 @@ pub(super) fn shake(time: Time) -> i32 {
     if is_loud { [1, -1][(time.age / SHAKES % 2) as usize] } else { 0 }
 }
 
-/// An alarm clock. It shakes with the light and the notes of the alarm.
+/// An alarm clock, from the middle of its face: its feet, its bells, and its hands.
+const CLOCK: [Piece; 9] = [
+    Piece::line((-6, 7), (-8, 10), 2),
+    Piece::line((4, 7), (6, 10), 2),
+    Piece::disc(-6, -8, 4),
+    Piece::disc(6, -8, 4),
+    Piece::hole(0, 0, 10),
+    Piece::disc(0, 0, 9),
+    Piece::hole(0, 0, 7),
+    Piece::dark(0, -5, 1, 6),
+    Piece::dark(0, 0, 5, 1),
+];
+
+/// It shakes with the light and the notes of the alarm.
 pub(super) fn rings(stage: &mut Stage<'_>, time: Time) {
     let age = if time.rests() { time.now } else { time.age };
     let is_loud = Signal::Alarm.pattern().is_lit(age);
     let x = shake(time);
-    for side in [-1, 1] {
-        stage.line((x + side * 5 - 1, 8), (x + side * 7 - 1, 11), 2);
-        stage.disc(x + side * 6, -7, 4, Ink::Dark);
-        if is_loud {
-            let far = mix(0, 3, bow(part(age % 250, 0, 250)));
-            for up in [0, 5] {
-                let y = -12 + 2 * up;
-                stage.line((side * (12 + far), y + up / 5), (side * (15 + far), y - 2 + up * 2 / 5), 1);
+    stage.build(x, 1, &CLOCK);
+    if is_loud {
+        let far = mix(0, 3, bow(part(age % 250, 0, 250)));
+        for side in [-1, 1] {
+            for (from, to) in [(-12, -14), (-1, -2)] {
+                stage.line((side * (12 + far), from), (side * (15 + far), to), 1);
             }
         }
     }
-    stage.disc(x, 1, 10, Ink::Clear);
-    stage.disc(x, 1, 9, Ink::Dark);
-    stage.disc(x, 1, 7, Ink::Clear);
-    stage.dark(x, -4, 1, 6);
-    stage.dark(x, 1, 5, 1);
 }

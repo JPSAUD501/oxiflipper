@@ -84,7 +84,7 @@ fn root(square: i64) -> i64 {
 /// The same, two bits at a time. The one of `core` has a table of half a kilobyte.
 fn short_root(square: u32) -> u32 {
     let (mut rest, mut root) = (square, 0);
-    let mut step = 1 << (31 - (square | 1).leading_zeros() & !1);
+    let mut step = 1 << (square.max(1).ilog2() / 2 * 2);
     while step > 0 {
         let more = root + step;
         root >>= 1;
