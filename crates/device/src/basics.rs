@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_console::{
-    Arguments, Around, Command, Commands, Effect, Ends, Heard, Hears, List, Next, Operation, Page, Wrong,
+    Arguments, Around, Command, Commands, Effect, Ends, Heard, Hears, List, Next, Operation, Page, Row, Wrong, commands,
 };
 
 use crate::{
     Card, Device, End, Failure, LogLevel, Path, Power, PowerDebug, Rail,
-    facts::{self, Form, LONGEST_NAME, LONGEST_VALUE, Paper, Row, Source},
+    facts::{Form, LONGEST_NAME, LONGEST_VALUE, Paper, Source},
 };
 
 /// How often it looks for news that nobody can wake it for.
@@ -17,19 +17,19 @@ const OFF_AFTER: u64 = 666;
 const INFO: &str = "<device|power|power_debug>";
 pub(crate) const ON_OFF: &str = "<1|0>";
 
-const LIST: List = List::These(&[
-    Command::new("!", "", "The same as device_info"),
-    Command::new("device_info", "", "Shows what the device is"),
-    Command::new("info", INFO, "Shows what the device is, or its battery").words(&["device", "power", "power_debug"]),
-    Command::new("log", "[level]", "Shows what the firmware says, until Ctrl+C")
+const LIST: List = commands![
+    Row::new("!", "", "The same as device_info"),
+    Row::new("device_info", "", "Shows what the device is"),
+    Row::new("info", INFO, "Shows what the device is, or its battery").words(&["device", "power", "power_debug"]),
+    Row::new("log", "[level]", "Shows what the firmware says, until Ctrl+C")
         .words(&["debug", "default", "error", "info", "none", "trace", "warn"]),
-    Command::new("power", "<cmd>", "Turns the device off, or starts it again").words(&[
+    Row::new("power", "<cmd>", "Turns the device off, or starts it again").words(&[
         "5v",
         "off",
         "reboot",
         "reboot2dfu",
     ]),
-]);
+];
 
 const LOG_USAGE: Wrong = Wrong::Say(
     "<log> — start logging using the current level from the system settings\r\n\
@@ -175,16 +175,10 @@ pub(crate) fn level_name(level: LogLevel) -> &'static str {
 
 /// Writes as many facts as there is room for. Its paper is off the stack while another command waits for the card.
 #[inline(never)]
-fn say_facts<S: Source>(
-    page: &mut Page<'_>,
-    rows: &[Row<S>],
-    at: &mut usize,
-    source: &S::Read<'_>,
-    form: Form,
-) -> Next {
+fn say_facts(page: &mut Page<'_>, source: &Source<'_>, at: &mut usize, form: Form) -> Next {
     let mut paper = Paper::new();
     while page.room() > LONGEST_NAME + LONGEST_VALUE + 8 {
-        let Some(fact) = paper.write(rows, *at, source, form) else { return Next::Done };
+        let Some(fact) = paper.write(source, *at, form) else { return Next::Done };
         page.padded(fact.name, 30).text(": ").text(fact.value).text("\r\n");
         let Some(next) = fact.next else { return Next::Done };
         *at = next;
@@ -197,12 +191,12 @@ impl<D: Device, C: Card> Commands for BasicCommands<D, C> {
 
     const LIST: &'static List = &LIST;
 
-    fn takes(command: &Command, arguments: Arguments<'_>) -> bool {
-        LIST.has(command) || command.name == "storage" && is_format(arguments)
+    fn takes(command: Command, arguments: Arguments<'_>) -> bool {
+        LIST.has(command) || command.name() == "storage" && is_format(arguments)
     }
 
-    async fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Self::Run, Wrong> {
-        Ok(match command.name {
+    async fn start(&mut self, command: Command, arguments: &mut Arguments<'_>) -> Result<Self::Run, Wrong> {
+        Ok(match command.name() {
             "!" | "device_info" => Run::Facts { form: Form::Old, at: 0 },
             "info" => match arguments.rest() {
                 "device" => Run::Facts { form: Form::Dots, at: 0 },
@@ -250,20 +244,20 @@ impl<D: Device, C: Card> Commands for BasicCommands<D, C> {
     async fn next(&mut self, run: &mut Self::Run, around: Around<'_, '_>) -> Next {
         let Around { now, heard, page } = around;
         match run {
-            Run::Facts { form, at } => return say_facts(page, facts::DEVICE, at, &self.device.facts(), *form),
+            Run::Facts { form, at } => return say_facts(page, &Source::Device(&self.device.facts()), at, *form),
             Run::Power { read, at } => {
                 let power = match read {
                     Some(power) => power,
                     None => read.insert(self.device.power().await),
                 };
-                return say_facts(page, facts::POWER, at, power, Form::Dots);
+                return say_facts(page, &Source::Power(power), at, Form::Dots);
             }
             Run::PowerDebug { read, at } => {
                 let power = match read {
                     Some(power) => power,
                     None => read.insert(self.device.power_debug().await),
                 };
-                return say_facts(page, facts::POWER_DEBUG, at, power, Form::Dots);
+                return say_facts(page, &Source::PowerDebug(power), at, Form::Dots);
             }
             Run::PowerUsage => {
                 page.text(POWER_USAGE);

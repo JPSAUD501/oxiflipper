@@ -26,7 +26,7 @@ use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
 use embassy_time::{Duration, Instant, Timer};
 use heapless::String;
 use oxiflipper_app_cable::{AppCommands, NEWS, TerminalDesk, Use as _};
-use oxiflipper_console::{Greeting, Shell, Trust, Work};
+use oxiflipper_console::{Greeting, List, Running, Shell, Trust, Work};
 use oxiflipper_hid::{DiskIdentity, Key, Keyboard, Name, Report, UsbIdentity};
 use oxiflipper_kit::{
     Endpoint, EndpointKind, Leaves, News, Part, Request, SmartCard, Terminal as _, Usb as _, UsbClass, UsbInterface,
@@ -173,6 +173,7 @@ const PARTS: [UsbInterface<'static>; 1] = [UsbInterface {
 }];
 
 type Commands = AppCommands<app_cable::Shared<TerminalDesk>>;
+const LIST: &List = &<Commands as oxiflipper_console::Commands>::LIST.with_ours();
 
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 
@@ -329,8 +330,8 @@ async fn answer(bench: &'static Bench, port: &mut Serial<'_>) -> Result<(), Gone
 
 /// The command line of the firmware, which has no command but that of the app.
 async fn types(bench: &'static Bench, port: &mut Serial<'_>) -> Result<(), Gone> {
-    let mut commands = Commands::new(&bench.desks.terminal);
-    let mut shell = Shell::new();
+    let mut commands = Running::new(Commands::new(&bench.desks.terminal));
+    let mut shell = Shell::new(LIST);
     let now = || Instant::now().as_millis();
     shell.open(Greeting::default(), Trust::Yes, now());
     let mut packet = [0; 64];
@@ -360,7 +361,7 @@ async fn types(bench: &'static Bench, port: &mut Serial<'_>) -> Result<(), Gone>
 
 /// An app with a command of its own, until that is `close`.
 async fn answers(bench: &'static Bench, arena: &Arena) {
-    let mut terminal = bench.desks.terminal(Shell::<Commands>::knows);
+    let mut terminal = bench.desks.terminal(|name| LIST.knows(name));
     defmt::unwrap!(terminal.open("turn").ok());
     bench.took.set(bench.all - arena.free());
     let mut into = [0; NEWS];

@@ -11,13 +11,14 @@ use std::{
 use oxiflipper_app_cable::{
     AppCommands, AppLeader, AppSession, AppTerminal, LeadDesk, NEWS, Place, SessionDesk, TerminalDesk, Unheard, Use,
 };
-use oxiflipper_console::{Greeting, Shell, Trust, Work};
+use oxiflipper_console::{Greeting, List, Running, Shell, Trust, Work};
 use oxiflipper_kit::{
     Ban, Button, By, Ending, Leader, Leaves, Led, MESSAGE, Missing, Mistake, News, Part, Refusal, Session, Terminal,
     terminal::{Key, Pressed},
 };
 
 type Commands = AppCommands<Rc<TerminalDesk>>;
+const LIST: &List = &<Commands as oxiflipper_console::Commands>::LIST.with_ours();
 type App = AppTerminal<'static, Rc<TerminalDesk>, fn() -> Option<Rc<TerminalDesk>>>;
 
 fn poll<T>(future: impl Future<Output = T>) -> Poll<T> {
@@ -35,19 +36,20 @@ fn next(app: &mut App) -> Option<String> {
 
 /// The other end of the cable, and the clock.
 struct Computer {
-    shell: Shell<Commands>,
-    commands: Commands,
+    shell: Shell,
+    commands: Running<Commands>,
     now: u64,
 }
 
 impl Computer {
     fn new(trust: Trust) -> (Self, App) {
         let place: &'static Place<_> = Box::leak(Box::new(Place::new()));
-        let mut computer = Self { shell: Shell::new(), commands: AppCommands::new(place), now: 1_000 };
+        let mut computer =
+            Self { shell: Shell::new(LIST), commands: Running::new(AppCommands::new(place)), now: 1_000 };
         computer.shell.open(Greeting::default(), trust, 0);
         computer.see();
         let make = || Some(Rc::new(TerminalDesk::new()));
-        (computer, AppTerminal::new(place, make, Shell::<Commands>::knows))
+        (computer, AppTerminal::new(place, make, |name| LIST.knows(name)))
     }
 
     fn see(&mut self) -> String {
@@ -119,6 +121,7 @@ fn ctrl_c_always_ends_the_answer() {
     assert_eq!(next(&mut app).as_deref(), Some(r#"Command("again")"#));
 
     app.take_keys().expect("there is a line");
+    computer.see();
     computer.types("a\x1b[A");
     let key = |key| Some(format!("{:?}", News::Key(Pressed { key, held: Default::default() })));
     assert_eq!(next(&mut app), key(Key::Letter('a')));

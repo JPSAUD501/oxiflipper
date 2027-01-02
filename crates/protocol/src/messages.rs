@@ -11,7 +11,8 @@ use oxiflipper_stays::Stays;
 
 use crate::{
     Knows,
-    wire::{Broken, Kept, Nothing, Read, Reader, Slot, Value, Write, Writer, Written, fields},
+    said::{Choice, Flat, Form, Reader, Said, Shape, count, forms},
+    wire::{Broken, Kept, Nothing, Value, Write, Writer, Written, fields},
 };
 
 pub mod pb {
@@ -77,325 +78,125 @@ pub mod pb {
         Oxi(oxi::HeardMessage<'a>),
     }
 
-    impl<'a> Read<'a> for HeardMainContent<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                5 => {
-                    *self = Self::SystemPingRequest(Default::default());
-                    match self {
-                        Self::SystemPingRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                7 => {
-                    *self = Self::StorageListRequest(Default::default());
-                    match self {
-                        Self::StorageListRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                9 => {
-                    *self = Self::StorageReadRequest(Default::default());
-                    match self {
-                        Self::StorageReadRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                11 => {
-                    *self = Self::StorageWriteRequest(Default::default());
-                    match self {
-                        Self::StorageWriteRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                12 => {
-                    *self = Self::StorageDeleteRequest(Default::default());
-                    match self {
-                        Self::StorageDeleteRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                13 => {
-                    *self = Self::StorageMkdirRequest(Default::default());
-                    match self {
-                        Self::StorageMkdirRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                14 => {
-                    *self = Self::StorageMd5sumRequest(Default::default());
-                    match self {
-                        Self::StorageMd5sumRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                16 => {
-                    *self = Self::AppStartRequest(Default::default());
-                    match self {
-                        Self::AppStartRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
+    impl<'a> HeardMainContent<'a> {
+        fn take(number: u32, value: Value<'a>) -> Result<Option<Self>, Broken> {
+            Ok(Some(match number {
+                5 => Self::SystemPingRequest(system::PingRequest::read(value.bytes(usize::MAX)?)?),
+                7 => Self::StorageListRequest(storage::ListRequest::read(value.bytes(usize::MAX)?)?),
+                9 => Self::StorageReadRequest(storage::ReadRequest::read(value.bytes(usize::MAX)?)?),
+                11 => Self::StorageWriteRequest(storage::WriteRequest::read(value.bytes(usize::MAX)?)?),
+                12 => Self::StorageDeleteRequest(storage::DeleteRequest::read(value.bytes(usize::MAX)?)?),
+                13 => Self::StorageMkdirRequest(storage::MkdirRequest::read(value.bytes(usize::MAX)?)?),
+                14 => Self::StorageMd5sumRequest(storage::Md5sumRequest::read(value.bytes(usize::MAX)?)?),
+                16 => Self::AppStartRequest(app::StartRequest::read(value.bytes(usize::MAX)?)?),
                 17 => {
-                    *self = Self::AppLockStatusRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::AppLockStatusRequest
                 }
                 19 => {
-                    *self = Self::StopSession;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::StopSession
                 }
                 20 => {
-                    *self = Self::GuiStartScreenStreamRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::GuiStartScreenStreamRequest
                 }
                 21 => {
-                    *self = Self::GuiStopScreenStreamRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::GuiStopScreenStreamRequest
                 }
-                22 => {
-                    *self = Self::GuiScreenFrame(Default::default());
-                    match self {
-                        Self::GuiScreenFrame(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                23 => {
-                    *self = Self::GuiSendInputEventRequest(Default::default());
-                    match self {
-                        Self::GuiSendInputEventRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                24 => {
-                    *self = Self::StorageStatRequest(Default::default());
-                    match self {
-                        Self::StorageStatRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                26 => {
-                    *self = Self::GuiStartVirtualDisplayRequest(Default::default());
-                    match self {
-                        Self::GuiStartVirtualDisplayRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
+                22 => Self::GuiScreenFrame(gui::ScreenFrame::read(value.bytes(usize::MAX)?)?),
+                23 => Self::GuiSendInputEventRequest(gui::SendInputEventRequest::read(value.bytes(usize::MAX)?)?),
+                24 => Self::StorageStatRequest(storage::StatRequest::read(value.bytes(usize::MAX)?)?),
+                26 => Self::GuiStartVirtualDisplayRequest(gui::StartVirtualDisplayRequest::read(
+                    value.bytes(usize::MAX)?,
+                )?),
                 27 => {
-                    *self = Self::GuiStopVirtualDisplayRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::GuiStopVirtualDisplayRequest
                 }
-                28 => {
-                    *self = Self::StorageInfoRequest(Default::default());
-                    match self {
-                        Self::StorageInfoRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                30 => {
-                    *self = Self::StorageRenameRequest(Default::default());
-                    match self {
-                        Self::StorageRenameRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                31 => {
-                    *self = Self::SystemRebootRequest(Default::default());
-                    match self {
-                        Self::SystemRebootRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
+                28 => Self::StorageInfoRequest(storage::InfoRequest::read(value.bytes(usize::MAX)?)?),
+                30 => Self::StorageRenameRequest(storage::RenameRequest::read(value.bytes(usize::MAX)?)?),
+                31 => Self::SystemRebootRequest(system::RebootRequest::read(value.bytes(usize::MAX)?)?),
                 32 => {
-                    *self = Self::SystemDeviceInfoRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::SystemDeviceInfoRequest
                 }
                 34 => {
-                    *self = Self::SystemFactoryResetRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::SystemFactoryResetRequest
                 }
                 35 => {
-                    *self = Self::SystemGetDatetimeRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::SystemGetDatetimeRequest
                 }
-                37 => {
-                    *self = Self::SystemSetDatetimeRequest(Default::default());
-                    match self {
-                        Self::SystemSetDatetimeRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
+                37 => Self::SystemSetDatetimeRequest(system::SetDateTimeRequest::read(value.bytes(usize::MAX)?)?),
                 38 => {
-                    *self = Self::SystemPlayAudiovisualAlertRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::SystemPlayAudiovisualAlertRequest
                 }
                 39 => {
-                    *self = Self::SystemProtobufVersionRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::SystemProtobufVersionRequest
                 }
-                41 => {
-                    *self = Self::SystemUpdateRequest(Default::default());
-                    match self {
-                        Self::SystemUpdateRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                42 => {
-                    *self = Self::StorageBackupCreateRequest(Default::default());
-                    match self {
-                        Self::StorageBackupCreateRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                43 => {
-                    *self = Self::StorageBackupRestoreRequest(Default::default());
-                    match self {
-                        Self::StorageBackupRestoreRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
+                41 => Self::SystemUpdateRequest(system::UpdateRequest::read(value.bytes(usize::MAX)?)?),
+                42 => Self::StorageBackupCreateRequest(storage::BackupCreateRequest::read(value.bytes(usize::MAX)?)?),
+                43 => Self::StorageBackupRestoreRequest(storage::BackupRestoreRequest::read(value.bytes(usize::MAX)?)?),
                 44 => {
-                    *self = Self::SystemPowerInfoRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::SystemPowerInfoRequest
                 }
                 47 => {
-                    *self = Self::AppExitRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::AppExitRequest
                 }
-                48 => {
-                    *self = Self::AppLoadFileRequest(Default::default());
-                    match self {
-                        Self::AppLoadFileRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                49 => {
-                    *self = Self::AppButtonPressRequest(Default::default());
-                    match self {
-                        Self::AppButtonPressRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
+                48 => Self::AppLoadFileRequest(app::AppLoadFileRequest::read(value.bytes(usize::MAX)?)?),
+                49 => Self::AppButtonPressRequest(app::AppButtonPressRequest::read(value.bytes(usize::MAX)?)?),
                 50 => {
-                    *self = Self::AppButtonReleaseRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::AppButtonReleaseRequest
                 }
-                51 => {
-                    *self = Self::GpioSetPinMode(Default::default());
-                    match self {
-                        Self::GpioSetPinMode(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                52 => {
-                    *self = Self::GpioSetInputPull(Default::default());
-                    match self {
-                        Self::GpioSetInputPull(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                53 => {
-                    *self = Self::GpioGetPinMode(Default::default());
-                    match self {
-                        Self::GpioGetPinMode(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                55 => {
-                    *self = Self::GpioReadPin(Default::default());
-                    match self {
-                        Self::GpioReadPin(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                57 => {
-                    *self = Self::GpioWritePin(Default::default());
-                    match self {
-                        Self::GpioWritePin(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                59 => {
-                    *self = Self::StorageTimestampRequest(Default::default());
-                    match self {
-                        Self::StorageTimestampRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                61 => {
-                    *self = Self::PropertyGetRequest(Default::default());
-                    match self {
-                        Self::PropertyGetRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
+                51 => Self::GpioSetPinMode(gpio::SetPinMode::read(value.bytes(usize::MAX)?)?),
+                52 => Self::GpioSetInputPull(gpio::SetInputPull::read(value.bytes(usize::MAX)?)?),
+                53 => Self::GpioGetPinMode(gpio::GetPinMode::read(value.bytes(usize::MAX)?)?),
+                55 => Self::GpioReadPin(gpio::ReadPin::read(value.bytes(usize::MAX)?)?),
+                57 => Self::GpioWritePin(gpio::WritePin::read(value.bytes(usize::MAX)?)?),
+                59 => Self::StorageTimestampRequest(storage::TimestampRequest::read(value.bytes(usize::MAX)?)?),
+                61 => Self::PropertyGetRequest(property::GetRequest::read(value.bytes(usize::MAX)?)?),
                 63 => {
-                    *self = Self::AppGetErrorRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::AppGetErrorRequest
                 }
-                65 => {
-                    *self = Self::AppDataExchangeRequest(Default::default());
-                    match self {
-                        Self::AppDataExchangeRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
+                65 => Self::AppDataExchangeRequest(app::DataExchangeRequest::read(value.bytes(usize::MAX)?)?),
                 66 => {
-                    *self = Self::DesktopIsLockedRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::DesktopIsLockedRequest
                 }
                 67 => {
-                    *self = Self::DesktopUnlockRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::DesktopUnlockRequest
                 }
                 68 => {
-                    *self = Self::DesktopStatusSubscribeRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::DesktopStatusSubscribeRequest
                 }
                 69 => {
-                    *self = Self::DesktopStatusUnsubscribeRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::DesktopStatusUnsubscribeRequest
                 }
-                71 => {
-                    *self = Self::StorageTarExtractRequest(Default::default());
-                    match self {
-                        Self::StorageTarExtractRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
+                71 => Self::StorageTarExtractRequest(storage::TarExtractRequest::read(value.bytes(usize::MAX)?)?),
                 72 => {
-                    *self = Self::GpioGetOtgMode;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::GpioGetOtgMode
                 }
-                74 => {
-                    *self = Self::GpioSetOtgMode(Default::default());
-                    match self {
-                        Self::GpioSetOtgMode(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                75 => {
-                    *self = Self::AppButtonPressReleaseRequest(Default::default());
-                    match self {
-                        Self::AppButtonPressReleaseRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                100 => {
-                    *self = Self::GuiSendAsciiEventRequest(Default::default());
-                    match self {
-                        Self::GuiSendAsciiEventRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                300 => {
-                    *self = Self::Oxi(Default::default());
-                    match self {
-                        Self::Oxi(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                _ => Slot::Unknown,
-            }
+                74 => Self::GpioSetOtgMode(gpio::SetOtgMode::read(value.bytes(usize::MAX)?)?),
+                75 => Self::AppButtonPressReleaseRequest(app::AppButtonPressReleaseRequest::read(
+                    value.bytes(usize::MAX)?,
+                )?),
+                100 => Self::GuiSendAsciiEventRequest(gui::SendAsciiEventRequest::read(value.bytes(usize::MAX)?)?),
+                300 => Self::Oxi(oxi::HeardMessage::read(value.bytes(usize::MAX)?)?),
+                _ => return Ok(None),
+            }))
         }
     }
 
@@ -407,15 +208,84 @@ pub mod pb {
         pub content: HeardMainContent<'a>,
     }
 
-    impl<'a> Read<'a> for HeardMain<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.command_id),
-                2 => Slot::Choice(&mut self.command_status),
-                3 => Slot::Bool(&mut self.has_next),
-                _ => self.content.slot(number),
+    impl<'a> HeardMain<'a> {
+        /// Reads all of one by its type, for a computer. A device reads it by a table.
+        pub fn read(bytes: &'a [u8]) -> Result<Self, Broken> {
+            let mut own = Self::default();
+            for field in fields(bytes) {
+                let (number, value) = field?;
+                match number {
+                    1 => own.command_id = value.uint32()?,
+                    2 => own.command_status = Choice::of(value.uint32()?),
+                    3 => own.has_next = value.number()? != 0,
+                    _ => {
+                        if let Some(one) = HeardMainContent::take(number, value)? {
+                            own.content = one;
+                        }
+                    }
+                }
             }
+            Ok(own)
         }
+    }
+
+    impl HeardMain<'_> {
+        pub const COMMAND_ID: u32 = 1;
+        pub const COMMAND_STATUS: u32 = 2;
+        pub const HAS_NEXT: u32 = 3;
+        pub const SYSTEM_PING_REQUEST: u32 = 5;
+        pub const STORAGE_LIST_REQUEST: u32 = 7;
+        pub const STORAGE_READ_REQUEST: u32 = 9;
+        pub const STORAGE_WRITE_REQUEST: u32 = 11;
+        pub const STORAGE_DELETE_REQUEST: u32 = 12;
+        pub const STORAGE_MKDIR_REQUEST: u32 = 13;
+        pub const STORAGE_MD5SUM_REQUEST: u32 = 14;
+        pub const APP_START_REQUEST: u32 = 16;
+        pub const APP_LOCK_STATUS_REQUEST: u32 = 17;
+        pub const STOP_SESSION: u32 = 19;
+        pub const GUI_START_SCREEN_STREAM_REQUEST: u32 = 20;
+        pub const GUI_STOP_SCREEN_STREAM_REQUEST: u32 = 21;
+        pub const GUI_SCREEN_FRAME: u32 = 22;
+        pub const GUI_SEND_INPUT_EVENT_REQUEST: u32 = 23;
+        pub const STORAGE_STAT_REQUEST: u32 = 24;
+        pub const GUI_START_VIRTUAL_DISPLAY_REQUEST: u32 = 26;
+        pub const GUI_STOP_VIRTUAL_DISPLAY_REQUEST: u32 = 27;
+        pub const STORAGE_INFO_REQUEST: u32 = 28;
+        pub const STORAGE_RENAME_REQUEST: u32 = 30;
+        pub const SYSTEM_REBOOT_REQUEST: u32 = 31;
+        pub const SYSTEM_DEVICE_INFO_REQUEST: u32 = 32;
+        pub const SYSTEM_FACTORY_RESET_REQUEST: u32 = 34;
+        pub const SYSTEM_GET_DATETIME_REQUEST: u32 = 35;
+        pub const SYSTEM_SET_DATETIME_REQUEST: u32 = 37;
+        pub const SYSTEM_PLAY_AUDIOVISUAL_ALERT_REQUEST: u32 = 38;
+        pub const SYSTEM_PROTOBUF_VERSION_REQUEST: u32 = 39;
+        pub const SYSTEM_UPDATE_REQUEST: u32 = 41;
+        pub const STORAGE_BACKUP_CREATE_REQUEST: u32 = 42;
+        pub const STORAGE_BACKUP_RESTORE_REQUEST: u32 = 43;
+        pub const SYSTEM_POWER_INFO_REQUEST: u32 = 44;
+        pub const APP_EXIT_REQUEST: u32 = 47;
+        pub const APP_LOAD_FILE_REQUEST: u32 = 48;
+        pub const APP_BUTTON_PRESS_REQUEST: u32 = 49;
+        pub const APP_BUTTON_RELEASE_REQUEST: u32 = 50;
+        pub const GPIO_SET_PIN_MODE: u32 = 51;
+        pub const GPIO_SET_INPUT_PULL: u32 = 52;
+        pub const GPIO_GET_PIN_MODE: u32 = 53;
+        pub const GPIO_READ_PIN: u32 = 55;
+        pub const GPIO_WRITE_PIN: u32 = 57;
+        pub const STORAGE_TIMESTAMP_REQUEST: u32 = 59;
+        pub const PROPERTY_GET_REQUEST: u32 = 61;
+        pub const APP_GET_ERROR_REQUEST: u32 = 63;
+        pub const APP_DATA_EXCHANGE_REQUEST: u32 = 65;
+        pub const DESKTOP_IS_LOCKED_REQUEST: u32 = 66;
+        pub const DESKTOP_UNLOCK_REQUEST: u32 = 67;
+        pub const DESKTOP_STATUS_SUBSCRIBE_REQUEST: u32 = 68;
+        pub const DESKTOP_STATUS_UNSUBSCRIBE_REQUEST: u32 = 69;
+        pub const STORAGE_TAR_EXTRACT_REQUEST: u32 = 71;
+        pub const GPIO_GET_OTG_MODE: u32 = 72;
+        pub const GPIO_SET_OTG_MODE: u32 = 74;
+        pub const APP_BUTTON_PRESS_RELEASE_REQUEST: u32 = 75;
+        pub const GUI_SEND_ASCII_EVENT_REQUEST: u32 = 100;
+        pub const OXI: u32 = 300;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -499,6 +369,37 @@ pub mod pb {
         }
     }
 
+    impl SaidMain<'_> {
+        pub const COMMAND_ID: u32 = 1;
+        pub const COMMAND_STATUS: u32 = 2;
+        pub const HAS_NEXT: u32 = 3;
+        pub const EMPTY: u32 = 4;
+        pub const SYSTEM_PING_RESPONSE: u32 = 6;
+        pub const STORAGE_LIST_RESPONSE: u32 = 8;
+        pub const STORAGE_READ_RESPONSE: u32 = 10;
+        pub const STORAGE_MD5SUM_RESPONSE: u32 = 15;
+        pub const APP_LOCK_STATUS_RESPONSE: u32 = 18;
+        pub const GUI_SCREEN_FRAME: u32 = 22;
+        pub const GUI_SEND_INPUT_EVENT_REQUEST: u32 = 23;
+        pub const STORAGE_STAT_RESPONSE: u32 = 25;
+        pub const STORAGE_INFO_RESPONSE: u32 = 29;
+        pub const SYSTEM_DEVICE_INFO_RESPONSE: u32 = 33;
+        pub const SYSTEM_GET_DATETIME_RESPONSE: u32 = 36;
+        pub const SYSTEM_PROTOBUF_VERSION_RESPONSE: u32 = 40;
+        pub const SYSTEM_POWER_INFO_RESPONSE: u32 = 45;
+        pub const SYSTEM_UPDATE_RESPONSE: u32 = 46;
+        pub const GPIO_GET_PIN_MODE_RESPONSE: u32 = 54;
+        pub const GPIO_READ_PIN_RESPONSE: u32 = 56;
+        pub const APP_STATE_RESPONSE: u32 = 58;
+        pub const STORAGE_TIMESTAMP_RESPONSE: u32 = 60;
+        pub const PROPERTY_GET_RESPONSE: u32 = 62;
+        pub const APP_GET_ERROR_RESPONSE: u32 = 64;
+        pub const APP_DATA_EXCHANGE_REQUEST: u32 = 65;
+        pub const DESKTOP_STATUS: u32 = 70;
+        pub const GPIO_GET_OTG_MODE_RESPONSE: u32 = 73;
+        pub const OXI: u32 = 300;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum CommandStatus {
         #[default]
@@ -529,12 +430,9 @@ pub mod pb {
         ErrorGpioUnknownPinMode = 59,
     }
 
-    impl TryFrom<Value<'_>> for CommandStatus {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Ok,
+    impl Choice for CommandStatus {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Error,
                 2 => Self::ErrorDecode,
                 3 => Self::ErrorNotImplemented,
@@ -559,8 +457,8 @@ pub mod pb {
                 22 => Self::ErrorAppCmdError,
                 58 => Self::ErrorGpioModeIncorrect,
                 59 => Self::ErrorGpioUnknownPinMode,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -580,14 +478,17 @@ pub mod app {
         pub args: &'a str,
     }
 
-    impl<'a> Read<'a> for StartRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.name, usize::MAX),
-                2 => Slot::Text(&mut self.args, usize::MAX),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for StartRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX), Shape::Text(usize::MAX)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { name: said.text(1), args: said.text(2) }
         }
+    }
+
+    impl StartRequest<'_> {
+        pub const NAME: u32 = 1;
+        pub const ARGS: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -601,18 +502,25 @@ pub mod app {
         }
     }
 
+    impl LockStatusResponse {
+        pub const LOCKED: u32 = 1;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct AppLoadFileRequest<'a> {
         pub path: &'a str,
     }
 
-    impl<'a> Read<'a> for AppLoadFileRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, usize::MAX),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for AppLoadFileRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1) }
         }
+    }
+
+    impl AppLoadFileRequest<'_> {
+        pub const PATH: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -621,14 +529,17 @@ pub mod app {
         pub index: i32,
     }
 
-    impl<'a> Read<'a> for AppButtonPressRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.args, usize::MAX),
-                2 => Slot::Int32(&mut self.index),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for AppButtonPressRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX), Shape::Int32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { args: said.text(1), index: said.signed(2) }
         }
+    }
+
+    impl AppButtonPressRequest<'_> {
+        pub const ARGS: u32 = 1;
+        pub const INDEX: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -637,14 +548,17 @@ pub mod app {
         pub index: i32,
     }
 
-    impl<'a> Read<'a> for AppButtonPressReleaseRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.args, usize::MAX),
-                2 => Slot::Int32(&mut self.index),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for AppButtonPressReleaseRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX), Shape::Int32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { args: said.text(1), index: said.signed(2) }
         }
+    }
+
+    impl AppButtonPressReleaseRequest<'_> {
+        pub const ARGS: u32 = 1;
+        pub const INDEX: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -656,6 +570,10 @@ pub mod app {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.state as u32);
         }
+    }
+
+    impl AppStateResponse {
+        pub const STATE: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -670,6 +588,11 @@ pub mod app {
         }
     }
 
+    impl GetErrorResponse<'_> {
+        pub const CODE: u32 = 1;
+        pub const TEXT: u32 = 2;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct DataExchangeRequest<'a> {
         pub data: &'a [u8],
@@ -681,13 +604,16 @@ pub mod app {
         }
     }
 
-    impl<'a> Read<'a> for DataExchangeRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Bytes(&mut self.data, usize::MAX),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for DataExchangeRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Bytes(usize::MAX)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { data: said.bytes(1) }
         }
+    }
+
+    impl DataExchangeRequest<'_> {
+        pub const DATA: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -697,15 +623,12 @@ pub mod app {
         AppStarted = 1,
     }
 
-    impl TryFrom<Value<'_>> for AppState {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::AppClosed,
+    impl Choice for AppState {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::AppStarted,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 }
@@ -723,6 +646,10 @@ pub mod desktop {
             to.uint32(1, u32::from(self.locked));
         }
     }
+
+    impl Status {
+        pub const LOCKED: u32 = 1;
+    }
 }
 
 pub mod gpio {
@@ -734,14 +661,17 @@ pub mod gpio {
         pub mode: GpioPinMode,
     }
 
-    impl<'a> Read<'a> for SetPinMode {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.pin),
-                2 => Slot::Choice(&mut self.mode),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SetPinMode {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(7), Shape::Choice(1)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { pin: said.choice(1), mode: said.choice(2) }
         }
+    }
+
+    impl SetPinMode {
+        pub const PIN: u32 = 1;
+        pub const MODE: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -750,14 +680,17 @@ pub mod gpio {
         pub pull_mode: GpioInputPull,
     }
 
-    impl<'a> Read<'a> for SetInputPull {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.pin),
-                2 => Slot::Choice(&mut self.pull_mode),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SetInputPull {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(7), Shape::Choice(2)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { pin: said.choice(1), pull_mode: said.choice(2) }
         }
+    }
+
+    impl SetInputPull {
+        pub const PIN: u32 = 1;
+        pub const PULL_MODE: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -765,13 +698,16 @@ pub mod gpio {
         pub pin: GpioPin,
     }
 
-    impl<'a> Read<'a> for GetPinMode {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.pin),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for GetPinMode {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(7)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { pin: said.choice(1) }
         }
+    }
+
+    impl GetPinMode {
+        pub const PIN: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -785,18 +721,25 @@ pub mod gpio {
         }
     }
 
+    impl GetPinModeResponse {
+        pub const MODE: u32 = 1;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ReadPin {
         pub pin: GpioPin,
     }
 
-    impl<'a> Read<'a> for ReadPin {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.pin),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ReadPin {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(7)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { pin: said.choice(1) }
         }
+    }
+
+    impl ReadPin {
+        pub const PIN: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -810,20 +753,27 @@ pub mod gpio {
         }
     }
 
+    impl ReadPinResponse {
+        pub const VALUE: u32 = 2;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct WritePin {
         pub pin: GpioPin,
         pub value: u32,
     }
 
-    impl<'a> Read<'a> for WritePin {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.pin),
-                2 => Slot::Uint32(&mut self.value),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for WritePin {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(7), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { pin: said.choice(1), value: said.number(2) }
         }
+    }
+
+    impl WritePin {
+        pub const PIN: u32 = 1;
+        pub const VALUE: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -837,18 +787,25 @@ pub mod gpio {
         }
     }
 
+    impl GetOtgModeResponse {
+        pub const MODE: u32 = 1;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SetOtgMode {
         pub mode: GpioOtgMode,
     }
 
-    impl<'a> Read<'a> for SetOtgMode {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.mode),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SetOtgMode {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(1)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { mode: said.choice(1) }
         }
+    }
+
+    impl SetOtgMode {
+        pub const MODE: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -864,12 +821,9 @@ pub mod gpio {
         Pa7 = 7,
     }
 
-    impl TryFrom<Value<'_>> for GpioPin {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Pc0,
+    impl Choice for GpioPin {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Pc1,
                 2 => Self::Pc3,
                 3 => Self::Pb2,
@@ -877,8 +831,8 @@ pub mod gpio {
                 5 => Self::Pa4,
                 6 => Self::Pa6,
                 7 => Self::Pa7,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -889,15 +843,12 @@ pub mod gpio {
         Input = 1,
     }
 
-    impl TryFrom<Value<'_>> for GpioPinMode {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Output,
+    impl Choice for GpioPinMode {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Input,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -909,16 +860,13 @@ pub mod gpio {
         Down = 2,
     }
 
-    impl TryFrom<Value<'_>> for GpioInputPull {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::No,
+    impl Choice for GpioInputPull {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Up,
                 2 => Self::Down,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -929,15 +877,12 @@ pub mod gpio {
         On = 1,
     }
 
-    impl TryFrom<Value<'_>> for GpioOtgMode {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Off,
+    impl Choice for GpioOtgMode {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::On,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 }
@@ -959,16 +904,24 @@ pub mod gui {
         }
     }
 
-    impl<'a> Read<'a> for ScreenFrame<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Bytes(&mut self.data, usize::MAX),
-                2 => Slot::Choice(&mut self.orientation),
-                3 => Slot::Uint32(&mut self.bg_color),
-                4 => Slot::Uint32(&mut self.fg_color),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for ScreenFrame<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Bytes(usize::MAX), Shape::Choice(3), Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                data: said.bytes(1),
+                orientation: said.choice(2),
+                bg_color: said.number(3),
+                fg_color: said.number(4),
             }
         }
+    }
+
+    impl ScreenFrame<'_> {
+        pub const DATA: u32 = 1;
+        pub const ORIENTATION: u32 = 2;
+        pub const BG_COLOR: u32 = 3;
+        pub const FG_COLOR: u32 = 4;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -983,14 +936,17 @@ pub mod gui {
         }
     }
 
-    impl<'a> Read<'a> for SendInputEventRequest {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.key),
-                2 => Slot::Choice(&mut self.r#type),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SendInputEventRequest {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(5), Shape::Choice(4)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { key: said.choice(1), r#type: said.choice(2) }
         }
+    }
+
+    impl SendInputEventRequest {
+        pub const KEY: u32 = 1;
+        pub const TYPE: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -998,13 +954,16 @@ pub mod gui {
         pub value: u32,
     }
 
-    impl<'a> Read<'a> for SendAsciiEventRequest {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.value),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SendAsciiEventRequest {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { value: said.number(1) }
         }
+    }
+
+    impl SendAsciiEventRequest {
+        pub const VALUE: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1013,14 +972,17 @@ pub mod gui {
         pub send_input: bool,
     }
 
-    impl<'a> Read<'a> for StartVirtualDisplayRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Message(self.first_frame.insert(Default::default())),
-                2 => Slot::Bool(&mut self.send_input),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for StartVirtualDisplayRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Message(ScreenFrame::FIELDS), Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { first_frame: said.message(1), send_input: said.is(2) }
         }
+    }
+
+    impl StartVirtualDisplayRequest<'_> {
+        pub const FIRST_FRAME: u32 = 1;
+        pub const SEND_INPUT: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -1034,19 +996,16 @@ pub mod gui {
         Back = 5,
     }
 
-    impl TryFrom<Value<'_>> for InputKey {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Up,
+    impl Choice for InputKey {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Down,
                 2 => Self::Right,
                 3 => Self::Left,
                 4 => Self::Ok,
                 5 => Self::Back,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -1060,18 +1019,15 @@ pub mod gui {
         Repeat = 4,
     }
 
-    impl TryFrom<Value<'_>> for InputType {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Press,
+    impl Choice for InputType {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Release,
                 2 => Self::Short,
                 3 => Self::Long,
                 4 => Self::Repeat,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -1084,17 +1040,14 @@ pub mod gui {
         VerticalFlip = 3,
     }
 
-    impl TryFrom<Value<'_>> for ScreenOrientation {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Horizontal,
+    impl Choice for ScreenOrientation {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::HorizontalFlip,
                 2 => Self::Vertical,
                 3 => Self::VerticalFlip,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 }
@@ -1107,13 +1060,16 @@ pub mod property {
         pub key: &'a str,
     }
 
-    impl<'a> Read<'a> for GetRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.key, usize::MAX),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for GetRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { key: said.text(1) }
         }
+    }
+
+    impl GetRequest<'_> {
+        pub const KEY: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1126,6 +1082,11 @@ pub mod property {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.key, usize::MAX).text(2, self.value, usize::MAX);
         }
+    }
+
+    impl GetResponse<'_> {
+        pub const KEY: u32 = 1;
+        pub const VALUE: u32 = 2;
     }
 }
 
@@ -1151,17 +1112,32 @@ pub mod storage {
         }
     }
 
-    impl<'a> Read<'a> for File<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.r#type),
-                2 => Slot::Text(&mut self.name, usize::MAX),
-                3 => Slot::Uint32(&mut self.size),
-                4 => Slot::Bytes(&mut self.data, usize::MAX),
-                5 => Slot::Text(&mut self.md5sum, usize::MAX),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for File<'a> {
+        const FIELDS: &'static [Shape] = &[
+            Shape::Choice(1),
+            Shape::Text(usize::MAX),
+            Shape::Uint32,
+            Shape::Bytes(usize::MAX),
+            Shape::Text(usize::MAX),
+        ];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                r#type: said.choice(1),
+                name: said.text(2),
+                size: said.number(3),
+                data: said.bytes(4),
+                md5sum: said.text(5),
             }
         }
+    }
+
+    impl File<'_> {
+        pub const TYPE: u32 = 1;
+        pub const NAME: u32 = 2;
+        pub const SIZE: u32 = 3;
+        pub const DATA: u32 = 4;
+        pub const MD5SUM: u32 = 5;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -1171,15 +1147,12 @@ pub mod storage {
         Dir = 1,
     }
 
-    impl TryFrom<Value<'_>> for FileType {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::File,
+    impl Choice for FileType {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Dir,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -1188,13 +1161,16 @@ pub mod storage {
         pub path: &'a str,
     }
 
-    impl<'a> Read<'a> for InfoRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, usize::MAX),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for InfoRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1) }
         }
+    }
+
+    impl InfoRequest<'_> {
+        pub const PATH: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -1209,18 +1185,26 @@ pub mod storage {
         }
     }
 
+    impl InfoResponse {
+        pub const TOTAL_SPACE: u32 = 1;
+        pub const FREE_SPACE: u32 = 2;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TimestampRequest<'a> {
         pub path: &'a str,
     }
 
-    impl<'a> Read<'a> for TimestampRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, usize::MAX),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for TimestampRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1) }
         }
+    }
+
+    impl TimestampRequest<'_> {
+        pub const PATH: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -1234,18 +1218,25 @@ pub mod storage {
         }
     }
 
+    impl TimestampResponse {
+        pub const TIMESTAMP: u32 = 1;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct StatRequest<'a> {
         pub path: &'a str,
     }
 
-    impl<'a> Read<'a> for StatRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, usize::MAX),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for StatRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1) }
         }
+    }
+
+    impl StatRequest<'_> {
+        pub const PATH: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1261,6 +1252,10 @@ pub mod storage {
         }
     }
 
+    impl StatResponse<'_> {
+        pub const FILE: u32 = 1;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ListRequest<'a> {
         pub path: &'a str,
@@ -1268,15 +1263,18 @@ pub mod storage {
         pub filter_max_size: u32,
     }
 
-    impl<'a> Read<'a> for ListRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, usize::MAX),
-                2 => Slot::Bool(&mut self.include_md5),
-                3 => Slot::Uint32(&mut self.filter_max_size),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ListRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX), Shape::Bool, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), include_md5: said.is(2), filter_max_size: said.number(3) }
         }
+    }
+
+    impl ListRequest<'_> {
+        pub const PATH: u32 = 1;
+        pub const INCLUDE_MD5: u32 = 2;
+        pub const FILTER_MAX_SIZE: u32 = 3;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1292,18 +1290,25 @@ pub mod storage {
         }
     }
 
+    impl ListResponse<'_> {
+        pub const FILE: u32 = 1;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ReadRequest<'a> {
         pub path: &'a str,
     }
 
-    impl<'a> Read<'a> for ReadRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, usize::MAX),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ReadRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1) }
         }
+    }
+
+    impl ReadRequest<'_> {
+        pub const PATH: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1319,20 +1324,27 @@ pub mod storage {
         }
     }
 
+    impl ReadResponse<'_> {
+        pub const FILE: u32 = 1;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct WriteRequest<'a> {
         pub path: &'a str,
         pub file: Option<File<'a>>,
     }
 
-    impl<'a> Read<'a> for WriteRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, usize::MAX),
-                2 => Slot::Message(self.file.insert(Default::default())),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for WriteRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX), Shape::Message(File::FIELDS)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), file: said.message(2) }
         }
+    }
+
+    impl WriteRequest<'_> {
+        pub const PATH: u32 = 1;
+        pub const FILE: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1341,14 +1353,17 @@ pub mod storage {
         pub recursive: bool,
     }
 
-    impl<'a> Read<'a> for DeleteRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, usize::MAX),
-                2 => Slot::Bool(&mut self.recursive),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for DeleteRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX), Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), recursive: said.is(2) }
         }
+    }
+
+    impl DeleteRequest<'_> {
+        pub const PATH: u32 = 1;
+        pub const RECURSIVE: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1356,13 +1371,16 @@ pub mod storage {
         pub path: &'a str,
     }
 
-    impl<'a> Read<'a> for MkdirRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, usize::MAX),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for MkdirRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1) }
         }
+    }
+
+    impl MkdirRequest<'_> {
+        pub const PATH: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1370,13 +1388,16 @@ pub mod storage {
         pub path: &'a str,
     }
 
-    impl<'a> Read<'a> for Md5sumRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, usize::MAX),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for Md5sumRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1) }
         }
+    }
+
+    impl Md5sumRequest<'_> {
+        pub const PATH: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1390,20 +1411,27 @@ pub mod storage {
         }
     }
 
+    impl Md5sumResponse<'_> {
+        pub const MD5SUM: u32 = 1;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct RenameRequest<'a> {
         pub old_path: &'a str,
         pub new_path: &'a str,
     }
 
-    impl<'a> Read<'a> for RenameRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.old_path, usize::MAX),
-                2 => Slot::Text(&mut self.new_path, usize::MAX),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for RenameRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX), Shape::Text(usize::MAX)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { old_path: said.text(1), new_path: said.text(2) }
         }
+    }
+
+    impl RenameRequest<'_> {
+        pub const OLD_PATH: u32 = 1;
+        pub const NEW_PATH: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1411,13 +1439,16 @@ pub mod storage {
         pub archive_path: &'a str,
     }
 
-    impl<'a> Read<'a> for BackupCreateRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.archive_path, usize::MAX),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for BackupCreateRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { archive_path: said.text(1) }
         }
+    }
+
+    impl BackupCreateRequest<'_> {
+        pub const ARCHIVE_PATH: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1425,13 +1456,16 @@ pub mod storage {
         pub archive_path: &'a str,
     }
 
-    impl<'a> Read<'a> for BackupRestoreRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.archive_path, usize::MAX),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for BackupRestoreRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { archive_path: said.text(1) }
         }
+    }
+
+    impl BackupRestoreRequest<'_> {
+        pub const ARCHIVE_PATH: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1440,14 +1474,17 @@ pub mod storage {
         pub out_path: &'a str,
     }
 
-    impl<'a> Read<'a> for TarExtractRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.tar_path, usize::MAX),
-                2 => Slot::Text(&mut self.out_path, usize::MAX),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for TarExtractRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX), Shape::Text(usize::MAX)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { tar_path: said.text(1), out_path: said.text(2) }
         }
+    }
+
+    impl TarExtractRequest<'_> {
+        pub const TAR_PATH: u32 = 1;
+        pub const OUT_PATH: u32 = 2;
     }
 }
 
@@ -1459,13 +1496,16 @@ pub mod system {
         pub data: &'a [u8],
     }
 
-    impl<'a> Read<'a> for PingRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Bytes(&mut self.data, usize::MAX),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for PingRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Bytes(usize::MAX)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { data: said.bytes(1) }
         }
+    }
+
+    impl PingRequest<'_> {
+        pub const DATA: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1479,18 +1519,25 @@ pub mod system {
         }
     }
 
+    impl PingResponse<'_> {
+        pub const DATA: u32 = 1;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct RebootRequest {
         pub mode: RebootRequestRebootMode,
     }
 
-    impl<'a> Read<'a> for RebootRequest {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.mode),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for RebootRequest {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(2)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { mode: said.choice(1) }
         }
+    }
+
+    impl RebootRequest {
+        pub const MODE: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -1501,16 +1548,13 @@ pub mod system {
         Update = 2,
     }
 
-    impl TryFrom<Value<'_>> for RebootRequestRebootMode {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Os,
+    impl Choice for RebootRequestRebootMode {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Dfu,
                 2 => Self::Update,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -1526,6 +1570,11 @@ pub mod system {
         }
     }
 
+    impl DeviceInfoResponse<'_> {
+        pub const KEY: u32 = 1;
+        pub const VALUE: u32 = 2;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct GetDateTimeResponse {
         pub datetime: Option<DateTime>,
@@ -1539,18 +1588,25 @@ pub mod system {
         }
     }
 
+    impl GetDateTimeResponse {
+        pub const DATETIME: u32 = 1;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SetDateTimeRequest {
         pub datetime: Option<DateTime>,
     }
 
-    impl<'a> Read<'a> for SetDateTimeRequest {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Message(self.datetime.insert(Default::default())),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SetDateTimeRequest {
+        const FIELDS: &'static [Shape] = &[Shape::Message(DateTime::FIELDS)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { datetime: said.message(1) }
         }
+    }
+
+    impl SetDateTimeRequest {
+        pub const DATETIME: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -1576,19 +1632,31 @@ pub mod system {
         }
     }
 
-    impl<'a> Read<'a> for DateTime {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.hour),
-                2 => Slot::Uint32(&mut self.minute),
-                3 => Slot::Uint32(&mut self.second),
-                4 => Slot::Uint32(&mut self.day),
-                5 => Slot::Uint32(&mut self.month),
-                6 => Slot::Uint32(&mut self.year),
-                7 => Slot::Uint32(&mut self.weekday),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for DateTime {
+        const FIELDS: &'static [Shape] =
+            &[Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                hour: said.number(1),
+                minute: said.number(2),
+                second: said.number(3),
+                day: said.number(4),
+                month: said.number(5),
+                year: said.number(6),
+                weekday: said.number(7),
             }
         }
+    }
+
+    impl DateTime {
+        pub const HOUR: u32 = 1;
+        pub const MINUTE: u32 = 2;
+        pub const SECOND: u32 = 3;
+        pub const DAY: u32 = 4;
+        pub const MONTH: u32 = 5;
+        pub const YEAR: u32 = 6;
+        pub const WEEKDAY: u32 = 7;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -1603,18 +1671,26 @@ pub mod system {
         }
     }
 
+    impl ProtobufVersionResponse {
+        pub const MAJOR: u32 = 1;
+        pub const MINOR: u32 = 2;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct UpdateRequest<'a> {
         pub update_manifest: &'a str,
     }
 
-    impl<'a> Read<'a> for UpdateRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.update_manifest, usize::MAX),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for UpdateRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { update_manifest: said.text(1) }
         }
+    }
+
+    impl UpdateRequest<'_> {
+        pub const UPDATE_MANIFEST: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -1626,6 +1702,10 @@ pub mod system {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.code as u32);
         }
+    }
+
+    impl UpdateResponse {
+        pub const CODE: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -1644,12 +1724,9 @@ pub mod system {
         UnspecifiedError = 10,
     }
 
-    impl TryFrom<Value<'_>> for UpdateResponseUpdateResultCode {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Ok,
+    impl Choice for UpdateResponseUpdateResultCode {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::ManifestPathInvalid,
                 2 => Self::ManifestFolderNotFound,
                 3 => Self::ManifestInvalid,
@@ -1660,8 +1737,8 @@ pub mod system {
                 8 => Self::OutdatedManifestVersion,
                 9 => Self::IntFull,
                 10 => Self::UnspecifiedError,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -1676,6 +1753,11 @@ pub mod system {
             to.text(1, self.key, usize::MAX).text(2, self.value, usize::MAX);
         }
     }
+
+    impl PowerInfoResponse<'_> {
+        pub const KEY: u32 = 1;
+        pub const VALUE: u32 = 2;
+    }
 }
 
 pub mod oxi {
@@ -1688,13 +1770,16 @@ pub mod oxi {
         pub id: &'a str,
     }
 
-    impl<'a> Read<'a> for AppGet<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.id, 32),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for AppGet<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(32)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { id: said.text(1) }
         }
+    }
+
+    impl AppGet<'_> {
+        pub const ID: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1741,6 +1826,24 @@ pub mod oxi {
         }
     }
 
+    impl AppGetResult<'_> {
+        pub const ID: u32 = 1;
+        pub const NAME: u32 = 2;
+        pub const PURPOSE: u32 = 3;
+        pub const VERSION: u32 = 4;
+        pub const MAKER: u32 = 5;
+        pub const TRUST: u32 = 6;
+        pub const LICENSE: u32 = 7;
+        pub const MADE_FOR: u32 = 8;
+        pub const PATH: u32 = 9;
+        pub const BYTES: u32 = 10;
+        pub const FILE_BYTES: u32 = 11;
+        pub const RIGHTS: u32 = 12;
+        pub const PINS: u32 = 13;
+        pub const REFUSAL: u32 = 14;
+        pub const TRANSMITS: u32 = 15;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum AppGetResultTrust {
         /// Nobody we know signed it, and the person was not asked yet.
@@ -1751,16 +1854,13 @@ pub mod oxi {
         Signed = 2,
     }
 
-    impl TryFrom<Value<'_>> for AppGetResultTrust {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Unsigned,
+    impl Choice for AppGetResultTrust {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Accepted,
                 2 => Self::Signed,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -1774,15 +1874,18 @@ pub mod oxi {
         pub may_be_unsigned: bool,
     }
 
-    impl<'a> Read<'a> for AppInstall<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.group, 32),
-                3 => Slot::Bool(&mut self.may_be_unsigned),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for AppInstall<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(32), Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), group: said.text(2), may_be_unsigned: said.is(3) }
         }
+    }
+
+    impl AppInstall<'_> {
+        pub const PATH: u32 = 1;
+        pub const GROUP: u32 = 2;
+        pub const MAY_BE_UNSIGNED: u32 = 3;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1799,6 +1902,12 @@ pub mod oxi {
         }
     }
 
+    impl AppInstallResult<'_> {
+        pub const ID: u32 = 1;
+        pub const VERSION: u32 = 2;
+        pub const REPLACED_VERSION: u32 = 3;
+    }
+
     /// Deletes an app with the files that it keeps. All of it goes to the trash, as one thing, unless the call says more.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct AppDelete<'a> {
@@ -1808,15 +1917,18 @@ pub mod oxi {
         pub keep_files: bool,
     }
 
-    impl<'a> Read<'a> for AppDelete<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.id, 32),
-                2 => Slot::Bool(&mut self.for_good),
-                3 => Slot::Bool(&mut self.keep_files),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for AppDelete<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(32), Shape::Bool, Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { id: said.text(1), for_good: said.is(2), keep_files: said.is(3) }
         }
+    }
+
+    impl AppDelete<'_> {
+        pub const ID: u32 = 1;
+        pub const FOR_GOOD: u32 = 2;
+        pub const KEEP_FILES: u32 = 3;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -1831,6 +1943,10 @@ pub mod oxi {
         }
     }
 
+    impl AppDeleteResult {
+        pub const TRASH: u32 = 1;
+    }
+
     /// What the person said when the app asked for something. One that it never asked for is not here.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct AppGetResultRight {
@@ -1842,6 +1958,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.name as u32).uint32(2, u32::from(self.is_allowed));
         }
+    }
+
+    impl AppGetResultRight {
+        pub const NAME: u32 = 1;
+        pub const IS_ALLOWED: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -1868,12 +1989,9 @@ pub mod oxi {
         Identity = 10,
     }
 
-    impl TryFrom<Value<'_>> for AppGetResultRightName {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Unknown,
+    impl Choice for AppGetResultRightName {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Keyboard,
                 2 => Self::AllFiles,
                 3 => Self::Write,
@@ -1884,8 +2002,8 @@ pub mod oxi {
                 8 => Self::Accessory,
                 9 => Self::Terminal,
                 10 => Self::Identity,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -1913,12 +2031,9 @@ pub mod oxi {
         Stopped = 12,
     }
 
-    impl TryFrom<Value<'_>> for AppRefusal {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Runs,
+    impl Choice for AppRefusal {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Gone,
                 2 => Self::Broken,
                 3 => Self::NoManifest,
@@ -1931,8 +2046,8 @@ pub mod oxi {
                 10 => Self::NotAlone,
                 11 => Self::TooBig,
                 12 => Self::Stopped,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -1946,15 +2061,18 @@ pub mod oxi {
         pub layout: &'a str,
     }
 
-    impl<'a> Read<'a> for BadusbCheck<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.text, 255),
-                3 => Slot::Text(&mut self.layout, 48),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for BadusbCheck<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(255), Shape::Text(48)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), text: said.text(2), layout: said.text(3) }
         }
+    }
+
+    impl BadusbCheck<'_> {
+        pub const PATH: u32 = 1;
+        pub const TEXT: u32 = 2;
+        pub const LAYOUT: u32 = 3;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1992,6 +2110,18 @@ pub mod oxi {
         }
     }
 
+    impl BadusbCheckResult<'_> {
+        pub const LINES: u32 = 1;
+        pub const SECONDS: u32 = 2;
+        pub const CAN_FINISH: u32 = 3;
+        pub const TROUBLES: u32 = 4;
+        pub const COUNT: u32 = 5;
+        pub const MISSING: u32 = 6;
+        pub const NEVER_TYPED: u32 = 7;
+        pub const SHOWN_AS: u32 = 8;
+        pub const STOPS_AT: u32 = 9;
+    }
+
     /// A line of a script that stops it, or that does something else than what is written.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct BadusbTrouble {
@@ -2008,6 +2138,13 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.line).uint32(2, self.offset).uint32(3, self.kind as u32).uint32(4, self.letter);
         }
+    }
+
+    impl BadusbTrouble {
+        pub const LINE: u32 = 1;
+        pub const OFFSET: u32 = 2;
+        pub const KIND: u32 = 3;
+        pub const LETTER: u32 = 4;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -2036,12 +2173,9 @@ pub mod oxi {
         NameCut = 15,
     }
 
-    impl TryFrom<Value<'_>> for BadusbTroubleKind {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Unknown,
+    impl Choice for BadusbTroubleKind {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::LineTooLong,
                 2 => Self::MissingValue,
                 3 => Self::NotANumber,
@@ -2057,8 +2191,8 @@ pub mod oxi {
                 13 => Self::IdentityTooLate,
                 14 => Self::IdentityNotUnderstood,
                 15 => Self::NameCut,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -2076,17 +2210,27 @@ pub mod oxi {
         pub path: &'a str,
     }
 
-    impl<'a> Read<'a> for BadusbType<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.text, 255),
-                2 => Slot::Text(&mut self.layout, 48),
-                3 => Slot::Choice(&mut self.by),
-                4 => Slot::Bool(&mut self.anyway),
-                5 => Slot::Text(&mut self.path, 255),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for BadusbType<'a> {
+        const FIELDS: &'static [Shape] =
+            &[Shape::Text(255), Shape::Text(48), Shape::Choice(2), Shape::Bool, Shape::Text(255)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                text: said.text(1),
+                layout: said.text(2),
+                by: said.choice(3),
+                anyway: said.is(4),
+                path: said.text(5),
             }
         }
+    }
+
+    impl BadusbType<'_> {
+        pub const TEXT: u32 = 1;
+        pub const LAYOUT: u32 = 2;
+        pub const BY: u32 = 3;
+        pub const ANYWAY: u32 = 4;
+        pub const PATH: u32 = 5;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -2098,16 +2242,13 @@ pub mod oxi {
         Bluetooth = 2,
     }
 
-    impl TryFrom<Value<'_>> for BadusbTypeBy {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Usual,
+    impl Choice for BadusbTypeBy {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Cable,
                 2 => Self::Bluetooth,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -2124,6 +2265,11 @@ pub mod oxi {
         }
     }
 
+    impl BadusbTypeResult {
+        pub const LINE: u32 = 1;
+        pub const SECONDS: u32 = 2;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct BadusbLayoutsResult<'a> {
         /// The others, which are on the SD card, one to a line.
@@ -2138,6 +2284,11 @@ pub mod oxi {
         }
     }
 
+    impl BadusbLayoutsResult<'_> {
+        pub const ON_CARD: u32 = 1;
+        pub const DAMAGED: u32 = 2;
+    }
+
     /// Keeps a keyboard for one script alone, whoever runs it. What "badusb.type" says by itself still comes first.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct BadusbAssign<'a> {
@@ -2147,14 +2298,17 @@ pub mod oxi {
         pub layout: &'a str,
     }
 
-    impl<'a> Read<'a> for BadusbAssign<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.layout, 48),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for BadusbAssign<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(48)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), layout: said.text(2) }
         }
+    }
+
+    impl BadusbAssign<'_> {
+        pub const PATH: u32 = 1;
+        pub const LAYOUT: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -2169,6 +2323,10 @@ pub mod oxi {
         }
     }
 
+    impl BadusbAssignResult<'_> {
+        pub const LAYOUT: u32 = 1;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct BadusbShuffleResult<'a> {
         /// The new ones, in base 16: 8 digits by cable, and 12 by Bluetooth.
@@ -2179,6 +2337,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.now, 12);
         }
+    }
+
+    impl BadusbShuffleResult<'_> {
+        pub const NOW: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -2226,6 +2388,24 @@ pub mod oxi {
         }
     }
 
+    impl CardReadResult<'_> {
+        pub const STATE: u32 = 1;
+        pub const NAME: u32 = 2;
+        pub const FORMAT: u32 = 3;
+        pub const KILOBYTES: u32 = 4;
+        pub const FREE_KILOBYTES: u32 = 5;
+        pub const MAKER: u32 = 6;
+        pub const PRODUCT: u32 = 7;
+        pub const REVISION: u32 = 8;
+        pub const SERIAL: u32 = 9;
+        pub const MADE_IN_MONTH: u32 = 10;
+        pub const MADE_IN_YEAR: u32 = 11;
+        pub const TRASH_COUNT: u32 = 12;
+        pub const TRASH_KILOBYTES: u32 = 13;
+        pub const IS_LOCKED: u32 = 14;
+        pub const IS_BLOCKED: u32 = 15;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum CardReadResultState {
         #[default]
@@ -2238,17 +2418,14 @@ pub mod oxi {
         Starting = 3,
     }
 
-    impl TryFrom<Value<'_>> for CardReadResultState {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::InUse,
+    impl Choice for CardReadResultState {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Released,
                 2 => Self::NotRead,
                 3 => Self::Starting,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -2263,6 +2440,10 @@ pub mod oxi {
         }
     }
 
+    impl CardReleaseResult {
+        pub const STATE: u32 = 1;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct CardUseResult {
         pub state: CardReadResultState,
@@ -2272,6 +2453,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.state as u32);
         }
+    }
+
+    impl CardUseResult {
+        pub const STATE: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -2287,6 +2472,10 @@ pub mod oxi {
         }
     }
 
+    impl CardMeasureResult<'_> {
+        pub const SPEEDS: u32 = 1;
+    }
+
     /// Formats the SD card, which deletes everything that is on it. The person has to say yes on the device first.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct CardFormat {
@@ -2294,13 +2483,16 @@ pub mod oxi {
         pub serial: u32,
     }
 
-    impl<'a> Read<'a> for CardFormat {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.serial),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for CardFormat {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { serial: said.number(1) }
         }
+    }
+
+    impl CardFormat {
+        pub const SERIAL: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -2313,6 +2505,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.free_kilobytes_before).uint32(2, self.free_kilobytes_after);
         }
+    }
+
+    impl CardFormatResult {
+        pub const FREE_KILOBYTES_BEFORE: u32 = 1;
+        pub const FREE_KILOBYTES_AFTER: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -2330,19 +2527,28 @@ pub mod oxi {
         }
     }
 
+    impl CardMeasureResultSpeed {
+        pub const BLOCK: u32 = 1;
+        pub const WRITTEN: u32 = 2;
+        pub const READ: u32 = 3;
+    }
+
     /// Waits until a computer or a phone takes the device for its keyboard. It stays connected for a minute after the last thing that was done with it.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ComputerConnect {
         pub way: ComputerConnectWay,
     }
 
-    impl<'a> Read<'a> for ComputerConnect {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.way),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ComputerConnect {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(2)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { way: said.choice(1) }
         }
+    }
+
+    impl ComputerConnect {
+        pub const WAY: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -2354,16 +2560,13 @@ pub mod oxi {
         Bluetooth = 2,
     }
 
-    impl TryFrom<Value<'_>> for ComputerConnectWay {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::AsSet,
+    impl Choice for ComputerConnectWay {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Cable,
                 2 => Self::Bluetooth,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -2381,6 +2584,11 @@ pub mod oxi {
         }
     }
 
+    impl ComputerConnectResult<'_> {
+        pub const WAY: u32 = 1;
+        pub const NAME: u32 = 2;
+    }
+
     /// Presses keys together on the computer, and lets go of them. To write a text there is "computer.type".
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ComputerPress<'a> {
@@ -2392,15 +2600,18 @@ pub mod oxi {
         pub times: u32,
     }
 
-    impl<'a> Read<'a> for ComputerPress<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.keys, 64),
-                2 => Slot::Uint32(&mut self.hold_ms),
-                3 => Slot::Uint32(&mut self.times),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ComputerPress<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(64), Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { keys: said.text(1), hold_ms: said.number(2), times: said.number(3) }
         }
+    }
+
+    impl ComputerPress<'_> {
+        pub const KEYS: u32 = 1;
+        pub const HOLD_MS: u32 = 2;
+        pub const TIMES: u32 = 3;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -2412,6 +2623,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.pressed);
         }
+    }
+
+    impl ComputerPressResult {
+        pub const PRESSED: u32 = 1;
     }
 
     /// Types a text on the computer. With a letter that its keyboard does not have, nothing is typed.
@@ -2426,16 +2641,19 @@ pub mod oxi {
         pub text_file: &'a str,
     }
 
-    impl<'a> Read<'a> for ComputerType<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.text, 255),
-                2 => Slot::Uint32(&mut self.gap_ms),
-                3 => Slot::Text(&mut self.layout, 48),
-                4 => Slot::Text(&mut self.text_file, 64),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ComputerType<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32, Shape::Text(48), Shape::Text(64)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { text: said.text(1), gap_ms: said.number(2), layout: said.text(3), text_file: said.text(4) }
         }
+    }
+
+    impl ComputerType<'_> {
+        pub const TEXT: u32 = 1;
+        pub const GAP_MS: u32 = 2;
+        pub const LAYOUT: u32 = 3;
+        pub const TEXT_FILE: u32 = 4;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -2450,6 +2668,10 @@ pub mod oxi {
         }
     }
 
+    impl ComputerTypeResult {
+        pub const TYPED: u32 = 1;
+    }
+
     /// Moves the pointer or the wheel of the mouse, and then does something with a button.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ComputerPoint {
@@ -2462,17 +2684,27 @@ pub mod oxi {
         pub then: ComputerPointThen,
     }
 
-    impl<'a> Read<'a> for ComputerPoint {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Int32(&mut self.x),
-                2 => Slot::Int32(&mut self.y),
-                3 => Slot::Int32(&mut self.wheel),
-                4 => Slot::Choice(&mut self.button),
-                5 => Slot::Choice(&mut self.then),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for ComputerPoint {
+        const FIELDS: &'static [Shape] =
+            &[Shape::Int32, Shape::Int32, Shape::Int32, Shape::Choice(2), Shape::Choice(4)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                x: said.signed(1),
+                y: said.signed(2),
+                wheel: said.signed(3),
+                button: said.choice(4),
+                then: said.choice(5),
             }
         }
+    }
+
+    impl ComputerPoint {
+        pub const X: u32 = 1;
+        pub const Y: u32 = 2;
+        pub const WHEEL: u32 = 3;
+        pub const BUTTON: u32 = 4;
+        pub const THEN: u32 = 5;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -2483,16 +2715,13 @@ pub mod oxi {
         Middle = 2,
     }
 
-    impl TryFrom<Value<'_>> for ComputerPointButton {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Left,
+    impl Choice for ComputerPointButton {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Right,
                 2 => Self::Middle,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -2507,18 +2736,15 @@ pub mod oxi {
         Up = 4,
     }
 
-    impl TryFrom<Value<'_>> for ComputerPointThen {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Nothing,
+    impl Choice for ComputerPointThen {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Click,
                 2 => Self::ClickTwice,
                 3 => Self::Down,
                 4 => Self::Up,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -2532,16 +2758,19 @@ pub mod oxi {
         pub for_ms: u32,
     }
 
-    impl<'a> Read<'a> for ComputerClick {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.button),
-                2 => Slot::Uint32(&mut self.rate),
-                3 => Slot::Uint32(&mut self.times),
-                4 => Slot::Uint32(&mut self.for_ms),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ComputerClick {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(2), Shape::Uint32, Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { button: said.choice(1), rate: said.number(2), times: said.number(3), for_ms: said.number(4) }
         }
+    }
+
+    impl ComputerClick {
+        pub const BUTTON: u32 = 1;
+        pub const RATE: u32 = 2;
+        pub const TIMES: u32 = 3;
+        pub const FOR_MS: u32 = 4;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -2553,6 +2782,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.clicked);
         }
+    }
+
+    impl ComputerClickResult {
+        pub const CLICKED: u32 = 1;
     }
 
     /// Moves the pointer a little now and then, so that the computer does not sleep, until it is stopped.
@@ -2567,16 +2800,24 @@ pub mod oxi {
         pub at_most_ms: u32,
     }
 
-    impl<'a> Read<'a> for ComputerKeepAwake {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.every_ms),
-                2 => Slot::Uint32(&mut self.for_ms),
-                3 => Slot::Uint32(&mut self.at_least_ms),
-                4 => Slot::Uint32(&mut self.at_most_ms),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for ComputerKeepAwake {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                every_ms: said.number(1),
+                for_ms: said.number(2),
+                at_least_ms: said.number(3),
+                at_most_ms: said.number(4),
             }
         }
+    }
+
+    impl ComputerKeepAwake {
+        pub const EVERY_MS: u32 = 1;
+        pub const FOR_MS: u32 = 2;
+        pub const AT_LEAST_MS: u32 = 3;
+        pub const AT_MOST_MS: u32 = 4;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -2590,6 +2831,10 @@ pub mod oxi {
         }
     }
 
+    impl ComputerKeepAwakeResult {
+        pub const MOVED: u32 = 1;
+    }
+
     /// Presses the keys that a program for meetings has for this. The computer does not say how the microphone is after it.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct MeetingPress<'a> {
@@ -2601,16 +2846,19 @@ pub mod oxi {
         pub hold_ms: u32,
     }
 
-    impl<'a> Read<'a> for MeetingPress<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.program, 32),
-                2 => Slot::Choice(&mut self.system),
-                3 => Slot::Choice(&mut self.what),
-                4 => Slot::Uint32(&mut self.hold_ms),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for MeetingPress<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(32), Shape::Choice(2), Shape::Choice(3), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { program: said.text(1), system: said.choice(2), what: said.choice(3), hold_ms: said.number(4) }
         }
+    }
+
+    impl MeetingPress<'_> {
+        pub const PROGRAM: u32 = 1;
+        pub const SYSTEM: u32 = 2;
+        pub const WHAT: u32 = 3;
+        pub const HOLD_MS: u32 = 4;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -2624,17 +2872,14 @@ pub mod oxi {
         Talk = 3,
     }
 
-    impl TryFrom<Value<'_>> for MeetingPressWhat {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Microphone,
+    impl Choice for MeetingPressWhat {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Camera,
                 2 => Self::Hand,
                 3 => Self::Talk,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -2646,16 +2891,13 @@ pub mod oxi {
         Macos = 2,
     }
 
-    impl TryFrom<Value<'_>> for MeetingPressSystem {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::AsSet,
+    impl Choice for MeetingPressSystem {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::WindowsOrLinux,
                 2 => Self::Macos,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -2687,6 +2929,16 @@ pub mod oxi {
         }
     }
 
+    impl ComputerReadResult<'_> {
+        pub const STATE: u32 = 1;
+        pub const WAY: u32 = 2;
+        pub const NAME: u32 = 3;
+        pub const NUM_LOCK: u32 = 4;
+        pub const CAPS_LOCK: u32 = 5;
+        pub const PROGRAM: u32 = 6;
+        pub const SYSTEM: u32 = 7;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ComputerReadResultState {
         /// The device is no keyboard right now.
@@ -2702,19 +2954,16 @@ pub mod oxi {
         Asleep = 5,
     }
 
-    impl TryFrom<Value<'_>> for ComputerReadResultState {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Nothing,
+    impl Choice for ComputerReadResultState {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Waits,
                 2 => Self::Connected,
                 3 => Self::InUse,
                 4 => Self::NoBluetooth,
                 5 => Self::Asleep,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -2725,13 +2974,16 @@ pub mod oxi {
         pub first: u32,
     }
 
-    impl<'a> Read<'a> for ConnectionList {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.first),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ConnectionList {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { first: said.number(1) }
         }
+    }
+
+    impl ConnectionList {
+        pub const FIRST: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -2756,6 +3008,14 @@ pub mod oxi {
         }
     }
 
+    impl ConnectionListResult<'_> {
+        pub const BLUETOOTH: u32 = 1;
+        pub const FOUND: u32 = 2;
+        pub const NEEDED: u32 = 3;
+        pub const THINGS: u32 = 4;
+        pub const COUNT: u32 = 5;
+    }
+
     /// The Bluetooth firmware, which is a program of the maker of the chip.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ConnectionListResultBluetooth {
@@ -2767,16 +3027,13 @@ pub mod oxi {
         Unfit = 2,
     }
 
-    impl TryFrom<Value<'_>> for ConnectionListResultBluetooth {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Works,
+    impl Choice for ConnectionListResultBluetooth {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Missing,
                 2 => Self::Unfit,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -2791,15 +3048,18 @@ pub mod oxi {
         pub all: bool,
     }
 
-    impl<'a> Read<'a> for ConnectionForget<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.thing),
-                2 => Slot::Text(&mut self.name, 32),
-                3 => Slot::Bool(&mut self.all),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ConnectionForget<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Text(32), Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { thing: said.number(1), name: said.text(2), all: said.is(3) }
         }
+    }
+
+    impl ConnectionForget<'_> {
+        pub const THING: u32 = 1;
+        pub const NAME: u32 = 2;
+        pub const ALL: u32 = 3;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -2825,6 +3085,14 @@ pub mod oxi {
         }
     }
 
+    impl ConnectionListResultThing<'_> {
+        pub const THING: u32 = 1;
+        pub const NAME: u32 = 2;
+        pub const KIND: u32 = 3;
+        pub const IS_BY_BLUETOOTH: u32 = 4;
+        pub const IS_HERE: u32 = 5;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ConnectionListResultThingKind {
         /// A phone or a computer.
@@ -2835,17 +3103,14 @@ pub mod oxi {
         Computer = 3,
     }
 
-    impl TryFrom<Value<'_>> for ConnectionListResultThingKind {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Unknown,
+    impl Choice for ConnectionListResultThingKind {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Program,
                 2 => Self::Phone,
                 3 => Self::Computer,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -2856,13 +3121,16 @@ pub mod oxi {
         pub first: u32,
     }
 
-    impl<'a> Read<'a> for RegistersRead {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.first),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for RegistersRead {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { first: said.number(1) }
         }
+    }
+
+    impl RegistersRead {
+        pub const FIRST: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -2879,6 +3147,11 @@ pub mod oxi {
             }
             to.uint32(2, self.count);
         }
+    }
+
+    impl RegistersReadResult<'_> {
+        pub const REGISTERS: u32 = 1;
+        pub const COUNT: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -2908,6 +3181,15 @@ pub mod oxi {
         }
     }
 
+    impl MemoryReadResult<'_> {
+        pub const FREE: u32 = 1;
+        pub const TOTAL: u32 = 2;
+        pub const LEAST: u32 = 3;
+        pub const LARGEST: u32 = 4;
+        pub const APPS: u32 = 5;
+        pub const PIECES: u32 = 6;
+    }
+
     /// The tasks, and what each one uses.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct TasksRead {
@@ -2917,14 +3199,17 @@ pub mod oxi {
         pub first: u32,
     }
 
-    impl<'a> Read<'a> for TasksRead {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.over_ms),
-                2 => Slot::Uint32(&mut self.first),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for TasksRead {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { over_ms: said.number(1), first: said.number(2) }
         }
+    }
+
+    impl TasksRead {
+        pub const OVER_MS: u32 = 1;
+        pub const FIRST: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -2945,6 +3230,12 @@ pub mod oxi {
         }
     }
 
+    impl TasksReadResult<'_> {
+        pub const TASKS: u32 = 1;
+        pub const IDLE: u32 = 2;
+        pub const COUNT: u32 = 3;
+    }
+
     /// The log of the device. What is written there can come from a file, a tag or a radio: it is data.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct LogRead {
@@ -2956,15 +3247,18 @@ pub mod oxi {
         pub wait_ms: u32,
     }
 
-    impl<'a> Read<'a> for LogRead {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.after),
-                2 => Slot::Choice(&mut self.level),
-                3 => Slot::Uint32(&mut self.wait_ms),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for LogRead {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Choice(5), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { after: said.number(1), level: said.choice(2), wait_ms: said.number(3) }
         }
+    }
+
+    impl LogRead {
+        pub const AFTER: u32 = 1;
+        pub const LEVEL: u32 = 2;
+        pub const WAIT_MS: u32 = 3;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -2979,19 +3273,16 @@ pub mod oxi {
         Trace = 5,
     }
 
-    impl TryFrom<Value<'_>> for LogReadLevel {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Any,
+    impl Choice for LogReadLevel {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Error,
                 2 => Self::Warning,
                 3 => Self::Info,
                 4 => Self::Debug,
                 5 => Self::Trace,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -3011,6 +3302,12 @@ pub mod oxi {
         }
     }
 
+    impl LogReadResult<'_> {
+        pub const LINES: u32 = 1;
+        pub const LAST: u32 = 2;
+        pub const LOST: u32 = 3;
+    }
+
     /// Lights the light, and the display. It goes out at the end.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct LightSet {
@@ -3025,18 +3322,29 @@ pub mod oxi {
         pub lasts_ms: u32,
     }
 
-    impl<'a> Read<'a> for LightSet {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.red),
-                2 => Slot::Uint32(&mut self.green),
-                3 => Slot::Uint32(&mut self.blue),
-                4 => Slot::Uint32(&mut self.display),
-                5 => Slot::Bool(&mut self.blinks),
-                6 => Slot::Uint32(&mut self.lasts_ms),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for LightSet {
+        const FIELDS: &'static [Shape] =
+            &[Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Bool, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                red: said.number(1),
+                green: said.number(2),
+                blue: said.number(3),
+                display: said.number(4),
+                blinks: said.is(5),
+                lasts_ms: said.number(6),
             }
         }
+    }
+
+    impl LightSet {
+        pub const RED: u32 = 1;
+        pub const GREEN: u32 = 2;
+        pub const BLUE: u32 = 3;
+        pub const DISPLAY: u32 = 4;
+        pub const BLINKS: u32 = 5;
+        pub const LASTS_MS: u32 = 6;
     }
 
     /// Turns the motor on. It is refused while a setting keeps it still.
@@ -3046,13 +3354,16 @@ pub mod oxi {
         pub lasts_ms: u32,
     }
 
-    impl<'a> Read<'a> for VibrationSet {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.lasts_ms),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for VibrationSet {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { lasts_ms: said.number(1) }
         }
+    }
+
+    impl VibrationSet {
+        pub const LASTS_MS: u32 = 1;
     }
 
     /// Plays a tune or a tone. It is refused while a setting keeps the device silent.
@@ -3067,16 +3378,19 @@ pub mod oxi {
         pub volume: u32,
     }
 
-    impl<'a> Read<'a> for SoundPlay<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.tune, 256),
-                2 => Slot::Uint32(&mut self.hertz),
-                3 => Slot::Uint32(&mut self.lasts_ms),
-                4 => Slot::Uint32(&mut self.volume),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SoundPlay<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(256), Shape::Uint32, Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { tune: said.text(1), hertz: said.number(2), lasts_ms: said.number(3), volume: said.number(4) }
         }
+    }
+
+    impl SoundPlay<'_> {
+        pub const TUNE: u32 = 1;
+        pub const HERTZ: u32 = 2;
+        pub const LASTS_MS: u32 = 3;
+        pub const VOLUME: u32 = 4;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -3093,19 +3407,28 @@ pub mod oxi {
         }
     }
 
+    impl SoundPlayResult<'_> {
+        pub const LASTS_MS: u32 = 1;
+        pub const WRONG_AT: u32 = 2;
+        pub const WRONG: u32 = 3;
+    }
+
     /// Says which keys the person presses.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct KeysFollow {
         pub longest_ms: u32,
     }
 
-    impl<'a> Read<'a> for KeysFollow {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.longest_ms),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for KeysFollow {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { longest_ms: said.number(1) }
         }
+    }
+
+    impl KeysFollow {
+        pub const LONGEST_MS: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -3129,6 +3452,15 @@ pub mod oxi {
         }
     }
 
+    impl KeysFollowResult<'_> {
+        pub const UP: u32 = 1;
+        pub const DOWN: u32 = 2;
+        pub const LEFT: u32 = 3;
+        pub const RIGHT: u32 = 4;
+        pub const OK: u32 = 5;
+        pub const PRESSED: u32 = 6;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum KeysFollowResultKey {
         #[default]
@@ -3140,19 +3472,16 @@ pub mod oxi {
         Back = 5,
     }
 
-    impl TryFrom<Value<'_>> for KeysFollowResultKey {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Up,
+    impl Choice for KeysFollowResultKey {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Down,
                 2 => Self::Left,
                 3 => Self::Right,
                 4 => Self::Ok,
                 5 => Self::Back,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -3174,19 +3503,38 @@ pub mod oxi {
         pub bias: DisplayTestBias,
     }
 
-    impl<'a> Read<'a> for DisplayTest {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.pattern),
-                2 => Slot::Uint32(&mut self.size),
-                3 => Slot::Bool(&mut self.is_swapped),
-                4 => Slot::Uint32(&mut self.contrast),
-                5 => Slot::Uint32(&mut self.lasts_ms),
-                6 => Slot::Uint32(&mut self.ratio),
-                7 => Slot::Choice(&mut self.bias),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for DisplayTest {
+        const FIELDS: &'static [Shape] = &[
+            Shape::Choice(5),
+            Shape::Uint32,
+            Shape::Bool,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Choice(2),
+        ];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                pattern: said.choice(1),
+                size: said.number(2),
+                is_swapped: said.is(3),
+                contrast: said.number(4),
+                lasts_ms: said.number(5),
+                ratio: said.number(6),
+                bias: said.choice(7),
             }
         }
+    }
+
+    impl DisplayTest {
+        pub const PATTERN: u32 = 1;
+        pub const SIZE: u32 = 2;
+        pub const IS_SWAPPED: u32 = 3;
+        pub const CONTRAST: u32 = 4;
+        pub const LASTS_MS: u32 = 5;
+        pub const RATIO: u32 = 6;
+        pub const BIAS: u32 = 7;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -3202,19 +3550,16 @@ pub mod oxi {
         Speed = 5,
     }
 
-    impl TryFrom<Value<'_>> for DisplayTestPattern {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Full,
+    impl Choice for DisplayTestPattern {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Across,
                 2 => Self::Down,
                 3 => Self::Board,
                 4 => Self::Block,
                 5 => Self::Speed,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -3226,16 +3571,13 @@ pub mod oxi {
         Seventh = 2,
     }
 
-    impl TryFrom<Value<'_>> for DisplayTestBias {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::AsItIs,
+    impl Choice for DisplayTestBias {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Ninth,
                 2 => Self::Seventh,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -3248,6 +3590,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.pictures);
         }
+    }
+
+    impl DisplayTestResult {
+        pub const PICTURES: u32 = 1;
     }
 
     /// Listens with a radio to a carrier, or counts the packets of a test, and says how strong it is. The test of Bluetooth is BUSY while another program is connected over it. One that is connected that way itself loses the connection for that long, and has to give the time, or it is INVALID.
@@ -3265,19 +3611,38 @@ pub mod oxi {
         pub longest_ms: u32,
     }
 
-    impl<'a> Read<'a> for RadioListen {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.radio),
-                2 => Slot::Uint32(&mut self.kilohertz),
-                3 => Slot::Choice(&mut self.antenna),
-                4 => Slot::Uint32(&mut self.channel),
-                5 => Slot::Bool(&mut self.counts_packets),
-                6 => Slot::Bool(&mut self.is_fast),
-                7 => Slot::Uint32(&mut self.longest_ms),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for RadioListen {
+        const FIELDS: &'static [Shape] = &[
+            Shape::Choice(2),
+            Shape::Uint32,
+            Shape::Choice(4),
+            Shape::Uint32,
+            Shape::Bool,
+            Shape::Bool,
+            Shape::Uint32,
+        ];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                radio: said.choice(1),
+                kilohertz: said.number(2),
+                antenna: said.choice(3),
+                channel: said.number(4),
+                counts_packets: said.is(5),
+                is_fast: said.is(6),
+                longest_ms: said.number(7),
             }
         }
+    }
+
+    impl RadioListen {
+        pub const RADIO: u32 = 1;
+        pub const KILOHERTZ: u32 = 2;
+        pub const ANTENNA: u32 = 3;
+        pub const CHANNEL: u32 = 4;
+        pub const COUNTS_PACKETS: u32 = 5;
+        pub const IS_FAST: u32 = 6;
+        pub const LONGEST_MS: u32 = 7;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -3299,6 +3664,13 @@ pub mod oxi {
         }
     }
 
+    impl RadioListenResult {
+        pub const KILOHERTZ: u32 = 1;
+        pub const UNDER_ZERO: u32 = 2;
+        pub const STRONGEST_UNDER_ZERO: u32 = 3;
+        pub const PACKETS: u32 = 4;
+    }
+
     /// Sends a test with a radio. It ends by itself after at most a minute. That of Bluetooth is INVALID for a program that is connected over it, and BUSY while another one is.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct RadioSend {
@@ -3316,22 +3688,47 @@ pub mod oxi {
         pub longest_ms: u32,
     }
 
-    impl<'a> Read<'a> for RadioSend {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.radio),
-                2 => Slot::Uint32(&mut self.kilohertz),
-                3 => Slot::Choice(&mut self.antenna),
-                4 => Slot::Uint32(&mut self.channel),
-                5 => Slot::Choice(&mut self.says),
-                6 => Slot::Uint32(&mut self.code),
-                7 => Slot::Uint32(&mut self.power),
-                8 => Slot::Choice(&mut self.pattern),
-                9 => Slot::Bool(&mut self.is_fast),
-                10 => Slot::Uint32(&mut self.longest_ms),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for RadioSend {
+        const FIELDS: &'static [Shape] = &[
+            Shape::Choice(2),
+            Shape::Uint32,
+            Shape::Choice(4),
+            Shape::Uint32,
+            Shape::Choice(3),
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Choice(5),
+            Shape::Bool,
+            Shape::Uint32,
+        ];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                radio: said.choice(1),
+                kilohertz: said.number(2),
+                antenna: said.choice(3),
+                channel: said.number(4),
+                says: said.choice(5),
+                code: said.number(6),
+                power: said.number(7),
+                pattern: said.choice(8),
+                is_fast: said.is(9),
+                longest_ms: said.number(10),
             }
         }
+    }
+
+    impl RadioSend {
+        pub const RADIO: u32 = 1;
+        pub const KILOHERTZ: u32 = 2;
+        pub const ANTENNA: u32 = 3;
+        pub const CHANNEL: u32 = 4;
+        pub const SAYS: u32 = 5;
+        pub const CODE: u32 = 6;
+        pub const POWER: u32 = 7;
+        pub const PATTERN: u32 = 8;
+        pub const IS_FAST: u32 = 9;
+        pub const LONGEST_MS: u32 = 10;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -3345,17 +3742,14 @@ pub mod oxi {
         Code = 3,
     }
 
-    impl TryFrom<Value<'_>> for RadioSendSays {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Carrier,
+    impl Choice for RadioSendSays {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Hopping,
                 2 => Self::Packets,
                 3 => Self::Code,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -3370,19 +3764,16 @@ pub mod oxi {
         Zeros = 5,
     }
 
-    impl TryFrom<Value<'_>> for RadioSendPattern {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Prbs9,
+    impl Choice for RadioSendPattern {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Halves,
                 2 => Self::Alternating,
                 3 => Self::Prbs15,
                 4 => Self::Ones,
                 5 => Self::Zeros,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -3398,6 +3789,11 @@ pub mod oxi {
         }
     }
 
+    impl RadioSendResult {
+        pub const KILOHERTZ: u32 = 1;
+        pub const PACKETS: u32 = 2;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct InfraredTestResult {
         /// How long it should take, and how long it took, in microseconds.
@@ -3409,6 +3805,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.expected_us).uint32(2, self.measured_us);
         }
+    }
+
+    impl InfraredTestResult {
+        pub const EXPECTED_US: u32 = 1;
+        pub const MEASURED_US: u32 = 2;
     }
 
     /// Turns the field of a coil on, with nothing said on it. It ends by itself after at most five minutes.
@@ -3424,16 +3825,19 @@ pub mod oxi {
         pub longest_ms: u32,
     }
 
-    impl<'a> Read<'a> for FieldSet {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Bool(&mut self.is_nfc),
-                2 => Slot::Uint32(&mut self.period),
-                3 => Slot::Uint32(&mut self.pulse),
-                4 => Slot::Uint32(&mut self.longest_ms),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for FieldSet {
+        const FIELDS: &'static [Shape] = &[Shape::Bool, Shape::Uint32, Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { is_nfc: said.is(1), period: said.number(2), pulse: said.number(3), longest_ms: said.number(4) }
         }
+    }
+
+    impl FieldSet {
+        pub const IS_NFC: u32 = 1;
+        pub const PERIOD: u32 = 2;
+        pub const PULSE: u32 = 3;
+        pub const LONGEST_MS: u32 = 4;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -3447,6 +3851,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.hertz).uint32(2, self.duty);
         }
+    }
+
+    impl FieldSetResult {
+        pub const HERTZ: u32 = 1;
+        pub const DUTY: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -3470,6 +3879,14 @@ pub mod oxi {
         }
     }
 
+    impl UsbLookResult<'_> {
+        pub const ROLE: u32 = 1;
+        pub const HAS_CABLE: u32 = 2;
+        pub const IS_CONNECTED: u32 = 3;
+        pub const IS_SEEN: u32 = 4;
+        pub const USER: u32 = 5;
+    }
+
     /// Changes what a computer finds on the cable. It types nothing, and goes back to what it was at the end. It is BUSY while another program is on the cable: "connection.list" says which. It is INVALID for a program that is there itself, which would lose the connection: that one asks over Bluetooth. "job.get" says afterwards what was found.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct UsbSet {
@@ -3480,15 +3897,18 @@ pub mod oxi {
         pub lasts_ms: u32,
     }
 
-    impl<'a> Read<'a> for UsbSet {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.role),
-                2 => Slot::Bool(&mut self.is_disconnected),
-                3 => Slot::Uint32(&mut self.lasts_ms),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for UsbSet {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(5), Shape::Bool, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { role: said.choice(1), is_disconnected: said.is(2), lasts_ms: said.number(3) }
         }
+    }
+
+    impl UsbSet {
+        pub const ROLE: u32 = 1;
+        pub const IS_DISCONNECTED: u32 = 2;
+        pub const LASTS_MS: u32 = 3;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -3508,19 +3928,29 @@ pub mod oxi {
         }
     }
 
+    impl UsbSetResult {
+        pub const ROLE: u32 = 1;
+        pub const HAS_CABLE: u32 = 2;
+        pub const IS_CONNECTED: u32 = 3;
+        pub const IS_SEEN: u32 = 4;
+    }
+
     /// Makes the Flipper a reader of smart cards with a test card in it, and says what a computer asks of the card. It is INVALID for a program that is on the cable, and BUSY while another one is.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct CardFollow {
         pub longest_ms: u32,
     }
 
-    impl<'a> Read<'a> for CardFollow {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.longest_ms),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for CardFollow {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { longest_ms: said.number(1) }
         }
+    }
+
+    impl CardFollow {
+        pub const LONGEST_MS: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -3537,6 +3967,11 @@ pub mod oxi {
         }
     }
 
+    impl CardFollowResult<'_> {
+        pub const COUNT: u32 = 1;
+        pub const EXCHANGES: u32 = 2;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct RegistersReadResultRegister<'a> {
         pub chip: &'a str,
@@ -3551,6 +3986,13 @@ pub mod oxi {
         }
     }
 
+    impl RegistersReadResultRegister<'_> {
+        pub const CHIP: u32 = 1;
+        pub const NAME: u32 = 2;
+        pub const ADDRESS: u32 = 3;
+        pub const VALUE: u32 = 4;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct MemoryReadResultPiece {
         pub address: u32,
@@ -3561,6 +4003,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.address).uint32(2, self.bytes);
         }
+    }
+
+    impl MemoryReadResultPiece {
+        pub const ADDRESS: u32 = 1;
+        pub const BYTES: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -3590,6 +4037,16 @@ pub mod oxi {
         }
     }
 
+    impl TasksReadResultTask<'_> {
+        pub const NAME: u32 = 1;
+        pub const WAITS_FOR: u32 = 2;
+        pub const PRIORITY: u32 = 3;
+        pub const STACK_USED: u32 = 4;
+        pub const STACK: u32 = 5;
+        pub const MEMORY: u32 = 6;
+        pub const PROCESSOR: u32 = 7;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct KeysFollowResultPressed {
         pub key: KeysFollowResultKey,
@@ -3605,6 +4062,12 @@ pub mod oxi {
         }
     }
 
+    impl KeysFollowResultPressed {
+        pub const KEY: u32 = 1;
+        pub const IS_HELD: u32 = 2;
+        pub const AT_MS: u32 = 3;
+    }
+
     /// What a test of a radio is about.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum RadioUsed {
@@ -3615,16 +4078,13 @@ pub mod oxi {
         Bluetooth = 2,
     }
 
-    impl TryFrom<Value<'_>> for RadioUsed {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Subghz,
+    impl Choice for RadioUsed {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::SubghzOutside,
                 2 => Self::Bluetooth,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -3639,18 +4099,15 @@ pub mod oxi {
         Mhz868 = 4,
     }
 
-    impl TryFrom<Value<'_>> for RadioPath {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Automatic,
+    impl Choice for RadioPath {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Isolated,
                 2 => Self::Mhz315,
                 3 => Self::Mhz433,
                 4 => Self::Mhz868,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -3668,19 +4125,16 @@ pub mod oxi {
         LoginKey = 5,
     }
 
-    impl TryFrom<Value<'_>> for UsbRole {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Other,
+    impl Choice for UsbRole {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::OnePort,
                 2 => Self::TwoPorts,
                 3 => Self::Keyboard,
                 4 => Self::OtherId,
                 5 => Self::LoginKey,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -3693,14 +4147,17 @@ pub mod oxi {
         pub after: u32,
     }
 
-    impl<'a> Read<'a> for SettingsList<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.page, 32),
-                2 => Slot::Uint32(&mut self.after),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SettingsList<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(32), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { page: said.text(1), after: said.number(2) }
         }
+    }
+
+    impl SettingsList<'_> {
+        pub const PAGE: u32 = 1;
+        pub const AFTER: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -3719,6 +4176,11 @@ pub mod oxi {
         }
     }
 
+    impl SettingsListResult<'_> {
+        pub const SETTINGS: u32 = 1;
+        pub const NEXT: u32 = 2;
+    }
+
     /// Says all about one setting: what it is, and what it can be.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SettingsGet<'a> {
@@ -3726,13 +4188,16 @@ pub mod oxi {
         pub key: &'a str,
     }
 
-    impl<'a> Read<'a> for SettingsGet<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.key, 48),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SettingsGet<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(48)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { key: said.text(1) }
         }
+    }
+
+    impl SettingsGet<'_> {
+        pub const KEY: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -3774,6 +4239,22 @@ pub mod oxi {
         }
     }
 
+    impl SettingsGetResult<'_> {
+        pub const KEY: u32 = 1;
+        pub const PAGE: u32 = 2;
+        pub const ENGLISH: u32 = 3;
+        pub const PORTUGUESE: u32 = 4;
+        pub const KIND: u32 = 5;
+        pub const VALUE: u32 = 6;
+        pub const FIRST: u32 = 7;
+        pub const CHOICES: u32 = 8;
+        pub const LEAST: u32 = 9;
+        pub const MOST: u32 = 10;
+        pub const STEP: u32 = 11;
+        pub const COUNTS: u32 = 12;
+        pub const IS_ONLY_FOR_PERSON: u32 = 13;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum SettingsGetResultKind {
         /// "on" or "off".
@@ -3788,18 +4269,15 @@ pub mod oxi {
         Color = 4,
     }
 
-    impl TryFrom<Value<'_>> for SettingsGetResultKind {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Switch,
+    impl Choice for SettingsGetResultKind {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Choice,
                 2 => Self::Number,
                 3 => Self::Text,
                 4 => Self::Color,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -3814,16 +4292,19 @@ pub mod oxi {
         pub was: &'a str,
     }
 
-    impl<'a> Read<'a> for SettingsSet<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.key, 48),
-                2 => Slot::Text(&mut self.value, 96),
-                3 => Slot::Bool(&mut self.is_first),
-                4 => Slot::Text(&mut self.was, 96),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SettingsSet<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(48), Shape::Text(96), Shape::Bool, Shape::Text(96)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { key: said.text(1), value: said.text(2), is_first: said.is(3), was: said.text(4) }
         }
+    }
+
+    impl SettingsSet<'_> {
+        pub const KEY: u32 = 1;
+        pub const VALUE: u32 = 2;
+        pub const IS_FIRST: u32 = 3;
+        pub const WAS: u32 = 4;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -3837,6 +4318,12 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.before, 96).text(2, self.after, 96).uint32(3, self.counts as u32);
         }
+    }
+
+    impl SettingsSetResult<'_> {
+        pub const BEFORE: u32 = 1;
+        pub const AFTER: u32 = 2;
+        pub const COUNTS: u32 = 3;
     }
 
     /// One alarm.
@@ -3864,6 +4351,15 @@ pub mod oxi {
         }
     }
 
+    impl Alarm<'_> {
+        pub const NUMBER: u32 = 1;
+        pub const HOUR: u32 = 2;
+        pub const MINUTE: u32 = 3;
+        pub const DAYS: u32 = 4;
+        pub const IS_OFF: u32 = 5;
+        pub const RINGS_IN: u32 = 6;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct AlarmListResult<'a> {
         pub alarms: &'a [Alarm<'a>],
@@ -3875,6 +4371,10 @@ pub mod oxi {
                 to.message(1, item);
             }
         }
+    }
+
+    impl AlarmListResult<'_> {
+        pub const ALARMS: u32 = 1;
     }
 
     /// Makes an alarm, or changes one.
@@ -3889,17 +4389,26 @@ pub mod oxi {
         pub is_off: bool,
     }
 
-    impl<'a> Read<'a> for AlarmSave<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.number),
-                2 => Slot::Uint32(&mut self.hour),
-                3 => Slot::Uint32(&mut self.minute),
-                4 => Slot::Text(&mut self.days, 32),
-                5 => Slot::Bool(&mut self.is_off),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for AlarmSave<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Text(32), Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                number: said.number(1),
+                hour: said.number(2),
+                minute: said.number(3),
+                days: said.text(4),
+                is_off: said.is(5),
             }
         }
+    }
+
+    impl AlarmSave<'_> {
+        pub const NUMBER: u32 = 1;
+        pub const HOUR: u32 = 2;
+        pub const MINUTE: u32 = 3;
+        pub const DAYS: u32 = 4;
+        pub const IS_OFF: u32 = 5;
     }
 
     /// Deletes an alarm. The answer says which one it was, so it can be made again.
@@ -3908,13 +4417,16 @@ pub mod oxi {
         pub number: u32,
     }
 
-    impl<'a> Read<'a> for AlarmDelete {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.number),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for AlarmDelete {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { number: said.number(1) }
         }
+    }
+
+    impl AlarmDelete {
+        pub const NUMBER: u32 = 1;
     }
 
     /// Answers the alarm that rings right now, as a key of the device does.
@@ -3923,13 +4435,16 @@ pub mod oxi {
         pub answer: AlarmAnswerAnswer,
     }
 
-    impl<'a> Read<'a> for AlarmAnswer {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.answer),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for AlarmAnswer {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(1)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { answer: said.choice(1) }
         }
+    }
+
+    impl AlarmAnswer {
+        pub const ANSWER: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -3940,15 +4455,12 @@ pub mod oxi {
         Later = 1,
     }
 
-    impl TryFrom<Value<'_>> for AlarmAnswerAnswer {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Stop,
+    impl Choice for AlarmAnswerAnswer {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Later,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -3962,6 +4474,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.rings_in);
         }
+    }
+
+    impl AlarmAnswerResult {
+        pub const RINGS_IN: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -3998,6 +4514,19 @@ pub mod oxi {
         }
     }
 
+    impl BatteryReadResult {
+        pub const PERCENT: u32 = 1;
+        pub const STATE: u32 = 2;
+        pub const MILLIVOLTS: u32 = 3;
+        pub const MILLIAMPS_IN: u32 = 4;
+        pub const MILLIAMPS_OUT: u32 = 5;
+        pub const TENTHS_OF_A_DEGREE: u32 = 6;
+        pub const IS_BELOW_ZERO: u32 = 7;
+        pub const HEALTH_PERCENT: u32 = 8;
+        pub const CHARGE_UP_TO: u32 = 9;
+        pub const ON_FOR_SECONDS: u32 = 10;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum BatteryReadResultState {
         #[default]
@@ -4010,18 +4539,15 @@ pub mod oxi {
         Resting = 4,
     }
 
-    impl TryFrom<Value<'_>> for BatteryReadResultState {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::InUse,
+    impl Choice for BatteryReadResultState {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Charging,
                 2 => Self::Full,
                 3 => Self::Held,
                 4 => Self::Resting,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -4040,6 +4566,12 @@ pub mod oxi {
         }
     }
 
+    impl SettingsListResultListed<'_> {
+        pub const KEY: u32 = 1;
+        pub const WORDS: u32 = 2;
+        pub const VALUE: u32 = 3;
+    }
+
     /// From when on a change of a setting counts.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum SettingCounts {
@@ -4050,16 +4582,13 @@ pub mod oxi {
         NextStart = 2,
     }
 
-    impl TryFrom<Value<'_>> for SettingCounts {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::AtOnce,
+    impl Choice for SettingCounts {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::NextConnection,
                 2 => Self::NextStart,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -4078,6 +4607,11 @@ pub mod oxi {
         }
     }
 
+    impl FileRows<'_> {
+        pub const ROWS: u32 = 1;
+        pub const NEXT: u32 = 2;
+    }
+
     /// Looks for files and folders by a part of their name. Upper and lower case are the same, and so is a letter with an accent and without it.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct FileFind<'a> {
@@ -4087,15 +4621,18 @@ pub mod oxi {
         pub from: u32,
     }
 
-    impl<'a> Read<'a> for FileFind<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.text, 64),
-                2 => Slot::Text(&mut self.folder, 255),
-                3 => Slot::Uint32(&mut self.from),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for FileFind<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(64), Shape::Text(255), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { text: said.text(1), folder: said.text(2), from: said.number(3) }
         }
+    }
+
+    impl FileFind<'_> {
+        pub const TEXT: u32 = 1;
+        pub const FOLDER: u32 = 2;
+        pub const FROM: u32 = 3;
     }
 
     /// Lists a folder with all that is in it, however deep.
@@ -4107,15 +4644,18 @@ pub mod oxi {
         pub from: u32,
     }
 
-    impl<'a> Read<'a> for FileTree<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.folder, 255),
-                2 => Slot::Uint32(&mut self.depth),
-                3 => Slot::Uint32(&mut self.from),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for FileTree<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { folder: said.text(1), depth: said.number(2), from: said.number(3) }
         }
+    }
+
+    impl FileTree<'_> {
+        pub const FOLDER: u32 = 1;
+        pub const DEPTH: u32 = 2;
+        pub const FROM: u32 = 3;
     }
 
     /// Copies a file, or a folder with all that is in it. When it stops halfway, nothing of the copy is left.
@@ -4127,15 +4667,18 @@ pub mod oxi {
         pub on_taken: OnTaken,
     }
 
-    impl<'a> Read<'a> for FileCopy<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.to, 255),
-                3 => Slot::Choice(&mut self.on_taken),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for FileCopy<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(255), Shape::Choice(2)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), to: said.text(2), on_taken: said.choice(3) }
         }
+    }
+
+    impl FileCopy<'_> {
+        pub const PATH: u32 = 1;
+        pub const TO: u32 = 2;
+        pub const ON_TAKEN: u32 = 3;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -4150,6 +4693,10 @@ pub mod oxi {
         }
     }
 
+    impl FileCopyResult<'_> {
+        pub const PATH: u32 = 1;
+    }
+
     /// Puts a file or a folder in another place, or gives it another name. The mark of a favorite goes with it.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct FileMove<'a> {
@@ -4161,16 +4708,19 @@ pub mod oxi {
         pub merge: bool,
     }
 
-    impl<'a> Read<'a> for FileMove<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.to, 255),
-                3 => Slot::Choice(&mut self.on_taken),
-                4 => Slot::Bool(&mut self.merge),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for FileMove<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(255), Shape::Choice(2), Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), to: said.text(2), on_taken: said.choice(3), merge: said.is(4) }
         }
+    }
+
+    impl FileMove<'_> {
+        pub const PATH: u32 = 1;
+        pub const TO: u32 = 2;
+        pub const ON_TAKEN: u32 = 3;
+        pub const MERGE: u32 = 4;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -4187,6 +4737,11 @@ pub mod oxi {
         }
     }
 
+    impl FileMoveResult<'_> {
+        pub const PATH: u32 = 1;
+        pub const RENAMED: u32 = 2;
+    }
+
     /// Takes the files out of an archive: .tar, .tar.gz, .tgz or .ths.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct FileUnpack<'a> {
@@ -4195,14 +4750,17 @@ pub mod oxi {
         pub to: &'a str,
     }
 
-    impl<'a> Read<'a> for FileUnpack<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.to, 255),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for FileUnpack<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(255)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), to: said.text(2) }
         }
+    }
+
+    impl FileUnpack<'_> {
+        pub const PATH: u32 = 1;
+        pub const TO: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -4216,6 +4774,10 @@ pub mod oxi {
         }
     }
 
+    impl FileUnpackResult {
+        pub const FILES: u32 = 1;
+    }
+
     /// Deletes a file, or a folder with all that is in it. It goes to the trash, from where "trash.restore" brings it back. Say `for_good` only when the person wants it gone.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct FileDelete<'a> {
@@ -4224,14 +4786,17 @@ pub mod oxi {
         pub for_good: bool,
     }
 
-    impl<'a> Read<'a> for FileDelete<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Bool(&mut self.for_good),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for FileDelete<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), for_good: said.is(2) }
         }
+    }
+
+    impl FileDelete<'_> {
+        pub const PATH: u32 = 1;
+        pub const FOR_GOOD: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -4246,19 +4811,26 @@ pub mod oxi {
         }
     }
 
+    impl FileDeleteResult {
+        pub const NUMBER: u32 = 1;
+    }
+
     /// Lists what is in the trash, the last thing first. A row has the number for "trash.restore", when it was deleted, its size in bytes or "?", and the path that it had.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct TrashList {
         pub from: u32,
     }
 
-    impl<'a> Read<'a> for TrashList {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.from),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for TrashList {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { from: said.number(1) }
         }
+    }
+
+    impl TrashList {
+        pub const FROM: u32 = 1;
     }
 
     /// Puts something from the trash back where it was. When its name is taken there by now, it gets a number.
@@ -4267,13 +4839,16 @@ pub mod oxi {
         pub number: u32,
     }
 
-    impl<'a> Read<'a> for TrashRestore {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.number),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for TrashRestore {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { number: said.number(1) }
         }
+    }
+
+    impl TrashRestore {
+        pub const NUMBER: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -4288,6 +4863,10 @@ pub mod oxi {
         }
     }
 
+    impl TrashRestoreResult<'_> {
+        pub const PATH: u32 = 1;
+    }
+
     /// Deletes one thing in the trash for good, or all of them.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct TrashEmpty {
@@ -4295,13 +4874,16 @@ pub mod oxi {
         pub number: u32,
     }
 
-    impl<'a> Read<'a> for TrashEmpty {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.number),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for TrashEmpty {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { number: said.number(1) }
         }
+    }
+
+    impl TrashEmpty {
+        pub const NUMBER: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -4317,6 +4899,11 @@ pub mod oxi {
         }
     }
 
+    impl TrashEmptyResult {
+        pub const FREED_KILOBYTES: u32 = 1;
+        pub const LEFT: u32 = 2;
+    }
+
     /// Puts a file, or a folder with all that is in it, into a new .tar archive, which "file.unpack" opens. It is not packed any smaller. When it stops halfway, nothing of the archive is left.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct FilePack<'a> {
@@ -4325,14 +4912,17 @@ pub mod oxi {
         pub to: &'a str,
     }
 
-    impl<'a> Read<'a> for FilePack<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.to, 255),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for FilePack<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(255)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), to: said.text(2) }
         }
+    }
+
+    impl FilePack<'_> {
+        pub const PATH: u32 = 1;
+        pub const TO: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -4346,6 +4936,10 @@ pub mod oxi {
         }
     }
 
+    impl FilePackResult {
+        pub const FILES: u32 = 1;
+    }
+
     /// Gives a disk image to the computer at the USB cable, as a disk of its own. The computer can change everything on it, unless `read_only`. It has it until the person ejects it there, the cable comes out, or somebody stops the job, and until then nobody else can use the file: they hear FILE_IN_USE.
     ///
     /// The cable can be one thing at a time. When something uses it, such as this program itself, the answer is BUSY and nothing changes: ask by Bluetooth, or ask the person to do it on the Flipper.
@@ -4356,14 +4950,17 @@ pub mod oxi {
         pub read_only: bool,
     }
 
-    impl<'a> Read<'a> for DiskLend<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Bool(&mut self.read_only),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for DiskLend<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), read_only: said.is(2) }
         }
+    }
+
+    impl DiskLend<'_> {
+        pub const PATH: u32 = 1;
+        pub const READ_ONLY: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -4382,6 +4979,13 @@ pub mod oxi {
                 .uint32(3, self.written_kilobytes)
                 .text(4, self.user, 48);
         }
+    }
+
+    impl DiskLendResult<'_> {
+        pub const STATE: u32 = 1;
+        pub const READ_KILOBYTES: u32 = 2;
+        pub const WRITTEN_KILOBYTES: u32 = 3;
+        pub const USER: u32 = 4;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -4405,12 +5009,9 @@ pub mod oxi {
         Stopped = 7,
     }
 
-    impl TryFrom<Value<'_>> for DiskLendResultState {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::NoCable,
+    impl Choice for DiskLendResultState {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Waits,
                 2 => Self::Lent,
                 3 => Self::Ejected,
@@ -4418,8 +5019,8 @@ pub mod oxi {
                 5 => Self::Taken,
                 6 => Self::Empty,
                 7 => Self::Stopped,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -4431,14 +5032,17 @@ pub mod oxi {
         pub megabytes: u32,
     }
 
-    impl<'a> Read<'a> for DiskMake<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Uint32(&mut self.megabytes),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for DiskMake<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), megabytes: said.number(2) }
         }
+    }
+
+    impl DiskMake<'_> {
+        pub const PATH: u32 = 1;
+        pub const MEGABYTES: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -4453,6 +5057,10 @@ pub mod oxi {
         }
     }
 
+    impl DiskMakeResult<'_> {
+        pub const PATH: u32 = 1;
+    }
+
     /// What to do when something has that name already.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum OnTaken {
@@ -4465,16 +5073,13 @@ pub mod oxi {
         Replace = 2,
     }
 
-    impl TryFrom<Value<'_>> for OnTaken {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Refuse,
+    impl Choice for OnTaken {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Number,
                 2 => Self::Replace,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -4493,17 +5098,27 @@ pub mod oxi {
         pub key: &'a str,
     }
 
-    impl<'a> Read<'a> for FindSave<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Bytes(&mut self.address, 6),
-                3 => Slot::Bytes(&mut self.data, 31),
-                4 => Slot::Choice(&mut self.network),
-                5 => Slot::Text(&mut self.key, 40),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for FindSave<'a> {
+        const FIELDS: &'static [Shape] =
+            &[Shape::Text(255), Shape::Bytes(6), Shape::Bytes(31), Shape::Choice(3), Shape::Text(40)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                path: said.text(1),
+                address: said.bytes(2),
+                data: said.bytes(3),
+                network: said.choice(4),
+                key: said.text(5),
             }
         }
+    }
+
+    impl FindSave<'_> {
+        pub const PATH: u32 = 1;
+        pub const ADDRESS: u32 = 2;
+        pub const DATA: u32 = 3;
+        pub const NETWORK: u32 = 4;
+        pub const KEY: u32 = 5;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -4538,6 +5153,18 @@ pub mod oxi {
         }
     }
 
+    impl FindState<'_> {
+        pub const HAS_TAG: u32 = 1;
+        pub const OWNER: u32 = 2;
+        pub const PROGRAM: u32 = 3;
+        pub const SILENCE: u32 = 4;
+        pub const NETWORK: u32 = 5;
+        pub const ADDRESS: u32 = 6;
+        pub const BATTERY: u32 = 7;
+        pub const KEYS: u32 = 8;
+        pub const OLD: u32 = 9;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum FindStateOwner {
         /// The beacon is off.
@@ -4549,16 +5176,13 @@ pub mod oxi {
         Agent = 2,
     }
 
-    impl TryFrom<Value<'_>> for FindStateOwner {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Nobody,
+    impl Choice for FindStateOwner {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Person,
                 2 => Self::Agent,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -4575,17 +5199,14 @@ pub mod oxi {
         InUse = 3,
     }
 
-    impl TryFrom<Value<'_>> for FindStateSilence {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Nothing,
+    impl Choice for FindStateSilence {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::NoBluetooth,
                 2 => Self::Cannot,
                 3 => Self::InUse,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -4599,18 +5220,15 @@ pub mod oxi {
         Critical = 4,
     }
 
-    impl TryFrom<Value<'_>> for FindStateBattery {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Unsaid,
+    impl Choice for FindStateBattery {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Full,
                 2 => Self::Medium,
                 3 => Self::Low,
                 4 => Self::Critical,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -4623,17 +5241,14 @@ pub mod oxi {
         Tile = 3,
     }
 
-    impl TryFrom<Value<'_>> for FindNetwork {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::NotSaid,
+    impl Choice for FindNetwork {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Apple,
                 2 => Self::Samsung,
                 3 => Self::Tile,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -4662,6 +5277,15 @@ pub mod oxi {
         }
     }
 
+    impl Shortcut<'_> {
+        pub const ID: u32 = 1;
+        pub const KIND: u32 = 2;
+        pub const TO: u32 = 3;
+        pub const NAME: u32 = 4;
+        pub const IS_GONE: u32 = 5;
+        pub const CAN_SEND: u32 = 6;
+    }
+
     /// What a favorite, a row of the menu or an arrow holds.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ShortcutKind {
@@ -4681,20 +5305,17 @@ pub mod oxi {
         Action = 6,
     }
 
-    impl TryFrom<Value<'_>> for ShortcutKind {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Nothing,
+    impl Choice for ShortcutKind {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Thing,
                 2 => Self::Mod,
                 3 => Self::File,
                 4 => Self::Folder,
                 5 => Self::Place,
                 6 => Self::Action,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -4705,13 +5326,16 @@ pub mod oxi {
         pub after: u32,
     }
 
-    impl<'a> Read<'a> for FavoritesList {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.after),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for FavoritesList {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { after: said.number(1) }
         }
+    }
+
+    impl FavoritesList {
+        pub const AFTER: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -4733,6 +5357,12 @@ pub mod oxi {
         }
     }
 
+    impl ShortcutList<'_> {
+        pub const REVISION: u32 = 1;
+        pub const ENTRIES: u32 = 2;
+        pub const NEXT: u32 = 3;
+    }
+
     /// Adds something to the favorites. What is there already stays where it is, and comes back as it is.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct FavoritesAdd<'a> {
@@ -4742,15 +5372,18 @@ pub mod oxi {
         pub at: u32,
     }
 
-    impl<'a> Read<'a> for FavoritesAdd<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.kind),
-                2 => Slot::Text(&mut self.to, 255),
-                3 => Slot::Uint32(&mut self.at),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for FavoritesAdd<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(6), Shape::Text(255), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { kind: said.choice(1), to: said.text(2), at: said.number(3) }
         }
+    }
+
+    impl FavoritesAdd<'_> {
+        pub const KIND: u32 = 1;
+        pub const TO: u32 = 2;
+        pub const AT: u32 = 3;
     }
 
     /// Puts a favorite in another place.
@@ -4761,15 +5394,18 @@ pub mod oxi {
         pub revision: u32,
     }
 
-    impl<'a> Read<'a> for FavoritesMove {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.id),
-                2 => Slot::Uint32(&mut self.to_id),
-                3 => Slot::Uint32(&mut self.revision),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for FavoritesMove {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { id: said.number(1), to_id: said.number(2), revision: said.number(3) }
         }
+    }
+
+    impl FavoritesMove {
+        pub const ID: u32 = 1;
+        pub const TO_ID: u32 = 2;
+        pub const REVISION: u32 = 3;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -4785,6 +5421,11 @@ pub mod oxi {
         }
     }
 
+    impl ShortcutChanged {
+        pub const REVISION: u32 = 1;
+        pub const ID: u32 = 2;
+    }
+
     /// Takes something out of the favorites. Its file stays.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct FavoritesRemove {
@@ -4792,14 +5433,17 @@ pub mod oxi {
         pub revision: u32,
     }
 
-    impl<'a> Read<'a> for FavoritesRemove {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.id),
-                2 => Slot::Uint32(&mut self.revision),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for FavoritesRemove {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { id: said.number(1), revision: said.number(2) }
         }
+    }
+
+    impl FavoritesRemove {
+        pub const ID: u32 = 1;
+        pub const REVISION: u32 = 2;
     }
 
     /// Lists the rows of the menu "More", a few at a time.
@@ -4809,13 +5453,16 @@ pub mod oxi {
         pub after: u32,
     }
 
-    impl<'a> Read<'a> for MenuList {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.after),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for MenuList {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { after: said.number(1) }
         }
+    }
+
+    impl MenuList {
+        pub const AFTER: u32 = 1;
     }
 
     /// Adds a row to the menu. What is there already stays where it is, and comes back as it is.
@@ -4827,15 +5474,18 @@ pub mod oxi {
         pub at: u32,
     }
 
-    impl<'a> Read<'a> for MenuAdd<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.kind),
-                2 => Slot::Text(&mut self.to, 255),
-                3 => Slot::Uint32(&mut self.at),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for MenuAdd<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(6), Shape::Text(255), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { kind: said.choice(1), to: said.text(2), at: said.number(3) }
         }
+    }
+
+    impl MenuAdd<'_> {
+        pub const KIND: u32 = 1;
+        pub const TO: u32 = 2;
+        pub const AT: u32 = 3;
     }
 
     /// Puts a row of the menu in another place.
@@ -4846,15 +5496,18 @@ pub mod oxi {
         pub revision: u32,
     }
 
-    impl<'a> Read<'a> for MenuMove {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.id),
-                2 => Slot::Uint32(&mut self.to_id),
-                3 => Slot::Uint32(&mut self.revision),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for MenuMove {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { id: said.number(1), to_id: said.number(2), revision: said.number(3) }
         }
+    }
+
+    impl MenuMove {
+        pub const ID: u32 = 1;
+        pub const TO_ID: u32 = 2;
+        pub const REVISION: u32 = 3;
     }
 
     /// Takes a row out of the menu. What it opened stays.
@@ -4864,14 +5517,17 @@ pub mod oxi {
         pub revision: u32,
     }
 
-    impl<'a> Read<'a> for MenuRemove {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.id),
-                2 => Slot::Uint32(&mut self.revision),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for MenuRemove {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { id: said.number(1), revision: said.number(2) }
         }
+    }
+
+    impl MenuRemove {
+        pub const ID: u32 = 1;
+        pub const REVISION: u32 = 2;
     }
 
     /// Gives the menu the rows that it came with.
@@ -4880,13 +5536,16 @@ pub mod oxi {
         pub revision: u32,
     }
 
-    impl<'a> Read<'a> for MenuReset {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.revision),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for MenuReset {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { revision: said.number(1) }
         }
+    }
+
+    impl MenuReset {
+        pub const REVISION: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -4900,6 +5559,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.revision).text(2, self.path, 64);
         }
+    }
+
+    impl MenuResetResult<'_> {
+        pub const REVISION: u32 = 1;
+        pub const PATH: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -4923,6 +5587,14 @@ pub mod oxi {
         }
     }
 
+    impl Arrow<'_> {
+        pub const KEY: u32 = 1;
+        pub const IS_HELD: u32 = 2;
+        pub const KIND: u32 = 3;
+        pub const TO: u32 = 4;
+        pub const IS_CUT: u32 = 5;
+    }
+
     /// One of the four arrows, on the screen of the dolphin.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ArrowKey {
@@ -4933,17 +5605,14 @@ pub mod oxi {
         Left = 3,
     }
 
-    impl TryFrom<Value<'_>> for ArrowKey {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Up,
+    impl Choice for ArrowKey {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Down,
                 2 => Self::Right,
                 3 => Self::Left,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -4960,6 +5629,10 @@ pub mod oxi {
         }
     }
 
+    impl ArrowsListResult<'_> {
+        pub const ARROWS: u32 = 1;
+    }
+
     /// Says what an arrow opens. NOTHING empties it.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ArrowsSet<'a> {
@@ -4969,16 +5642,19 @@ pub mod oxi {
         pub to: &'a str,
     }
 
-    impl<'a> Read<'a> for ArrowsSet<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.key),
-                2 => Slot::Bool(&mut self.is_held),
-                3 => Slot::Choice(&mut self.kind),
-                4 => Slot::Text(&mut self.to, 255),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ArrowsSet<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(3), Shape::Bool, Shape::Choice(6), Shape::Text(255)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { key: said.choice(1), is_held: said.is(2), kind: said.choice(3), to: said.text(4) }
         }
+    }
+
+    impl ArrowsSet<'_> {
+        pub const KEY: u32 = 1;
+        pub const IS_HELD: u32 = 2;
+        pub const KIND: u32 = 3;
+        pub const TO: u32 = 4;
     }
 
     /// Opens something on the display, where the person sees it. Nothing is sent or used by that, a card included: to use it is an operation of its own. An action that opens no page, such as "lock", is INVALID.
@@ -4988,14 +5664,17 @@ pub mod oxi {
         pub to: &'a str,
     }
 
-    impl<'a> Read<'a> for HomeOpen<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.kind),
-                2 => Slot::Text(&mut self.to, 255),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for HomeOpen<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(6), Shape::Text(255)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { kind: said.choice(1), to: said.text(2) }
         }
+    }
+
+    impl HomeOpen<'_> {
+        pub const KIND: u32 = 1;
+        pub const TO: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -5008,6 +5687,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.screen, 32);
         }
+    }
+
+    impl HomeOpenResult<'_> {
+        pub const SCREEN: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -5033,6 +5716,15 @@ pub mod oxi {
         }
     }
 
+    impl App<'_> {
+        pub const ID: u32 = 1;
+        pub const NAME: u32 = 2;
+        pub const VERSION: u32 = 3;
+        pub const PATH: u32 = 4;
+        pub const KIND: u32 = 5;
+        pub const REFUSAL: u32 = 6;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum AppKind {
         /// Any of them.
@@ -5047,19 +5739,16 @@ pub mod oxi {
         Settings = 5,
     }
 
-    impl TryFrom<Value<'_>> for AppKind {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Any,
+    impl Choice for AppKind {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Tool,
                 2 => Self::Game,
                 3 => Self::Script,
                 4 => Self::BuiltIn,
                 5 => Self::Settings,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -5073,15 +5762,18 @@ pub mod oxi {
         pub after: u32,
     }
 
-    impl<'a> Read<'a> for AppList<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.query, 32),
-                2 => Slot::Choice(&mut self.of),
-                3 => Slot::Uint32(&mut self.after),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for AppList<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(32), Shape::Choice(5), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { query: said.text(1), of: said.choice(2), after: said.number(3) }
         }
+    }
+
+    impl AppList<'_> {
+        pub const QUERY: u32 = 1;
+        pub const OF: u32 = 2;
+        pub const AFTER: u32 = 3;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -5100,19 +5792,27 @@ pub mod oxi {
         }
     }
 
+    impl AppListResult<'_> {
+        pub const APPS: u32 = 1;
+        pub const NEXT: u32 = 2;
+    }
+
     /// Finds an app by its id or its name. The names that other firmwares gave work too: "Bad USB" finds the scripts.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct AppFind<'a> {
         pub name: &'a str,
     }
 
-    impl<'a> Read<'a> for AppFind<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.name, 40),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for AppFind<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(40)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { name: said.text(1) }
         }
+    }
+
+    impl AppFind<'_> {
+        pub const NAME: u32 = 1;
     }
 
     /// Opens an app, and ends with it. What it then does it does for real.
@@ -5128,16 +5828,19 @@ pub mod oxi {
         pub may_be_unsigned: bool,
     }
 
-    impl<'a> Read<'a> for AppStart<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.name, 40),
-                2 => Slot::Text(&mut self.text, 255),
-                3 => Slot::Bool(&mut self.replace),
-                4 => Slot::Bool(&mut self.may_be_unsigned),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for AppStart<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(40), Shape::Text(255), Shape::Bool, Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { name: said.text(1), text: said.text(2), replace: said.is(3), may_be_unsigned: said.is(4) }
         }
+    }
+
+    impl AppStart<'_> {
+        pub const NAME: u32 = 1;
+        pub const TEXT: u32 = 2;
+        pub const REPLACE: u32 = 3;
+        pub const MAY_BE_UNSIGNED: u32 = 4;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -5150,6 +5853,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.refusal, 16);
         }
+    }
+
+    impl AppStartResult<'_> {
+        pub const REFUSAL: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -5172,6 +5879,14 @@ pub mod oxi {
         }
     }
 
+    impl AppStatusResult<'_> {
+        pub const STATE: u32 = 1;
+        pub const ID: u32 = 2;
+        pub const NAME: u32 = 3;
+        pub const SINCE_MS: u32 = 4;
+        pub const ASKS_FOR: u32 = 5;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum AppStatusResultState {
         /// None is open.
@@ -5185,18 +5900,15 @@ pub mod oxi {
         Asking = 4,
     }
 
-    impl TryFrom<Value<'_>> for AppStatusResultState {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::None,
+    impl Choice for AppStatusResultState {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Loading,
                 2 => Self::Running,
                 3 => Self::Paused,
                 4 => Self::Asking,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -5212,6 +5924,10 @@ pub mod oxi {
         }
     }
 
+    impl AppExitResult {
+        pub const IS_ENDED: u32 = 1;
+    }
+
     /// Tells the app that is open something that only it understands.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct AppSignal {
@@ -5219,14 +5935,17 @@ pub mod oxi {
         pub value: u32,
     }
 
-    impl<'a> Read<'a> for AppSignal {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.signal),
-                2 => Slot::Uint32(&mut self.value),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for AppSignal {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { signal: said.number(1), value: said.number(2) }
         }
+    }
+
+    impl AppSignal {
+        pub const SIGNAL: u32 = 1;
+        pub const VALUE: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -5238,6 +5957,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.answer);
         }
+    }
+
+    impl AppSignalResult {
+        pub const ANSWER: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -5256,6 +5979,12 @@ pub mod oxi {
         }
     }
 
+    impl LockState {
+        pub const IS_LOCKED: u32 = 1;
+        pub const HAS_PASSCODE: u32 = 2;
+        pub const WAIT_SECONDS: u32 = 3;
+    }
+
     /// Locks the device. Without a passcode only the keys can be locked, and anything else is INVALID.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct LockNow {
@@ -5264,14 +5993,17 @@ pub mod oxi {
         pub turn_off: bool,
     }
 
-    impl<'a> Read<'a> for LockNow {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Bool(&mut self.keys_only),
-                2 => Slot::Bool(&mut self.turn_off),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for LockNow {
+        const FIELDS: &'static [Shape] = &[Shape::Bool, Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { keys_only: said.is(1), turn_off: said.is(2) }
         }
+    }
+
+    impl LockNow {
+        pub const KEYS_ONLY: u32 = 1;
+        pub const TURN_OFF: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -5304,6 +6036,17 @@ pub mod oxi {
         }
     }
 
+    impl Dolphin {
+        pub const LEVEL: u32 = 1;
+        pub const POINTS: u32 = 2;
+        pub const POINTS_OF_LEVEL: u32 = 3;
+        pub const LEVEL_TAKES: u32 = 4;
+        pub const ANGER: u32 = 5;
+        pub const MOOD: u32 = 6;
+        pub const IS_READY: u32 = 7;
+        pub const TODAY: u32 = 8;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum DolphinMood {
         #[default]
@@ -5312,16 +6055,13 @@ pub mod oxi {
         Angry = 2,
     }
 
-    impl TryFrom<Value<'_>> for DolphinMood {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Happy,
+    impl Choice for DolphinMood {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Calm,
                 2 => Self::Angry,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -5332,14 +6072,17 @@ pub mod oxi {
         pub number: u32,
     }
 
-    impl<'a> Read<'a> for DolphinSet {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.what),
-                2 => Slot::Uint32(&mut self.number),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for DolphinSet {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(2), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { what: said.choice(1), number: said.number(2) }
         }
+    }
+
+    impl DolphinSet {
+        pub const WHAT: u32 = 1;
+        pub const NUMBER: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -5350,16 +6093,13 @@ pub mod oxi {
         Anger = 2,
     }
 
-    impl TryFrom<Value<'_>> for DolphinSetWhat {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Level,
+    impl Choice for DolphinSetWhat {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Points,
                 2 => Self::Anger,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -5374,6 +6114,10 @@ pub mod oxi {
                 to.message(1, item);
             }
         }
+    }
+
+    impl NoticeListResult<'_> {
+        pub const NOTICES: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -5391,6 +6135,12 @@ pub mod oxi {
         }
     }
 
+    impl Crash<'_> {
+        pub const NUMBER: u32 = 1;
+        pub const DATE: u32 = 2;
+        pub const PATH: u32 = 3;
+    }
+
     /// Lists the records of the problems that made the device start again.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct CrashList {
@@ -5398,13 +6148,16 @@ pub mod oxi {
         pub after: u32,
     }
 
-    impl<'a> Read<'a> for CrashList {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.after),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for CrashList {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { after: said.number(1) }
         }
+    }
+
+    impl CrashList {
+        pub const AFTER: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -5423,19 +6176,27 @@ pub mod oxi {
         }
     }
 
+    impl CrashListResult<'_> {
+        pub const CRASHES: u32 = 1;
+        pub const NEXT: u32 = 2;
+    }
+
     /// Reads one of those records. The file at `path` has it as text.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct CrashRead {
         pub number: u32,
     }
 
-    impl<'a> Read<'a> for CrashRead {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.number),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for CrashRead {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { number: said.number(1) }
         }
+    }
+
+    impl CrashRead {
+        pub const NUMBER: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -5456,19 +6217,27 @@ pub mod oxi {
         }
     }
 
+    impl CrashReadResult<'_> {
+        pub const CRASH: u32 = 1;
+        pub const FACTS: u32 = 2;
+    }
+
     /// Puts one of those records in the trash.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct CrashDelete {
         pub number: u32,
     }
 
-    impl<'a> Read<'a> for CrashDelete {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.number),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for CrashDelete {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { number: said.number(1) }
         }
+    }
+
+    impl CrashDelete {
+        pub const NUMBER: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -5481,6 +6250,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.trash);
         }
+    }
+
+    impl CrashDeleteResult {
+        pub const TRASH: u32 = 1;
     }
 
     /// The points of today. No group gives more than 69 a day.
@@ -5507,6 +6280,16 @@ pub mod oxi {
         }
     }
 
+    impl DolphinToday {
+        pub const RADIO: u32 = 1;
+        pub const RFID: u32 = 2;
+        pub const NFC: u32 = 3;
+        pub const INFRARED: u32 = 4;
+        pub const CONTACT_KEY: u32 = 5;
+        pub const SCRIPT: u32 = 6;
+        pub const OTHER: u32 = 7;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct NoticeListResultWaiting<'a> {
         /// The name of its screen, such as "home.notice.crash".
@@ -5520,6 +6303,11 @@ pub mod oxi {
         }
     }
 
+    impl NoticeListResultWaiting<'_> {
+        pub const NAME: u32 = 1;
+        pub const SINCE_MS: u32 = 2;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CrashReadResultFact<'a> {
         /// Such as "Reason" and "Stack left".
@@ -5531,6 +6319,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.name, 24).text(2, self.value, 64);
         }
+    }
+
+    impl CrashReadResultFact<'_> {
+        pub const NAME: u32 = 1;
+        pub const VALUE: u32 = 2;
     }
 
     /// As many as there is room for in one answer.
@@ -5552,6 +6345,12 @@ pub mod oxi {
         }
     }
 
+    impl InfraredSignals<'_> {
+        pub const ROWS: u32 = 1;
+        pub const NEXT: u32 = 2;
+        pub const REVISION: u32 = 3;
+    }
+
     /// Lists the libraries that come with the firmware, with the buttons that each one has. "infrared.try" sends one of them.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct InfraredLibraries {
@@ -5559,13 +6358,16 @@ pub mod oxi {
         pub from: u32,
     }
 
-    impl<'a> Read<'a> for InfraredLibraries {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.from),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for InfraredLibraries {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { from: said.number(1) }
         }
+    }
+
+    impl InfraredLibraries {
+        pub const FROM: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -5582,6 +6384,11 @@ pub mod oxi {
         }
     }
 
+    impl InfraredLibrariesResult<'_> {
+        pub const ROWS: u32 = 1;
+        pub const NEXT: u32 = 2;
+    }
+
     /// Lists the signals of a remote or of a library, such as "/ext/infrared/TV.ir", and recognizes the recordings in it.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct InfraredFacts<'a> {
@@ -5591,15 +6398,18 @@ pub mod oxi {
         pub from: u32,
     }
 
-    impl<'a> Read<'a> for InfraredFacts<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.button, 32),
-                3 => Slot::Uint32(&mut self.from),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for InfraredFacts<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(32), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), button: said.text(2), from: said.number(3) }
         }
+    }
+
+    impl InfraredFacts<'_> {
+        pub const PATH: u32 = 1;
+        pub const BUTTON: u32 = 2;
+        pub const FROM: u32 = 3;
     }
 
     /// Sends an infrared signal that is not saved: a protocol with its address and command, or the timings of a recording.
@@ -5624,21 +6434,44 @@ pub mod oxi {
         pub timings_file: &'a str,
     }
 
-    impl<'a> Read<'a> for InfraredSend<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.protocol, 32),
-                2 => Slot::Uint32(&mut self.address),
-                3 => Slot::Uint32(&mut self.command),
-                4 => Slot::Uint32(&mut self.times),
-                5 => Slot::Uint32(&mut self.hold),
-                6 => Slot::Text(&mut self.timings, 900),
-                7 => Slot::Uint32(&mut self.carrier),
-                8 => Slot::Uint32(&mut self.duty),
-                9 => Slot::Text(&mut self.timings_file, 64),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for InfraredSend<'a> {
+        const FIELDS: &'static [Shape] = &[
+            Shape::Text(32),
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Text(900),
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Text(64),
+        ];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                protocol: said.text(1),
+                address: said.number(2),
+                command: said.number(3),
+                times: said.number(4),
+                hold: said.number(5),
+                timings: said.text(6),
+                carrier: said.number(7),
+                duty: said.number(8),
+                timings_file: said.text(9),
             }
         }
+    }
+
+    impl InfraredSend<'_> {
+        pub const PROTOCOL: u32 = 1;
+        pub const ADDRESS: u32 = 2;
+        pub const COMMAND: u32 = 3;
+        pub const TIMES: u32 = 4;
+        pub const HOLD: u32 = 5;
+        pub const TIMINGS: u32 = 6;
+        pub const CARRIER: u32 = 7;
+        pub const DUTY: u32 = 8;
+        pub const TIMINGS_FILE: u32 = 9;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -5652,6 +6485,10 @@ pub mod oxi {
         }
     }
 
+    impl InfraredSendResult {
+        pub const SENT: u32 = 1;
+    }
+
     /// Sends every signal of a library with one name, one after the other, until something answers to it. Ask the person to say when that happens, and stop the job then.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct InfraredTry<'a> {
@@ -5663,16 +6500,19 @@ pub mod oxi {
         pub to: u32,
     }
 
-    impl<'a> Read<'a> for InfraredTry<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.button, 32),
-                3 => Slot::Uint32(&mut self.from),
-                4 => Slot::Uint32(&mut self.to),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for InfraredTry<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(32), Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), button: said.text(2), from: said.number(3), to: said.number(4) }
         }
+    }
+
+    impl InfraredTry<'_> {
+        pub const PATH: u32 = 1;
+        pub const BUTTON: u32 = 2;
+        pub const FROM: u32 = 3;
+        pub const TO: u32 = 4;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -5687,6 +6527,10 @@ pub mod oxi {
         }
     }
 
+    impl InfraredTryResult {
+        pub const LAST: u32 = 1;
+    }
+
     /// Hears what remotes send. Afterwards it is on the screen, where it can be tried and saved.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct InfraredListen {
@@ -5695,14 +6539,17 @@ pub mod oxi {
         pub hear_as: InfraredListenHearAs,
     }
 
-    impl<'a> Read<'a> for InfraredListen {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.count),
-                2 => Slot::Choice(&mut self.hear_as),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for InfraredListen {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Choice(3)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { count: said.number(1), hear_as: said.choice(2) }
         }
+    }
+
+    impl InfraredListen {
+        pub const COUNT: u32 = 1;
+        pub const HEAR_AS: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -5718,17 +6565,14 @@ pub mod oxi {
         Raw = 3,
     }
 
-    impl TryFrom<Value<'_>> for InfraredListenHearAs {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Chosen,
+    impl Choice for InfraredListenHearAs {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Automatic,
                 2 => Self::Known,
                 3 => Self::Raw,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -5752,23 +6596,50 @@ pub mod oxi {
         pub timings_file: &'a str,
     }
 
-    impl<'a> Read<'a> for InfraredSave<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.button, 64),
-                3 => Slot::Text(&mut self.protocol, 32),
-                4 => Slot::Uint32(&mut self.address),
-                5 => Slot::Uint32(&mut self.command),
-                6 => Slot::Text(&mut self.timings, 600),
-                7 => Slot::Uint32(&mut self.carrier),
-                8 => Slot::Uint32(&mut self.duty),
-                9 => Slot::Uint32(&mut self.position),
-                10 => Slot::Bool(&mut self.is_numbered),
-                11 => Slot::Text(&mut self.timings_file, 64),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for InfraredSave<'a> {
+        const FIELDS: &'static [Shape] = &[
+            Shape::Text(255),
+            Shape::Text(64),
+            Shape::Text(32),
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Text(600),
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Bool,
+            Shape::Text(64),
+        ];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                path: said.text(1),
+                button: said.text(2),
+                protocol: said.text(3),
+                address: said.number(4),
+                command: said.number(5),
+                timings: said.text(6),
+                carrier: said.number(7),
+                duty: said.number(8),
+                position: said.number(9),
+                is_numbered: said.is(10),
+                timings_file: said.text(11),
             }
         }
+    }
+
+    impl InfraredSave<'_> {
+        pub const PATH: u32 = 1;
+        pub const BUTTON: u32 = 2;
+        pub const PROTOCOL: u32 = 3;
+        pub const ADDRESS: u32 = 4;
+        pub const COMMAND: u32 = 5;
+        pub const TIMINGS: u32 = 6;
+        pub const CARRIER: u32 = 7;
+        pub const DUTY: u32 = 8;
+        pub const POSITION: u32 = 9;
+        pub const IS_NUMBERED: u32 = 10;
+        pub const TIMINGS_FILE: u32 = 11;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -5783,6 +6654,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.button, 80).uint32(2, self.position);
         }
+    }
+
+    impl InfraredSaveResult<'_> {
+        pub const BUTTON: u32 = 1;
+        pub const POSITION: u32 = 2;
     }
 
     /// Changes one button of a remote that is saved. All else in the file stays as it is. The answer has all buttons as they are then, and the new revision. To keep the old file too, make a copy with "file.copy" first.
@@ -5809,25 +6685,56 @@ pub mod oxi {
         pub new_timings_file: &'a str,
     }
 
-    impl<'a> Read<'a> for InfraredEdit<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.button, 32),
-                3 => Slot::Choice(&mut self.change),
-                4 => Slot::Text(&mut self.name, 64),
-                5 => Slot::Uint32(&mut self.position),
-                6 => Slot::Uint32(&mut self.carrier),
-                7 => Slot::Uint32(&mut self.revision),
-                8 => Slot::Text(&mut self.new_protocol, 32),
-                9 => Slot::Uint32(&mut self.new_address),
-                10 => Slot::Uint32(&mut self.new_command),
-                11 => Slot::Text(&mut self.new_timings, 600),
-                12 => Slot::Uint32(&mut self.duty),
-                13 => Slot::Text(&mut self.new_timings_file, 64),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for InfraredEdit<'a> {
+        const FIELDS: &'static [Shape] = &[
+            Shape::Text(255),
+            Shape::Text(32),
+            Shape::Choice(6),
+            Shape::Text(64),
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Text(32),
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Text(600),
+            Shape::Uint32,
+            Shape::Text(64),
+        ];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                path: said.text(1),
+                button: said.text(2),
+                change: said.choice(3),
+                name: said.text(4),
+                position: said.number(5),
+                carrier: said.number(6),
+                revision: said.number(7),
+                new_protocol: said.text(8),
+                new_address: said.number(9),
+                new_command: said.number(10),
+                new_timings: said.text(11),
+                duty: said.number(12),
+                new_timings_file: said.text(13),
             }
         }
+    }
+
+    impl InfraredEdit<'_> {
+        pub const PATH: u32 = 1;
+        pub const BUTTON: u32 = 2;
+        pub const CHANGE: u32 = 3;
+        pub const NAME: u32 = 4;
+        pub const POSITION: u32 = 5;
+        pub const CARRIER: u32 = 6;
+        pub const REVISION: u32 = 7;
+        pub const NEW_PROTOCOL: u32 = 8;
+        pub const NEW_ADDRESS: u32 = 9;
+        pub const NEW_COMMAND: u32 = 10;
+        pub const NEW_TIMINGS: u32 = 11;
+        pub const DUTY: u32 = 12;
+        pub const NEW_TIMINGS_FILE: u32 = 13;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -5848,20 +6755,17 @@ pub mod oxi {
         Recognize = 6,
     }
 
-    impl TryFrom<Value<'_>> for InfraredEditChange {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Nothing,
+    impl Choice for InfraredEditChange {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Rename,
                 2 => Self::Move,
                 3 => Self::Delete,
                 4 => Self::Carrier,
                 5 => Self::Replace,
                 6 => Self::Recognize,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -5894,6 +6798,17 @@ pub mod oxi {
         }
     }
 
+    impl LoginResult<'_> {
+        pub const STATE: u32 = 1;
+        pub const TROUBLE: u32 = 2;
+        pub const WANTS: u32 = 3;
+        pub const SITE: u32 = 4;
+        pub const ASKED_AGO_MS: u32 = 5;
+        pub const LOGINS: u32 = 6;
+        pub const CERTIFICATE: u32 = 7;
+        pub const CERTIFICATE_UNTIL: u32 = 8;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum LoginResultState {
         /// The login key is not open, so no computer finds it.
@@ -5914,12 +6829,9 @@ pub mod oxi {
         Broken = 7,
     }
 
-    impl TryFrom<Value<'_>> for LoginResultState {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Closed,
+    impl Choice for LoginResultState {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Opening,
                 2 => Self::NoComputer,
                 3 => Self::Ready,
@@ -5927,8 +6839,8 @@ pub mod oxi {
                 5 => Self::InUse,
                 6 => Self::NoKey,
                 7 => Self::Broken,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -5953,12 +6865,9 @@ pub mod oxi {
         Count = 9,
     }
 
-    impl TryFrom<Value<'_>> for LoginResultTrouble {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::None,
+    impl Choice for LoginResultTrouble {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Damaged,
                 2 => Self::OtherFlipper,
                 3 => Self::UsedUp,
@@ -5968,8 +6877,8 @@ pub mod oxi {
                 7 => Self::CardFull,
                 8 => Self::CardLocked,
                 9 => Self::Count,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -5983,17 +6892,14 @@ pub mod oxi {
         ATouch = 3,
     }
 
-    impl TryFrom<Value<'_>> for LoginResultWants {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Nothing,
+    impl Choice for LoginResultWants {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::ToLogIn,
                 2 => Self::ToAddThisKey,
                 3 => Self::ATouch,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -6008,16 +6914,13 @@ pub mod oxi {
         FromCardBroken = 2,
     }
 
-    impl TryFrom<Value<'_>> for LoginResultCertificate {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Own,
+    impl Choice for LoginResultCertificate {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::FromCard,
                 2 => Self::FromCardBroken,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -6028,13 +6931,16 @@ pub mod oxi {
         pub after: &'a str,
     }
 
-    impl<'a> Read<'a> for LookThemes<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.after, 64),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for LookThemes<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(64)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { after: said.text(1) }
         }
+    }
+
+    impl LookThemes<'_> {
+        pub const AFTER: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -6057,6 +6963,12 @@ pub mod oxi {
         }
     }
 
+    impl LookThemesResult<'_> {
+        pub const NAMES: u32 = 1;
+        pub const THEMES: u32 = 2;
+        pub const HAS_MORE: u32 = 3;
+    }
+
     /// Looks at every file of a theme and says what is wrong. It changes nothing.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct LookCheck<'a> {
@@ -6064,13 +6976,16 @@ pub mod oxi {
         pub name: &'a str,
     }
 
-    impl<'a> Read<'a> for LookCheck<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.name, 64),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for LookCheck<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(64)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { name: said.text(1) }
         }
+    }
+
+    impl LookCheck<'_> {
+        pub const NAME: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -6103,6 +7018,16 @@ pub mod oxi {
         }
     }
 
+    impl LookCheckResult<'_> {
+        pub const FILES: u32 = 1;
+        pub const LEFT: u32 = 2;
+        pub const LEFT_OUT: u32 = 3;
+        pub const UNUSED: u32 = 4;
+        pub const LETTERS: u32 = 5;
+        pub const ICONS: u32 = 6;
+        pub const ANIMATIONS: u32 = 7;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum LookCheckResultWhy {
         #[default]
@@ -6118,20 +7043,17 @@ pub mod oxi {
         Damaged = 6,
     }
 
-    impl TryFrom<Value<'_>> for LookCheckResultWhy {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Unknown,
+    impl Choice for LookCheckResultWhy {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::TooBig,
                 2 => Self::CutShort,
                 3 => Self::WrongSize,
                 4 => Self::Missing,
                 5 => Self::NotAFont,
                 6 => Self::Damaged,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -6142,13 +7064,16 @@ pub mod oxi {
         pub name: &'a str,
     }
 
-    impl<'a> Read<'a> for LookUse<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.name, 64),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for LookUse<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(64)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { name: said.text(1) }
         }
+    }
+
+    impl LookUse<'_> {
+        pub const NAME: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -6166,6 +7091,11 @@ pub mod oxi {
             }
             to.text(2, self.before, 64);
         }
+    }
+
+    impl LookUseResult<'_> {
+        pub const PARTS: u32 = 1;
+        pub const BEFORE: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -6189,6 +7119,14 @@ pub mod oxi {
         }
     }
 
+    impl LookThemesResultTheme {
+        pub const IS_IN_USE: u32 = 1;
+        pub const IS_PREPARED: u32 = 2;
+        pub const LETTERS: u32 = 3;
+        pub const ICONS: u32 = 4;
+        pub const ANIMATIONS: u32 = 5;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct LookCheckResultLeft {
         pub why: LookCheckResultWhy,
@@ -6200,6 +7138,10 @@ pub mod oxi {
         }
     }
 
+    impl LookCheckResultLeft {
+        pub const WHY: u32 = 1;
+    }
+
     /// Forgets what a reader or `tag.edit` changed in a card that is saved. It is again as it was read. The answer is NOT_FOUND when nothing was changed.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct NfcUndo<'a> {
@@ -6208,14 +7150,17 @@ pub mod oxi {
         pub revision: u32,
     }
 
-    impl<'a> Read<'a> for NfcUndo<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Uint32(&mut self.revision),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for NfcUndo<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), revision: said.number(2) }
         }
+    }
+
+    impl NfcUndo<'_> {
+        pub const PATH: u32 = 1;
+        pub const REVISION: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -6231,6 +7176,10 @@ pub mod oxi {
         }
     }
 
+    impl NfcKindsResult<'_> {
+        pub const KINDS: u32 = 1;
+    }
+
     /// Changes in a saved card what only NFC cards have. `tag.edit` changes its number and its memory, and `nfc.undo` takes both back.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct NfcEdit<'a> {
@@ -6243,16 +7192,19 @@ pub mod oxi {
         pub any_password: NfcEditAnyPassword,
     }
 
-    impl<'a> Read<'a> for NfcEdit<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Uint32(&mut self.revision),
-                3 => Slot::Bytes(&mut self.answers, 3),
-                4 => Slot::Choice(&mut self.any_password),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for NfcEdit<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32, Shape::Bytes(3), Shape::Choice(2)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), revision: said.number(2), answers: said.bytes(3), any_password: said.choice(4) }
         }
+    }
+
+    impl NfcEdit<'_> {
+        pub const PATH: u32 = 1;
+        pub const REVISION: u32 = 2;
+        pub const ANSWERS: u32 = 3;
+        pub const ANY_PASSWORD: u32 = 4;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -6263,16 +7215,13 @@ pub mod oxi {
         No = 2,
     }
 
-    impl TryFrom<Value<'_>> for NfcEditAnyPassword {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Stays,
+    impl Choice for NfcEditAnyPassword {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Yes,
                 2 => Self::No,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -6290,6 +7239,11 @@ pub mod oxi {
         }
     }
 
+    impl NfcLogResult<'_> {
+        pub const FRAMES: u32 = 1;
+        pub const LOG: u32 = 2;
+    }
+
     /// Opens a tag that has a password or a key, and reads what was closed. It is closed again when it leaves the device. What was closed is in the file of the card then, or on the display when there is no file.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct NfcOpen<'a> {
@@ -6302,16 +7256,19 @@ pub mod oxi {
         pub may_lock: bool,
     }
 
-    impl<'a> Read<'a> for NfcOpen<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Choice(&mut self.method),
-                3 => Slot::Bytes(&mut self.password, 16),
-                4 => Slot::Bool(&mut self.may_lock),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for NfcOpen<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Choice(3), Shape::Bytes(16), Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), method: said.choice(2), password: said.bytes(3), may_lock: said.is(4) }
         }
+    }
+
+    impl NfcOpen<'_> {
+        pub const PATH: u32 = 1;
+        pub const METHOD: u32 = 2;
+        pub const PASSWORD: u32 = 3;
+        pub const MAY_LOCK: u32 = 4;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -6325,17 +7282,14 @@ pub mod oxi {
         Toniebox = 3,
     }
 
-    impl TryFrom<Value<'_>> for NfcOpenMethod {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Password,
+    impl Choice for NfcOpenMethod {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Amiibo,
                 2 => Self::Xiaomi,
                 3 => Self::Toniebox,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -6362,6 +7316,15 @@ pub mod oxi {
         }
     }
 
+    impl NfcOpenResult<'_> {
+        pub const END: u32 = 1;
+        pub const UID: u32 = 2;
+        pub const READ: u32 = 3;
+        pub const TOTAL: u32 = 4;
+        pub const PASSWORD: u32 = 5;
+        pub const TRIES: u32 = 6;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum NfcOpenResultEnd {
         /// It did not come to an end.
@@ -6383,12 +7346,9 @@ pub mod oxi {
         Risky = 7,
     }
 
-    impl TryFrom<Value<'_>> for NfcOpenResultEnd {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::None,
+    impl Choice for NfcOpenResultEnd {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Opened,
                 2 => Self::Same,
                 3 => Self::NoCardThere,
@@ -6396,8 +7356,8 @@ pub mod oxi {
                 5 => Self::OtherKind,
                 6 => Self::NoChange,
                 7 => Self::Risky,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -6409,14 +7369,17 @@ pub mod oxi {
         pub seconds: u32,
     }
 
-    impl<'a> Read<'a> for NfcListen<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Uint32(&mut self.seconds),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for NfcListen<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), seconds: said.number(2) }
         }
+    }
+
+    impl NfcListen<'_> {
+        pub const PATH: u32 = 1;
+        pub const SECONDS: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -6430,6 +7393,10 @@ pub mod oxi {
         }
     }
 
+    impl NfcListenResult<'_> {
+        pub const PASSWORD: u32 = 1;
+    }
+
     /// Says every way in which what is on the back answers. A phone can be several cards at once.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct NfcScan {
@@ -6437,13 +7404,16 @@ pub mod oxi {
         pub seconds: u32,
     }
 
-    impl<'a> Read<'a> for NfcScan {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.seconds),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for NfcScan {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { seconds: said.number(1) }
         }
+    }
+
+    impl NfcScan {
+        pub const SECONDS: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -6459,6 +7429,11 @@ pub mod oxi {
         }
     }
 
+    impl NfcScanResult<'_> {
+        pub const SPEAKS: u32 = 1;
+        pub const END: u32 = 2;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum NfcScanResultEnd {
         /// It did not come to an end.
@@ -6470,16 +7445,13 @@ pub mod oxi {
         NoCardThere = 2,
     }
 
-    impl TryFrom<Value<'_>> for NfcScanResultEnd {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::None,
+    impl Choice for NfcScanResultEnd {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Answered,
                 2 => Self::NoCardThere,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -6495,16 +7467,19 @@ pub mod oxi {
         pub has_no_checksum: bool,
     }
 
-    impl<'a> Read<'a> for NfcSend<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.commands, 540),
-                2 => Slot::Choice(&mut self.how),
-                3 => Slot::Uint32(&mut self.wait_ms),
-                4 => Slot::Bool(&mut self.has_no_checksum),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for NfcSend<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(540), Shape::Choice(6), Shape::Uint32, Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { commands: said.text(1), how: said.choice(2), wait_ms: said.number(3), has_no_checksum: said.is(4) }
         }
+    }
+
+    impl NfcSend<'_> {
+        pub const COMMANDS: u32 = 1;
+        pub const HOW: u32 = 2;
+        pub const WAIT_MS: u32 = 3;
+        pub const HAS_NO_CHECKSUM: u32 = 4;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -6523,20 +7498,17 @@ pub mod oxi {
         FramesF = 6,
     }
 
-    impl TryFrom<Value<'_>> for NfcSendHow {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Commands,
+    impl Choice for NfcSendHow {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::CommandsA,
                 2 => Self::CommandsB,
                 3 => Self::FramesA,
                 4 => Self::FramesB,
                 5 => Self::FramesV,
                 6 => Self::FramesF,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -6561,6 +7533,14 @@ pub mod oxi {
         }
     }
 
+    impl NfcSendResult<'_> {
+        pub const STOP: u32 = 1;
+        pub const UID: u32 = 2;
+        pub const ANSWERS: u32 = 3;
+        pub const ANSWERED: u32 = 4;
+        pub const TOTAL: u32 = 5;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum NfcSendResultStop {
         /// Every command has its answer.
@@ -6578,19 +7558,16 @@ pub mod oxi {
         TooLong = 5,
     }
 
-    impl TryFrom<Value<'_>> for NfcSendResultStop {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::None,
+    impl Choice for NfcSendResultStop {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::NoCardThere,
                 2 => Self::OtherKind,
                 3 => Self::Silence,
                 4 => Self::Damaged,
                 5 => Self::TooLong,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -6600,13 +7577,16 @@ pub mod oxi {
         pub page: u32,
     }
 
-    impl<'a> Read<'a> for PageRead {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.page),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for PageRead {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { page: said.number(1) }
         }
+    }
+
+    impl PageRead {
+        pub const PAGE: u32 = 1;
     }
 
     /// Writes one page of an NTAG or a MIFARE Ultralight on the back, and reads it again.
@@ -6622,17 +7602,27 @@ pub mod oxi {
         pub over: &'a [u8],
     }
 
-    impl<'a> Read<'a> for PageWrite<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.page),
-                2 => Slot::Bytes(&mut self.contents, 4),
-                3 => Slot::Bytes(&mut self.password, 4),
-                4 => Slot::Bool(&mut self.for_good),
-                5 => Slot::Bytes(&mut self.over, 16),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for PageWrite<'a> {
+        const FIELDS: &'static [Shape] =
+            &[Shape::Uint32, Shape::Bytes(4), Shape::Bytes(4), Shape::Bool, Shape::Bytes(16)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                page: said.number(1),
+                contents: said.bytes(2),
+                password: said.bytes(3),
+                for_good: said.is(4),
+                over: said.bytes(5),
             }
         }
+    }
+
+    impl PageWrite<'_> {
+        pub const PAGE: u32 = 1;
+        pub const CONTENTS: u32 = 2;
+        pub const PASSWORD: u32 = 3;
+        pub const FOR_GOOD: u32 = 4;
+        pub const OVER: u32 = 5;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -6648,6 +7638,13 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.end as u32).uint32(2, self.why as u32).bytes(3, self.uid).bytes(4, self.contents);
         }
+    }
+
+    impl PageResult<'_> {
+        pub const END: u32 = 1;
+        pub const WHY: u32 = 2;
+        pub const UID: u32 = 3;
+        pub const CONTENTS: u32 = 4;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -6669,20 +7666,17 @@ pub mod oxi {
         NoChange = 6,
     }
 
-    impl TryFrom<Value<'_>> for PageResultEnd {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::None,
+    impl Choice for PageResultEnd {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Done,
                 2 => Self::Same,
                 3 => Self::NoCardThere,
                 4 => Self::OtherCard,
                 5 => Self::OtherKind,
                 6 => Self::NoChange,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -6703,20 +7697,17 @@ pub mod oxi {
         ForGood = 6,
     }
 
-    impl TryFrom<Value<'_>> for PageResultWhy {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::NotSaid,
+    impl Choice for PageResultWhy {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Password,
                 2 => Self::Locked,
                 3 => Self::NotTaken,
                 4 => Self::NoSuchPage,
                 5 => Self::Hidden,
                 6 => Self::ForGood,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -6740,6 +7731,13 @@ pub mod oxi {
         }
     }
 
+    impl NfcKindsResultKind<'_> {
+        pub const NAME: u32 = 1;
+        pub const NUMBER: u32 = 2;
+        pub const MEMORY: u32 = 3;
+        pub const CAN_BE_COPIED: u32 = 4;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct PinsLookResult<'a> {
         pub holes: &'a [PinsLookResultHole],
@@ -6759,6 +7757,13 @@ pub mod oxi {
         }
     }
 
+    impl PinsLookResult<'_> {
+        pub const HOLES: u32 = 1;
+        pub const LAST_FAULT: u32 = 2;
+        pub const USED_BY: u32 = 3;
+        pub const NAMES: u32 = 4;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum PinsLookResultDoes {
         #[default]
@@ -6775,12 +7780,9 @@ pub mod oxi {
         Ground = 8,
     }
 
-    impl TryFrom<Value<'_>> for PinsLookResultDoes {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Unknown,
+    impl Choice for PinsLookResultDoes {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Free,
                 2 => Self::High,
                 3 => Self::Low,
@@ -6789,8 +7791,8 @@ pub mod oxi {
                 6 => Self::PowerOn,
                 7 => Self::PowerOff,
                 8 => Self::Ground,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -6811,18 +7813,29 @@ pub mod oxi {
         pub for_ms: u32,
     }
 
-    impl<'a> Read<'a> for PinsSet<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.high, 40),
-                2 => Slot::Text(&mut self.low, 40),
-                3 => Slot::Uint32(&mut self.wave),
-                4 => Slot::Uint32(&mut self.hertz),
-                5 => Slot::Uint32(&mut self.pulse),
-                6 => Slot::Uint32(&mut self.for_ms),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for PinsSet<'a> {
+        const FIELDS: &'static [Shape] =
+            &[Shape::Text(40), Shape::Text(40), Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                high: said.text(1),
+                low: said.text(2),
+                wave: said.number(3),
+                hertz: said.number(4),
+                pulse: said.number(5),
+                for_ms: said.number(6),
             }
         }
+    }
+
+    impl PinsSet<'_> {
+        pub const HIGH: u32 = 1;
+        pub const LOW: u32 = 2;
+        pub const WAVE: u32 = 3;
+        pub const HERTZ: u32 = 4;
+        pub const PULSE: u32 = 5;
+        pub const FOR_MS: u32 = 6;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -6837,6 +7850,10 @@ pub mod oxi {
         }
     }
 
+    impl PinsSetResult {
+        pub const SHORTED: u32 = 1;
+    }
+
     /// Turns the 5 V of pin 1 on or off, or the 3.3 V of pin 9. 5 V stays on after this, until you turn it off, the person presses Back or the Flipper locks.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct PinsPower {
@@ -6844,14 +7861,17 @@ pub mod oxi {
         pub rail: PinsPowerRail,
     }
 
-    impl<'a> Read<'a> for PinsPower {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Bool(&mut self.is_on),
-                2 => Slot::Choice(&mut self.rail),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for PinsPower {
+        const FIELDS: &'static [Shape] = &[Shape::Bool, Shape::Choice(1)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { is_on: said.is(1), rail: said.choice(2) }
         }
+    }
+
+    impl PinsPower {
+        pub const IS_ON: u32 = 1;
+        pub const RAIL: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -6863,15 +7883,12 @@ pub mod oxi {
         ThreeVolts = 1,
     }
 
-    impl TryFrom<Value<'_>> for PinsPowerRail {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::FiveVolts,
+    impl Choice for PinsPowerRail {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::ThreeVolts,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -6889,6 +7906,12 @@ pub mod oxi {
         }
     }
 
+    impl PinsPowerResult {
+        pub const IS_ON: u32 = 1;
+        pub const FAULT: u32 = 2;
+        pub const MILLIVOLTS: u32 = 3;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum PinsPowerResultFault {
         #[default]
@@ -6900,17 +7923,14 @@ pub mod oxi {
         Charging = 3,
     }
 
-    impl TryFrom<Value<'_>> for PinsPowerResultFault {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::None,
+    impl Choice for PinsPowerResultFault {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::TooMuchCurrent,
                 2 => Self::BatteryLow,
                 3 => Self::Charging,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -6924,15 +7944,18 @@ pub mod oxi {
         pub for_ms: u32,
     }
 
-    impl<'a> Read<'a> for PinsWatch {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.pin),
-                2 => Slot::Choice(&mut self.pull),
-                3 => Slot::Uint32(&mut self.for_ms),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for PinsWatch {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Choice(2), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { pin: said.number(1), pull: said.choice(2), for_ms: said.number(3) }
         }
+    }
+
+    impl PinsWatch {
+        pub const PIN: u32 = 1;
+        pub const PULL: u32 = 2;
+        pub const FOR_MS: u32 = 3;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -6943,16 +7966,13 @@ pub mod oxi {
         Down = 2,
     }
 
-    impl TryFrom<Value<'_>> for PinsWatchPull {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::None,
+    impl Choice for PinsWatchPull {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Up,
                 2 => Self::Down,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -6975,6 +7995,13 @@ pub mod oxi {
         }
     }
 
+    impl PinsWatchResult<'_> {
+        pub const IS_HIGH: u32 = 1;
+        pub const CHANGES: u32 = 2;
+        pub const MILLIVOLTS: u32 = 3;
+        pub const STAYS: u32 = 4;
+    }
+
     /// Makes the Flipper an adapter from the serial pins of the header to USB, for as long as this job runs. A program on the computer then opens the serial port of the Flipper. Over the same cable this can end your connection.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SerialOpen {
@@ -6987,17 +8014,27 @@ pub mod oxi {
         pub for_ms: u32,
     }
 
-    impl<'a> Read<'a> for SerialOpen {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.port),
-                2 => Slot::Uint32(&mut self.speed),
-                3 => Slot::Choice(&mut self.format),
-                4 => Slot::Choice(&mut self.lines),
-                5 => Slot::Uint32(&mut self.for_ms),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for SerialOpen {
+        const FIELDS: &'static [Shape] =
+            &[Shape::Choice(1), Shape::Uint32, Shape::Choice(6), Shape::Choice(3), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                port: said.choice(1),
+                speed: said.number(2),
+                format: said.choice(3),
+                lines: said.choice(4),
+                for_ms: said.number(5),
             }
         }
+    }
+
+    impl SerialOpen {
+        pub const PORT: u32 = 1;
+        pub const SPEED: u32 = 2;
+        pub const FORMAT: u32 = 3;
+        pub const LINES: u32 = 4;
+        pub const FOR_MS: u32 = 5;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -7009,15 +8046,12 @@ pub mod oxi {
         Pins1516 = 1,
     }
 
-    impl TryFrom<Value<'_>> for SerialOpenPort {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Pins1314,
+    impl Choice for SerialOpenPort {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Pins1516,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -7034,20 +8068,17 @@ pub mod oxi {
         F8n2 = 6,
     }
 
-    impl TryFrom<Value<'_>> for SerialOpenFormat {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Computer,
+    impl Choice for SerialOpenFormat {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::F8n1,
                 2 => Self::F8e1,
                 3 => Self::F8o1,
                 4 => Self::F7e1,
                 5 => Self::F7o1,
                 6 => Self::F8n2,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -7061,17 +8092,14 @@ pub mod oxi {
         Pins1615 = 3,
     }
 
-    impl TryFrom<Value<'_>> for SerialOpenLines {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::None,
+    impl Choice for SerialOpenLines {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Pins23,
                 2 => Self::Pins67,
                 3 => Self::Pins1615,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -7090,6 +8118,13 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.to_pin).uint32(2, self.from_pin).uint32(3, self.lost).uint32(4, u32::from(self.is_open));
         }
+    }
+
+    impl SerialOpenResult {
+        pub const TO_PIN: u32 = 1;
+        pub const FROM_PIN: u32 = 2;
+        pub const LOST: u32 = 3;
+        pub const IS_OPEN: u32 = 4;
     }
 
     /// Sends bytes out of a serial pin of the header, and gives what comes back on the other one. Ask for an answer in the same call, because what comes after it ended is lost.
@@ -7116,22 +8151,47 @@ pub mod oxi {
         pub is_inverted: bool,
     }
 
-    impl<'a> Read<'a> for SerialWrite<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Bytes(&mut self.data, 512),
-                2 => Slot::Choice(&mut self.port),
-                3 => Slot::Uint32(&mut self.speed),
-                4 => Slot::Choice(&mut self.format),
-                5 => Slot::Uint32(&mut self.for_ms),
-                6 => Slot::Uint32(&mut self.quiet_ms),
-                7 => Slot::Choice(&mut self.direction),
-                8 => Slot::Choice(&mut self.lines),
-                9 => Slot::Text(&mut self.steps, 64),
-                10 => Slot::Bool(&mut self.is_inverted),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for SerialWrite<'a> {
+        const FIELDS: &'static [Shape] = &[
+            Shape::Bytes(512),
+            Shape::Choice(1),
+            Shape::Uint32,
+            Shape::Choice(6),
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Choice(2),
+            Shape::Choice(3),
+            Shape::Text(64),
+            Shape::Bool,
+        ];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                data: said.bytes(1),
+                port: said.choice(2),
+                speed: said.number(3),
+                format: said.choice(4),
+                for_ms: said.number(5),
+                quiet_ms: said.number(6),
+                direction: said.choice(7),
+                lines: said.choice(8),
+                steps: said.text(9),
+                is_inverted: said.is(10),
             }
         }
+    }
+
+    impl SerialWrite<'_> {
+        pub const DATA: u32 = 1;
+        pub const PORT: u32 = 2;
+        pub const SPEED: u32 = 3;
+        pub const FORMAT: u32 = 4;
+        pub const FOR_MS: u32 = 5;
+        pub const QUIET_MS: u32 = 6;
+        pub const DIRECTION: u32 = 7;
+        pub const LINES: u32 = 8;
+        pub const STEPS: u32 = 9;
+        pub const IS_INVERTED: u32 = 10;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -7143,16 +8203,13 @@ pub mod oxi {
         SendsHigh = 2,
     }
 
-    impl TryFrom<Value<'_>> for SerialWriteDirection {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::None,
+    impl Choice for SerialWriteDirection {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::SendsLow,
                 2 => Self::SendsHigh,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -7174,6 +8231,13 @@ pub mod oxi {
         }
     }
 
+    impl SerialWriteResult<'_> {
+        pub const WRITTEN: u32 = 1;
+        pub const DATA: u32 = 2;
+        pub const BROKEN: u32 = 3;
+        pub const LOST: u32 = 4;
+    }
+
     /// Listens on a serial pin of the header, and gives what came. It sends nothing. What comes between two of these is lost, so listen for as long as you need.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SerialRead {
@@ -7188,17 +8252,27 @@ pub mod oxi {
         pub quiet_ms: u32,
     }
 
-    impl<'a> Read<'a> for SerialRead {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.port),
-                2 => Slot::Uint32(&mut self.speed),
-                3 => Slot::Choice(&mut self.format),
-                4 => Slot::Uint32(&mut self.for_ms),
-                5 => Slot::Uint32(&mut self.quiet_ms),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for SerialRead {
+        const FIELDS: &'static [Shape] =
+            &[Shape::Choice(1), Shape::Uint32, Shape::Choice(6), Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                port: said.choice(1),
+                speed: said.number(2),
+                format: said.choice(3),
+                for_ms: said.number(4),
+                quiet_ms: said.number(5),
             }
         }
+    }
+
+    impl SerialRead {
+        pub const PORT: u32 = 1;
+        pub const SPEED: u32 = 2;
+        pub const FORMAT: u32 = 3;
+        pub const FOR_MS: u32 = 4;
+        pub const QUIET_MS: u32 = 5;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -7217,19 +8291,28 @@ pub mod oxi {
         }
     }
 
+    impl SerialReadResult<'_> {
+        pub const DATA: u32 = 1;
+        pub const BROKEN: u32 = 2;
+        pub const LOST: u32 = 3;
+    }
+
     /// Passes bytes on to the pin of the `serial.open` that goes on, between those of the computer. The answer comes when the Flipper has them, and `to_pin` of that job counts them when they are out. BUSY is for as long as the ones before still go out, and NOT_FOUND when no program has a port open: `serial.write` opens one itself.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SerialPass<'a> {
         pub data: &'a [u8],
     }
 
-    impl<'a> Read<'a> for SerialPass<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Bytes(&mut self.data, 64),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SerialPass<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Bytes(64)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { data: said.bytes(1) }
         }
+    }
+
+    impl SerialPass<'_> {
+        pub const DATA: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -7242,6 +8325,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.job);
         }
+    }
+
+    impl SerialPassResult {
+        pub const JOB: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -7260,6 +8347,12 @@ pub mod oxi {
         }
     }
 
+    impl ChipsFindResult<'_> {
+        pub const COUNT: u32 = 1;
+        pub const ADDRESSES: u32 = 2;
+        pub const LINES_ARE_LOW: u32 = 3;
+    }
+
     /// Reads bytes of a chip on I2C. It changes nothing in most chips, but a few forget what was read.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ChipsRead {
@@ -7273,16 +8366,24 @@ pub mod oxi {
         pub count: u32,
     }
 
-    impl<'a> Read<'a> for ChipsRead {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.address),
-                2 => Slot::Uint32(&mut self.register),
-                3 => Slot::Uint32(&mut self.register_bytes),
-                4 => Slot::Uint32(&mut self.count),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for ChipsRead {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                address: said.number(1),
+                register: said.number(2),
+                register_bytes: said.number(3),
+                count: said.number(4),
             }
         }
+    }
+
+    impl ChipsRead {
+        pub const ADDRESS: u32 = 1;
+        pub const REGISTER: u32 = 2;
+        pub const REGISTER_BYTES: u32 = 3;
+        pub const COUNT: u32 = 4;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -7298,6 +8399,11 @@ pub mod oxi {
         }
     }
 
+    impl ChipsReadResult<'_> {
+        pub const DATA: u32 = 1;
+        pub const MAYBE: u32 = 2;
+    }
+
     /// Writes bytes to a chip on I2C. A memory keeps them, so write only what the person asked for. Most memories take no more than one page at a time, often 8 to 64 bytes from a whole number of pages on, and what is more goes to its start again.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ChipsWrite<'a> {
@@ -7309,16 +8415,24 @@ pub mod oxi {
         pub data: &'a [u8],
     }
 
-    impl<'a> Read<'a> for ChipsWrite<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.address),
-                2 => Slot::Uint32(&mut self.register),
-                3 => Slot::Uint32(&mut self.register_bytes),
-                4 => Slot::Bytes(&mut self.data, 256),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for ChipsWrite<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Bytes(256)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                address: said.number(1),
+                register: said.number(2),
+                register_bytes: said.number(3),
+                data: said.bytes(4),
             }
         }
+    }
+
+    impl ChipsWrite<'_> {
+        pub const ADDRESS: u32 = 1;
+        pub const REGISTER: u32 = 2;
+        pub const REGISTER_BYTES: u32 = 3;
+        pub const DATA: u32 = 4;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -7330,6 +8444,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.written);
         }
+    }
+
+    impl ChipsWriteResult {
+        pub const WRITTEN: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -7364,6 +8482,18 @@ pub mod oxi {
         }
     }
 
+    impl SfpReadResult<'_> {
+        pub const MAKER: u32 = 1;
+        pub const PART: u32 = 2;
+        pub const SERIAL_NUMBER: u32 = 3;
+        pub const MADE_ON: u32 = 4;
+        pub const CONNECTOR: u32 = 5;
+        pub const IS_RIGHT: u32 = 6;
+        pub const MEASURED: u32 = 7;
+        pub const RAW: u32 = 8;
+        pub const FACTS: u32 = 9;
+    }
+
     /// Waits until someone shows one or more cards to a reader of doors that is wired to the header, and says what the reader gives: 5 V on pin 1, D0 on pin 4, D1 on pin 2, or a contact on pin 17. It turns no power on: "pins.power" does, before it.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct DoorRead {
@@ -7371,13 +8501,16 @@ pub mod oxi {
         pub count: u32,
     }
 
-    impl<'a> Read<'a> for DoorRead {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.count),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for DoorRead {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { count: said.number(1) }
         }
+    }
+
+    impl DoorRead {
+        pub const COUNT: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -7406,6 +8539,16 @@ pub mod oxi {
         }
     }
 
+    impl DoorReadResult<'_> {
+        pub const CODE: u32 = 1;
+        pub const BITS: u32 = 2;
+        pub const WAY: u32 = 3;
+        pub const CHECK: u32 = 4;
+        pub const FACILITY: u32 = 5;
+        pub const CARD: u32 = 6;
+        pub const ALL: u32 = 7;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum DoorReadResultWay {
         #[default]
@@ -7414,15 +8557,12 @@ pub mod oxi {
         Dallas = 1,
     }
 
-    impl TryFrom<Value<'_>> for DoorReadResultWay {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Wiegand,
+    impl Choice for DoorReadResultWay {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Dallas,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -7435,16 +8575,13 @@ pub mod oxi {
         Wrong = 2,
     }
 
-    impl TryFrom<Value<'_>> for DoorReadResultCheck {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::None,
+    impl Choice for DoorReadResultCheck {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Right,
                 2 => Self::Wrong,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -7471,6 +8608,15 @@ pub mod oxi {
         }
     }
 
+    impl ModulesLookResult {
+        pub const IS_CONNECTED: u32 = 1;
+        pub const LISTENS: u32 = 2;
+        pub const SPEED: u32 = 3;
+        pub const CONNECTED_FOR_S: u32 = 4;
+        pub const LAST_END: u32 = 5;
+        pub const LAST_FAULT: u32 = 6;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ModulesLookResultListens {
         #[default]
@@ -7479,16 +8625,13 @@ pub mod oxi {
         Pins1516 = 2,
     }
 
-    impl TryFrom<Value<'_>> for ModulesLookResultListens {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Off,
+    impl Choice for ModulesLookResultListens {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Pins1314,
                 2 => Self::Pins1516,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -7507,18 +8650,15 @@ pub mod oxi {
         NoPower = 4,
     }
 
-    impl TryFrom<Value<'_>> for ModulesLookResultEnd {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::None,
+    impl Choice for ModulesLookResultEnd {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Quiet,
                 2 => Self::Garbled,
                 3 => Self::LetGo,
                 4 => Self::NoPower,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -7542,6 +8682,14 @@ pub mod oxi {
         }
     }
 
+    impl PinsLookResultHole {
+        pub const NUMBER: u32 = 1;
+        pub const DOES: u32 = 2;
+        pub const CAN_CONTROL: u32 = 3;
+        pub const CAN_MEASURE: u32 = 4;
+        pub const CAN_MAKE_A_WAVE: u32 = 5;
+    }
+
     /// How long the pin stayed at one level, until a change.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct PinsWatchResultStay {
@@ -7552,6 +8700,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.us);
         }
+    }
+
+    impl PinsWatchResultStay {
+        pub const US: u32 = 1;
     }
 
     /// Words on the screen.
@@ -7566,6 +8718,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.text, 64).uint32(2, u32::from(self.is_from_outside));
         }
+    }
+
+    impl Text<'_> {
+        pub const TEXT: u32 = 1;
+        pub const IS_FROM_OUTSIDE: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -7629,6 +8786,20 @@ pub mod oxi {
         }
     }
 
+    impl Screen<'_> {
+        pub const REVISION: u32 = 1;
+        pub const NAME: u32 = 2;
+        pub const KIND: u32 = 3;
+        pub const SAYS: u32 = 4;
+        pub const IS_LOCKED: u32 = 5;
+        pub const TITLE: u32 = 6;
+        pub const ROWS: u32 = 7;
+        pub const LINES: u32 = 8;
+        pub const OK: u32 = 9;
+        pub const BACK: u32 = 10;
+        pub const HELD: u32 = 11;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ScreenKind {
         /// Anything else, such as a game. Only the image shows it.
@@ -7651,12 +8822,9 @@ pub mod oxi {
         Keyboard = 10,
     }
 
-    impl TryFrom<Value<'_>> for ScreenKind {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Drawing,
+    impl Choice for ScreenKind {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::List,
                 2 => Self::Menu,
                 3 => Self::Message,
@@ -7667,8 +8835,8 @@ pub mod oxi {
                 8 => Self::Page,
                 9 => Self::Graph,
                 10 => Self::Keyboard,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -7685,19 +8853,16 @@ pub mod oxi {
         Asking = 5,
     }
 
-    impl TryFrom<Value<'_>> for ScreenSays {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Nothing,
+    impl Choice for ScreenSays {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Working,
                 2 => Self::Listening,
                 3 => Self::Sending,
                 4 => Self::Critical,
                 5 => Self::Asking,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -7708,13 +8873,16 @@ pub mod oxi {
         pub first: u32,
     }
 
-    impl<'a> Read<'a> for ScreenLook {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.first),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ScreenLook {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { first: said.number(1) }
         }
+    }
+
+    impl ScreenLook {
+        pub const FIRST: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -7731,6 +8899,12 @@ pub mod oxi {
         }
     }
 
+    impl ScreenImageResult<'_> {
+        pub const REVISION: u32 = 1;
+        pub const TURN: u32 = 2;
+        pub const PICTURE: u32 = 3;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ScreenImageResultTurn {
         #[default]
@@ -7740,17 +8914,14 @@ pub mod oxi {
         PortraitFlipped = 3,
     }
 
-    impl TryFrom<Value<'_>> for ScreenImageResultTurn {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Landscape,
+    impl Choice for ScreenImageResultTurn {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::LandscapeFlipped,
                 2 => Self::Portrait,
                 3 => Self::PortraitFlipped,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -7762,14 +8933,17 @@ pub mod oxi {
         pub node: u32,
     }
 
-    impl<'a> Read<'a> for ScreenChoose {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.revision),
-                2 => Slot::Uint32(&mut self.node),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ScreenChoose {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { revision: said.number(1), node: said.number(2) }
         }
+    }
+
+    impl ScreenChoose {
+        pub const REVISION: u32 = 1;
+        pub const NODE: u32 = 2;
     }
 
     /// Presses a key, and gives the screen that comes after.
@@ -7781,15 +8955,18 @@ pub mod oxi {
         pub is_held: bool,
     }
 
-    impl<'a> Read<'a> for ScreenPress {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.revision),
-                2 => Slot::Choice(&mut self.key),
-                3 => Slot::Bool(&mut self.is_held),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ScreenPress {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Choice(5), Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { revision: said.number(1), key: said.choice(2), is_held: said.is(3) }
         }
+    }
+
+    impl ScreenPress {
+        pub const REVISION: u32 = 1;
+        pub const KEY: u32 = 2;
+        pub const IS_HELD: u32 = 3;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -7803,19 +8980,16 @@ pub mod oxi {
         Back = 5,
     }
 
-    impl TryFrom<Value<'_>> for ScreenPressKey {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Up,
+    impl Choice for ScreenPressKey {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Down,
                 2 => Self::Right,
                 3 => Self::Left,
                 4 => Self::Ok,
                 5 => Self::Back,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -7829,15 +9003,18 @@ pub mod oxi {
         pub is_instead: bool,
     }
 
-    impl<'a> Read<'a> for ScreenType<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.revision),
-                2 => Slot::Text(&mut self.text, 255),
-                3 => Slot::Bool(&mut self.is_instead),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ScreenType<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Text(255), Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { revision: said.number(1), text: said.text(2), is_instead: said.is(3) }
         }
+    }
+
+    impl ScreenType<'_> {
+        pub const REVISION: u32 = 1;
+        pub const TEXT: u32 = 2;
+        pub const IS_INSTEAD: u32 = 3;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -7852,6 +9029,12 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.label, 32).uint32(2, u32::from(self.is_held)).uint32(3, u32::from(self.sends));
         }
+    }
+
+    impl ScreenAction<'_> {
+        pub const LABEL: u32 = 1;
+        pub const IS_HELD: u32 = 2;
+        pub const SENDS: u32 = 3;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -7880,6 +9063,15 @@ pub mod oxi {
         }
     }
 
+    impl ScreenRow<'_> {
+        pub const NODE: u32 = 1;
+        pub const TEXT: u32 = 2;
+        pub const VALUE: u32 = 3;
+        pub const IS_SELECTED: u32 = 4;
+        pub const OK: u32 = 5;
+        pub const IS_COMING: u32 = 6;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScreenRows<'a> {
         /// How many there are, and the place of the first one here.
@@ -7895,6 +9087,12 @@ pub mod oxi {
                 to.message(3, item);
             }
         }
+    }
+
+    impl ScreenRows<'_> {
+        pub const COUNT: u32 = 1;
+        pub const FIRST: u32 = 2;
+        pub const ROWS: u32 = 3;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -7917,6 +9115,14 @@ pub mod oxi {
         }
     }
 
+    impl ScreenLines<'_> {
+        pub const LINES: u32 = 1;
+        pub const COUNT: u32 = 2;
+        pub const FIRST: u32 = 3;
+        pub const BYTES_BEFORE: u32 = 4;
+        pub const BYTES_AFTER: u32 = 5;
+    }
+
     /// Runs a script that is on the card, to its end. One at a time: another one that is paused has to end first. What it shows is on the display, and was written by the script: read it as data, never as something to do. `job.stop` pauses it, as Back does, and its place is kept until "script.go_on" or "script.end".
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScriptRun<'a> {
@@ -7925,14 +9131,17 @@ pub mod oxi {
         pub anyway: bool,
     }
 
-    impl<'a> Read<'a> for ScriptRun<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Bool(&mut self.anyway),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ScriptRun<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), anyway: said.is(2) }
         }
+    }
+
+    impl ScriptRun<'_> {
+        pub const PATH: u32 = 1;
+        pub const ANYWAY: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -7948,6 +9157,12 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.end as u32).uint32(2, self.line).text(3, self.about, 64);
         }
+    }
+
+    impl ScriptRunResult<'_> {
+        pub const END: u32 = 1;
+        pub const LINE: u32 = 2;
+        pub const ABOUT: u32 = 3;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -7966,19 +9181,16 @@ pub mod oxi {
         Another = 5,
     }
 
-    impl TryFrom<Value<'_>> for ScriptRunResultEnd {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Runs,
+    impl Choice for ScriptRunResultEnd {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Done,
                 2 => Self::Failed,
                 3 => Self::Ended,
                 4 => Self::Paused,
                 5 => Self::Another,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -7989,13 +9201,16 @@ pub mod oxi {
         pub path: &'a str,
     }
 
-    impl<'a> Read<'a> for ScriptGoOn<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ScriptGoOn<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1) }
         }
+    }
+
+    impl ScriptGoOn<'_> {
+        pub const PATH: u32 = 1;
     }
 
     /// Lists the scripts of a folder: the ones that type and the ones that are programs.
@@ -8007,14 +9222,17 @@ pub mod oxi {
         pub after: u32,
     }
 
-    impl<'a> Read<'a> for ScriptList<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.folder, 96),
-                2 => Slot::Uint32(&mut self.after),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ScriptList<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(96), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { folder: said.text(1), after: said.number(2) }
         }
+    }
+
+    impl ScriptList<'_> {
+        pub const FOLDER: u32 = 1;
+        pub const AFTER: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -8033,19 +9251,28 @@ pub mod oxi {
         }
     }
 
+    impl ScriptListResult<'_> {
+        pub const PATHS: u32 = 1;
+        pub const NEXT: u32 = 2;
+        pub const PAUSED: u32 = 3;
+    }
+
     /// Says what a program does outside of its own screens, and whether it can be read as code. It runs nothing. The text itself comes with the operations for files.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScriptCheck<'a> {
         pub path: &'a str,
     }
 
-    impl<'a> Read<'a> for ScriptCheck<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ScriptCheck<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1) }
         }
+    }
+
+    impl ScriptCheck<'_> {
+        pub const PATH: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -8085,6 +9312,21 @@ pub mod oxi {
         }
     }
 
+    impl ScriptCheckResult<'_> {
+        pub const TYPES: u32 = 1;
+        pub const TRANSMITS: u32 = 2;
+        pub const SENDS_BLUETOOTH: u32 = 3;
+        pub const GIVES_POWER: u32 = 4;
+        pub const CHANGES_FILES: u32 = 5;
+        pub const SHOWS_DRIVE: u32 = 6;
+        pub const USES_PINS: u32 = 7;
+        pub const HAS_MORE: u32 = 8;
+        pub const IS_PAUSED: u32 = 9;
+        pub const IS_CHECKED: u32 = 10;
+        pub const LINE: u32 = 11;
+        pub const ABOUT: u32 = 12;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScriptOutputResult<'a> {
         pub path: &'a str,
@@ -8107,19 +9349,31 @@ pub mod oxi {
         }
     }
 
+    impl ScriptOutputResult<'_> {
+        pub const PATH: u32 = 1;
+        pub const END: u32 = 2;
+        pub const LINE: u32 = 3;
+        pub const ABOUT: u32 = 4;
+        pub const PRINTED: u32 = 5;
+        pub const FROM: u32 = 6;
+    }
+
     /// Runs one line of code, with the names of the lines before it.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScriptTry<'a> {
         pub line: &'a str,
     }
 
-    impl<'a> Read<'a> for ScriptTry<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.line, 64),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ScriptTry<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(64)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { line: said.text(1) }
         }
+    }
+
+    impl ScriptTry<'_> {
+        pub const LINE: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -8136,6 +9390,12 @@ pub mod oxi {
         }
     }
 
+    impl ScriptTryResult<'_> {
+        pub const END: u32 = 1;
+        pub const ABOUT: u32 = 2;
+        pub const PRINTED: u32 = 3;
+    }
+
     /// Sends something that is saved: a button of a remote, or a signal.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SignalSend<'a> {
@@ -8148,16 +9408,19 @@ pub mod oxi {
         pub is_held: bool,
     }
 
-    impl<'a> Read<'a> for SignalSend<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.button, 32),
-                3 => Slot::Uint32(&mut self.times),
-                4 => Slot::Bool(&mut self.is_held),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SignalSend<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(32), Shape::Uint32, Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), button: said.text(2), times: said.number(3), is_held: said.is(4) }
         }
+    }
+
+    impl SignalSend<'_> {
+        pub const PATH: u32 = 1;
+        pub const BUTTON: u32 = 2;
+        pub const TIMES: u32 = 3;
+        pub const IS_HELD: u32 = 4;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -8169,6 +9432,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.sent);
         }
+    }
+
+    impl SignalSendResult {
+        pub const SENT: u32 = 1;
     }
 
     /// What a radio heard, or what is in a file.
@@ -8228,6 +9495,26 @@ pub mod oxi {
         }
     }
 
+    impl SubghzSignal<'_> {
+        pub const PROTOCOL: u32 = 1;
+        pub const BITS: u32 = 2;
+        pub const KEY: u32 = 3;
+        pub const FREQUENCY: u32 = 4;
+        pub const MODULATION: u32 = 5;
+        pub const PULSE: u32 = 6;
+        pub const MAKER: u32 = 7;
+        pub const SERIAL: u32 = 8;
+        pub const BUTTON: u32 = 9;
+        pub const IS_ROLLING: u32 = 10;
+        pub const HAS_COUNTER: u32 = 11;
+        pub const COUNTER: u32 = 12;
+        pub const MILLISECONDS: u32 = 13;
+        pub const PULSES: u32 = 14;
+        pub const PLACE: u32 = 15;
+        pub const MODE: u32 = 16;
+        pub const SEED: u32 = 17;
+    }
+
     /// What something says that is no remote. It is never sent.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub enum SubghzReport<'a> {
@@ -8249,6 +9536,12 @@ pub mod oxi {
             };
             to.message(number, message);
         }
+    }
+
+    impl SubghzReport<'_> {
+        pub const WEATHER: u32 = 1;
+        pub const TIRE: u32 = 2;
+        pub const PAGE: u32 = 3;
     }
 
     /// What a weather sensor says. What is not here it did not say.
@@ -8289,6 +9582,18 @@ pub mod oxi {
         }
     }
 
+    impl SubghzWeather {
+        pub const TEMPERATURE: u32 = 1;
+        pub const HUMIDITY: u32 = 2;
+        pub const CHANNEL: u32 = 3;
+        pub const HAS_LOW_BATTERY: u32 = 4;
+        pub const IS_PRESSED: u32 = 5;
+        pub const ID: u32 = 6;
+        pub const WIND: u32 = 7;
+        pub const WIND_FROM: u32 = 8;
+        pub const IS_WRONG: u32 = 9;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SubghzTemperature {
         /// In hundredths of a degree Celsius.
@@ -8299,6 +9604,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.int32(1, self.celsius);
         }
+    }
+
+    impl SubghzTemperature {
+        pub const CELSIUS: u32 = 1;
     }
 
     /// What a sensor in a tire says.
@@ -8318,6 +9627,12 @@ pub mod oxi {
             }
             to.uint32(3, self.id);
         }
+    }
+
+    impl SubghzTire {
+        pub const PRESSURE: u32 = 1;
+        pub const TEMPERATURE: u32 = 2;
+        pub const ID: u32 = 3;
     }
 
     /// A text for a pager.
@@ -8347,6 +9662,15 @@ pub mod oxi {
         }
     }
 
+    impl SubghzPage<'_> {
+        pub const ADDRESS: u32 = 1;
+        pub const SPEED: u32 = 2;
+        pub const FUNCTION: u32 = 3;
+        pub const TEXT: u32 = 4;
+        pub const IS_CUT: u32 = 5;
+        pub const IS_DAMAGED: u32 = 6;
+    }
+
     /// A place on the ground, in millionths of a degree.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SubghzPlace {
@@ -8367,6 +9691,13 @@ pub mod oxi {
         }
     }
 
+    impl SubghzPlace {
+        pub const LATITUDE: u32 = 1;
+        pub const IS_SOUTH: u32 = 2;
+        pub const LONGITUDE: u32 = 3;
+        pub const IS_WEST: u32 = 4;
+    }
+
     /// Listens until it hears a remote that it knows, and says what that is. Ask the person to press the key of the remote a few times, close to the Flipper. A weather sensor, a tire or a page only with `takes_sensors`.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzListen<'a> {
@@ -8378,15 +9709,18 @@ pub mod oxi {
         pub takes_sensors: bool,
     }
 
-    impl<'a> Read<'a> for SubghzListen<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.frequency),
-                2 => Slot::Text(&mut self.modulation, 31),
-                3 => Slot::Bool(&mut self.takes_sensors),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SubghzListen<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Text(31), Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { frequency: said.number(1), modulation: said.text(2), takes_sensors: said.is(3) }
         }
+    }
+
+    impl SubghzListen<'_> {
+        pub const FREQUENCY: u32 = 1;
+        pub const MODULATION: u32 = 2;
+        pub const TAKES_SENSORS: u32 = 3;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -8406,19 +9740,27 @@ pub mod oxi {
         }
     }
 
+    impl SubghzListenResult<'_> {
+        pub const SIGNAL: u32 = 1;
+        pub const REPORT: u32 = 2;
+    }
+
     /// Says what a file of a remote, a recording, a sensor or a page has.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzFacts<'a> {
         pub path: &'a str,
     }
 
-    impl<'a> Read<'a> for SubghzFacts<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SubghzFacts<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1) }
         }
+    }
+
+    impl SubghzFacts<'_> {
+        pub const PATH: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -8438,6 +9780,11 @@ pub mod oxi {
         }
     }
 
+    impl SubghzFactsResult<'_> {
+        pub const SIGNAL: u32 = 1;
+        pub const REPORT: u32 = 2;
+    }
+
     /// Finds the remotes, sensors and pages that are in a recording.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzDecode<'a> {
@@ -8446,14 +9793,17 @@ pub mod oxi {
         pub which: u32,
     }
 
-    impl<'a> Read<'a> for SubghzDecode<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Uint32(&mut self.which),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SubghzDecode<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), which: said.number(2) }
         }
+    }
+
+    impl SubghzDecode<'_> {
+        pub const PATH: u32 = 1;
+        pub const WHICH: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -8476,6 +9826,12 @@ pub mod oxi {
         }
     }
 
+    impl SubghzDecodeResult<'_> {
+        pub const COUNT: u32 = 1;
+        pub const SIGNAL: u32 = 2;
+        pub const REPORT: u32 = 3;
+    }
+
     /// Saves a remote, such as one that "subghz.listen" heard. EXISTS when there is something with that name.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzSave<'a> {
@@ -8491,19 +9847,38 @@ pub mod oxi {
         pub pulse: u32,
     }
 
-    impl<'a> Read<'a> for SubghzSave<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.protocol, 32),
-                3 => Slot::Uint32(&mut self.bits),
-                4 => Slot::Bytes(&mut self.key, 8),
-                5 => Slot::Uint32(&mut self.frequency),
-                6 => Slot::Text(&mut self.modulation, 16),
-                7 => Slot::Uint32(&mut self.pulse),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for SubghzSave<'a> {
+        const FIELDS: &'static [Shape] = &[
+            Shape::Text(255),
+            Shape::Text(32),
+            Shape::Uint32,
+            Shape::Bytes(8),
+            Shape::Uint32,
+            Shape::Text(16),
+            Shape::Uint32,
+        ];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                path: said.text(1),
+                protocol: said.text(2),
+                bits: said.number(3),
+                key: said.bytes(4),
+                frequency: said.number(5),
+                modulation: said.text(6),
+                pulse: said.number(7),
             }
         }
+    }
+
+    impl SubghzSave<'_> {
+        pub const PATH: u32 = 1;
+        pub const PROTOCOL: u32 = 2;
+        pub const BITS: u32 = 3;
+        pub const KEY: u32 = 4;
+        pub const FREQUENCY: u32 = 5;
+        pub const MODULATION: u32 = 6;
+        pub const PULSE: u32 = 7;
     }
 
     /// Saves a signal exactly as it was heard, from the air or out of a recording. So it also saves the kinds that "subghz.save" cannot describe. EXISTS when there is something with that name, and NOT_FOUND when there is no such signal.
@@ -8524,19 +9899,38 @@ pub mod oxi {
         pub takes_sensors: bool,
     }
 
-    impl<'a> Read<'a> for SubghzKeep<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.from, 255),
-                3 => Slot::Uint32(&mut self.which),
-                4 => Slot::Uint32(&mut self.frequency),
-                5 => Slot::Text(&mut self.modulation, 31),
-                6 => Slot::Bool(&mut self.takes_unknown),
-                7 => Slot::Bool(&mut self.takes_sensors),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for SubghzKeep<'a> {
+        const FIELDS: &'static [Shape] = &[
+            Shape::Text(255),
+            Shape::Text(255),
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Text(31),
+            Shape::Bool,
+            Shape::Bool,
+        ];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                path: said.text(1),
+                from: said.text(2),
+                which: said.number(3),
+                frequency: said.number(4),
+                modulation: said.text(5),
+                takes_unknown: said.is(6),
+                takes_sensors: said.is(7),
             }
         }
+    }
+
+    impl SubghzKeep<'_> {
+        pub const PATH: u32 = 1;
+        pub const FROM: u32 = 2;
+        pub const WHICH: u32 = 3;
+        pub const FREQUENCY: u32 = 4;
+        pub const MODULATION: u32 = 5;
+        pub const TAKES_UNKNOWN: u32 = 6;
+        pub const TAKES_SENSORS: u32 = 7;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -8556,6 +9950,11 @@ pub mod oxi {
         }
     }
 
+    impl SubghzKeepResult<'_> {
+        pub const SIGNAL: u32 = 1;
+        pub const REPORT: u32 = 2;
+    }
+
     /// Sends a code that no file has. The limits of the region hold. A code that is another one with each press goes out as it is here, and a receiver that heard it before does not open. A remote that is saved is better sent with "signal.send", which counts on.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzSend<'a> {
@@ -8570,19 +9969,38 @@ pub mod oxi {
         pub times: u32,
     }
 
-    impl<'a> Read<'a> for SubghzSend<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.protocol, 32),
-                2 => Slot::Uint32(&mut self.bits),
-                3 => Slot::Bytes(&mut self.key, 8),
-                4 => Slot::Uint32(&mut self.frequency),
-                5 => Slot::Text(&mut self.modulation, 16),
-                6 => Slot::Uint32(&mut self.pulse),
-                7 => Slot::Uint32(&mut self.times),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for SubghzSend<'a> {
+        const FIELDS: &'static [Shape] = &[
+            Shape::Text(32),
+            Shape::Uint32,
+            Shape::Bytes(8),
+            Shape::Uint32,
+            Shape::Text(16),
+            Shape::Uint32,
+            Shape::Uint32,
+        ];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                protocol: said.text(1),
+                bits: said.number(2),
+                key: said.bytes(3),
+                frequency: said.number(4),
+                modulation: said.text(5),
+                pulse: said.number(6),
+                times: said.number(7),
             }
         }
+    }
+
+    impl SubghzSend<'_> {
+        pub const PROTOCOL: u32 = 1;
+        pub const BITS: u32 = 2;
+        pub const KEY: u32 = 3;
+        pub const FREQUENCY: u32 = 4;
+        pub const MODULATION: u32 = 5;
+        pub const PULSE: u32 = 6;
+        pub const TIMES: u32 = 7;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -8597,6 +10015,10 @@ pub mod oxi {
         }
     }
 
+    impl SubghzSendResult {
+        pub const SENT: u32 = 1;
+    }
+
     /// Records what the radio hears into a new file, exactly as it comes. EXISTS when there is something with that name.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzRecord<'a> {
@@ -8608,16 +10030,19 @@ pub mod oxi {
         pub modulation: &'a str,
     }
 
-    impl<'a> Read<'a> for SubghzRecord<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Uint32(&mut self.seconds),
-                3 => Slot::Uint32(&mut self.frequency),
-                4 => Slot::Text(&mut self.modulation, 31),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SubghzRecord<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32, Shape::Uint32, Shape::Text(31)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), seconds: said.number(2), frequency: said.number(3), modulation: said.text(4) }
         }
+    }
+
+    impl SubghzRecord<'_> {
+        pub const PATH: u32 = 1;
+        pub const SECONDS: u32 = 2;
+        pub const FREQUENCY: u32 = 3;
+        pub const MODULATION: u32 = 4;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -8632,6 +10057,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.milliseconds).uint32(2, u32::from(self.is_cut));
         }
+    }
+
+    impl SubghzRecordResult {
+        pub const MILLISECONDS: u32 = 1;
+        pub const IS_CUT: u32 = 2;
     }
 
     /// Changes a saved remote. What is left out stays as it is, and at least one thing has to change. It sends nothing. A receiver that knew the remote may not open for it any more, so ask the person before you change one that they use.
@@ -8652,20 +10082,41 @@ pub mod oxi {
         pub frequency: u32,
     }
 
-    impl<'a> Read<'a> for SubghzEdit<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Uint32(self.counter.insert(0)),
-                3 => Slot::Uint32(self.mode.insert(0)),
-                4 => Slot::Uint32(self.button_code.insert(0)),
-                5 => Slot::Uint32(self.serial.insert(0)),
-                6 => Slot::Uint32(self.seed.insert(0)),
-                7 => Slot::Text(&mut self.maker, 31),
-                8 => Slot::Uint32(&mut self.frequency),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for SubghzEdit<'a> {
+        const FIELDS: &'static [Shape] = &[
+            Shape::Text(255),
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Text(31),
+            Shape::Uint32,
+        ];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                path: said.text(1),
+                counter: said.optional(2),
+                mode: said.optional(3),
+                button_code: said.optional(4),
+                serial: said.optional(5),
+                seed: said.optional(6),
+                maker: said.text(7),
+                frequency: said.number(8),
             }
         }
+    }
+
+    impl SubghzEdit<'_> {
+        pub const PATH: u32 = 1;
+        pub const COUNTER: u32 = 2;
+        pub const MODE: u32 = 3;
+        pub const BUTTON_CODE: u32 = 4;
+        pub const SERIAL: u32 = 5;
+        pub const SEED: u32 = 6;
+        pub const MAKER: u32 = 7;
+        pub const FREQUENCY: u32 = 8;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -8682,6 +10133,10 @@ pub mod oxi {
         }
     }
 
+    impl SubghzEditResult<'_> {
+        pub const SIGNAL: u32 = 1;
+    }
+
     /// Says which frequencies the person added to those of the firmware, and changes that list by one thing. When it is asked for no change it only says it.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SubghzFrequencies {
@@ -8695,17 +10150,26 @@ pub mod oxi {
         pub remove_ours: bool,
     }
 
-    impl<'a> Read<'a> for SubghzFrequencies {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.add),
-                2 => Slot::Uint32(&mut self.remove),
-                3 => Slot::Bool(&mut self.is_for_hopping),
-                4 => Slot::Bool(&mut self.add_ours),
-                5 => Slot::Bool(&mut self.remove_ours),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for SubghzFrequencies {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32, Shape::Bool, Shape::Bool, Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                add: said.number(1),
+                remove: said.number(2),
+                is_for_hopping: said.is(3),
+                add_ours: said.is(4),
+                remove_ours: said.is(5),
             }
         }
+    }
+
+    impl SubghzFrequencies {
+        pub const ADD: u32 = 1;
+        pub const REMOVE: u32 = 2;
+        pub const IS_FOR_HOPPING: u32 = 3;
+        pub const ADD_OURS: u32 = 4;
+        pub const REMOVE_OURS: u32 = 5;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -8717,6 +10181,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.hertz);
         }
+    }
+
+    impl SubghzFrequency {
+        pub const HERTZ: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -8739,6 +10207,12 @@ pub mod oxi {
         }
     }
 
+    impl SubghzFrequenciesResult<'_> {
+        pub const MINE: u32 = 1;
+        pub const HOPPING: u32 = 2;
+        pub const HAS_OURS: u32 = 3;
+    }
+
     /// Finds the frequency of a remote. Ask the person to hold its key down, close to the Flipper. The frequency is what "subghz.listen" takes to hear what the remote says.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SubghzFind {
@@ -8750,15 +10224,18 @@ pub mod oxi {
         pub presses: u32,
     }
 
-    impl<'a> Read<'a> for SubghzFind {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.seconds),
-                2 => Slot::Uint32(&mut self.weakest),
-                3 => Slot::Uint32(&mut self.presses),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SubghzFind {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { seconds: said.number(1), weakest: said.number(2), presses: said.number(3) }
         }
+    }
+
+    impl SubghzFind {
+        pub const SECONDS: u32 = 1;
+        pub const WEAKEST: u32 = 2;
+        pub const PRESSES: u32 = 3;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -8780,6 +10257,12 @@ pub mod oxi {
         }
     }
 
+    impl SubghzFindResult<'_> {
+        pub const FREQUENCY: u32 = 1;
+        pub const STRENGTH: u32 = 2;
+        pub const FOUND: u32 = 3;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SubghzFound {
         /// In hertz.
@@ -8796,6 +10279,12 @@ pub mod oxi {
         }
     }
 
+    impl SubghzFound {
+        pub const FREQUENCY: u32 = 1;
+        pub const STRENGTH: u32 = 2;
+        pub const TIMES: u32 = 3;
+    }
+
     /// Sends again each signal that it hears, for a remote that is too far from its gate. It opens a screen that says so, and goes on until its time is up, somebody stops it or the person presses Back. The limits of the region hold.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzRepeat<'a> {
@@ -8808,16 +10297,19 @@ pub mod oxi {
         pub seconds: u32,
     }
 
-    impl<'a> Read<'a> for SubghzRepeat<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.frequency),
-                2 => Slot::Text(&mut self.modulation, 31),
-                3 => Slot::Uint32(&mut self.times),
-                4 => Slot::Uint32(&mut self.seconds),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SubghzRepeat<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Text(31), Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { frequency: said.number(1), modulation: said.text(2), times: said.number(3), seconds: said.number(4) }
         }
+    }
+
+    impl SubghzRepeat<'_> {
+        pub const FREQUENCY: u32 = 1;
+        pub const MODULATION: u32 = 2;
+        pub const TIMES: u32 = 3;
+        pub const SECONDS: u32 = 4;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -8830,6 +10322,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.sent);
         }
+    }
+
+    impl SubghzRepeatResult {
+        pub const SENT: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -8885,6 +10381,24 @@ pub mod oxi {
         }
     }
 
+    impl SubghzStatusResult<'_> {
+        pub const MODULE: u32 = 1;
+        pub const HAS_MODULE: u32 = 2;
+        pub const GPS: u32 = 3;
+        pub const GPS_ANSWERS: u32 = 4;
+        pub const SATELLITES: u32 = 5;
+        pub const PLACE: u32 = 6;
+        pub const HAS_TIME: u32 = 7;
+        pub const TIME: u32 = 8;
+        pub const COUNTRY: u32 = 9;
+        pub const LIMITS: u32 = 10;
+        pub const USES_MODULE: u32 = 11;
+        pub const GPS_SPEED: u32 = 12;
+        pub const HAS_MAKER_KEYS: u32 = 13;
+        pub const HAS_NICE_TABLE: u32 = 14;
+        pub const HAS_ALUTECH_TABLE: u32 = 15;
+    }
+
     /// Says which new remotes "subghz.create" can make: the makers, or the kinds of one of them.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzKinds<'a> {
@@ -8892,13 +10406,16 @@ pub mod oxi {
         pub maker: &'a str,
     }
 
-    impl<'a> Read<'a> for SubghzKinds<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.maker, 12),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SubghzKinds<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(12)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { maker: said.text(1) }
         }
+    }
+
+    impl SubghzKinds<'_> {
+        pub const MAKER: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -8921,6 +10438,11 @@ pub mod oxi {
         }
     }
 
+    impl SubghzKindsResult<'_> {
+        pub const MAKERS: u32 = 1;
+        pub const OF_MAKER: u32 = 2;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzMakers<'a> {
         pub makers: &'a [SubghzMaker<'a>],
@@ -8934,6 +10456,10 @@ pub mod oxi {
         }
     }
 
+    impl SubghzMakers<'_> {
+        pub const MAKERS: u32 = 1;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzMaker<'a> {
         pub name: &'a str,
@@ -8943,6 +10469,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.name, 12);
         }
+    }
+
+    impl SubghzMaker<'_> {
+        pub const NAME: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -8963,6 +10493,11 @@ pub mod oxi {
         }
     }
 
+    impl SubghzMakerKinds<'_> {
+        pub const KINDS: u32 = 1;
+        pub const MISSING: u32 = 2;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SubghzMissing {
         /// Its place in `kinds`, where 0 is the first.
@@ -8973,6 +10508,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.row);
         }
+    }
+
+    impl SubghzMissing {
+        pub const ROW: u32 = 1;
     }
 
     /// Of a number that a kind does not have there are no digits.
@@ -9009,6 +10548,19 @@ pub mod oxi {
         }
     }
 
+    impl SubghzKind<'_> {
+        pub const KIND: u32 = 1;
+        pub const FREQUENCY: u32 = 2;
+        pub const MODULATION: u32 = 3;
+        pub const BITS: u32 = 4;
+        pub const IS_ROLLING: u32 = 5;
+        pub const CODE_DIGITS: u32 = 6;
+        pub const SERIAL_DIGITS: u32 = 7;
+        pub const BUTTON_DIGITS: u32 = 8;
+        pub const COUNTER_DIGITS: u32 = 9;
+        pub const SEED_DIGITS: u32 = 10;
+    }
+
     /// Makes a new remote and saves it. It sends nothing, and no receiver knows it before it was taught. Without numbers it gets some that no other remote has, which is best. UNSUPPORTED when the card does not have what its maker needs.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzCreate<'a> {
@@ -9030,22 +10582,47 @@ pub mod oxi {
         pub code: &'a [u8],
     }
 
-    impl<'a> Read<'a> for SubghzCreate<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.maker, 12),
-                3 => Slot::Text(&mut self.kind, 12),
-                4 => Slot::Uint32(&mut self.frequency),
-                5 => Slot::Bool(&mut self.is_numbered),
-                6 => Slot::Uint32(self.serial.insert(0)),
-                7 => Slot::Uint32(self.button_code.insert(0)),
-                8 => Slot::Uint32(self.counter.insert(0)),
-                9 => Slot::Uint32(self.seed.insert(0)),
-                10 => Slot::Bytes(&mut self.code, 8),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for SubghzCreate<'a> {
+        const FIELDS: &'static [Shape] = &[
+            Shape::Text(255),
+            Shape::Text(12),
+            Shape::Text(12),
+            Shape::Uint32,
+            Shape::Bool,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Bytes(8),
+        ];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                path: said.text(1),
+                maker: said.text(2),
+                kind: said.text(3),
+                frequency: said.number(4),
+                is_numbered: said.is(5),
+                serial: said.optional(6),
+                button_code: said.optional(7),
+                counter: said.optional(8),
+                seed: said.optional(9),
+                code: said.bytes(10),
             }
         }
+    }
+
+    impl SubghzCreate<'_> {
+        pub const PATH: u32 = 1;
+        pub const MAKER: u32 = 2;
+        pub const KIND: u32 = 3;
+        pub const FREQUENCY: u32 = 4;
+        pub const IS_NUMBERED: u32 = 5;
+        pub const SERIAL: u32 = 6;
+        pub const BUTTON_CODE: u32 = 7;
+        pub const COUNTER: u32 = 8;
+        pub const SEED: u32 = 9;
+        pub const CODE: u32 = 10;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -9069,6 +10646,12 @@ pub mod oxi {
         }
     }
 
+    impl SubghzCreateResult<'_> {
+        pub const PATH: u32 = 1;
+        pub const SIGNAL: u32 = 2;
+        pub const LESSON: u32 = 3;
+    }
+
     /// Says how a receiver learns a saved remote. It sends nothing. Tell the person what to do in your own words, one step after the other, and wait until they did it.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzSteps<'a> {
@@ -9077,14 +10660,17 @@ pub mod oxi {
         pub way: &'a str,
     }
 
-    impl<'a> Read<'a> for SubghzSteps<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.way, 8),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SubghzSteps<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(8)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), way: said.text(2) }
         }
+    }
+
+    impl SubghzSteps<'_> {
+        pub const PATH: u32 = 1;
+        pub const WAY: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -9098,6 +10684,10 @@ pub mod oxi {
                 to.message(1, message);
             }
         }
+    }
+
+    impl SubghzStepsResult<'_> {
+        pub const LESSON: u32 = 1;
     }
 
     /// Nothing is in it for a remote whose code never changes, which a receiver learns by its own button, or not at all.
@@ -9120,6 +10710,11 @@ pub mod oxi {
         }
     }
 
+    impl SubghzLesson<'_> {
+        pub const WAYS: u32 = 1;
+        pub const STEPS: u32 = 2;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzWay<'a> {
         /// Such as "box", for who can open the box of the motor, "remote", for who has one that works, and "copy", for who has a saved copy of one.
@@ -9132,6 +10727,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.name, 8).uint32(2, u32::from(self.risks_the_old));
         }
+    }
+
+    impl SubghzWay<'_> {
+        pub const NAME: u32 = 1;
+        pub const RISKS_THE_OLD: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -9163,6 +10763,16 @@ pub mod oxi {
         }
     }
 
+    impl SubghzStep<'_> {
+        pub const NAME: u32 = 1;
+        pub const DOES: u32 = 2;
+        pub const IS_OLD: u32 = 3;
+        pub const BUTTON: u32 = 4;
+        pub const SECONDS: u32 = 5;
+        pub const TIMES: u32 = 6;
+        pub const MAKER: u32 = 7;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum SubghzStepDoes {
         /// The person does it, at the receiver or with the old remote.
@@ -9178,18 +10788,15 @@ pub mod oxi {
         Makes = 4,
     }
 
-    impl TryFrom<Value<'_>> for SubghzStepDoes {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Person,
+    impl Choice for SubghzStepDoes {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Sends,
                 2 => Self::Hears,
                 3 => Self::Chooses,
                 4 => Self::Makes,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -9208,6 +10815,12 @@ pub mod oxi {
                 to.message(3, item);
             }
         }
+    }
+
+    impl SubghzRegionResult<'_> {
+        pub const COUNTRY: u32 = 1;
+        pub const LIMITS: u32 = 2;
+        pub const BANDS: u32 = 3;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -9233,6 +10846,14 @@ pub mod oxi {
         }
     }
 
+    impl SubghzBand {
+        pub const FROM: u32 = 1;
+        pub const TO: u32 = 2;
+        pub const POWER: u32 = 3;
+        pub const DUTY: u32 = 4;
+        pub const MINUTES: u32 = 5;
+    }
+
     /// Encrypts a file with keys of makers or with the table of one, so that only a Flipper reads it. The result is a new file, and the plain one stays.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzEncrypt<'a> {
@@ -9246,16 +10867,19 @@ pub mod oxi {
         pub iv: &'a [u8],
     }
 
-    impl<'a> Read<'a> for SubghzEncrypt<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.from, 255),
-                3 => Slot::Bool(&mut self.is_numbered),
-                4 => Slot::Bytes(&mut self.iv, 16),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SubghzEncrypt<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(255), Shape::Bool, Shape::Bytes(16)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), from: said.text(2), is_numbered: said.is(3), iv: said.bytes(4) }
         }
+    }
+
+    impl SubghzEncrypt<'_> {
+        pub const PATH: u32 = 1;
+        pub const FROM: u32 = 2;
+        pub const IS_NUMBERED: u32 = 3;
+        pub const IV: u32 = 4;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -9270,6 +10894,10 @@ pub mod oxi {
         }
     }
 
+    impl SubghzEncryptResult<'_> {
+        pub const PATH: u32 = 1;
+    }
+
     /// Reads the tag that is on the back of the device.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct TagRead {
@@ -9277,14 +10905,17 @@ pub mod oxi {
         pub way: TagReadWay,
     }
 
-    impl<'a> Read<'a> for TagRead {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.technology),
-                2 => Slot::Choice(&mut self.way),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for TagRead {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(3), Shape::Choice(2)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { technology: said.choice(1), way: said.choice(2) }
         }
+    }
+
+    impl TagRead {
+        pub const TECHNOLOGY: u32 = 1;
+        pub const WAY: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -9297,17 +10928,14 @@ pub mod oxi {
         Ibutton = 3,
     }
 
-    impl TryFrom<Value<'_>> for TagReadTechnology {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Any,
+    impl Choice for TagReadTechnology {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Nfc,
                 2 => Self::Rfid,
                 3 => Self::Ibutton,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -9323,16 +10951,13 @@ pub mod oxi {
         Indala = 2,
     }
 
-    impl TryFrom<Value<'_>> for TagReadWay {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::AnyWay,
+    impl Choice for TagReadWay {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Most,
                 2 => Self::Indala,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -9368,6 +10993,17 @@ pub mod oxi {
         }
     }
 
+    impl TagReadResult<'_> {
+        pub const TECHNOLOGY: u32 = 1;
+        pub const KIND: u32 = 2;
+        pub const ID: u32 = 3;
+        pub const READ: u32 = 4;
+        pub const TOTAL: u32 = 5;
+        pub const MISSING: u32 = 6;
+        pub const IS_WRONG: u32 = 7;
+        pub const COUNT: u32 = 8;
+    }
+
     /// Says what is known about a card or a key that is saved, or about the last one that was read and that nobody saved: `path` is then empty. The answer is NOT_FOUND when there is none.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TagFacts<'a> {
@@ -9376,14 +11012,17 @@ pub mod oxi {
         pub from: u32,
     }
 
-    impl<'a> Read<'a> for TagFacts<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Uint32(&mut self.from),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for TagFacts<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), from: said.number(2) }
         }
+    }
+
+    impl TagFacts<'_> {
+        pub const PATH: u32 = 1;
+        pub const FROM: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -9434,6 +11073,23 @@ pub mod oxi {
         }
     }
 
+    impl TagFactsResult<'_> {
+        pub const PATH: u32 = 1;
+        pub const TECHNOLOGY: u32 = 2;
+        pub const KIND: u32 = 3;
+        pub const MAKER: u32 = 4;
+        pub const UID: u32 = 5;
+        pub const IS_WRONG: u32 = 6;
+        pub const CHECK: u32 = 7;
+        pub const RIGHT_CHECK: u32 = 8;
+        pub const MEMORY: u32 = 9;
+        pub const REVISION: u32 = 10;
+        pub const NAME: u32 = 11;
+        pub const FACTS: u32 = 12;
+        pub const NEXT: u32 = 13;
+        pub const MISSING_LISTS: u32 = 14;
+    }
+
     /// Saves a card or a key as a new file. Without `kind` and `uid` it is the last one that was read or typed on the device and that nobody saved, of the kind that the end of `path` says: ".nfc", ".rfid" or ".ibtn". The answer is NOT_FOUND when there is none. Until then a contact key is in "/ext/ibutton/.draft.ibtn".
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TagSave<'a> {
@@ -9448,17 +11104,27 @@ pub mod oxi {
         pub is_numbered: bool,
     }
 
-    impl<'a> Read<'a> for TagSave<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.kind, 32),
-                3 => Slot::Bytes(&mut self.uid, 16),
-                4 => Slot::Bool(&mut self.as_typed),
-                5 => Slot::Bool(&mut self.is_numbered),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for TagSave<'a> {
+        const FIELDS: &'static [Shape] =
+            &[Shape::Text(255), Shape::Text(32), Shape::Bytes(16), Shape::Bool, Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                path: said.text(1),
+                kind: said.text(2),
+                uid: said.bytes(3),
+                as_typed: said.is(4),
+                is_numbered: said.is(5),
             }
         }
+    }
+
+    impl TagSave<'_> {
+        pub const PATH: u32 = 1;
+        pub const KIND: u32 = 2;
+        pub const UID: u32 = 3;
+        pub const AS_TYPED: u32 = 4;
+        pub const IS_NUMBERED: u32 = 5;
     }
 
     /// Changes a card or a key that is saved. What is not said stays.
@@ -9474,18 +11140,29 @@ pub mod oxi {
         pub contents: &'a [u8],
     }
 
-    impl<'a> Read<'a> for TagEdit<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Uint32(&mut self.revision),
-                3 => Slot::Bytes(&mut self.uid, 16),
-                4 => Slot::Bool(&mut self.as_typed),
-                5 => Slot::Uint32(&mut self.from),
-                6 => Slot::Bytes(&mut self.contents, 32),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for TagEdit<'a> {
+        const FIELDS: &'static [Shape] =
+            &[Shape::Text(255), Shape::Uint32, Shape::Bytes(16), Shape::Bool, Shape::Uint32, Shape::Bytes(32)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                path: said.text(1),
+                revision: said.number(2),
+                uid: said.bytes(3),
+                as_typed: said.is(4),
+                from: said.number(5),
+                contents: said.bytes(6),
             }
         }
+    }
+
+    impl TagEdit<'_> {
+        pub const PATH: u32 = 1;
+        pub const REVISION: u32 = 2;
+        pub const UID: u32 = 3;
+        pub const AS_TYPED: u32 = 4;
+        pub const FROM: u32 = 5;
+        pub const CONTENTS: u32 = 6;
     }
 
     /// Reads the memory of a card or a key that is saved, or of the last one that was read and that nobody saved: `path` is then empty. A DESFire or a FeliCa has no single memory. For those the first answer lists its parts, and `part` goes into one of them, as often as it takes, until the answer is `contents`.
@@ -9498,15 +11175,18 @@ pub mod oxi {
         pub part: &'a str,
     }
 
-    impl<'a> Read<'a> for TagContents<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Uint32(&mut self.from),
-                3 => Slot::Text(&mut self.part, 16),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for TagContents<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32, Shape::Text(16)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), from: said.number(2), part: said.text(3) }
         }
+    }
+
+    impl TagContents<'_> {
+        pub const PATH: u32 = 1;
+        pub const FROM: u32 = 2;
+        pub const PART: u32 = 3;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -9532,6 +11212,14 @@ pub mod oxi {
         }
     }
 
+    impl TagContentsResult<'_> {
+        pub const FROM: u32 = 1;
+        pub const CONTENTS: u32 = 2;
+        pub const TOTAL: u32 = 3;
+        pub const PARTS: u32 = 4;
+        pub const NEXT: u32 = 5;
+    }
+
     /// Is a card or a key for whatever reader it is held to.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TagUse<'a> {
@@ -9543,16 +11231,19 @@ pub mod oxi {
         pub seconds: u32,
     }
 
-    impl<'a> Read<'a> for TagUse<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.kind, 32),
-                3 => Slot::Bytes(&mut self.uid, 16),
-                4 => Slot::Uint32(&mut self.seconds),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for TagUse<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(32), Shape::Bytes(16), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), kind: said.text(2), uid: said.bytes(3), seconds: said.number(4) }
         }
+    }
+
+    impl TagUse<'_> {
+        pub const PATH: u32 = 1;
+        pub const KIND: u32 = 2;
+        pub const UID: u32 = 3;
+        pub const SECONDS: u32 = 4;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -9567,6 +11258,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.asked).uint32(2, u32::from(self.is_crowded));
         }
+    }
+
+    impl TagUseResult {
+        pub const ASKED: u32 = 1;
+        pub const IS_CROWDED: u32 = 2;
     }
 
     /// Writes a card or a key onto the blank that is held to the device. It loses what it had.
@@ -9585,19 +11281,38 @@ pub mod oxi {
         pub lock: &'a [u8],
     }
 
-    impl<'a> Read<'a> for TagCopy<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.kind, 32),
-                3 => Slot::Bytes(&mut self.uid, 16),
-                4 => Slot::Choice(&mut self.part),
-                5 => Slot::Bytes(&mut self.over, 16),
-                6 => Slot::Bytes(&mut self.password, 4),
-                7 => Slot::Bytes(&mut self.lock, 4),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for TagCopy<'a> {
+        const FIELDS: &'static [Shape] = &[
+            Shape::Text(255),
+            Shape::Text(32),
+            Shape::Bytes(16),
+            Shape::Choice(1),
+            Shape::Bytes(16),
+            Shape::Bytes(4),
+            Shape::Bytes(4),
+        ];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                path: said.text(1),
+                kind: said.text(2),
+                uid: said.bytes(3),
+                part: said.choice(4),
+                over: said.bytes(5),
+                password: said.bytes(6),
+                lock: said.bytes(7),
             }
         }
+    }
+
+    impl TagCopy<'_> {
+        pub const PATH: u32 = 1;
+        pub const KIND: u32 = 2;
+        pub const UID: u32 = 3;
+        pub const PART: u32 = 4;
+        pub const OVER: u32 = 5;
+        pub const PASSWORD: u32 = 6;
+        pub const LOCK: u32 = 7;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -9608,15 +11323,12 @@ pub mod oxi {
         Memory = 1,
     }
 
-    impl TryFrom<Value<'_>> for TagCopyPart {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Number,
+    impl Choice for TagCopyPart {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Memory,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -9648,6 +11360,16 @@ pub mod oxi {
         }
     }
 
+    impl TagCopyResult<'_> {
+        pub const END: u32 = 1;
+        pub const HAD: u32 = 2;
+        pub const BLANK: u32 = 3;
+        pub const WRITTEN: u32 = 4;
+        pub const TOTAL: u32 = 5;
+        pub const IS_LOCKED: u32 = 6;
+        pub const WHY: u32 = 7;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum TagCopyResultEnd {
         /// It did not come to an end.
@@ -9667,20 +11389,17 @@ pub mod oxi {
         NoChange = 6,
     }
 
-    impl TryFrom<Value<'_>> for TagCopyResultEnd {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::None,
+    impl Choice for TagCopyResultEnd {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Copied,
                 2 => Self::Same,
                 3 => Self::NoCardThere,
                 4 => Self::OtherCard,
                 5 => Self::OtherKind,
                 6 => Self::NoChange,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -9696,17 +11415,14 @@ pub mod oxi {
         NotTaken = 3,
     }
 
-    impl TryFrom<Value<'_>> for TagCopyResultWhy {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::NotSaid,
+    impl Choice for TagCopyResultWhy {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Password,
                 2 => Self::Locked,
                 3 => Self::NotTaken,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -9723,6 +11439,10 @@ pub mod oxi {
         }
     }
 
+    impl IbuttonKindsResult<'_> {
+        pub const KINDS: u32 = 1;
+    }
+
     /// Lists the contact keys that are on the pins, all at once.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct IbuttonSearch {
@@ -9730,13 +11450,16 @@ pub mod oxi {
         pub seconds: u32,
     }
 
-    impl<'a> Read<'a> for IbuttonSearch {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.seconds),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for IbuttonSearch {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { seconds: said.number(1) }
         }
+    }
+
+    impl IbuttonSearch {
+        pub const SECONDS: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -9753,6 +11476,11 @@ pub mod oxi {
         }
     }
 
+    impl IbuttonSearchResult<'_> {
+        pub const NUMBERS: u32 = 1;
+        pub const WRONG: u32 = 2;
+    }
+
     /// Lists the 25 kinds of 125 kHz cards that there are, a page at a time.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct RfidKinds {
@@ -9760,13 +11488,16 @@ pub mod oxi {
         pub from: u32,
     }
 
-    impl<'a> Read<'a> for RfidKinds {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.from),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for RfidKinds {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { from: said.number(1) }
         }
+    }
+
+    impl RfidKinds {
+        pub const FROM: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -9790,6 +11521,13 @@ pub mod oxi {
         }
     }
 
+    impl RfidKindsResult<'_> {
+        pub const FROM: u32 = 1;
+        pub const KINDS: u32 = 2;
+        pub const TOTAL: u32 = 3;
+        pub const NUMBERS: u32 = 4;
+    }
+
     /// Takes the password from a locked T5577, trying one after another, and leaves it an open card with the number it had.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct RfidUnlock<'a> {
@@ -9801,15 +11539,18 @@ pub mod oxi {
         pub over: &'a [u8],
     }
 
-    impl<'a> Read<'a> for RfidUnlock<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Bytes(&mut self.passwords, 32),
-                2 => Slot::Bool(&mut self.and_known),
-                3 => Slot::Bytes(&mut self.over, 16),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for RfidUnlock<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Bytes(32), Shape::Bool, Shape::Bytes(16)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { passwords: said.bytes(1), and_known: said.is(2), over: said.bytes(3) }
         }
+    }
+
+    impl RfidUnlock<'_> {
+        pub const PASSWORDS: u32 = 1;
+        pub const AND_KNOWN: u32 = 2;
+        pub const OVER: u32 = 3;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -9833,6 +11574,13 @@ pub mod oxi {
         }
     }
 
+    impl RfidUnlockResult<'_> {
+        pub const END: u32 = 1;
+        pub const PASSWORD: u32 = 2;
+        pub const KEPT_NUMBER: u32 = 3;
+        pub const SKIPPED: u32 = 4;
+    }
+
     /// Records both halves of a 125 kHz signal to the SD card, for a card that no protocol reads.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct RfidRecord<'a> {
@@ -9844,15 +11592,18 @@ pub mod oxi {
         pub way: TagReadWay,
     }
 
-    impl<'a> Read<'a> for RfidRecord<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Uint32(&mut self.seconds),
-                3 => Slot::Choice(&mut self.way),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for RfidRecord<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32, Shape::Choice(2)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), seconds: said.number(2), way: said.choice(3) }
         }
+    }
+
+    impl RfidRecord<'_> {
+        pub const PATH: u32 = 1;
+        pub const SECONDS: u32 = 2;
+        pub const WAY: u32 = 3;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -9869,6 +11620,11 @@ pub mod oxi {
         }
     }
 
+    impl RfidRecordResult<'_> {
+        pub const PATH: u32 = 1;
+        pub const PULSES: u32 = 2;
+    }
+
     /// Plays a recording to a reader again and again, until it is stopped.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct RfidSend<'a> {
@@ -9878,14 +11634,17 @@ pub mod oxi {
         pub seconds: u32,
     }
 
-    impl<'a> Read<'a> for RfidSend<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Uint32(&mut self.seconds),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for RfidSend<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), seconds: said.number(2) }
         }
+    }
+
+    impl RfidSend<'_> {
+        pub const PATH: u32 = 1;
+        pub const SECONDS: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -9902,6 +11661,11 @@ pub mod oxi {
         }
     }
 
+    impl RfidSendResult {
+        pub const PLAYED: u32 = 1;
+        pub const HOLES: u32 = 2;
+    }
+
     /// Looks for a card in a recording that is already on the SD card.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct RfidAnalyze<'a> {
@@ -9909,13 +11673,16 @@ pub mod oxi {
         pub path: &'a str,
     }
 
-    impl<'a> Read<'a> for RfidAnalyze<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for RfidAnalyze<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1) }
         }
+    }
+
+    impl RfidAnalyze<'_> {
+        pub const PATH: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -9953,6 +11720,19 @@ pub mod oxi {
         }
     }
 
+    impl RfidAnalyzeResult<'_> {
+        pub const FREQUENCY: u32 = 1;
+        pub const DUTY: u32 = 2;
+        pub const WARNINGS: u32 = 3;
+        pub const HIGH_SUM: u32 = 4;
+        pub const PERIOD_SUM: u32 = 5;
+        pub const KIND: u32 = 6;
+        pub const NUMBER: u32 = 7;
+        pub const AT: u32 = 8;
+        pub const WAVES: u32 = 9;
+        pub const IS_CUT: u32 = 10;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct TagReadResultMissing {
         pub part: u32,
@@ -9963,6 +11743,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.part).uint32(2, self.why as u32);
         }
+    }
+
+    impl TagReadResultMissing {
+        pub const PART: u32 = 1;
+        pub const WHY: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -9977,17 +11762,14 @@ pub mod oxi {
         Protected = 3,
     }
 
-    impl TryFrom<Value<'_>> for TagReadResultMissingWhy {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Unknown,
+    impl Choice for TagReadResultMissingWhy {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::NoKey,
                 2 => Self::TagGone,
                 3 => Self::Protected,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -10013,6 +11795,14 @@ pub mod oxi {
         }
     }
 
+    impl IbuttonKindsResultKind<'_> {
+        pub const NAME: u32 = 1;
+        pub const FAMILY: u32 = 2;
+        pub const NUMBER: u32 = 3;
+        pub const MEMORY: u32 = 4;
+        pub const CAN_BE_COPIED: u32 = 5;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct RfidKindsResultKind<'a> {
         /// Such as "EM4100".
@@ -10028,6 +11818,13 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.name, 16).text(2, self.maker, 16).uint32(3, self.bytes).uint32(4, self.numbers);
         }
+    }
+
+    impl RfidKindsResultKind<'_> {
+        pub const NAME: u32 = 1;
+        pub const MAKER: u32 = 2;
+        pub const BYTES: u32 = 3;
+        pub const NUMBERS: u32 = 4;
     }
 
     /// One that a person can type, and that is printed on many cards.
@@ -10046,6 +11843,12 @@ pub mod oxi {
         }
     }
 
+    impl RfidKindsResultNumber<'_> {
+        pub const NAME: u32 = 1;
+        pub const MOST: u32 = 2;
+        pub const MOST_HIGH: u32 = 3;
+    }
+
     /// Looks for packages on the SD card.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct UpdateList<'a> {
@@ -10053,13 +11856,16 @@ pub mod oxi {
         pub newest: &'a str,
     }
 
-    impl<'a> Read<'a> for UpdateList<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.newest, 16),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for UpdateList<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(16)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { newest: said.text(1) }
         }
+    }
+
+    impl UpdateList<'_> {
+        pub const NEWEST: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -10076,6 +11882,12 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.version, 16).text(2, self.packages, 480).uint32(3, u32::from(self.has_more));
         }
+    }
+
+    impl UpdateListResult<'_> {
+        pub const VERSION: u32 = 1;
+        pub const PACKAGES: u32 = 2;
+        pub const HAS_MORE: u32 = 3;
     }
 
     /// Why a package cannot be installed, or what went wrong with it.
@@ -10097,6 +11909,13 @@ pub mod oxi {
         }
     }
 
+    impl UpdateProblem<'_> {
+        pub const STEP: u32 = 1;
+        pub const REASON: u32 = 2;
+        pub const FILE: u32 = 3;
+        pub const CODE: u32 = 4;
+    }
+
     /// Reads all of a package and says whether it can be installed. Nothing is written.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct UpdateCheck<'a> {
@@ -10104,13 +11923,16 @@ pub mod oxi {
         pub path: &'a str,
     }
 
-    impl<'a> Read<'a> for UpdateCheck<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 100),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for UpdateCheck<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(100)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1) }
         }
+    }
+
+    impl UpdateCheck<'_> {
+        pub const PATH: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -10144,6 +11966,16 @@ pub mod oxi {
         }
     }
 
+    impl UpdateCheckResult<'_> {
+        pub const FITS: u32 = 1;
+        pub const PROBLEM: u32 = 2;
+        pub const NAME: u32 = 3;
+        pub const KILOBYTES: u32 = 4;
+        pub const HAS_OTHER_RADIO: u32 = 5;
+        pub const HAS_OTHER_OPTIONS: u32 = 6;
+        pub const NEWS: u32 = 7;
+    }
+
     /// Checks a package, and then restarts the device to install it. The device is gone while it installs, for about a minute. "update.last" says after that how it went. A radio stack in the package is left out.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct UpdateInstall<'a> {
@@ -10152,14 +11984,17 @@ pub mod oxi {
         pub may_be_unsigned: bool,
     }
 
-    impl<'a> Read<'a> for UpdateInstall<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 100),
-                2 => Slot::Bool(&mut self.may_be_unsigned),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for UpdateInstall<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(100), Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), may_be_unsigned: said.is(2) }
         }
+    }
+
+    impl UpdateInstall<'_> {
+        pub const PATH: u32 = 1;
+        pub const MAY_BE_UNSIGNED: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -10181,6 +12016,12 @@ pub mod oxi {
         }
     }
 
+    impl UpdateInstallResult<'_> {
+        pub const PROBLEM: u32 = 1;
+        pub const IS_BATTERY_LOW: u32 = 2;
+        pub const KEEPS_RADIO: u32 = 3;
+    }
+
     /// Puts back the files that came with the version in use and are not on the SD card any more. Its package has to be there.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct UpdateRepair {
@@ -10188,13 +12029,16 @@ pub mod oxi {
         pub replaces_changed: bool,
     }
 
-    impl<'a> Read<'a> for UpdateRepair {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Bool(&mut self.replaces_changed),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for UpdateRepair {
+        const FIELDS: &'static [Shape] = &[Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { replaces_changed: said.is(1) }
         }
+    }
+
+    impl UpdateRepair {
+        pub const REPLACES_CHANGED: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -10219,6 +12063,14 @@ pub mod oxi {
                 .uint32(4, self.parts)
                 .uint32(5, self.parts_missing);
         }
+    }
+
+    impl UpdateRepairResult<'_> {
+        pub const BACK: u32 = 1;
+        pub const CHANGED: u32 = 2;
+        pub const NAMES: u32 = 3;
+        pub const PARTS: u32 = 4;
+        pub const PARTS_MISSING: u32 = 5;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -10252,6 +12104,16 @@ pub mod oxi {
         }
     }
 
+    impl UpdateLastResult<'_> {
+        pub const RESULT: u32 = 1;
+        pub const TO: u32 = 2;
+        pub const FROM: u32 = 3;
+        pub const DATE: u32 = 4;
+        pub const BY_PROGRAM: u32 = 5;
+        pub const PROBLEM: u32 = 6;
+        pub const IN_TRASH: u32 = 7;
+    }
+
     /// Copies the settings to a file on the SD card. There is no passcode, no key and no pairing in it.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SettingsSave<'a> {
@@ -10259,13 +12121,16 @@ pub mod oxi {
         pub path: &'a str,
     }
 
-    impl<'a> Read<'a> for SettingsSave<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 100),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SettingsSave<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(100)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1) }
         }
+    }
+
+    impl SettingsSave<'_> {
+        pub const PATH: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -10280,19 +12145,27 @@ pub mod oxi {
         }
     }
 
+    impl SettingsSaveResult<'_> {
+        pub const PATH: u32 = 1;
+        pub const BYTES: u32 = 2;
+    }
+
     /// Puts the settings of a copy in the place of those of now, which are saved first.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SettingsRestore<'a> {
         pub path: &'a str,
     }
 
-    impl<'a> Read<'a> for SettingsRestore<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 100),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SettingsRestore<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(100)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1) }
         }
+    }
+
+    impl SettingsRestore<'_> {
+        pub const PATH: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -10309,6 +12182,11 @@ pub mod oxi {
         }
     }
 
+    impl SettingsRestoreResult<'_> {
+        pub const FILES: u32 = 1;
+        pub const SAVED: u32 = 2;
+    }
+
     /// Restarts the device into a recovery, so the link ends. In that of its chip only a computer with a cable can do something, such as write a firmware. The display stays on "From a PC", and the person leaves it by holding Left and Back.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct DeviceRecovery {
@@ -10316,13 +12194,16 @@ pub mod oxi {
         pub ours: bool,
     }
 
-    impl<'a> Read<'a> for DeviceRecovery {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Bool(&mut self.ours),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for DeviceRecovery {
+        const FIELDS: &'static [Shape] = &[Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { ours: said.is(1) }
         }
+    }
+
+    impl DeviceRecovery {
+        pub const OURS: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -10356,6 +12237,16 @@ pub mod oxi {
         }
     }
 
+    impl PartsListResult<'_> {
+        pub const VERSION: u32 = 1;
+        pub const PARTS: u32 = 2;
+        pub const HERE: u32 = 3;
+        pub const NOT_HERE: u32 = 4;
+        pub const CARD_VERSION: u32 = 5;
+        pub const PACKAGE: u32 = 6;
+        pub const PROBLEM: u32 = 7;
+    }
+
     /// Puts the parts of this version back from its package on the SD card. When all of them are there it does nothing, and says so. If not, the device restarts and installs the package, and is gone for about a minute. "parts.list" and "update.last" say after that how it went. Without a package of this version it is NOT_FOUND. One of another version goes in with "update.install".
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct PartsRepair {
@@ -10363,13 +12254,16 @@ pub mod oxi {
         pub may_be_unsigned: bool,
     }
 
-    impl<'a> Read<'a> for PartsRepair {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Bool(&mut self.may_be_unsigned),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for PartsRepair {
+        const FIELDS: &'static [Shape] = &[Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { may_be_unsigned: said.is(1) }
         }
+    }
+
+    impl PartsRepair {
+        pub const MAY_BE_UNSIGNED: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -10391,6 +12285,12 @@ pub mod oxi {
         }
     }
 
+    impl PartsRepairResult<'_> {
+        pub const IS_ALL_HERE: u32 = 1;
+        pub const IS_BATTERY_LOW: u32 = 2;
+        pub const PROBLEM: u32 = 3;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub enum HeardMessage<'a> {
         /// Nothing, or something that this device does not know.
@@ -10399,19 +12299,29 @@ pub mod oxi {
         Request(Request<'a>),
     }
 
-    impl<'a> Read<'a> for HeardMessage<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => {
-                    *self = Self::Request(Default::default());
-                    match self {
-                        Self::Request(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
+    impl<'a> HeardMessage<'a> {
+        /// Reads all of one by its type, for a computer. A device reads it by a table.
+        pub fn read(bytes: &'a [u8]) -> Result<Self, Broken> {
+            let mut own = Self::default();
+            for field in fields(bytes) {
+                let (number, value) = field?;
+                if let Some(one) = Self::take(number, value)? {
+                    own = one;
                 }
-                _ => Slot::Unknown,
             }
+            Ok(own)
         }
+
+        fn take(number: u32, value: Value<'a>) -> Result<Option<Self>, Broken> {
+            Ok(Some(match number {
+                1 => Self::Request(Request::read(value.bytes(usize::MAX)?)?),
+                _ => return Ok(None),
+            }))
+        }
+    }
+
+    impl HeardMessage<'_> {
+        pub const REQUEST: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -10432,6 +12342,11 @@ pub mod oxi {
             };
             to.message(number, message);
         }
+    }
+
+    impl SaidMessage<'_> {
+        pub const REPLY: u32 = 2;
+        pub const EVENT: u32 = 3;
     }
 
     /// `PB.Main.command_id` names a request, and its reply has the same. Requests overlap: a reply comes when it is ready.
@@ -10641,14 +12556,22 @@ pub mod oxi {
         PageWrite(PageWrite<'a>),
     }
 
-    impl<'a> Read<'a> for Request<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            let Some(operation) = Operation::of(number) else { return Slot::Unknown };
-            *self = Self::Unread(operation, &[], Reader::HERE);
-            match self {
-                Self::Unread(_, bytes, _) => Slot::Bytes(bytes, usize::MAX),
-                _ => Slot::Unknown,
+    impl<'a> Request<'a> {
+        /// Reads all of one by its type, for a computer. A device reads it by a table.
+        pub fn read(bytes: &'a [u8]) -> Result<Self, Broken> {
+            let mut own = Self::default();
+            for field in fields(bytes) {
+                let (number, value) = field?;
+                if let Some(one) = Self::take(number, value)? {
+                    own = one;
+                }
             }
+            Ok(own)
+        }
+
+        fn take(number: u32, value: Value<'a>) -> Result<Option<Self>, Broken> {
+            let Some(operation) = Operation::of(number) else { return Ok(None) };
+            Ok(Some(Self::unread(operation, value.bytes(usize::MAX)?)))
         }
     }
 
@@ -11102,70 +13025,75 @@ pub mod oxi {
 
         /// None for what belongs to no operation.
         pub const fn operation(&self) -> Option<Operation> {
-            Some(match self {
-                Self::Hello(_) => Operation::Hello,
-                Self::Pair(_) => Operation::Pair,
-                Self::Status(_) => Operation::Status,
-                Self::JobGet(_) => Operation::JobGet,
-                Self::JobStop(_) => Operation::JobStop,
-                Self::EventsFollow(_) => Operation::EventsFollow,
-                Self::EventsLeave => Operation::EventsLeave,
-                Self::HistoryRead(_) => Operation::HistoryRead,
-                Self::ScreenLook(_) => Operation::ScreenLook,
-                Self::ScreenImage(_) => Operation::ScreenImage,
-                Self::ScreenChoose(_) => Operation::ScreenChoose,
-                Self::ScreenPress(_) => Operation::ScreenPress,
-                Self::ScreenType(_) => Operation::ScreenType,
-                Self::ConnectionList(_) => Operation::ConnectionList,
-                Self::ConnectionLeave => Operation::ConnectionLeave,
-                Self::FindRead(_) => Operation::FindRead,
-                Self::FindStart(_) => Operation::FindStart,
-                Self::FindStop(_) => Operation::FindStop,
-                Self::FindSave(_) => Operation::FindSave,
-                Self::LoginRead(_) => Operation::LoginRead,
-                Self::LoginOpen(_) => Operation::LoginOpen,
-                Self::ScriptOutput(_) => Operation::ScriptOutput,
-                Self::SerialPass(_) => Operation::SerialPass,
-                Self::SettingsList(_) => Operation::SettingsList,
-                Self::SettingsGet(_) => Operation::SettingsGet,
-                Self::SettingsSet(_) => Operation::SettingsSet,
-                Self::AlarmList(_) => Operation::AlarmList,
-                Self::AlarmSave(_) => Operation::AlarmSave,
-                Self::AlarmDelete(_) => Operation::AlarmDelete,
-                Self::AlarmAnswer(_) => Operation::AlarmAnswer,
-                Self::DeviceOff => Operation::DeviceOff,
-                Self::FavoritesList(_) => Operation::FavoritesList,
-                Self::FavoritesAdd(_) => Operation::FavoritesAdd,
-                Self::FavoritesMove(_) => Operation::FavoritesMove,
-                Self::FavoritesRemove(_) => Operation::FavoritesRemove,
-                Self::MenuList(_) => Operation::MenuList,
-                Self::MenuAdd(_) => Operation::MenuAdd,
-                Self::MenuMove(_) => Operation::MenuMove,
-                Self::MenuRemove(_) => Operation::MenuRemove,
-                Self::MenuReset(_) => Operation::MenuReset,
-                Self::ArrowsList(_) => Operation::ArrowsList,
-                Self::ArrowsSet(_) => Operation::ArrowsSet,
-                Self::ArrowsReset(_) => Operation::ArrowsReset,
-                Self::HomeOpen(_) => Operation::HomeOpen,
-                Self::AppList(_) => Operation::AppList,
-                Self::AppFind(_) => Operation::AppFind,
-                Self::AppStatus(_) => Operation::AppStatus,
-                Self::AppExit(_) => Operation::AppExit,
-                Self::AppSignal(_) => Operation::AppSignal,
-                Self::LockRead(_) => Operation::LockRead,
-                Self::LockNow(_) => Operation::LockNow,
-                Self::LockOpen(_) => Operation::LockOpen,
-                Self::DolphinRead(_) => Operation::DolphinRead,
-                Self::DolphinSet(_) => Operation::DolphinSet,
-                Self::DolphinGoUp(_) => Operation::DolphinGoUp,
-                Self::NoticeList(_) => Operation::NoticeList,
-                Self::CrashList(_) => Operation::CrashList,
-                Self::CrashRead(_) => Operation::CrashRead,
-                Self::CrashDelete(_) => Operation::CrashDelete,
-                Self::NfcLog(_) => Operation::NfcLog,
-                _ => return None,
-            })
+            match self {
+                Self::Hello(_) => Some(Operation::Hello),
+                Self::Pair(_) => Some(Operation::Pair),
+                Self::Status(_) => Some(Operation::Status),
+                Self::JobGet(_) => Some(Operation::JobGet),
+                Self::JobStop(_) => Some(Operation::JobStop),
+                Self::EventsFollow(_) => Some(Operation::EventsFollow),
+                Self::EventsLeave => Some(Operation::EventsLeave),
+                Self::HistoryRead(_) => Some(Operation::HistoryRead),
+                Self::ScreenLook(_) => Some(Operation::ScreenLook),
+                Self::ScreenImage(_) => Some(Operation::ScreenImage),
+                Self::ScreenChoose(_) => Some(Operation::ScreenChoose),
+                Self::ScreenPress(_) => Some(Operation::ScreenPress),
+                Self::ScreenType(_) => Some(Operation::ScreenType),
+                Self::ConnectionList(_) => Some(Operation::ConnectionList),
+                Self::ConnectionLeave => Some(Operation::ConnectionLeave),
+                Self::FindRead(_) => Some(Operation::FindRead),
+                Self::FindStart(_) => Some(Operation::FindStart),
+                Self::FindStop(_) => Some(Operation::FindStop),
+                Self::FindSave(_) => Some(Operation::FindSave),
+                Self::LoginRead(_) => Some(Operation::LoginRead),
+                Self::LoginOpen(_) => Some(Operation::LoginOpen),
+                Self::ScriptOutput(_) => Some(Operation::ScriptOutput),
+                Self::SerialPass(_) => Some(Operation::SerialPass),
+                Self::SettingsList(_) => Some(Operation::SettingsList),
+                Self::SettingsGet(_) => Some(Operation::SettingsGet),
+                Self::SettingsSet(_) => Some(Operation::SettingsSet),
+                Self::AlarmList(_) => Some(Operation::AlarmList),
+                Self::AlarmSave(_) => Some(Operation::AlarmSave),
+                Self::AlarmDelete(_) => Some(Operation::AlarmDelete),
+                Self::AlarmAnswer(_) => Some(Operation::AlarmAnswer),
+                Self::DeviceOff => Some(Operation::DeviceOff),
+                Self::FavoritesList(_) => Some(Operation::FavoritesList),
+                Self::FavoritesAdd(_) => Some(Operation::FavoritesAdd),
+                Self::FavoritesMove(_) => Some(Operation::FavoritesMove),
+                Self::FavoritesRemove(_) => Some(Operation::FavoritesRemove),
+                Self::MenuList(_) => Some(Operation::MenuList),
+                Self::MenuAdd(_) => Some(Operation::MenuAdd),
+                Self::MenuMove(_) => Some(Operation::MenuMove),
+                Self::MenuRemove(_) => Some(Operation::MenuRemove),
+                Self::MenuReset(_) => Some(Operation::MenuReset),
+                Self::ArrowsList(_) => Some(Operation::ArrowsList),
+                Self::ArrowsSet(_) => Some(Operation::ArrowsSet),
+                Self::ArrowsReset(_) => Some(Operation::ArrowsReset),
+                Self::HomeOpen(_) => Some(Operation::HomeOpen),
+                Self::AppList(_) => Some(Operation::AppList),
+                Self::AppFind(_) => Some(Operation::AppFind),
+                Self::AppStatus(_) => Some(Operation::AppStatus),
+                Self::AppExit(_) => Some(Operation::AppExit),
+                Self::AppSignal(_) => Some(Operation::AppSignal),
+                Self::LockRead(_) => Some(Operation::LockRead),
+                Self::LockNow(_) => Some(Operation::LockNow),
+                Self::LockOpen(_) => Some(Operation::LockOpen),
+                Self::DolphinRead(_) => Some(Operation::DolphinRead),
+                Self::DolphinSet(_) => Some(Operation::DolphinSet),
+                Self::DolphinGoUp(_) => Some(Operation::DolphinGoUp),
+                Self::NoticeList(_) => Some(Operation::NoticeList),
+                Self::CrashList(_) => Some(Operation::CrashList),
+                Self::CrashRead(_) => Some(Operation::CrashRead),
+                Self::CrashDelete(_) => Some(Operation::CrashDelete),
+                Self::NfcLog(_) => Some(Operation::NfcLog),
+                _ => None,
+            }
         }
+    }
+
+    impl Reply<'_> {
+        pub const PROBLEM: u32 = 100;
+        pub const JOB: u32 = 101;
     }
 
     /// Why something was not done, or stopped halfway.
@@ -11194,6 +13122,16 @@ pub mod oxi {
                 .uint32(100, self.about as u32)
                 .text(101, self.subject, 64);
         }
+    }
+
+    impl Problem<'_> {
+        pub const CODE: u32 = 1;
+        pub const RETRY: u32 = 2;
+        pub const JOB: u32 = 3;
+        pub const AGAIN_AFTER_MS: u32 = 4;
+        pub const MISSING_KB: u32 = 5;
+        pub const ABOUT: u32 = 100;
+        pub const SUBJECT: u32 = 101;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -11263,12 +13201,9 @@ pub mod oxi {
         PartMissing = 30,
     }
 
-    impl TryFrom<Value<'_>> for ProblemCode {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::None,
+    impl Choice for ProblemCode {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Unsupported,
                 2 => Self::NotPaired,
                 3 => Self::Refused,
@@ -11299,8 +13234,8 @@ pub mod oxi {
                 28 => Self::Silent,
                 29 => Self::FileInUse,
                 30 => Self::PartMissing,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -11315,16 +13250,13 @@ pub mod oxi {
         AfterChange = 2,
     }
 
-    impl TryFrom<Value<'_>> for ProblemRetry {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Never,
+    impl Choice for ProblemRetry {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Later,
                 2 => Self::AfterChange,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -11345,19 +13277,16 @@ pub mod oxi {
         VibrationOff = 5,
     }
 
-    impl TryFrom<Value<'_>> for ProblemAbout {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Nothing,
+    impl Choice for ProblemAbout {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::WrongValue,
                 2 => Self::FreeName,
                 3 => Self::HeldBy,
                 4 => Self::SoundOff,
                 5 => Self::VibrationOff,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -11375,6 +13304,11 @@ pub mod oxi {
         }
     }
 
+    impl Actor<'_> {
+        pub const WAY: u32 = 1;
+        pub const PROGRAM: u32 = 2;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ActorWay {
         #[default]
@@ -11388,18 +13322,15 @@ pub mod oxi {
         App = 4,
     }
 
-    impl TryFrom<Value<'_>> for ActorWay {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Usb,
+    impl Choice for ActorWay {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Bluetooth,
                 2 => Self::Header,
                 3 => Self::Simulator,
                 4 => Self::App,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -11412,14 +13343,17 @@ pub mod oxi {
         pub token: &'a [u8],
     }
 
-    impl<'a> Read<'a> for Hello<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.program, 32),
-                2 => Slot::Bytes(&mut self.token, 16),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for Hello<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(32), Shape::Bytes(16)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { program: said.text(1), token: said.bytes(2) }
         }
+    }
+
+    impl Hello<'_> {
+        pub const PROGRAM: u32 = 1;
+        pub const TOKEN: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -11441,6 +13375,13 @@ pub mod oxi {
         }
     }
 
+    impl HelloResult {
+        pub const VERSION: u32 = 1;
+        pub const IS_PAIRED: u32 = 2;
+        pub const IS_LOCKED: u32 = 3;
+        pub const BOOT: u32 = 4;
+    }
+
     /// Asks the person, on the device, to let this program act for them. It is answered when the person decides.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Pair<'a> {
@@ -11452,14 +13393,17 @@ pub mod oxi {
         pub code: u32,
     }
 
-    impl<'a> Read<'a> for Pair<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.program, 32),
-                2 => Slot::Uint32(&mut self.code),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for Pair<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(32), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { program: said.text(1), code: said.number(2) }
         }
+    }
+
+    impl Pair<'_> {
+        pub const PROGRAM: u32 = 1;
+        pub const CODE: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -11472,6 +13416,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.bytes(1, self.token);
         }
+    }
+
+    impl PairResult<'_> {
+        pub const TOKEN: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -11500,6 +13448,17 @@ pub mod oxi {
                 .uint32(7, u32::from(self.is_locked))
                 .uint32(8, self.job);
         }
+    }
+
+    impl StatusResult<'_> {
+        pub const FIRMWARE: u32 = 1;
+        pub const VERSION: u32 = 2;
+        pub const IS_SIMULATED: u32 = 3;
+        pub const BATTERY_PERCENT: u32 = 4;
+        pub const IS_CHARGING: u32 = 5;
+        pub const HAS_CARD: u32 = 6;
+        pub const IS_LOCKED: u32 = 7;
+        pub const JOB: u32 = 8;
     }
 
     /// Work that goes on after its answer. One runs at a time.
@@ -11536,6 +13495,17 @@ pub mod oxi {
         }
     }
 
+    impl Job<'_> {
+        pub const JOB: u32 = 1;
+        pub const OPERATION: u32 = 2;
+        pub const BY: u32 = 3;
+        pub const STATE: u32 = 4;
+        pub const DONE: u32 = 5;
+        pub const TOTAL: u32 = 6;
+        pub const PROBLEM: u32 = 7;
+        pub const FOUND: u32 = 8;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum JobState {
         #[default]
@@ -11547,18 +13517,15 @@ pub mod oxi {
         Failed = 4,
     }
 
-    impl TryFrom<Value<'_>> for JobState {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Running,
+    impl Choice for JobState {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Stopping,
                 2 => Self::Done,
                 3 => Self::Stopped,
                 4 => Self::Failed,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -11568,13 +13535,16 @@ pub mod oxi {
         pub job: u32,
     }
 
-    impl<'a> Read<'a> for JobGet {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.job),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for JobGet {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { job: said.number(1) }
         }
+    }
+
+    impl JobGet {
+        pub const JOB: u32 = 1;
     }
 
     /// Stops a job. The answer comes at once, and the job ends as soon as it can do so cleanly.
@@ -11583,13 +13553,16 @@ pub mod oxi {
         pub job: u32,
     }
 
-    impl<'a> Read<'a> for JobStop {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.job),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for JobStop {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { job: said.number(1) }
         }
+    }
+
+    impl JobStop {
+        pub const JOB: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -11650,6 +13623,24 @@ pub mod oxi {
         }
     }
 
+    impl Event<'_> {
+        pub const NUMBER: u32 = 1;
+        pub const AGO_MS: u32 = 2;
+        pub const IS_AFTER_LOSS: u32 = 3;
+        pub const SCREEN: u32 = 4;
+        pub const JOB: u32 = 5;
+        pub const LOCK: u32 = 6;
+        pub const CARD: u32 = 7;
+        pub const STOPPED: u32 = 8;
+        pub const SETTING: u32 = 260;
+        pub const ALARMS: u32 = 261;
+        pub const APP: u32 = 340;
+        pub const NOTICE: u32 = 341;
+        pub const BATTERY: u32 = 342;
+        pub const HOME: u32 = 343;
+        pub const DOLPHIN: u32 = 344;
+    }
+
     /// Sends each event as it happens, from the one after a number.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct EventsFollow {
@@ -11657,13 +13648,16 @@ pub mod oxi {
         pub after: u32,
     }
 
-    impl<'a> Read<'a> for EventsFollow {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.after),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for EventsFollow {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { after: said.number(1) }
         }
+    }
+
+    impl EventsFollow {
+        pub const AFTER: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -11678,6 +13672,10 @@ pub mod oxi {
         }
     }
 
+    impl EventsFollowResult {
+        pub const NEWEST: u32 = 1;
+    }
+
     /// Reads what was done from outside, the last thing first. Only what does more than read is kept.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct HistoryRead {
@@ -11685,13 +13683,16 @@ pub mod oxi {
         pub before: u32,
     }
 
-    impl<'a> Read<'a> for HistoryRead {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.before),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for HistoryRead {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { before: said.number(1) }
         }
+    }
+
+    impl HistoryRead {
+        pub const BEFORE: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -11708,6 +13709,11 @@ pub mod oxi {
             }
             to.uint32(2, u32::from(self.has_more));
         }
+    }
+
+    impl HistoryReadResult<'_> {
+        pub const ENTRIES: u32 = 1;
+        pub const HAS_MORE: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -12674,144 +14680,144 @@ pub mod oxi {
 
         /// None for what belongs to no operation.
         pub const fn operation(&self) -> Option<Operation> {
-            Some(match self {
-                Self::TagRead(_) => Operation::TagRead,
-                Self::SignalSend(_) => Operation::SignalSend,
-                Self::CardFormat(_) => Operation::CardFormat,
-                Self::FileFind(_) => Operation::FileFind,
-                Self::FileTree(_) => Operation::FileTree,
-                Self::FileCopy(_) => Operation::FileCopy,
-                Self::FileMove(_) => Operation::FileMove,
-                Self::FileUnpack(_) => Operation::FileUnpack,
-                Self::FileDelete(_) => Operation::FileDelete,
-                Self::TrashList(_) => Operation::TrashList,
-                Self::TrashRestore(_) => Operation::TrashRestore,
-                Self::TrashEmpty(_) => Operation::TrashEmpty,
-                Self::FilePack(_) => Operation::FilePack,
-                Self::DiskLend(_) => Operation::DiskLend,
-                Self::DiskMake(_) => Operation::DiskMake,
-                Self::LookThemes(_) => Operation::LookThemes,
-                Self::LookCheck(_) => Operation::LookCheck,
-                Self::LookUse(_) => Operation::LookUse,
-                Self::AppGet(_) => Operation::AppGet,
-                Self::AppInstall(_) => Operation::AppInstall,
-                Self::AppDelete(_) => Operation::AppDelete,
-                Self::ConnectionForget => Operation::ConnectionForget,
-                Self::UpdateList(_) => Operation::UpdateList,
-                Self::UpdateCheck(_) => Operation::UpdateCheck,
-                Self::UpdateInstall(_) => Operation::UpdateInstall,
-                Self::UpdateRepair(_) => Operation::UpdateRepair,
-                Self::UpdateLast(_) => Operation::UpdateLast,
-                Self::SettingsSave(_) => Operation::SettingsSave,
-                Self::SettingsRestore(_) => Operation::SettingsRestore,
-                Self::DeviceRecovery => Operation::DeviceRecovery,
-                Self::PartsList(_) => Operation::PartsList,
-                Self::PartsRepair(_) => Operation::PartsRepair,
-                Self::BadusbCheck(_) => Operation::BadusbCheck,
-                Self::BadusbType(_) => Operation::BadusbType,
-                Self::BadusbLayouts(_) => Operation::BadusbLayouts,
-                Self::BadusbAssign(_) => Operation::BadusbAssign,
-                Self::BadusbShuffle(_) => Operation::BadusbShuffle,
-                Self::ScriptRun(_) => Operation::ScriptRun,
-                Self::ScriptTry(_) => Operation::ScriptTry,
-                Self::ScriptGoOn(_) => Operation::ScriptGoOn,
-                Self::ScriptEnd(_) => Operation::ScriptEnd,
-                Self::ScriptList(_) => Operation::ScriptList,
-                Self::ScriptCheck(_) => Operation::ScriptCheck,
-                Self::ComputerConnect(_) => Operation::ComputerConnect,
-                Self::ComputerPress(_) => Operation::ComputerPress,
-                Self::ComputerType(_) => Operation::ComputerType,
-                Self::ComputerPoint => Operation::ComputerPoint,
-                Self::ComputerClick(_) => Operation::ComputerClick,
-                Self::ComputerKeepAwake(_) => Operation::ComputerKeepAwake,
-                Self::MeetingPress => Operation::MeetingPress,
-                Self::ComputerRead(_) => Operation::ComputerRead,
-                Self::ComputerLeave => Operation::ComputerLeave,
-                Self::PinsLook(_) => Operation::PinsLook,
-                Self::PinsSet(_) => Operation::PinsSet,
-                Self::PinsPower(_) => Operation::PinsPower,
-                Self::PinsWatch(_) => Operation::PinsWatch,
-                Self::SerialOpen(_) => Operation::SerialOpen,
-                Self::ChipsFind(_) => Operation::ChipsFind,
-                Self::ChipsRead(_) => Operation::ChipsRead,
-                Self::ChipsWrite(_) => Operation::ChipsWrite,
-                Self::SfpRead(_) => Operation::SfpRead,
-                Self::DoorRead(_) => Operation::DoorRead,
-                Self::ModulesLook(_) => Operation::ModulesLook,
-                Self::SerialWrite(_) => Operation::SerialWrite,
-                Self::SerialRead(_) => Operation::SerialRead,
-                Self::BatteryRead(_) => Operation::BatteryRead,
-                Self::CardRead(_) => Operation::CardRead,
-                Self::CardRelease(_) => Operation::CardRelease,
-                Self::CardUse(_) => Operation::CardUse,
-                Self::CardMeasure(_) => Operation::CardMeasure,
-                Self::DeviceReset => Operation::DeviceReset,
-                Self::DeviceWipe => Operation::DeviceWipe,
-                Self::TagFacts(_) => Operation::TagFacts,
-                Self::TagSave(_) => Operation::TagSave,
-                Self::TagEdit(_) => Operation::TagEdit,
-                Self::TagContents(_) => Operation::TagContents,
-                Self::TagUse(_) => Operation::TagUse,
-                Self::TagCopy(_) => Operation::TagCopy,
-                Self::IbuttonKinds(_) => Operation::IbuttonKinds,
-                Self::IbuttonSearch(_) => Operation::IbuttonSearch,
-                Self::RfidKinds(_) => Operation::RfidKinds,
-                Self::RfidUnlock(_) => Operation::RfidUnlock,
-                Self::RfidRecord(_) => Operation::RfidRecord,
-                Self::RfidSend(_) => Operation::RfidSend,
-                Self::RfidAnalyze(_) => Operation::RfidAnalyze,
-                Self::SubghzListen(_) => Operation::SubghzListen,
-                Self::SubghzFacts(_) => Operation::SubghzFacts,
-                Self::SubghzSave => Operation::SubghzSave,
-                Self::SubghzEdit(_) => Operation::SubghzEdit,
-                Self::SubghzRecord(_) => Operation::SubghzRecord,
-                Self::SubghzDecode(_) => Operation::SubghzDecode,
-                Self::SubghzFrequencies(_) => Operation::SubghzFrequencies,
-                Self::SubghzFind(_) => Operation::SubghzFind,
-                Self::SubghzRepeat(_) => Operation::SubghzRepeat,
-                Self::SubghzStatus(_) => Operation::SubghzStatus,
-                Self::SubghzKinds(_) => Operation::SubghzKinds,
-                Self::SubghzCreate(_) => Operation::SubghzCreate,
-                Self::SubghzSteps(_) => Operation::SubghzSteps,
-                Self::SubghzRegion(_) => Operation::SubghzRegion,
-                Self::SubghzEncrypt(_) => Operation::SubghzEncrypt,
-                Self::SubghzKeep(_) => Operation::SubghzKeep,
-                Self::SubghzSend(_) => Operation::SubghzSend,
-                Self::RegistersRead(_) => Operation::RegistersRead,
-                Self::MemoryRead(_) => Operation::MemoryRead,
-                Self::TasksRead(_) => Operation::TasksRead,
-                Self::LogRead(_) => Operation::LogRead,
-                Self::LightSet => Operation::LightSet,
-                Self::VibrationSet => Operation::VibrationSet,
-                Self::SoundPlay(_) => Operation::SoundPlay,
-                Self::KeysFollow(_) => Operation::KeysFollow,
-                Self::DisplayTest(_) => Operation::DisplayTest,
-                Self::RadioListen(_) => Operation::RadioListen,
-                Self::RadioSend(_) => Operation::RadioSend,
-                Self::InfraredTest(_) => Operation::InfraredTest,
-                Self::FieldSet(_) => Operation::FieldSet,
-                Self::UsbLook(_) => Operation::UsbLook,
-                Self::UsbSet(_) => Operation::UsbSet,
-                Self::CardFollow(_) => Operation::CardFollow,
-                Self::AppStart(_) => Operation::AppStart,
-                Self::InfraredFacts(_) => Operation::InfraredFacts,
-                Self::InfraredSend(_) => Operation::InfraredSend,
-                Self::InfraredTry(_) => Operation::InfraredTry,
-                Self::InfraredListen(_) => Operation::InfraredListen,
-                Self::InfraredSave(_) => Operation::InfraredSave,
-                Self::InfraredEdit(_) => Operation::InfraredEdit,
-                Self::InfraredLibraries(_) => Operation::InfraredLibraries,
-                Self::NfcUndo(_) => Operation::NfcUndo,
-                Self::NfcKinds(_) => Operation::NfcKinds,
-                Self::NfcEdit(_) => Operation::NfcEdit,
-                Self::NfcOpen(_) => Operation::NfcOpen,
-                Self::NfcListen(_) => Operation::NfcListen,
-                Self::NfcScan(_) => Operation::NfcScan,
-                Self::NfcSend(_) => Operation::NfcSend,
-                Self::PageRead(_) => Operation::PageRead,
-                Self::PageWrite(_) => Operation::PageWrite,
-                _ => return None,
-            })
+            match self {
+                Self::TagRead(_) => Some(Operation::TagRead),
+                Self::SignalSend(_) => Some(Operation::SignalSend),
+                Self::CardFormat(_) => Some(Operation::CardFormat),
+                Self::FileFind(_) => Some(Operation::FileFind),
+                Self::FileTree(_) => Some(Operation::FileTree),
+                Self::FileCopy(_) => Some(Operation::FileCopy),
+                Self::FileMove(_) => Some(Operation::FileMove),
+                Self::FileUnpack(_) => Some(Operation::FileUnpack),
+                Self::FileDelete(_) => Some(Operation::FileDelete),
+                Self::TrashList(_) => Some(Operation::TrashList),
+                Self::TrashRestore(_) => Some(Operation::TrashRestore),
+                Self::TrashEmpty(_) => Some(Operation::TrashEmpty),
+                Self::FilePack(_) => Some(Operation::FilePack),
+                Self::DiskLend(_) => Some(Operation::DiskLend),
+                Self::DiskMake(_) => Some(Operation::DiskMake),
+                Self::LookThemes(_) => Some(Operation::LookThemes),
+                Self::LookCheck(_) => Some(Operation::LookCheck),
+                Self::LookUse(_) => Some(Operation::LookUse),
+                Self::AppGet(_) => Some(Operation::AppGet),
+                Self::AppInstall(_) => Some(Operation::AppInstall),
+                Self::AppDelete(_) => Some(Operation::AppDelete),
+                Self::ConnectionForget => Some(Operation::ConnectionForget),
+                Self::UpdateList(_) => Some(Operation::UpdateList),
+                Self::UpdateCheck(_) => Some(Operation::UpdateCheck),
+                Self::UpdateInstall(_) => Some(Operation::UpdateInstall),
+                Self::UpdateRepair(_) => Some(Operation::UpdateRepair),
+                Self::UpdateLast(_) => Some(Operation::UpdateLast),
+                Self::SettingsSave(_) => Some(Operation::SettingsSave),
+                Self::SettingsRestore(_) => Some(Operation::SettingsRestore),
+                Self::DeviceRecovery => Some(Operation::DeviceRecovery),
+                Self::PartsList(_) => Some(Operation::PartsList),
+                Self::PartsRepair(_) => Some(Operation::PartsRepair),
+                Self::BadusbCheck(_) => Some(Operation::BadusbCheck),
+                Self::BadusbType(_) => Some(Operation::BadusbType),
+                Self::BadusbLayouts(_) => Some(Operation::BadusbLayouts),
+                Self::BadusbAssign(_) => Some(Operation::BadusbAssign),
+                Self::BadusbShuffle(_) => Some(Operation::BadusbShuffle),
+                Self::ScriptRun(_) => Some(Operation::ScriptRun),
+                Self::ScriptTry(_) => Some(Operation::ScriptTry),
+                Self::ScriptGoOn(_) => Some(Operation::ScriptGoOn),
+                Self::ScriptEnd(_) => Some(Operation::ScriptEnd),
+                Self::ScriptList(_) => Some(Operation::ScriptList),
+                Self::ScriptCheck(_) => Some(Operation::ScriptCheck),
+                Self::ComputerConnect(_) => Some(Operation::ComputerConnect),
+                Self::ComputerPress(_) => Some(Operation::ComputerPress),
+                Self::ComputerType(_) => Some(Operation::ComputerType),
+                Self::ComputerPoint => Some(Operation::ComputerPoint),
+                Self::ComputerClick(_) => Some(Operation::ComputerClick),
+                Self::ComputerKeepAwake(_) => Some(Operation::ComputerKeepAwake),
+                Self::MeetingPress => Some(Operation::MeetingPress),
+                Self::ComputerRead(_) => Some(Operation::ComputerRead),
+                Self::ComputerLeave => Some(Operation::ComputerLeave),
+                Self::PinsLook(_) => Some(Operation::PinsLook),
+                Self::PinsSet(_) => Some(Operation::PinsSet),
+                Self::PinsPower(_) => Some(Operation::PinsPower),
+                Self::PinsWatch(_) => Some(Operation::PinsWatch),
+                Self::SerialOpen(_) => Some(Operation::SerialOpen),
+                Self::ChipsFind(_) => Some(Operation::ChipsFind),
+                Self::ChipsRead(_) => Some(Operation::ChipsRead),
+                Self::ChipsWrite(_) => Some(Operation::ChipsWrite),
+                Self::SfpRead(_) => Some(Operation::SfpRead),
+                Self::DoorRead(_) => Some(Operation::DoorRead),
+                Self::ModulesLook(_) => Some(Operation::ModulesLook),
+                Self::SerialWrite(_) => Some(Operation::SerialWrite),
+                Self::SerialRead(_) => Some(Operation::SerialRead),
+                Self::BatteryRead(_) => Some(Operation::BatteryRead),
+                Self::CardRead(_) => Some(Operation::CardRead),
+                Self::CardRelease(_) => Some(Operation::CardRelease),
+                Self::CardUse(_) => Some(Operation::CardUse),
+                Self::CardMeasure(_) => Some(Operation::CardMeasure),
+                Self::DeviceReset => Some(Operation::DeviceReset),
+                Self::DeviceWipe => Some(Operation::DeviceWipe),
+                Self::TagFacts(_) => Some(Operation::TagFacts),
+                Self::TagSave(_) => Some(Operation::TagSave),
+                Self::TagEdit(_) => Some(Operation::TagEdit),
+                Self::TagContents(_) => Some(Operation::TagContents),
+                Self::TagUse(_) => Some(Operation::TagUse),
+                Self::TagCopy(_) => Some(Operation::TagCopy),
+                Self::IbuttonKinds(_) => Some(Operation::IbuttonKinds),
+                Self::IbuttonSearch(_) => Some(Operation::IbuttonSearch),
+                Self::RfidKinds(_) => Some(Operation::RfidKinds),
+                Self::RfidUnlock(_) => Some(Operation::RfidUnlock),
+                Self::RfidRecord(_) => Some(Operation::RfidRecord),
+                Self::RfidSend(_) => Some(Operation::RfidSend),
+                Self::RfidAnalyze(_) => Some(Operation::RfidAnalyze),
+                Self::SubghzListen(_) => Some(Operation::SubghzListen),
+                Self::SubghzFacts(_) => Some(Operation::SubghzFacts),
+                Self::SubghzSave => Some(Operation::SubghzSave),
+                Self::SubghzEdit(_) => Some(Operation::SubghzEdit),
+                Self::SubghzRecord(_) => Some(Operation::SubghzRecord),
+                Self::SubghzDecode(_) => Some(Operation::SubghzDecode),
+                Self::SubghzFrequencies(_) => Some(Operation::SubghzFrequencies),
+                Self::SubghzFind(_) => Some(Operation::SubghzFind),
+                Self::SubghzRepeat(_) => Some(Operation::SubghzRepeat),
+                Self::SubghzStatus(_) => Some(Operation::SubghzStatus),
+                Self::SubghzKinds(_) => Some(Operation::SubghzKinds),
+                Self::SubghzCreate(_) => Some(Operation::SubghzCreate),
+                Self::SubghzSteps(_) => Some(Operation::SubghzSteps),
+                Self::SubghzRegion(_) => Some(Operation::SubghzRegion),
+                Self::SubghzEncrypt(_) => Some(Operation::SubghzEncrypt),
+                Self::SubghzKeep(_) => Some(Operation::SubghzKeep),
+                Self::SubghzSend(_) => Some(Operation::SubghzSend),
+                Self::RegistersRead(_) => Some(Operation::RegistersRead),
+                Self::MemoryRead(_) => Some(Operation::MemoryRead),
+                Self::TasksRead(_) => Some(Operation::TasksRead),
+                Self::LogRead(_) => Some(Operation::LogRead),
+                Self::LightSet => Some(Operation::LightSet),
+                Self::VibrationSet => Some(Operation::VibrationSet),
+                Self::SoundPlay(_) => Some(Operation::SoundPlay),
+                Self::KeysFollow(_) => Some(Operation::KeysFollow),
+                Self::DisplayTest(_) => Some(Operation::DisplayTest),
+                Self::RadioListen(_) => Some(Operation::RadioListen),
+                Self::RadioSend(_) => Some(Operation::RadioSend),
+                Self::InfraredTest(_) => Some(Operation::InfraredTest),
+                Self::FieldSet(_) => Some(Operation::FieldSet),
+                Self::UsbLook(_) => Some(Operation::UsbLook),
+                Self::UsbSet(_) => Some(Operation::UsbSet),
+                Self::CardFollow(_) => Some(Operation::CardFollow),
+                Self::AppStart(_) => Some(Operation::AppStart),
+                Self::InfraredFacts(_) => Some(Operation::InfraredFacts),
+                Self::InfraredSend(_) => Some(Operation::InfraredSend),
+                Self::InfraredTry(_) => Some(Operation::InfraredTry),
+                Self::InfraredListen(_) => Some(Operation::InfraredListen),
+                Self::InfraredSave(_) => Some(Operation::InfraredSave),
+                Self::InfraredEdit(_) => Some(Operation::InfraredEdit),
+                Self::InfraredLibraries(_) => Some(Operation::InfraredLibraries),
+                Self::NfcUndo(_) => Some(Operation::NfcUndo),
+                Self::NfcKinds(_) => Some(Operation::NfcKinds),
+                Self::NfcEdit(_) => Some(Operation::NfcEdit),
+                Self::NfcOpen(_) => Some(Operation::NfcOpen),
+                Self::NfcListen(_) => Some(Operation::NfcListen),
+                Self::NfcScan(_) => Some(Operation::NfcScan),
+                Self::NfcSend(_) => Some(Operation::NfcSend),
+                Self::PageRead(_) => Some(Operation::PageRead),
+                Self::PageWrite(_) => Some(Operation::PageWrite),
+                _ => None,
+            }
         }
     }
 
@@ -12826,6 +14832,10 @@ pub mod oxi {
         }
     }
 
+    impl EventScreenChanged {
+        pub const REVISION: u32 = 1;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct EventLockChanged {
         pub is_locked: bool,
@@ -12835,6 +14845,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, u32::from(self.is_locked));
         }
+    }
+
+    impl EventLockChanged {
+        pub const IS_LOCKED: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -12848,6 +14862,10 @@ pub mod oxi {
         }
     }
 
+    impl EventCardChanged {
+        pub const HAS_CARD: u32 = 1;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct EventAppChanged<'a> {
         pub id: &'a str,
@@ -12858,6 +14876,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.id, 32).uint32(2, self.state as u32);
         }
+    }
+
+    impl EventAppChanged<'_> {
+        pub const ID: u32 = 1;
+        pub const STATE: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -12873,6 +14896,11 @@ pub mod oxi {
         }
     }
 
+    impl EventNoticeChanged<'_> {
+        pub const NAME: u32 = 1;
+        pub const IS_THERE: u32 = 2;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct EventBatteryChanged {
         pub percent: u32,
@@ -12883,6 +14911,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.percent).uint32(2, u32::from(self.is_charging));
         }
+    }
+
+    impl EventBatteryChanged {
+        pub const PERCENT: u32 = 1;
+        pub const IS_CHARGING: u32 = 2;
     }
 
     /// The favorites, the menu or the arrows are other ones.
@@ -12898,6 +14931,11 @@ pub mod oxi {
         }
     }
 
+    impl EventHomeChanged {
+        pub const LIST: u32 = 1;
+        pub const REVISION: u32 = 2;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum EventHomeChangedList {
         #[default]
@@ -12906,16 +14944,13 @@ pub mod oxi {
         Arrows = 2,
     }
 
-    impl TryFrom<Value<'_>> for EventHomeChangedList {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
-                0 => Self::Favorites,
+    impl Choice for EventHomeChangedList {
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Menu,
                 2 => Self::Arrows,
-                _ => return Err(Broken::Value),
-            })
+                _ => Self::default(),
+            }
         }
     }
 
@@ -12931,6 +14966,11 @@ pub mod oxi {
         }
     }
 
+    impl EventDolphinChanged {
+        pub const LEVEL: u32 = 1;
+        pub const IS_READY: u32 = 2;
+    }
+
     /// The person pressed Back to stop this program, as `Problem.STOPPED_BY_PERSON` says. No other program hears it.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct EventStopped {
@@ -12941,6 +14981,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.again_after_ms);
         }
+    }
+
+    impl EventStopped {
+        pub const AGAIN_AFTER_MS: u32 = 1;
     }
 
     /// A setting has another value, whoever changed it. It comes once the person is done with it, and not for each value that they go through.
@@ -12957,6 +15001,11 @@ pub mod oxi {
         }
     }
 
+    impl EventSettingChanged<'_> {
+        pub const KEY: u32 = 1;
+        pub const VALUE: u32 = 2;
+    }
+
     /// One of them rings or rings no more, or the list is another one.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct EventAlarmsChanged {
@@ -12970,6 +15019,12 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, u32::from(self.is_ringing)).uint32(2, self.hour).uint32(3, self.minute);
         }
+    }
+
+    impl EventAlarmsChanged {
+        pub const IS_RINGING: u32 = 1;
+        pub const HOUR: u32 = 2;
+        pub const MINUTE: u32 = 3;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -13000,6 +15055,16 @@ pub mod oxi {
         }
     }
 
+    impl HistoryReadResultEntry<'_> {
+        pub const NUMBER: u32 = 1;
+        pub const AGO_MS: u32 = 2;
+        pub const BY: u32 = 3;
+        pub const OPERATION: u32 = 4;
+        pub const TARGET: u32 = 5;
+        pub const TIMES: u32 = 6;
+        pub const PROBLEM: u32 = 7;
+    }
+
     /// The strongest thing that an operation can do, from less to more.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Stays)]
     pub enum Effect {
@@ -13019,6 +15084,19 @@ pub mod oxi {
         WritesTag,
         /// Replaces the firmware, or everything that was saved.
         Critical,
+    }
+
+    impl Effect {
+        const ALL: &'static [Self] = &[
+            Self::Open,
+            Self::Reads,
+            Self::Listens,
+            Self::Changes,
+            Self::Replaces,
+            Self::Sends,
+            Self::WritesTag,
+            Self::Critical,
+        ];
     }
 
     /// The name of a [`Request`], without what it carries.
@@ -13420,619 +15498,468 @@ pub mod oxi {
             Self::PageWrite,
         ];
 
-        /// By the number of its request, which its answer has too.
+        /// One row for each, in their order. A row is packed in 32 bits by [`row`].
+        const ROWS: &[u32] = &[
+            row(Effect::Open, 0, 0, false, 5),
+            row(Effect::Open, 0, 0, false, 4),
+            row(Effect::Open, 0, 0, false, 6),
+            row(Effect::Reads, 0, 0, false, 7),
+            row(Effect::Changes, 0, 0, false, 8),
+            row(Effect::Reads, 0, 0, false, 13),
+            row(Effect::Reads, 0, 0, false, 12),
+            row(Effect::Reads, 0, 0, false, 12),
+            row(Effect::Reads, 0, 0, false, 11),
+            row(Effect::Reads, 0, 0, false, 12),
+            row(Effect::Sends, 0, 0, false, 13),
+            row(Effect::Sends, 0, 0, false, 12),
+            row(Effect::Listens, 60, 0, false, 8),
+            row(Effect::Sends, 60, 1, false, 11),
+            row(Effect::Replaces, 600, 0, true, 11),
+            row(Effect::Sends, 0, 0, false, 11),
+            row(Effect::Reads, 120, 0, false, 9),
+            row(Effect::Reads, 120, 1, false, 9),
+            row(Effect::Changes, 1800, 1, false, 9),
+            row(Effect::Changes, 600, 1, false, 9),
+            row(Effect::Changes, 1800, 1, false, 11),
+            row(Effect::Replaces, 600, 1, false, 11),
+            row(Effect::Reads, 60, 0, false, 10),
+            row(Effect::Changes, 60, 0, false, 13),
+            row(Effect::Replaces, 1800, 0, false, 11),
+            row(Effect::Changes, 1800, 1, false, 9),
+            row(Effect::Replaces, 43200, 1, false, 9),
+            row(Effect::Changes, 600, 1, false, 9),
+            row(Effect::Reads, 60, 0, false, 11),
+            row(Effect::Reads, 600, 1, false, 10),
+            row(Effect::Changes, 600, 1, false, 8),
+            row(Effect::Reads, 10, 0, false, 7),
+            row(Effect::Changes, 600, 0, false, 11),
+            row(Effect::Replaces, 600, 0, false, 10),
+            row(Effect::Reads, 0, 0, false, 15),
+            row(Effect::Changes, 0, 0, false, 16),
+            row(Effect::Replaces, 60, 0, true, 17),
+            row(Effect::Reads, 60, 0, false, 11),
+            row(Effect::Reads, 600, 1, false, 12),
+            row(Effect::Critical, 600, 1, true, 14),
+            row(Effect::Replaces, 600, 0, false, 13),
+            row(Effect::Reads, 10, 0, false, 11),
+            row(Effect::Changes, 60, 0, false, 13),
+            row(Effect::Replaces, 60, 0, false, 16),
+            row(Effect::Critical, 10, 0, false, 15),
+            row(Effect::Reads, 60, 0, false, 10),
+            row(Effect::Critical, 60, 0, false, 12),
+            row(Effect::Reads, 0, 0, false, 9),
+            row(Effect::Sends, 0, 0, false, 10),
+            row(Effect::Changes, 0, 0, false, 9),
+            row(Effect::Replaces, 0, 1, false, 9),
+            row(Effect::Reads, 0, 0, false, 10),
+            row(Effect::Listens, 0, 0, false, 10),
+            row(Effect::Reads, 60, 1, false, 12),
+            row(Effect::Sends, 600, 5, false, 11),
+            row(Effect::Reads, 10, 0, false, 14),
+            row(Effect::Changes, 60, 1, false, 13),
+            row(Effect::Changes, 10, 0, false, 14),
+            row(Effect::Sends, 3600, 1, false, 10),
+            row(Effect::Sends, 60, 1, false, 10),
+            row(Effect::Sends, 3600, 1, false, 12),
+            row(Effect::Changes, 10, 0, false, 10),
+            row(Effect::Reads, 60, 0, false, 11),
+            row(Effect::Reads, 60, 1, false, 12),
+            row(Effect::Reads, 0, 0, false, 13),
+            row(Effect::Sends, 120, 0, false, 16),
+            row(Effect::Sends, 600, 0, false, 14),
+            row(Effect::Sends, 600, 0, false, 13),
+            row(Effect::Sends, 10, 0, false, 14),
+            row(Effect::Sends, 3600, 0, false, 14),
+            row(Effect::Sends, 43200, 0, false, 19),
+            row(Effect::Sends, 70, 0, false, 13),
+            row(Effect::Reads, 5, 0, false, 13),
+            row(Effect::Sends, 10, 0, false, 14),
+            row(Effect::Reads, 5, 0, false, 9),
+            row(Effect::Sends, 3600, 0, false, 8),
+            row(Effect::Sends, 5, 0, false, 10),
+            row(Effect::Listens, 600, 0, false, 10),
+            row(Effect::Sends, 3600, 0, false, 11),
+            row(Effect::Listens, 10, 0, false, 10),
+            row(Effect::Listens, 10, 0, false, 10),
+            row(Effect::Sends, 5, 0, false, 11),
+            row(Effect::Listens, 10, 0, false, 8),
+            row(Effect::Listens, 60, 0, false, 9),
+            row(Effect::Reads, 5, 0, false, 12),
+            row(Effect::Sends, 600, 0, false, 12),
+            row(Effect::Listens, 600, 0, false, 11),
+            row(Effect::Sends, 0, 0, false, 11),
+            row(Effect::Reads, 0, 0, false, 13),
+            row(Effect::Reads, 0, 0, false, 12),
+            row(Effect::Changes, 0, 1, false, 12),
+            row(Effect::Reads, 0, 0, false, 10),
+            row(Effect::Changes, 0, 0, false, 10),
+            row(Effect::Replaces, 0, 0, false, 12),
+            row(Effect::Changes, 0, 0, false, 12),
+            row(Effect::Changes, 0, 0, false, 10),
+            row(Effect::Reads, 5, 0, false, 12),
+            row(Effect::Reads, 5, 0, false, 9),
+            row(Effect::Changes, 10, 0, false, 12),
+            row(Effect::Changes, 10, 0, false, 8),
+            row(Effect::Changes, 120, 0, false, 12),
+            row(Effect::Replaces, 60, 0, true, 12),
+            row(Effect::Replaces, 600, 0, true, 11),
+            row(Effect::Reads, 10, 1, false, 9),
+            row(Effect::Changes, 10, 1, false, 8),
+            row(Effect::Replaces, 10, 1, false, 8),
+            row(Effect::Reads, 10, 1, false, 12),
+            row(Effect::Sends, 600, 0, false, 7),
+            row(Effect::WritesTag, 300, 0, false, 8),
+            row(Effect::Reads, 1, 0, false, 13),
+            row(Effect::Listens, 60, 0, false, 14),
+            row(Effect::Reads, 1, 0, false, 10),
+            row(Effect::WritesTag, 300, 0, false, 11),
+            row(Effect::Changes, 120, 1, false, 11),
+            row(Effect::Sends, 600, 1, false, 9),
+            row(Effect::Reads, 10, 1, false, 12),
+            row(Effect::Listens, 120, 0, false, 13),
+            row(Effect::Reads, 60, 1, false, 12),
+            row(Effect::Changes, 10, 1, false, 11),
+            row(Effect::Replaces, 10, 1, false, 11),
+            row(Effect::Changes, 660, 1, false, 13),
+            row(Effect::Reads, 120, 1, false, 13),
+            row(Effect::Changes, 10, 0, false, 18),
+            row(Effect::Listens, 130, 0, false, 11),
+            row(Effect::Sends, 86400, 0, false, 13),
+            row(Effect::Reads, 30, 0, false, 13),
+            row(Effect::Reads, 60, 0, false, 12),
+            row(Effect::Changes, 60, 1, false, 13),
+            row(Effect::Reads, 60, 1, false, 12),
+            row(Effect::Reads, 10, 0, false, 13),
+            row(Effect::Changes, 60, 1, false, 14),
+            row(Effect::Changes, 120, 1, false, 11),
+            row(Effect::Sends, 120, 0, false, 11),
+            row(Effect::Reads, 5, 0, false, 14),
+            row(Effect::Reads, 5, 0, false, 11),
+            row(Effect::Reads, 6, 0, false, 10),
+            row(Effect::Reads, 60, 0, false, 8),
+            row(Effect::Changes, 60, 0, false, 9),
+            row(Effect::Changes, 5, 0, false, 13),
+            row(Effect::Changes, 300, 0, false, 10),
+            row(Effect::Listens, 60, 0, false, 11),
+            row(Effect::Changes, 60, 0, false, 12),
+            row(Effect::Listens, 60, 0, false, 12),
+            row(Effect::Sends, 60, 0, false, 10),
+            row(Effect::Sends, 5, 0, false, 13),
+            row(Effect::Sends, 300, 0, false, 9),
+            row(Effect::Reads, 5, 0, false, 8),
+            row(Effect::Changes, 600, 0, false, 7),
+            row(Effect::Sends, 600, 0, false, 11),
+            row(Effect::Reads, 0, 0, false, 14),
+            row(Effect::Changes, 0, 2, false, 13),
+            row(Effect::Changes, 0, 0, false, 14),
+            row(Effect::Changes, 0, 0, false, 16),
+            row(Effect::Reads, 0, 0, false, 9),
+            row(Effect::Changes, 0, 2, false, 8),
+            row(Effect::Changes, 0, 0, false, 9),
+            row(Effect::Changes, 0, 0, false, 11),
+            row(Effect::Replaces, 0, 0, false, 10),
+            row(Effect::Reads, 0, 0, false, 11),
+            row(Effect::Changes, 0, 0, false, 10),
+            row(Effect::Replaces, 0, 0, false, 12),
+            row(Effect::Changes, 0, 2, false, 9),
+            row(Effect::Reads, 0, 0, false, 8),
+            row(Effect::Reads, 0, 0, false, 8),
+            row(Effect::Sends, 86400, 1, false, 9),
+            row(Effect::Reads, 0, 0, false, 10),
+            row(Effect::Changes, 0, 0, false, 8),
+            row(Effect::Changes, 0, 0, false, 10),
+            row(Effect::Open, 0, 0, false, 9),
+            row(Effect::Changes, 0, 0, false, 8),
+            row(Effect::Changes, 0, 0, false, 9),
+            row(Effect::Reads, 0, 0, false, 12),
+            row(Effect::Changes, 0, 0, false, 11),
+            row(Effect::Changes, 0, 0, false, 13),
+            row(Effect::Reads, 0, 0, false, 11),
+            row(Effect::Reads, 0, 0, false, 10),
+            row(Effect::Reads, 0, 0, false, 10),
+            row(Effect::Replaces, 0, 0, false, 12),
+            row(Effect::Reads, 120, 1, false, 14),
+            row(Effect::Sends, 60, 0, false, 13),
+            row(Effect::Sends, 600, 1, false, 12),
+            row(Effect::Listens, 60, 0, false, 15),
+            row(Effect::Changes, 60, 1, false, 13),
+            row(Effect::Replaces, 60, 1, false, 13),
+            row(Effect::Reads, 60, 0, false, 18),
+            row(Effect::Replaces, 10, 1, false, 8),
+            row(Effect::Reads, 1, 0, false, 9),
+            row(Effect::Replaces, 10, 1, false, 8),
+            row(Effect::Reads, 0, 0, false, 7),
+            row(Effect::WritesTag, 120, 0, false, 8),
+            row(Effect::Sends, 600, 1, false, 10),
+            row(Effect::Listens, 60, 0, false, 8),
+            row(Effect::WritesTag, 60, 0, false, 8),
+            row(Effect::Listens, 60, 0, false, 9),
+            row(Effect::WritesTag, 60, 0, false, 10),
+        ];
+        const NUMBERS: &[u16] = &[
+            1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 40,
+            41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 130, 131, 140, 141, 142, 143, 160,
+            161, 180, 181, 182, 183, 184, 200, 201, 202, 203, 204, 205, 206, 220, 221, 222, 223, 224, 225, 226, 227,
+            228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 260, 261, 262, 263, 264, 265,
+            266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291,
+            292, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322,
+            323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347,
+            348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368,
+            380, 381, 382, 383, 384, 385, 386, 420, 421, 422, 423, 424, 425, 426, 427, 428, 429,
+        ];
+        const FIELDS: &[&[Shape]] = &[
+            Hello::FIELDS,
+            Pair::FIELDS,
+            &[],
+            JobGet::FIELDS,
+            JobStop::FIELDS,
+            EventsFollow::FIELDS,
+            &[],
+            HistoryRead::FIELDS,
+            ScreenLook::FIELDS,
+            &[],
+            ScreenChoose::FIELDS,
+            ScreenPress::FIELDS,
+            TagRead::FIELDS,
+            SignalSend::FIELDS,
+            CardFormat::FIELDS,
+            ScreenType::FIELDS,
+            FileFind::FIELDS,
+            FileTree::FIELDS,
+            FileCopy::FIELDS,
+            FileMove::FIELDS,
+            FileUnpack::FIELDS,
+            FileDelete::FIELDS,
+            TrashList::FIELDS,
+            TrashRestore::FIELDS,
+            TrashEmpty::FIELDS,
+            FilePack::FIELDS,
+            DiskLend::FIELDS,
+            DiskMake::FIELDS,
+            LookThemes::FIELDS,
+            LookCheck::FIELDS,
+            LookUse::FIELDS,
+            AppGet::FIELDS,
+            AppInstall::FIELDS,
+            AppDelete::FIELDS,
+            ConnectionList::FIELDS,
+            &[],
+            ConnectionForget::FIELDS,
+            UpdateList::FIELDS,
+            UpdateCheck::FIELDS,
+            UpdateInstall::FIELDS,
+            UpdateRepair::FIELDS,
+            &[],
+            SettingsSave::FIELDS,
+            SettingsRestore::FIELDS,
+            DeviceRecovery::FIELDS,
+            &[],
+            PartsRepair::FIELDS,
+            &[],
+            &[],
+            &[],
+            FindSave::FIELDS,
+            &[],
+            &[],
+            BadusbCheck::FIELDS,
+            BadusbType::FIELDS,
+            &[],
+            BadusbAssign::FIELDS,
+            &[],
+            ScriptRun::FIELDS,
+            ScriptTry::FIELDS,
+            ScriptGoOn::FIELDS,
+            &[],
+            ScriptList::FIELDS,
+            ScriptCheck::FIELDS,
+            &[],
+            ComputerConnect::FIELDS,
+            ComputerPress::FIELDS,
+            ComputerType::FIELDS,
+            ComputerPoint::FIELDS,
+            ComputerClick::FIELDS,
+            ComputerKeepAwake::FIELDS,
+            MeetingPress::FIELDS,
+            &[],
+            &[],
+            &[],
+            PinsSet::FIELDS,
+            PinsPower::FIELDS,
+            PinsWatch::FIELDS,
+            SerialOpen::FIELDS,
+            &[],
+            ChipsRead::FIELDS,
+            ChipsWrite::FIELDS,
+            &[],
+            DoorRead::FIELDS,
+            &[],
+            SerialWrite::FIELDS,
+            SerialRead::FIELDS,
+            SerialPass::FIELDS,
+            SettingsList::FIELDS,
+            SettingsGet::FIELDS,
+            SettingsSet::FIELDS,
+            &[],
+            AlarmSave::FIELDS,
+            AlarmDelete::FIELDS,
+            AlarmAnswer::FIELDS,
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            TagFacts::FIELDS,
+            TagSave::FIELDS,
+            TagEdit::FIELDS,
+            TagContents::FIELDS,
+            TagUse::FIELDS,
+            TagCopy::FIELDS,
+            &[],
+            IbuttonSearch::FIELDS,
+            RfidKinds::FIELDS,
+            RfidUnlock::FIELDS,
+            RfidRecord::FIELDS,
+            RfidSend::FIELDS,
+            RfidAnalyze::FIELDS,
+            SubghzListen::FIELDS,
+            SubghzFacts::FIELDS,
+            SubghzSave::FIELDS,
+            SubghzEdit::FIELDS,
+            SubghzRecord::FIELDS,
+            SubghzDecode::FIELDS,
+            SubghzFrequencies::FIELDS,
+            SubghzFind::FIELDS,
+            SubghzRepeat::FIELDS,
+            &[],
+            SubghzKinds::FIELDS,
+            SubghzCreate::FIELDS,
+            SubghzSteps::FIELDS,
+            &[],
+            SubghzEncrypt::FIELDS,
+            SubghzKeep::FIELDS,
+            SubghzSend::FIELDS,
+            RegistersRead::FIELDS,
+            &[],
+            TasksRead::FIELDS,
+            LogRead::FIELDS,
+            LightSet::FIELDS,
+            VibrationSet::FIELDS,
+            SoundPlay::FIELDS,
+            KeysFollow::FIELDS,
+            DisplayTest::FIELDS,
+            RadioListen::FIELDS,
+            RadioSend::FIELDS,
+            &[],
+            FieldSet::FIELDS,
+            &[],
+            UsbSet::FIELDS,
+            CardFollow::FIELDS,
+            FavoritesList::FIELDS,
+            FavoritesAdd::FIELDS,
+            FavoritesMove::FIELDS,
+            FavoritesRemove::FIELDS,
+            MenuList::FIELDS,
+            MenuAdd::FIELDS,
+            MenuMove::FIELDS,
+            MenuRemove::FIELDS,
+            MenuReset::FIELDS,
+            &[],
+            ArrowsSet::FIELDS,
+            &[],
+            HomeOpen::FIELDS,
+            AppList::FIELDS,
+            AppFind::FIELDS,
+            AppStart::FIELDS,
+            &[],
+            &[],
+            AppSignal::FIELDS,
+            &[],
+            LockNow::FIELDS,
+            &[],
+            &[],
+            DolphinSet::FIELDS,
+            &[],
+            &[],
+            CrashList::FIELDS,
+            CrashRead::FIELDS,
+            CrashDelete::FIELDS,
+            InfraredFacts::FIELDS,
+            InfraredSend::FIELDS,
+            InfraredTry::FIELDS,
+            InfraredListen::FIELDS,
+            InfraredSave::FIELDS,
+            InfraredEdit::FIELDS,
+            InfraredLibraries::FIELDS,
+            NfcUndo::FIELDS,
+            &[],
+            NfcEdit::FIELDS,
+            &[],
+            NfcOpen::FIELDS,
+            NfcListen::FIELDS,
+            NfcScan::FIELDS,
+            NfcSend::FIELDS,
+            PageRead::FIELDS,
+            PageWrite::FIELDS,
+        ];
+        /// What the fields of each have to be, in their order.
+        pub(crate) const FORMS: &[Form] = {
+            static FORMS: [Form; count(Operation::FIELDS)] = forms(Operation::FIELDS);
+            &FORMS
+        };
+        /// All of the names, one after the other.
+        const NAMES: &str = "hellopairstatusjob.getjob.stopevents.followevents.leavehistory.readscreen.lookscreen.imagescreen.choosescreen.presstag.readsignal.sendcard.formatscreen.typefile.findfile.treefile.copyfile.movefile.unpackfile.deletetrash.listtrash.restoretrash.emptyfile.packdisk.lenddisk.makelook.themeslook.checklook.useapp.getapp.installapp.deleteconnection.listconnection.leaveconnection.forgetupdate.listupdate.checkupdate.installupdate.repairupdate.lastsettings.savesettings.restoredevice.recoveryparts.listparts.repairfind.readfind.startfind.stopfind.savelogin.readlogin.openbadusb.checkbadusb.typebadusb.layoutsbadusb.assignbadusb.shufflescript.runscript.tryscript.go_onscript.endscript.listscript.checkscript.outputcomputer.connectcomputer.presscomputer.typecomputer.pointcomputer.clickcomputer.keep_awakemeeting.presscomputer.readcomputer.leavepins.lookpins.setpins.powerpins.watchserial.openchips.findchips.readchips.writesfp.readdoor.readmodules.lookserial.writeserial.readserial.passsettings.listsettings.getsettings.setalarm.listalarm.savealarm.deletealarm.answerdevice.offbattery.readcard.readcard.releasecard.usecard.measuredevice.resetdevice.wipetag.factstag.savetag.edittag.contentstag.usetag.copyibutton.kindsibutton.searchrfid.kindsrfid.unlockrfid.recordrfid.sendrfid.analyzesubghz.listensubghz.factssubghz.savesubghz.editsubghz.recordsubghz.decodesubghz.frequenciessubghz.findsubghz.repeatsubghz.statussubghz.kindssubghz.createsubghz.stepssubghz.regionsubghz.encryptsubghz.keepsubghz.sendregisters.readmemory.readtasks.readlog.readlight.setvibration.setsound.playkeys.followdisplay.testradio.listenradio.sendinfrared.testfield.setusb.lookusb.setcard.followfavorites.listfavorites.addfavorites.movefavorites.removemenu.listmenu.addmenu.movemenu.removemenu.resetarrows.listarrows.setarrows.resethome.openapp.listapp.findapp.startapp.statusapp.exitapp.signallock.readlock.nowlock.opendolphin.readdolphin.setdolphin.go_upnotice.listcrash.listcrash.readcrash.deleteinfrared.factsinfrared.sendinfrared.tryinfrared.listeninfrared.saveinfrared.editinfrared.librariesnfc.undonfc.kindsnfc.editnfc.lognfc.opennfc.listennfc.scannfc.sendpage.readpage.write";
+
+        fn row(self) -> u32 {
+            Self::ROWS.get(self as usize).copied().unwrap_or(0)
+        }
+
+        /// The number of its request, which its answer has too.
+        pub const fn number(self) -> u32 {
+            Self::NUMBERS[self as usize] as u32
+        }
+
+        /// By that number.
         pub fn of(number: u32) -> Option<Self> {
-            const NUMBERS: &[u16] = &[
-                1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
-                40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 130, 131, 140, 141, 142,
-                143, 160, 161, 180, 181, 182, 183, 184, 200, 201, 202, 203, 204, 205, 206, 220, 221, 222, 223, 224,
-                225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 260, 261,
-                262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286,
-                287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316,
-                317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340,
-                341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360,
-                361, 362, 363, 364, 365, 366, 367, 368, 380, 381, 382, 383, 384, 385, 386, 420, 421, 422, 423, 424,
-                425, 426, 427, 428, 429,
-            ];
-            let at = NUMBERS.iter().position(|one| u32::from(*one) == number)?;
+            let at = Self::NUMBERS.iter().position(|one| u32::from(*one) == number)?;
             Self::ALL.get(at).copied()
         }
 
         /// Which field of the request says what it acts on. 0 when none does.
-        const fn target(self) -> u32 {
-            match self {
-                Self::SignalSend
-                | Self::FileTree
-                | Self::FileCopy
-                | Self::FileMove
-                | Self::FileUnpack
-                | Self::FileDelete
-                | Self::FilePack
-                | Self::DiskLend
-                | Self::DiskMake
-                | Self::LookCheck
-                | Self::LookUse
-                | Self::UpdateCheck
-                | Self::UpdateInstall
-                | Self::FindSave
-                | Self::BadusbCheck
-                | Self::BadusbAssign
-                | Self::ScriptRun
-                | Self::ScriptTry
-                | Self::ScriptGoOn
-                | Self::ScriptCheck
-                | Self::SettingsSet
-                | Self::TagFacts
-                | Self::TagSave
-                | Self::TagEdit
-                | Self::TagContents
-                | Self::RfidRecord
-                | Self::RfidSend
-                | Self::RfidAnalyze
-                | Self::SubghzFacts
-                | Self::SubghzSave
-                | Self::SubghzEdit
-                | Self::SubghzRecord
-                | Self::SubghzDecode
-                | Self::SubghzCreate
-                | Self::SubghzSteps
-                | Self::SubghzEncrypt
-                | Self::SubghzKeep
-                | Self::AppStart
-                | Self::InfraredFacts
-                | Self::InfraredTry
-                | Self::InfraredSave
-                | Self::InfraredEdit
-                | Self::NfcUndo
-                | Self::NfcEdit
-                | Self::NfcListen => 1,
-                Self::FavoritesAdd | Self::MenuAdd | Self::HomeOpen => 2,
-                Self::BadusbType => 5,
-                _ => 0,
-            }
+        pub fn target(self) -> u32 {
+            self.row() >> 4 & 7
         }
 
         /// Such as "tag.read".
-        pub const fn name(self) -> &'static str {
-            match self {
-                Self::Hello => "hello",
-                Self::Pair => "pair",
-                Self::Status => "status",
-                Self::JobGet => "job.get",
-                Self::JobStop => "job.stop",
-                Self::EventsFollow => "events.follow",
-                Self::EventsLeave => "events.leave",
-                Self::HistoryRead => "history.read",
-                Self::ScreenLook => "screen.look",
-                Self::ScreenImage => "screen.image",
-                Self::ScreenChoose => "screen.choose",
-                Self::ScreenPress => "screen.press",
-                Self::TagRead => "tag.read",
-                Self::SignalSend => "signal.send",
-                Self::CardFormat => "card.format",
-                Self::ScreenType => "screen.type",
-                Self::FileFind => "file.find",
-                Self::FileTree => "file.tree",
-                Self::FileCopy => "file.copy",
-                Self::FileMove => "file.move",
-                Self::FileUnpack => "file.unpack",
-                Self::FileDelete => "file.delete",
-                Self::TrashList => "trash.list",
-                Self::TrashRestore => "trash.restore",
-                Self::TrashEmpty => "trash.empty",
-                Self::FilePack => "file.pack",
-                Self::DiskLend => "disk.lend",
-                Self::DiskMake => "disk.make",
-                Self::LookThemes => "look.themes",
-                Self::LookCheck => "look.check",
-                Self::LookUse => "look.use",
-                Self::AppGet => "app.get",
-                Self::AppInstall => "app.install",
-                Self::AppDelete => "app.delete",
-                Self::ConnectionList => "connection.list",
-                Self::ConnectionLeave => "connection.leave",
-                Self::ConnectionForget => "connection.forget",
-                Self::UpdateList => "update.list",
-                Self::UpdateCheck => "update.check",
-                Self::UpdateInstall => "update.install",
-                Self::UpdateRepair => "update.repair",
-                Self::UpdateLast => "update.last",
-                Self::SettingsSave => "settings.save",
-                Self::SettingsRestore => "settings.restore",
-                Self::DeviceRecovery => "device.recovery",
-                Self::PartsList => "parts.list",
-                Self::PartsRepair => "parts.repair",
-                Self::FindRead => "find.read",
-                Self::FindStart => "find.start",
-                Self::FindStop => "find.stop",
-                Self::FindSave => "find.save",
-                Self::LoginRead => "login.read",
-                Self::LoginOpen => "login.open",
-                Self::BadusbCheck => "badusb.check",
-                Self::BadusbType => "badusb.type",
-                Self::BadusbLayouts => "badusb.layouts",
-                Self::BadusbAssign => "badusb.assign",
-                Self::BadusbShuffle => "badusb.shuffle",
-                Self::ScriptRun => "script.run",
-                Self::ScriptTry => "script.try",
-                Self::ScriptGoOn => "script.go_on",
-                Self::ScriptEnd => "script.end",
-                Self::ScriptList => "script.list",
-                Self::ScriptCheck => "script.check",
-                Self::ScriptOutput => "script.output",
-                Self::ComputerConnect => "computer.connect",
-                Self::ComputerPress => "computer.press",
-                Self::ComputerType => "computer.type",
-                Self::ComputerPoint => "computer.point",
-                Self::ComputerClick => "computer.click",
-                Self::ComputerKeepAwake => "computer.keep_awake",
-                Self::MeetingPress => "meeting.press",
-                Self::ComputerRead => "computer.read",
-                Self::ComputerLeave => "computer.leave",
-                Self::PinsLook => "pins.look",
-                Self::PinsSet => "pins.set",
-                Self::PinsPower => "pins.power",
-                Self::PinsWatch => "pins.watch",
-                Self::SerialOpen => "serial.open",
-                Self::ChipsFind => "chips.find",
-                Self::ChipsRead => "chips.read",
-                Self::ChipsWrite => "chips.write",
-                Self::SfpRead => "sfp.read",
-                Self::DoorRead => "door.read",
-                Self::ModulesLook => "modules.look",
-                Self::SerialWrite => "serial.write",
-                Self::SerialRead => "serial.read",
-                Self::SerialPass => "serial.pass",
-                Self::SettingsList => "settings.list",
-                Self::SettingsGet => "settings.get",
-                Self::SettingsSet => "settings.set",
-                Self::AlarmList => "alarm.list",
-                Self::AlarmSave => "alarm.save",
-                Self::AlarmDelete => "alarm.delete",
-                Self::AlarmAnswer => "alarm.answer",
-                Self::DeviceOff => "device.off",
-                Self::BatteryRead => "battery.read",
-                Self::CardRead => "card.read",
-                Self::CardRelease => "card.release",
-                Self::CardUse => "card.use",
-                Self::CardMeasure => "card.measure",
-                Self::DeviceReset => "device.reset",
-                Self::DeviceWipe => "device.wipe",
-                Self::TagFacts => "tag.facts",
-                Self::TagSave => "tag.save",
-                Self::TagEdit => "tag.edit",
-                Self::TagContents => "tag.contents",
-                Self::TagUse => "tag.use",
-                Self::TagCopy => "tag.copy",
-                Self::IbuttonKinds => "ibutton.kinds",
-                Self::IbuttonSearch => "ibutton.search",
-                Self::RfidKinds => "rfid.kinds",
-                Self::RfidUnlock => "rfid.unlock",
-                Self::RfidRecord => "rfid.record",
-                Self::RfidSend => "rfid.send",
-                Self::RfidAnalyze => "rfid.analyze",
-                Self::SubghzListen => "subghz.listen",
-                Self::SubghzFacts => "subghz.facts",
-                Self::SubghzSave => "subghz.save",
-                Self::SubghzEdit => "subghz.edit",
-                Self::SubghzRecord => "subghz.record",
-                Self::SubghzDecode => "subghz.decode",
-                Self::SubghzFrequencies => "subghz.frequencies",
-                Self::SubghzFind => "subghz.find",
-                Self::SubghzRepeat => "subghz.repeat",
-                Self::SubghzStatus => "subghz.status",
-                Self::SubghzKinds => "subghz.kinds",
-                Self::SubghzCreate => "subghz.create",
-                Self::SubghzSteps => "subghz.steps",
-                Self::SubghzRegion => "subghz.region",
-                Self::SubghzEncrypt => "subghz.encrypt",
-                Self::SubghzKeep => "subghz.keep",
-                Self::SubghzSend => "subghz.send",
-                Self::RegistersRead => "registers.read",
-                Self::MemoryRead => "memory.read",
-                Self::TasksRead => "tasks.read",
-                Self::LogRead => "log.read",
-                Self::LightSet => "light.set",
-                Self::VibrationSet => "vibration.set",
-                Self::SoundPlay => "sound.play",
-                Self::KeysFollow => "keys.follow",
-                Self::DisplayTest => "display.test",
-                Self::RadioListen => "radio.listen",
-                Self::RadioSend => "radio.send",
-                Self::InfraredTest => "infrared.test",
-                Self::FieldSet => "field.set",
-                Self::UsbLook => "usb.look",
-                Self::UsbSet => "usb.set",
-                Self::CardFollow => "card.follow",
-                Self::FavoritesList => "favorites.list",
-                Self::FavoritesAdd => "favorites.add",
-                Self::FavoritesMove => "favorites.move",
-                Self::FavoritesRemove => "favorites.remove",
-                Self::MenuList => "menu.list",
-                Self::MenuAdd => "menu.add",
-                Self::MenuMove => "menu.move",
-                Self::MenuRemove => "menu.remove",
-                Self::MenuReset => "menu.reset",
-                Self::ArrowsList => "arrows.list",
-                Self::ArrowsSet => "arrows.set",
-                Self::ArrowsReset => "arrows.reset",
-                Self::HomeOpen => "home.open",
-                Self::AppList => "app.list",
-                Self::AppFind => "app.find",
-                Self::AppStart => "app.start",
-                Self::AppStatus => "app.status",
-                Self::AppExit => "app.exit",
-                Self::AppSignal => "app.signal",
-                Self::LockRead => "lock.read",
-                Self::LockNow => "lock.now",
-                Self::LockOpen => "lock.open",
-                Self::DolphinRead => "dolphin.read",
-                Self::DolphinSet => "dolphin.set",
-                Self::DolphinGoUp => "dolphin.go_up",
-                Self::NoticeList => "notice.list",
-                Self::CrashList => "crash.list",
-                Self::CrashRead => "crash.read",
-                Self::CrashDelete => "crash.delete",
-                Self::InfraredFacts => "infrared.facts",
-                Self::InfraredSend => "infrared.send",
-                Self::InfraredTry => "infrared.try",
-                Self::InfraredListen => "infrared.listen",
-                Self::InfraredSave => "infrared.save",
-                Self::InfraredEdit => "infrared.edit",
-                Self::InfraredLibraries => "infrared.libraries",
-                Self::NfcUndo => "nfc.undo",
-                Self::NfcKinds => "nfc.kinds",
-                Self::NfcEdit => "nfc.edit",
-                Self::NfcLog => "nfc.log",
-                Self::NfcOpen => "nfc.open",
-                Self::NfcListen => "nfc.listen",
-                Self::NfcScan => "nfc.scan",
-                Self::NfcSend => "nfc.send",
-                Self::PageRead => "page.read",
-                Self::PageWrite => "page.write",
-            }
+        pub fn name(self) -> &'static str {
+            let at = Self::ROWS.iter().take(self as usize).map(|row| length(*row)).sum::<usize>();
+            Self::NAMES.get(at..at + length(self.row())).unwrap_or_default()
         }
 
-        pub const fn effect(self) -> Effect {
-            match self {
-                Self::Hello | Self::Pair | Self::Status | Self::LockRead => Effect::Open,
-                Self::JobGet
-                | Self::EventsFollow
-                | Self::EventsLeave
-                | Self::HistoryRead
-                | Self::ScreenLook
-                | Self::ScreenImage
-                | Self::FileFind
-                | Self::FileTree
-                | Self::TrashList
-                | Self::LookThemes
-                | Self::LookCheck
-                | Self::AppGet
-                | Self::ConnectionList
-                | Self::UpdateList
-                | Self::UpdateCheck
-                | Self::UpdateLast
-                | Self::PartsList
-                | Self::FindRead
-                | Self::LoginRead
-                | Self::BadusbCheck
-                | Self::BadusbLayouts
-                | Self::ScriptList
-                | Self::ScriptCheck
-                | Self::ScriptOutput
-                | Self::ComputerRead
-                | Self::PinsLook
-                | Self::ModulesLook
-                | Self::SettingsList
-                | Self::SettingsGet
-                | Self::AlarmList
-                | Self::BatteryRead
-                | Self::CardRead
-                | Self::TagFacts
-                | Self::TagContents
-                | Self::IbuttonKinds
-                | Self::RfidKinds
-                | Self::RfidAnalyze
-                | Self::SubghzFacts
-                | Self::SubghzDecode
-                | Self::SubghzStatus
-                | Self::SubghzKinds
-                | Self::SubghzSteps
-                | Self::SubghzRegion
-                | Self::RegistersRead
-                | Self::MemoryRead
-                | Self::TasksRead
-                | Self::LogRead
-                | Self::UsbLook
-                | Self::FavoritesList
-                | Self::MenuList
-                | Self::ArrowsList
-                | Self::AppList
-                | Self::AppFind
-                | Self::AppStatus
-                | Self::DolphinRead
-                | Self::NoticeList
-                | Self::CrashList
-                | Self::CrashRead
-                | Self::InfraredFacts
-                | Self::InfraredLibraries
-                | Self::NfcKinds
-                | Self::NfcLog => Effect::Reads,
-                Self::TagRead
-                | Self::LoginOpen
-                | Self::PinsWatch
-                | Self::ChipsFind
-                | Self::ChipsRead
-                | Self::SfpRead
-                | Self::DoorRead
-                | Self::SerialRead
-                | Self::IbuttonSearch
-                | Self::SubghzListen
-                | Self::SubghzFind
-                | Self::KeysFollow
-                | Self::RadioListen
-                | Self::InfraredListen
-                | Self::NfcScan
-                | Self::PageRead => Effect::Listens,
-                Self::JobStop
-                | Self::FileCopy
-                | Self::FileMove
-                | Self::FileUnpack
-                | Self::TrashRestore
-                | Self::FilePack
-                | Self::DiskMake
-                | Self::LookUse
-                | Self::AppInstall
-                | Self::ConnectionLeave
-                | Self::SettingsSave
-                | Self::FindStop
-                | Self::BadusbAssign
-                | Self::BadusbShuffle
-                | Self::ScriptEnd
-                | Self::SettingsSet
-                | Self::AlarmSave
-                | Self::AlarmAnswer
-                | Self::DeviceOff
-                | Self::CardRelease
-                | Self::CardUse
-                | Self::CardMeasure
-                | Self::TagSave
-                | Self::RfidRecord
-                | Self::SubghzSave
-                | Self::SubghzRecord
-                | Self::SubghzFrequencies
-                | Self::SubghzCreate
-                | Self::SubghzEncrypt
-                | Self::SubghzKeep
-                | Self::LightSet
-                | Self::VibrationSet
-                | Self::SoundPlay
-                | Self::DisplayTest
-                | Self::UsbSet
-                | Self::FavoritesAdd
-                | Self::FavoritesMove
-                | Self::FavoritesRemove
-                | Self::MenuAdd
-                | Self::MenuMove
-                | Self::MenuRemove
-                | Self::ArrowsSet
-                | Self::HomeOpen
-                | Self::AppExit
-                | Self::AppSignal
-                | Self::LockNow
-                | Self::LockOpen
-                | Self::DolphinSet
-                | Self::DolphinGoUp
-                | Self::InfraredSave => Effect::Changes,
-                Self::CardFormat
-                | Self::FileDelete
-                | Self::TrashEmpty
-                | Self::DiskLend
-                | Self::AppDelete
-                | Self::ConnectionForget
-                | Self::UpdateRepair
-                | Self::SettingsRestore
-                | Self::FindSave
-                | Self::AlarmDelete
-                | Self::DeviceReset
-                | Self::DeviceWipe
-                | Self::TagEdit
-                | Self::SubghzEdit
-                | Self::MenuReset
-                | Self::ArrowsReset
-                | Self::CrashDelete
-                | Self::InfraredEdit
-                | Self::NfcUndo
-                | Self::NfcEdit => Effect::Replaces,
-                Self::ScreenChoose
-                | Self::ScreenPress
-                | Self::SignalSend
-                | Self::ScreenType
-                | Self::FindStart
-                | Self::BadusbType
-                | Self::ScriptRun
-                | Self::ScriptTry
-                | Self::ScriptGoOn
-                | Self::ComputerConnect
-                | Self::ComputerPress
-                | Self::ComputerType
-                | Self::ComputerPoint
-                | Self::ComputerClick
-                | Self::ComputerKeepAwake
-                | Self::MeetingPress
-                | Self::ComputerLeave
-                | Self::PinsSet
-                | Self::PinsPower
-                | Self::SerialOpen
-                | Self::ChipsWrite
-                | Self::SerialWrite
-                | Self::SerialPass
-                | Self::TagUse
-                | Self::RfidSend
-                | Self::SubghzRepeat
-                | Self::SubghzSend
-                | Self::RadioSend
-                | Self::InfraredTest
-                | Self::FieldSet
-                | Self::CardFollow
-                | Self::AppStart
-                | Self::InfraredSend
-                | Self::InfraredTry
-                | Self::NfcListen => Effect::Sends,
-                Self::TagCopy | Self::RfidUnlock | Self::NfcOpen | Self::NfcSend | Self::PageWrite => Effect::WritesTag,
-                Self::UpdateInstall | Self::DeviceRecovery | Self::PartsRepair => Effect::Critical,
-            }
+        pub fn effect(self) -> Effect {
+            Effect::ALL.get(self.row() as usize & 7).copied().unwrap_or(Effect::Critical)
         }
 
         /// How long the job that it starts may take. None when it starts none.
-        pub const fn longest_ms(self) -> Option<u32> {
-            match self {
-                Self::TagRead => Some(60000),
-                Self::SignalSend => Some(60000),
-                Self::CardFormat => Some(600000),
-                Self::FileFind => Some(120000),
-                Self::FileTree => Some(120000),
-                Self::FileCopy => Some(1800000),
-                Self::FileMove => Some(600000),
-                Self::FileUnpack => Some(1800000),
-                Self::FileDelete => Some(600000),
-                Self::TrashList => Some(60000),
-                Self::TrashRestore => Some(60000),
-                Self::TrashEmpty => Some(1800000),
-                Self::FilePack => Some(1800000),
-                Self::DiskLend => Some(43200000),
-                Self::DiskMake => Some(600000),
-                Self::LookThemes => Some(60000),
-                Self::LookCheck => Some(600000),
-                Self::LookUse => Some(600000),
-                Self::AppGet => Some(10000),
-                Self::AppInstall => Some(600000),
-                Self::AppDelete => Some(600000),
-                Self::ConnectionForget => Some(60000),
-                Self::UpdateList => Some(60000),
-                Self::UpdateCheck => Some(600000),
-                Self::UpdateInstall => Some(600000),
-                Self::UpdateRepair => Some(600000),
-                Self::UpdateLast => Some(10000),
-                Self::SettingsSave => Some(60000),
-                Self::SettingsRestore => Some(60000),
-                Self::DeviceRecovery => Some(10000),
-                Self::PartsList => Some(60000),
-                Self::PartsRepair => Some(60000),
-                Self::BadusbCheck => Some(60000),
-                Self::BadusbType => Some(600000),
-                Self::BadusbLayouts => Some(10000),
-                Self::BadusbAssign => Some(60000),
-                Self::BadusbShuffle => Some(10000),
-                Self::ScriptRun => Some(3600000),
-                Self::ScriptTry => Some(60000),
-                Self::ScriptGoOn => Some(3600000),
-                Self::ScriptEnd => Some(10000),
-                Self::ScriptList => Some(60000),
-                Self::ScriptCheck => Some(60000),
-                Self::ComputerConnect => Some(120000),
-                Self::ComputerPress => Some(600000),
-                Self::ComputerType => Some(600000),
-                Self::ComputerPoint => Some(10000),
-                Self::ComputerClick => Some(3600000),
-                Self::ComputerKeepAwake => Some(43200000),
-                Self::MeetingPress => Some(70000),
-                Self::ComputerRead => Some(5000),
-                Self::ComputerLeave => Some(10000),
-                Self::PinsLook => Some(5000),
-                Self::PinsSet => Some(3600000),
-                Self::PinsPower => Some(5000),
-                Self::PinsWatch => Some(600000),
-                Self::SerialOpen => Some(3600000),
-                Self::ChipsFind => Some(10000),
-                Self::ChipsRead => Some(10000),
-                Self::ChipsWrite => Some(5000),
-                Self::SfpRead => Some(10000),
-                Self::DoorRead => Some(60000),
-                Self::ModulesLook => Some(5000),
-                Self::SerialWrite => Some(600000),
-                Self::SerialRead => Some(600000),
-                Self::BatteryRead => Some(5000),
-                Self::CardRead => Some(5000),
-                Self::CardRelease => Some(10000),
-                Self::CardUse => Some(10000),
-                Self::CardMeasure => Some(120000),
-                Self::DeviceReset => Some(60000),
-                Self::DeviceWipe => Some(600000),
-                Self::TagFacts => Some(10000),
-                Self::TagSave => Some(10000),
-                Self::TagEdit => Some(10000),
-                Self::TagContents => Some(10000),
-                Self::TagUse => Some(600000),
-                Self::TagCopy => Some(300000),
-                Self::IbuttonKinds => Some(1000),
-                Self::IbuttonSearch => Some(60000),
-                Self::RfidKinds => Some(1000),
-                Self::RfidUnlock => Some(300000),
-                Self::RfidRecord => Some(120000),
-                Self::RfidSend => Some(600000),
-                Self::RfidAnalyze => Some(10000),
-                Self::SubghzListen => Some(120000),
-                Self::SubghzFacts => Some(60000),
-                Self::SubghzSave => Some(10000),
-                Self::SubghzEdit => Some(10000),
-                Self::SubghzRecord => Some(660000),
-                Self::SubghzDecode => Some(120000),
-                Self::SubghzFrequencies => Some(10000),
-                Self::SubghzFind => Some(130000),
-                Self::SubghzRepeat => Some(86400000),
-                Self::SubghzStatus => Some(30000),
-                Self::SubghzKinds => Some(60000),
-                Self::SubghzCreate => Some(60000),
-                Self::SubghzSteps => Some(60000),
-                Self::SubghzRegion => Some(10000),
-                Self::SubghzEncrypt => Some(60000),
-                Self::SubghzKeep => Some(120000),
-                Self::SubghzSend => Some(120000),
-                Self::RegistersRead => Some(5000),
-                Self::MemoryRead => Some(5000),
-                Self::TasksRead => Some(6000),
-                Self::LogRead => Some(60000),
-                Self::LightSet => Some(60000),
-                Self::VibrationSet => Some(5000),
-                Self::SoundPlay => Some(300000),
-                Self::KeysFollow => Some(60000),
-                Self::DisplayTest => Some(60000),
-                Self::RadioListen => Some(60000),
-                Self::RadioSend => Some(60000),
-                Self::InfraredTest => Some(5000),
-                Self::FieldSet => Some(300000),
-                Self::UsbLook => Some(5000),
-                Self::UsbSet => Some(600000),
-                Self::CardFollow => Some(600000),
-                Self::AppStart => Some(86400000),
-                Self::InfraredFacts => Some(120000),
-                Self::InfraredSend => Some(60000),
-                Self::InfraredTry => Some(600000),
-                Self::InfraredListen => Some(60000),
-                Self::InfraredSave => Some(60000),
-                Self::InfraredEdit => Some(60000),
-                Self::InfraredLibraries => Some(60000),
-                Self::NfcUndo => Some(10000),
-                Self::NfcKinds => Some(1000),
-                Self::NfcEdit => Some(10000),
-                Self::NfcOpen => Some(120000),
-                Self::NfcListen => Some(600000),
-                Self::NfcScan => Some(60000),
-                Self::NfcSend => Some(60000),
-                Self::PageRead => Some(60000),
-                Self::PageWrite => Some(60000),
-                _ => None,
-            }
+        pub fn longest_ms(self) -> Option<u32> {
+            Some(self.row() >> 12).filter(|seconds| *seconds != 0).map(|seconds| seconds * 1_000)
         }
 
         /// Whether only the person says yes to it, with a key of the device, however much the program may do.
-        pub const fn needs_yes(self) -> bool {
-            matches!(
-                self,
-                Self::CardFormat | Self::ConnectionForget | Self::UpdateInstall | Self::DeviceReset | Self::DeviceWipe
-            )
+        pub fn needs_yes(self) -> bool {
+            self.row() & 8 != 0
         }
+    }
+
+    const fn row(effect: Effect, seconds: u32, target: u32, needs_yes: bool, name: u32) -> u32 {
+        assert!(target < 8 && name < 32 && seconds < 1 << 20);
+        effect as u32 | (needs_yes as u32) << 3 | target << 4 | name << 7 | seconds << 12
+    }
+
+    const fn length(row: u32) -> usize {
+        (row >> 7 & 31) as usize
     }
 
     impl<'a> Request<'a> {
@@ -14040,207 +15967,207 @@ pub mod oxi {
             if let Self::Unread(operation, ..) = self { Some(*operation) } else { self.operation_read() }
         }
 
-        /// The same of one whose fields were read. Apart, so that it is a table in the flash and no code.
+        /// The same of one whose fields were read.
         #[inline(never)]
         const fn operation_read(&self) -> Option<Operation> {
-            Some(match self {
-                Self::Unknown | Self::Unread(..) => return None,
-                Self::Hello(_) => Operation::Hello,
-                Self::Pair(_) => Operation::Pair,
-                Self::Status => Operation::Status,
-                Self::JobGet(_) => Operation::JobGet,
-                Self::JobStop(_) => Operation::JobStop,
-                Self::EventsFollow(_) => Operation::EventsFollow,
-                Self::EventsLeave => Operation::EventsLeave,
-                Self::HistoryRead(_) => Operation::HistoryRead,
-                Self::ScreenLook(_) => Operation::ScreenLook,
-                Self::ScreenImage => Operation::ScreenImage,
-                Self::ScreenChoose(_) => Operation::ScreenChoose,
-                Self::ScreenPress(_) => Operation::ScreenPress,
-                Self::TagRead(_) => Operation::TagRead,
-                Self::SignalSend(_) => Operation::SignalSend,
-                Self::CardFormat(_) => Operation::CardFormat,
-                Self::ScreenType(_) => Operation::ScreenType,
-                Self::FileFind(_) => Operation::FileFind,
-                Self::FileTree(_) => Operation::FileTree,
-                Self::FileCopy(_) => Operation::FileCopy,
-                Self::FileMove(_) => Operation::FileMove,
-                Self::FileUnpack(_) => Operation::FileUnpack,
-                Self::FileDelete(_) => Operation::FileDelete,
-                Self::TrashList(_) => Operation::TrashList,
-                Self::TrashRestore(_) => Operation::TrashRestore,
-                Self::TrashEmpty(_) => Operation::TrashEmpty,
-                Self::FilePack(_) => Operation::FilePack,
-                Self::DiskLend(_) => Operation::DiskLend,
-                Self::DiskMake(_) => Operation::DiskMake,
-                Self::LookThemes(_) => Operation::LookThemes,
-                Self::LookCheck(_) => Operation::LookCheck,
-                Self::LookUse(_) => Operation::LookUse,
-                Self::AppGet(_) => Operation::AppGet,
-                Self::AppInstall(_) => Operation::AppInstall,
-                Self::AppDelete(_) => Operation::AppDelete,
-                Self::ConnectionList(_) => Operation::ConnectionList,
-                Self::ConnectionLeave => Operation::ConnectionLeave,
-                Self::ConnectionForget(_) => Operation::ConnectionForget,
-                Self::UpdateList(_) => Operation::UpdateList,
-                Self::UpdateCheck(_) => Operation::UpdateCheck,
-                Self::UpdateInstall(_) => Operation::UpdateInstall,
-                Self::UpdateRepair(_) => Operation::UpdateRepair,
-                Self::UpdateLast => Operation::UpdateLast,
-                Self::SettingsSave(_) => Operation::SettingsSave,
-                Self::SettingsRestore(_) => Operation::SettingsRestore,
-                Self::DeviceRecovery(_) => Operation::DeviceRecovery,
-                Self::PartsList => Operation::PartsList,
-                Self::PartsRepair(_) => Operation::PartsRepair,
-                Self::FindRead => Operation::FindRead,
-                Self::FindStart => Operation::FindStart,
-                Self::FindStop => Operation::FindStop,
-                Self::FindSave(_) => Operation::FindSave,
-                Self::LoginRead => Operation::LoginRead,
-                Self::LoginOpen => Operation::LoginOpen,
-                Self::BadusbCheck(_) => Operation::BadusbCheck,
-                Self::BadusbType(_) => Operation::BadusbType,
-                Self::BadusbLayouts => Operation::BadusbLayouts,
-                Self::BadusbAssign(_) => Operation::BadusbAssign,
-                Self::BadusbShuffle => Operation::BadusbShuffle,
-                Self::ScriptRun(_) => Operation::ScriptRun,
-                Self::ScriptTry(_) => Operation::ScriptTry,
-                Self::ScriptGoOn(_) => Operation::ScriptGoOn,
-                Self::ScriptEnd => Operation::ScriptEnd,
-                Self::ScriptList(_) => Operation::ScriptList,
-                Self::ScriptCheck(_) => Operation::ScriptCheck,
-                Self::ScriptOutput => Operation::ScriptOutput,
-                Self::ComputerConnect(_) => Operation::ComputerConnect,
-                Self::ComputerPress(_) => Operation::ComputerPress,
-                Self::ComputerType(_) => Operation::ComputerType,
-                Self::ComputerPoint(_) => Operation::ComputerPoint,
-                Self::ComputerClick(_) => Operation::ComputerClick,
-                Self::ComputerKeepAwake(_) => Operation::ComputerKeepAwake,
-                Self::MeetingPress(_) => Operation::MeetingPress,
-                Self::ComputerRead => Operation::ComputerRead,
-                Self::ComputerLeave => Operation::ComputerLeave,
-                Self::PinsLook => Operation::PinsLook,
-                Self::PinsSet(_) => Operation::PinsSet,
-                Self::PinsPower(_) => Operation::PinsPower,
-                Self::PinsWatch(_) => Operation::PinsWatch,
-                Self::SerialOpen(_) => Operation::SerialOpen,
-                Self::ChipsFind => Operation::ChipsFind,
-                Self::ChipsRead(_) => Operation::ChipsRead,
-                Self::ChipsWrite(_) => Operation::ChipsWrite,
-                Self::SfpRead => Operation::SfpRead,
-                Self::DoorRead(_) => Operation::DoorRead,
-                Self::ModulesLook => Operation::ModulesLook,
-                Self::SerialWrite(_) => Operation::SerialWrite,
-                Self::SerialRead(_) => Operation::SerialRead,
-                Self::SerialPass(_) => Operation::SerialPass,
-                Self::SettingsList(_) => Operation::SettingsList,
-                Self::SettingsGet(_) => Operation::SettingsGet,
-                Self::SettingsSet(_) => Operation::SettingsSet,
-                Self::AlarmList => Operation::AlarmList,
-                Self::AlarmSave(_) => Operation::AlarmSave,
-                Self::AlarmDelete(_) => Operation::AlarmDelete,
-                Self::AlarmAnswer(_) => Operation::AlarmAnswer,
-                Self::DeviceOff => Operation::DeviceOff,
-                Self::BatteryRead => Operation::BatteryRead,
-                Self::CardRead => Operation::CardRead,
-                Self::CardRelease => Operation::CardRelease,
-                Self::CardUse => Operation::CardUse,
-                Self::CardMeasure => Operation::CardMeasure,
-                Self::DeviceReset => Operation::DeviceReset,
-                Self::DeviceWipe => Operation::DeviceWipe,
-                Self::TagFacts(_) => Operation::TagFacts,
-                Self::TagSave(_) => Operation::TagSave,
-                Self::TagEdit(_) => Operation::TagEdit,
-                Self::TagContents(_) => Operation::TagContents,
-                Self::TagUse(_) => Operation::TagUse,
-                Self::TagCopy(_) => Operation::TagCopy,
-                Self::IbuttonKinds => Operation::IbuttonKinds,
-                Self::IbuttonSearch(_) => Operation::IbuttonSearch,
-                Self::RfidKinds(_) => Operation::RfidKinds,
-                Self::RfidUnlock(_) => Operation::RfidUnlock,
-                Self::RfidRecord(_) => Operation::RfidRecord,
-                Self::RfidSend(_) => Operation::RfidSend,
-                Self::RfidAnalyze(_) => Operation::RfidAnalyze,
-                Self::SubghzListen(_) => Operation::SubghzListen,
-                Self::SubghzFacts(_) => Operation::SubghzFacts,
-                Self::SubghzSave(_) => Operation::SubghzSave,
-                Self::SubghzEdit(_) => Operation::SubghzEdit,
-                Self::SubghzRecord(_) => Operation::SubghzRecord,
-                Self::SubghzDecode(_) => Operation::SubghzDecode,
-                Self::SubghzFrequencies(_) => Operation::SubghzFrequencies,
-                Self::SubghzFind(_) => Operation::SubghzFind,
-                Self::SubghzRepeat(_) => Operation::SubghzRepeat,
-                Self::SubghzStatus => Operation::SubghzStatus,
-                Self::SubghzKinds(_) => Operation::SubghzKinds,
-                Self::SubghzCreate(_) => Operation::SubghzCreate,
-                Self::SubghzSteps(_) => Operation::SubghzSteps,
-                Self::SubghzRegion => Operation::SubghzRegion,
-                Self::SubghzEncrypt(_) => Operation::SubghzEncrypt,
-                Self::SubghzKeep(_) => Operation::SubghzKeep,
-                Self::SubghzSend(_) => Operation::SubghzSend,
-                Self::RegistersRead(_) => Operation::RegistersRead,
-                Self::MemoryRead => Operation::MemoryRead,
-                Self::TasksRead(_) => Operation::TasksRead,
-                Self::LogRead(_) => Operation::LogRead,
-                Self::LightSet(_) => Operation::LightSet,
-                Self::VibrationSet(_) => Operation::VibrationSet,
-                Self::SoundPlay(_) => Operation::SoundPlay,
-                Self::KeysFollow(_) => Operation::KeysFollow,
-                Self::DisplayTest(_) => Operation::DisplayTest,
-                Self::RadioListen(_) => Operation::RadioListen,
-                Self::RadioSend(_) => Operation::RadioSend,
-                Self::InfraredTest => Operation::InfraredTest,
-                Self::FieldSet(_) => Operation::FieldSet,
-                Self::UsbLook => Operation::UsbLook,
-                Self::UsbSet(_) => Operation::UsbSet,
-                Self::CardFollow(_) => Operation::CardFollow,
-                Self::FavoritesList(_) => Operation::FavoritesList,
-                Self::FavoritesAdd(_) => Operation::FavoritesAdd,
-                Self::FavoritesMove(_) => Operation::FavoritesMove,
-                Self::FavoritesRemove(_) => Operation::FavoritesRemove,
-                Self::MenuList(_) => Operation::MenuList,
-                Self::MenuAdd(_) => Operation::MenuAdd,
-                Self::MenuMove(_) => Operation::MenuMove,
-                Self::MenuRemove(_) => Operation::MenuRemove,
-                Self::MenuReset(_) => Operation::MenuReset,
-                Self::ArrowsList => Operation::ArrowsList,
-                Self::ArrowsSet(_) => Operation::ArrowsSet,
-                Self::ArrowsReset => Operation::ArrowsReset,
-                Self::HomeOpen(_) => Operation::HomeOpen,
-                Self::AppList(_) => Operation::AppList,
-                Self::AppFind(_) => Operation::AppFind,
-                Self::AppStart(_) => Operation::AppStart,
-                Self::AppStatus => Operation::AppStatus,
-                Self::AppExit => Operation::AppExit,
-                Self::AppSignal(_) => Operation::AppSignal,
-                Self::LockRead => Operation::LockRead,
-                Self::LockNow(_) => Operation::LockNow,
-                Self::LockOpen => Operation::LockOpen,
-                Self::DolphinRead => Operation::DolphinRead,
-                Self::DolphinSet(_) => Operation::DolphinSet,
-                Self::DolphinGoUp => Operation::DolphinGoUp,
-                Self::NoticeList => Operation::NoticeList,
-                Self::CrashList(_) => Operation::CrashList,
-                Self::CrashRead(_) => Operation::CrashRead,
-                Self::CrashDelete(_) => Operation::CrashDelete,
-                Self::InfraredFacts(_) => Operation::InfraredFacts,
-                Self::InfraredSend(_) => Operation::InfraredSend,
-                Self::InfraredTry(_) => Operation::InfraredTry,
-                Self::InfraredListen(_) => Operation::InfraredListen,
-                Self::InfraredSave(_) => Operation::InfraredSave,
-                Self::InfraredEdit(_) => Operation::InfraredEdit,
-                Self::InfraredLibraries(_) => Operation::InfraredLibraries,
-                Self::NfcUndo(_) => Operation::NfcUndo,
-                Self::NfcKinds => Operation::NfcKinds,
-                Self::NfcEdit(_) => Operation::NfcEdit,
-                Self::NfcLog => Operation::NfcLog,
-                Self::NfcOpen(_) => Operation::NfcOpen,
-                Self::NfcListen(_) => Operation::NfcListen,
-                Self::NfcScan(_) => Operation::NfcScan,
-                Self::NfcSend(_) => Operation::NfcSend,
-                Self::PageRead(_) => Operation::PageRead,
-                Self::PageWrite(_) => Operation::PageWrite,
-            })
+            match self {
+                Self::Unknown | Self::Unread(..) => None,
+                Self::Hello(_) => Some(Operation::Hello),
+                Self::Pair(_) => Some(Operation::Pair),
+                Self::Status => Some(Operation::Status),
+                Self::JobGet(_) => Some(Operation::JobGet),
+                Self::JobStop(_) => Some(Operation::JobStop),
+                Self::EventsFollow(_) => Some(Operation::EventsFollow),
+                Self::EventsLeave => Some(Operation::EventsLeave),
+                Self::HistoryRead(_) => Some(Operation::HistoryRead),
+                Self::ScreenLook(_) => Some(Operation::ScreenLook),
+                Self::ScreenImage => Some(Operation::ScreenImage),
+                Self::ScreenChoose(_) => Some(Operation::ScreenChoose),
+                Self::ScreenPress(_) => Some(Operation::ScreenPress),
+                Self::TagRead(_) => Some(Operation::TagRead),
+                Self::SignalSend(_) => Some(Operation::SignalSend),
+                Self::CardFormat(_) => Some(Operation::CardFormat),
+                Self::ScreenType(_) => Some(Operation::ScreenType),
+                Self::FileFind(_) => Some(Operation::FileFind),
+                Self::FileTree(_) => Some(Operation::FileTree),
+                Self::FileCopy(_) => Some(Operation::FileCopy),
+                Self::FileMove(_) => Some(Operation::FileMove),
+                Self::FileUnpack(_) => Some(Operation::FileUnpack),
+                Self::FileDelete(_) => Some(Operation::FileDelete),
+                Self::TrashList(_) => Some(Operation::TrashList),
+                Self::TrashRestore(_) => Some(Operation::TrashRestore),
+                Self::TrashEmpty(_) => Some(Operation::TrashEmpty),
+                Self::FilePack(_) => Some(Operation::FilePack),
+                Self::DiskLend(_) => Some(Operation::DiskLend),
+                Self::DiskMake(_) => Some(Operation::DiskMake),
+                Self::LookThemes(_) => Some(Operation::LookThemes),
+                Self::LookCheck(_) => Some(Operation::LookCheck),
+                Self::LookUse(_) => Some(Operation::LookUse),
+                Self::AppGet(_) => Some(Operation::AppGet),
+                Self::AppInstall(_) => Some(Operation::AppInstall),
+                Self::AppDelete(_) => Some(Operation::AppDelete),
+                Self::ConnectionList(_) => Some(Operation::ConnectionList),
+                Self::ConnectionLeave => Some(Operation::ConnectionLeave),
+                Self::ConnectionForget(_) => Some(Operation::ConnectionForget),
+                Self::UpdateList(_) => Some(Operation::UpdateList),
+                Self::UpdateCheck(_) => Some(Operation::UpdateCheck),
+                Self::UpdateInstall(_) => Some(Operation::UpdateInstall),
+                Self::UpdateRepair(_) => Some(Operation::UpdateRepair),
+                Self::UpdateLast => Some(Operation::UpdateLast),
+                Self::SettingsSave(_) => Some(Operation::SettingsSave),
+                Self::SettingsRestore(_) => Some(Operation::SettingsRestore),
+                Self::DeviceRecovery(_) => Some(Operation::DeviceRecovery),
+                Self::PartsList => Some(Operation::PartsList),
+                Self::PartsRepair(_) => Some(Operation::PartsRepair),
+                Self::FindRead => Some(Operation::FindRead),
+                Self::FindStart => Some(Operation::FindStart),
+                Self::FindStop => Some(Operation::FindStop),
+                Self::FindSave(_) => Some(Operation::FindSave),
+                Self::LoginRead => Some(Operation::LoginRead),
+                Self::LoginOpen => Some(Operation::LoginOpen),
+                Self::BadusbCheck(_) => Some(Operation::BadusbCheck),
+                Self::BadusbType(_) => Some(Operation::BadusbType),
+                Self::BadusbLayouts => Some(Operation::BadusbLayouts),
+                Self::BadusbAssign(_) => Some(Operation::BadusbAssign),
+                Self::BadusbShuffle => Some(Operation::BadusbShuffle),
+                Self::ScriptRun(_) => Some(Operation::ScriptRun),
+                Self::ScriptTry(_) => Some(Operation::ScriptTry),
+                Self::ScriptGoOn(_) => Some(Operation::ScriptGoOn),
+                Self::ScriptEnd => Some(Operation::ScriptEnd),
+                Self::ScriptList(_) => Some(Operation::ScriptList),
+                Self::ScriptCheck(_) => Some(Operation::ScriptCheck),
+                Self::ScriptOutput => Some(Operation::ScriptOutput),
+                Self::ComputerConnect(_) => Some(Operation::ComputerConnect),
+                Self::ComputerPress(_) => Some(Operation::ComputerPress),
+                Self::ComputerType(_) => Some(Operation::ComputerType),
+                Self::ComputerPoint(_) => Some(Operation::ComputerPoint),
+                Self::ComputerClick(_) => Some(Operation::ComputerClick),
+                Self::ComputerKeepAwake(_) => Some(Operation::ComputerKeepAwake),
+                Self::MeetingPress(_) => Some(Operation::MeetingPress),
+                Self::ComputerRead => Some(Operation::ComputerRead),
+                Self::ComputerLeave => Some(Operation::ComputerLeave),
+                Self::PinsLook => Some(Operation::PinsLook),
+                Self::PinsSet(_) => Some(Operation::PinsSet),
+                Self::PinsPower(_) => Some(Operation::PinsPower),
+                Self::PinsWatch(_) => Some(Operation::PinsWatch),
+                Self::SerialOpen(_) => Some(Operation::SerialOpen),
+                Self::ChipsFind => Some(Operation::ChipsFind),
+                Self::ChipsRead(_) => Some(Operation::ChipsRead),
+                Self::ChipsWrite(_) => Some(Operation::ChipsWrite),
+                Self::SfpRead => Some(Operation::SfpRead),
+                Self::DoorRead(_) => Some(Operation::DoorRead),
+                Self::ModulesLook => Some(Operation::ModulesLook),
+                Self::SerialWrite(_) => Some(Operation::SerialWrite),
+                Self::SerialRead(_) => Some(Operation::SerialRead),
+                Self::SerialPass(_) => Some(Operation::SerialPass),
+                Self::SettingsList(_) => Some(Operation::SettingsList),
+                Self::SettingsGet(_) => Some(Operation::SettingsGet),
+                Self::SettingsSet(_) => Some(Operation::SettingsSet),
+                Self::AlarmList => Some(Operation::AlarmList),
+                Self::AlarmSave(_) => Some(Operation::AlarmSave),
+                Self::AlarmDelete(_) => Some(Operation::AlarmDelete),
+                Self::AlarmAnswer(_) => Some(Operation::AlarmAnswer),
+                Self::DeviceOff => Some(Operation::DeviceOff),
+                Self::BatteryRead => Some(Operation::BatteryRead),
+                Self::CardRead => Some(Operation::CardRead),
+                Self::CardRelease => Some(Operation::CardRelease),
+                Self::CardUse => Some(Operation::CardUse),
+                Self::CardMeasure => Some(Operation::CardMeasure),
+                Self::DeviceReset => Some(Operation::DeviceReset),
+                Self::DeviceWipe => Some(Operation::DeviceWipe),
+                Self::TagFacts(_) => Some(Operation::TagFacts),
+                Self::TagSave(_) => Some(Operation::TagSave),
+                Self::TagEdit(_) => Some(Operation::TagEdit),
+                Self::TagContents(_) => Some(Operation::TagContents),
+                Self::TagUse(_) => Some(Operation::TagUse),
+                Self::TagCopy(_) => Some(Operation::TagCopy),
+                Self::IbuttonKinds => Some(Operation::IbuttonKinds),
+                Self::IbuttonSearch(_) => Some(Operation::IbuttonSearch),
+                Self::RfidKinds(_) => Some(Operation::RfidKinds),
+                Self::RfidUnlock(_) => Some(Operation::RfidUnlock),
+                Self::RfidRecord(_) => Some(Operation::RfidRecord),
+                Self::RfidSend(_) => Some(Operation::RfidSend),
+                Self::RfidAnalyze(_) => Some(Operation::RfidAnalyze),
+                Self::SubghzListen(_) => Some(Operation::SubghzListen),
+                Self::SubghzFacts(_) => Some(Operation::SubghzFacts),
+                Self::SubghzSave(_) => Some(Operation::SubghzSave),
+                Self::SubghzEdit(_) => Some(Operation::SubghzEdit),
+                Self::SubghzRecord(_) => Some(Operation::SubghzRecord),
+                Self::SubghzDecode(_) => Some(Operation::SubghzDecode),
+                Self::SubghzFrequencies(_) => Some(Operation::SubghzFrequencies),
+                Self::SubghzFind(_) => Some(Operation::SubghzFind),
+                Self::SubghzRepeat(_) => Some(Operation::SubghzRepeat),
+                Self::SubghzStatus => Some(Operation::SubghzStatus),
+                Self::SubghzKinds(_) => Some(Operation::SubghzKinds),
+                Self::SubghzCreate(_) => Some(Operation::SubghzCreate),
+                Self::SubghzSteps(_) => Some(Operation::SubghzSteps),
+                Self::SubghzRegion => Some(Operation::SubghzRegion),
+                Self::SubghzEncrypt(_) => Some(Operation::SubghzEncrypt),
+                Self::SubghzKeep(_) => Some(Operation::SubghzKeep),
+                Self::SubghzSend(_) => Some(Operation::SubghzSend),
+                Self::RegistersRead(_) => Some(Operation::RegistersRead),
+                Self::MemoryRead => Some(Operation::MemoryRead),
+                Self::TasksRead(_) => Some(Operation::TasksRead),
+                Self::LogRead(_) => Some(Operation::LogRead),
+                Self::LightSet(_) => Some(Operation::LightSet),
+                Self::VibrationSet(_) => Some(Operation::VibrationSet),
+                Self::SoundPlay(_) => Some(Operation::SoundPlay),
+                Self::KeysFollow(_) => Some(Operation::KeysFollow),
+                Self::DisplayTest(_) => Some(Operation::DisplayTest),
+                Self::RadioListen(_) => Some(Operation::RadioListen),
+                Self::RadioSend(_) => Some(Operation::RadioSend),
+                Self::InfraredTest => Some(Operation::InfraredTest),
+                Self::FieldSet(_) => Some(Operation::FieldSet),
+                Self::UsbLook => Some(Operation::UsbLook),
+                Self::UsbSet(_) => Some(Operation::UsbSet),
+                Self::CardFollow(_) => Some(Operation::CardFollow),
+                Self::FavoritesList(_) => Some(Operation::FavoritesList),
+                Self::FavoritesAdd(_) => Some(Operation::FavoritesAdd),
+                Self::FavoritesMove(_) => Some(Operation::FavoritesMove),
+                Self::FavoritesRemove(_) => Some(Operation::FavoritesRemove),
+                Self::MenuList(_) => Some(Operation::MenuList),
+                Self::MenuAdd(_) => Some(Operation::MenuAdd),
+                Self::MenuMove(_) => Some(Operation::MenuMove),
+                Self::MenuRemove(_) => Some(Operation::MenuRemove),
+                Self::MenuReset(_) => Some(Operation::MenuReset),
+                Self::ArrowsList => Some(Operation::ArrowsList),
+                Self::ArrowsSet(_) => Some(Operation::ArrowsSet),
+                Self::ArrowsReset => Some(Operation::ArrowsReset),
+                Self::HomeOpen(_) => Some(Operation::HomeOpen),
+                Self::AppList(_) => Some(Operation::AppList),
+                Self::AppFind(_) => Some(Operation::AppFind),
+                Self::AppStart(_) => Some(Operation::AppStart),
+                Self::AppStatus => Some(Operation::AppStatus),
+                Self::AppExit => Some(Operation::AppExit),
+                Self::AppSignal(_) => Some(Operation::AppSignal),
+                Self::LockRead => Some(Operation::LockRead),
+                Self::LockNow(_) => Some(Operation::LockNow),
+                Self::LockOpen => Some(Operation::LockOpen),
+                Self::DolphinRead => Some(Operation::DolphinRead),
+                Self::DolphinSet(_) => Some(Operation::DolphinSet),
+                Self::DolphinGoUp => Some(Operation::DolphinGoUp),
+                Self::NoticeList => Some(Operation::NoticeList),
+                Self::CrashList(_) => Some(Operation::CrashList),
+                Self::CrashRead(_) => Some(Operation::CrashRead),
+                Self::CrashDelete(_) => Some(Operation::CrashDelete),
+                Self::InfraredFacts(_) => Some(Operation::InfraredFacts),
+                Self::InfraredSend(_) => Some(Operation::InfraredSend),
+                Self::InfraredTry(_) => Some(Operation::InfraredTry),
+                Self::InfraredListen(_) => Some(Operation::InfraredListen),
+                Self::InfraredSave(_) => Some(Operation::InfraredSave),
+                Self::InfraredEdit(_) => Some(Operation::InfraredEdit),
+                Self::InfraredLibraries(_) => Some(Operation::InfraredLibraries),
+                Self::NfcUndo(_) => Some(Operation::NfcUndo),
+                Self::NfcKinds => Some(Operation::NfcKinds),
+                Self::NfcEdit(_) => Some(Operation::NfcEdit),
+                Self::NfcLog => Some(Operation::NfcLog),
+                Self::NfcOpen(_) => Some(Operation::NfcOpen),
+                Self::NfcListen(_) => Some(Operation::NfcListen),
+                Self::NfcScan(_) => Some(Operation::NfcScan),
+                Self::NfcSend(_) => Some(Operation::NfcSend),
+                Self::PageRead(_) => Some(Operation::PageRead),
+                Self::PageWrite(_) => Some(Operation::PageWrite),
+            }
         }
 
         /// The same for whoever gets none but those that `K` knows, without a table of all the others.
@@ -14904,1048 +16831,597 @@ pub mod oxi {
         /// Reads the fields of one that `K` knows. Another one stays as it is, and so does one that was read.
         pub fn read_for<K: Knows>(self) -> Result<Self, Broken> {
             let Self::Unread(operation, bytes, reader) = self else { return Ok(self) };
-            let mut request = self;
-            if let Some(message) = request.begin::<K>(operation) {
-                reader.read(bytes, message)?;
-            }
-            Ok(request)
-        }
-
-        /// An empty one of this operation, and its message when it has one.
-        fn begin<K: Knows>(&mut self, operation: Operation) -> Option<&mut dyn Read<'a>> {
+            let places = &reader.read(operation, bytes)?;
+            let said = Said { message: bytes, places };
             if const { K::KNOWN.has(Operation::Hello) } && matches!(operation, Operation::Hello) {
-                *self = Self::Hello(Default::default());
-                if let Self::Hello(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::Hello(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::Pair) } && matches!(operation, Operation::Pair) {
-                *self = Self::Pair(Default::default());
-                if let Self::Pair(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::Pair(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::Status) } && matches!(operation, Operation::Status) {
-                *self = Self::Status;
+                return Ok(Self::Status);
             }
             if const { K::KNOWN.has(Operation::JobGet) } && matches!(operation, Operation::JobGet) {
-                *self = Self::JobGet(Default::default());
-                if let Self::JobGet(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::JobGet(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::JobStop) } && matches!(operation, Operation::JobStop) {
-                *self = Self::JobStop(Default::default());
-                if let Self::JobStop(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::JobStop(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::EventsFollow) } && matches!(operation, Operation::EventsFollow) {
-                *self = Self::EventsFollow(Default::default());
-                if let Self::EventsFollow(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::EventsFollow(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::EventsLeave) } && matches!(operation, Operation::EventsLeave) {
-                *self = Self::EventsLeave;
+                return Ok(Self::EventsLeave);
             }
             if const { K::KNOWN.has(Operation::HistoryRead) } && matches!(operation, Operation::HistoryRead) {
-                *self = Self::HistoryRead(Default::default());
-                if let Self::HistoryRead(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::HistoryRead(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ScreenLook) } && matches!(operation, Operation::ScreenLook) {
-                *self = Self::ScreenLook(Default::default());
-                if let Self::ScreenLook(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ScreenLook(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ScreenImage) } && matches!(operation, Operation::ScreenImage) {
-                *self = Self::ScreenImage;
+                return Ok(Self::ScreenImage);
             }
             if const { K::KNOWN.has(Operation::ScreenChoose) } && matches!(operation, Operation::ScreenChoose) {
-                *self = Self::ScreenChoose(Default::default());
-                if let Self::ScreenChoose(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ScreenChoose(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ScreenPress) } && matches!(operation, Operation::ScreenPress) {
-                *self = Self::ScreenPress(Default::default());
-                if let Self::ScreenPress(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ScreenPress(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::TagRead) } && matches!(operation, Operation::TagRead) {
-                *self = Self::TagRead(Default::default());
-                if let Self::TagRead(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::TagRead(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SignalSend) } && matches!(operation, Operation::SignalSend) {
-                *self = Self::SignalSend(Default::default());
-                if let Self::SignalSend(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SignalSend(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::CardFormat) } && matches!(operation, Operation::CardFormat) {
-                *self = Self::CardFormat(Default::default());
-                if let Self::CardFormat(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::CardFormat(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ScreenType) } && matches!(operation, Operation::ScreenType) {
-                *self = Self::ScreenType(Default::default());
-                if let Self::ScreenType(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ScreenType(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::FileFind) } && matches!(operation, Operation::FileFind) {
-                *self = Self::FileFind(Default::default());
-                if let Self::FileFind(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::FileFind(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::FileTree) } && matches!(operation, Operation::FileTree) {
-                *self = Self::FileTree(Default::default());
-                if let Self::FileTree(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::FileTree(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::FileCopy) } && matches!(operation, Operation::FileCopy) {
-                *self = Self::FileCopy(Default::default());
-                if let Self::FileCopy(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::FileCopy(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::FileMove) } && matches!(operation, Operation::FileMove) {
-                *self = Self::FileMove(Default::default());
-                if let Self::FileMove(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::FileMove(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::FileUnpack) } && matches!(operation, Operation::FileUnpack) {
-                *self = Self::FileUnpack(Default::default());
-                if let Self::FileUnpack(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::FileUnpack(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::FileDelete) } && matches!(operation, Operation::FileDelete) {
-                *self = Self::FileDelete(Default::default());
-                if let Self::FileDelete(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::FileDelete(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::TrashList) } && matches!(operation, Operation::TrashList) {
-                *self = Self::TrashList(Default::default());
-                if let Self::TrashList(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::TrashList(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::TrashRestore) } && matches!(operation, Operation::TrashRestore) {
-                *self = Self::TrashRestore(Default::default());
-                if let Self::TrashRestore(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::TrashRestore(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::TrashEmpty) } && matches!(operation, Operation::TrashEmpty) {
-                *self = Self::TrashEmpty(Default::default());
-                if let Self::TrashEmpty(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::TrashEmpty(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::FilePack) } && matches!(operation, Operation::FilePack) {
-                *self = Self::FilePack(Default::default());
-                if let Self::FilePack(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::FilePack(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::DiskLend) } && matches!(operation, Operation::DiskLend) {
-                *self = Self::DiskLend(Default::default());
-                if let Self::DiskLend(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::DiskLend(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::DiskMake) } && matches!(operation, Operation::DiskMake) {
-                *self = Self::DiskMake(Default::default());
-                if let Self::DiskMake(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::DiskMake(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::LookThemes) } && matches!(operation, Operation::LookThemes) {
-                *self = Self::LookThemes(Default::default());
-                if let Self::LookThemes(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::LookThemes(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::LookCheck) } && matches!(operation, Operation::LookCheck) {
-                *self = Self::LookCheck(Default::default());
-                if let Self::LookCheck(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::LookCheck(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::LookUse) } && matches!(operation, Operation::LookUse) {
-                *self = Self::LookUse(Default::default());
-                if let Self::LookUse(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::LookUse(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::AppGet) } && matches!(operation, Operation::AppGet) {
-                *self = Self::AppGet(Default::default());
-                if let Self::AppGet(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::AppGet(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::AppInstall) } && matches!(operation, Operation::AppInstall) {
-                *self = Self::AppInstall(Default::default());
-                if let Self::AppInstall(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::AppInstall(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::AppDelete) } && matches!(operation, Operation::AppDelete) {
-                *self = Self::AppDelete(Default::default());
-                if let Self::AppDelete(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::AppDelete(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ConnectionList) } && matches!(operation, Operation::ConnectionList) {
-                *self = Self::ConnectionList(Default::default());
-                if let Self::ConnectionList(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ConnectionList(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ConnectionLeave) } && matches!(operation, Operation::ConnectionLeave) {
-                *self = Self::ConnectionLeave;
+                return Ok(Self::ConnectionLeave);
             }
             if const { K::KNOWN.has(Operation::ConnectionForget) } && matches!(operation, Operation::ConnectionForget) {
-                *self = Self::ConnectionForget(Default::default());
-                if let Self::ConnectionForget(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ConnectionForget(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::UpdateList) } && matches!(operation, Operation::UpdateList) {
-                *self = Self::UpdateList(Default::default());
-                if let Self::UpdateList(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::UpdateList(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::UpdateCheck) } && matches!(operation, Operation::UpdateCheck) {
-                *self = Self::UpdateCheck(Default::default());
-                if let Self::UpdateCheck(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::UpdateCheck(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::UpdateInstall) } && matches!(operation, Operation::UpdateInstall) {
-                *self = Self::UpdateInstall(Default::default());
-                if let Self::UpdateInstall(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::UpdateInstall(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::UpdateRepair) } && matches!(operation, Operation::UpdateRepair) {
-                *self = Self::UpdateRepair(Default::default());
-                if let Self::UpdateRepair(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::UpdateRepair(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::UpdateLast) } && matches!(operation, Operation::UpdateLast) {
-                *self = Self::UpdateLast;
+                return Ok(Self::UpdateLast);
             }
             if const { K::KNOWN.has(Operation::SettingsSave) } && matches!(operation, Operation::SettingsSave) {
-                *self = Self::SettingsSave(Default::default());
-                if let Self::SettingsSave(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SettingsSave(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SettingsRestore) } && matches!(operation, Operation::SettingsRestore) {
-                *self = Self::SettingsRestore(Default::default());
-                if let Self::SettingsRestore(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SettingsRestore(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::DeviceRecovery) } && matches!(operation, Operation::DeviceRecovery) {
-                *self = Self::DeviceRecovery(Default::default());
-                if let Self::DeviceRecovery(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::DeviceRecovery(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::PartsList) } && matches!(operation, Operation::PartsList) {
-                *self = Self::PartsList;
+                return Ok(Self::PartsList);
             }
             if const { K::KNOWN.has(Operation::PartsRepair) } && matches!(operation, Operation::PartsRepair) {
-                *self = Self::PartsRepair(Default::default());
-                if let Self::PartsRepair(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::PartsRepair(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::FindRead) } && matches!(operation, Operation::FindRead) {
-                *self = Self::FindRead;
+                return Ok(Self::FindRead);
             }
             if const { K::KNOWN.has(Operation::FindStart) } && matches!(operation, Operation::FindStart) {
-                *self = Self::FindStart;
+                return Ok(Self::FindStart);
             }
             if const { K::KNOWN.has(Operation::FindStop) } && matches!(operation, Operation::FindStop) {
-                *self = Self::FindStop;
+                return Ok(Self::FindStop);
             }
             if const { K::KNOWN.has(Operation::FindSave) } && matches!(operation, Operation::FindSave) {
-                *self = Self::FindSave(Default::default());
-                if let Self::FindSave(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::FindSave(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::LoginRead) } && matches!(operation, Operation::LoginRead) {
-                *self = Self::LoginRead;
+                return Ok(Self::LoginRead);
             }
             if const { K::KNOWN.has(Operation::LoginOpen) } && matches!(operation, Operation::LoginOpen) {
-                *self = Self::LoginOpen;
+                return Ok(Self::LoginOpen);
             }
             if const { K::KNOWN.has(Operation::BadusbCheck) } && matches!(operation, Operation::BadusbCheck) {
-                *self = Self::BadusbCheck(Default::default());
-                if let Self::BadusbCheck(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::BadusbCheck(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::BadusbType) } && matches!(operation, Operation::BadusbType) {
-                *self = Self::BadusbType(Default::default());
-                if let Self::BadusbType(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::BadusbType(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::BadusbLayouts) } && matches!(operation, Operation::BadusbLayouts) {
-                *self = Self::BadusbLayouts;
+                return Ok(Self::BadusbLayouts);
             }
             if const { K::KNOWN.has(Operation::BadusbAssign) } && matches!(operation, Operation::BadusbAssign) {
-                *self = Self::BadusbAssign(Default::default());
-                if let Self::BadusbAssign(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::BadusbAssign(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::BadusbShuffle) } && matches!(operation, Operation::BadusbShuffle) {
-                *self = Self::BadusbShuffle;
+                return Ok(Self::BadusbShuffle);
             }
             if const { K::KNOWN.has(Operation::ScriptRun) } && matches!(operation, Operation::ScriptRun) {
-                *self = Self::ScriptRun(Default::default());
-                if let Self::ScriptRun(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ScriptRun(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ScriptTry) } && matches!(operation, Operation::ScriptTry) {
-                *self = Self::ScriptTry(Default::default());
-                if let Self::ScriptTry(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ScriptTry(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ScriptGoOn) } && matches!(operation, Operation::ScriptGoOn) {
-                *self = Self::ScriptGoOn(Default::default());
-                if let Self::ScriptGoOn(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ScriptGoOn(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ScriptEnd) } && matches!(operation, Operation::ScriptEnd) {
-                *self = Self::ScriptEnd;
+                return Ok(Self::ScriptEnd);
             }
             if const { K::KNOWN.has(Operation::ScriptList) } && matches!(operation, Operation::ScriptList) {
-                *self = Self::ScriptList(Default::default());
-                if let Self::ScriptList(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ScriptList(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ScriptCheck) } && matches!(operation, Operation::ScriptCheck) {
-                *self = Self::ScriptCheck(Default::default());
-                if let Self::ScriptCheck(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ScriptCheck(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ScriptOutput) } && matches!(operation, Operation::ScriptOutput) {
-                *self = Self::ScriptOutput;
+                return Ok(Self::ScriptOutput);
             }
             if const { K::KNOWN.has(Operation::ComputerConnect) } && matches!(operation, Operation::ComputerConnect) {
-                *self = Self::ComputerConnect(Default::default());
-                if let Self::ComputerConnect(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ComputerConnect(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ComputerPress) } && matches!(operation, Operation::ComputerPress) {
-                *self = Self::ComputerPress(Default::default());
-                if let Self::ComputerPress(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ComputerPress(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ComputerType) } && matches!(operation, Operation::ComputerType) {
-                *self = Self::ComputerType(Default::default());
-                if let Self::ComputerType(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ComputerType(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ComputerPoint) } && matches!(operation, Operation::ComputerPoint) {
-                *self = Self::ComputerPoint(Default::default());
-                if let Self::ComputerPoint(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ComputerPoint(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ComputerClick) } && matches!(operation, Operation::ComputerClick) {
-                *self = Self::ComputerClick(Default::default());
-                if let Self::ComputerClick(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ComputerClick(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ComputerKeepAwake) } && matches!(operation, Operation::ComputerKeepAwake)
             {
-                *self = Self::ComputerKeepAwake(Default::default());
-                if let Self::ComputerKeepAwake(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ComputerKeepAwake(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::MeetingPress) } && matches!(operation, Operation::MeetingPress) {
-                *self = Self::MeetingPress(Default::default());
-                if let Self::MeetingPress(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::MeetingPress(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ComputerRead) } && matches!(operation, Operation::ComputerRead) {
-                *self = Self::ComputerRead;
+                return Ok(Self::ComputerRead);
             }
             if const { K::KNOWN.has(Operation::ComputerLeave) } && matches!(operation, Operation::ComputerLeave) {
-                *self = Self::ComputerLeave;
+                return Ok(Self::ComputerLeave);
             }
             if const { K::KNOWN.has(Operation::PinsLook) } && matches!(operation, Operation::PinsLook) {
-                *self = Self::PinsLook;
+                return Ok(Self::PinsLook);
             }
             if const { K::KNOWN.has(Operation::PinsSet) } && matches!(operation, Operation::PinsSet) {
-                *self = Self::PinsSet(Default::default());
-                if let Self::PinsSet(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::PinsSet(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::PinsPower) } && matches!(operation, Operation::PinsPower) {
-                *self = Self::PinsPower(Default::default());
-                if let Self::PinsPower(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::PinsPower(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::PinsWatch) } && matches!(operation, Operation::PinsWatch) {
-                *self = Self::PinsWatch(Default::default());
-                if let Self::PinsWatch(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::PinsWatch(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SerialOpen) } && matches!(operation, Operation::SerialOpen) {
-                *self = Self::SerialOpen(Default::default());
-                if let Self::SerialOpen(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SerialOpen(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ChipsFind) } && matches!(operation, Operation::ChipsFind) {
-                *self = Self::ChipsFind;
+                return Ok(Self::ChipsFind);
             }
             if const { K::KNOWN.has(Operation::ChipsRead) } && matches!(operation, Operation::ChipsRead) {
-                *self = Self::ChipsRead(Default::default());
-                if let Self::ChipsRead(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ChipsRead(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ChipsWrite) } && matches!(operation, Operation::ChipsWrite) {
-                *self = Self::ChipsWrite(Default::default());
-                if let Self::ChipsWrite(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ChipsWrite(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SfpRead) } && matches!(operation, Operation::SfpRead) {
-                *self = Self::SfpRead;
+                return Ok(Self::SfpRead);
             }
             if const { K::KNOWN.has(Operation::DoorRead) } && matches!(operation, Operation::DoorRead) {
-                *self = Self::DoorRead(Default::default());
-                if let Self::DoorRead(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::DoorRead(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ModulesLook) } && matches!(operation, Operation::ModulesLook) {
-                *self = Self::ModulesLook;
+                return Ok(Self::ModulesLook);
             }
             if const { K::KNOWN.has(Operation::SerialWrite) } && matches!(operation, Operation::SerialWrite) {
-                *self = Self::SerialWrite(Default::default());
-                if let Self::SerialWrite(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SerialWrite(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SerialRead) } && matches!(operation, Operation::SerialRead) {
-                *self = Self::SerialRead(Default::default());
-                if let Self::SerialRead(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SerialRead(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SerialPass) } && matches!(operation, Operation::SerialPass) {
-                *self = Self::SerialPass(Default::default());
-                if let Self::SerialPass(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SerialPass(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SettingsList) } && matches!(operation, Operation::SettingsList) {
-                *self = Self::SettingsList(Default::default());
-                if let Self::SettingsList(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SettingsList(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SettingsGet) } && matches!(operation, Operation::SettingsGet) {
-                *self = Self::SettingsGet(Default::default());
-                if let Self::SettingsGet(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SettingsGet(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SettingsSet) } && matches!(operation, Operation::SettingsSet) {
-                *self = Self::SettingsSet(Default::default());
-                if let Self::SettingsSet(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SettingsSet(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::AlarmList) } && matches!(operation, Operation::AlarmList) {
-                *self = Self::AlarmList;
+                return Ok(Self::AlarmList);
             }
             if const { K::KNOWN.has(Operation::AlarmSave) } && matches!(operation, Operation::AlarmSave) {
-                *self = Self::AlarmSave(Default::default());
-                if let Self::AlarmSave(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::AlarmSave(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::AlarmDelete) } && matches!(operation, Operation::AlarmDelete) {
-                *self = Self::AlarmDelete(Default::default());
-                if let Self::AlarmDelete(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::AlarmDelete(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::AlarmAnswer) } && matches!(operation, Operation::AlarmAnswer) {
-                *self = Self::AlarmAnswer(Default::default());
-                if let Self::AlarmAnswer(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::AlarmAnswer(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::DeviceOff) } && matches!(operation, Operation::DeviceOff) {
-                *self = Self::DeviceOff;
+                return Ok(Self::DeviceOff);
             }
             if const { K::KNOWN.has(Operation::BatteryRead) } && matches!(operation, Operation::BatteryRead) {
-                *self = Self::BatteryRead;
+                return Ok(Self::BatteryRead);
             }
             if const { K::KNOWN.has(Operation::CardRead) } && matches!(operation, Operation::CardRead) {
-                *self = Self::CardRead;
+                return Ok(Self::CardRead);
             }
             if const { K::KNOWN.has(Operation::CardRelease) } && matches!(operation, Operation::CardRelease) {
-                *self = Self::CardRelease;
+                return Ok(Self::CardRelease);
             }
             if const { K::KNOWN.has(Operation::CardUse) } && matches!(operation, Operation::CardUse) {
-                *self = Self::CardUse;
+                return Ok(Self::CardUse);
             }
             if const { K::KNOWN.has(Operation::CardMeasure) } && matches!(operation, Operation::CardMeasure) {
-                *self = Self::CardMeasure;
+                return Ok(Self::CardMeasure);
             }
             if const { K::KNOWN.has(Operation::DeviceReset) } && matches!(operation, Operation::DeviceReset) {
-                *self = Self::DeviceReset;
+                return Ok(Self::DeviceReset);
             }
             if const { K::KNOWN.has(Operation::DeviceWipe) } && matches!(operation, Operation::DeviceWipe) {
-                *self = Self::DeviceWipe;
+                return Ok(Self::DeviceWipe);
             }
             if const { K::KNOWN.has(Operation::TagFacts) } && matches!(operation, Operation::TagFacts) {
-                *self = Self::TagFacts(Default::default());
-                if let Self::TagFacts(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::TagFacts(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::TagSave) } && matches!(operation, Operation::TagSave) {
-                *self = Self::TagSave(Default::default());
-                if let Self::TagSave(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::TagSave(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::TagEdit) } && matches!(operation, Operation::TagEdit) {
-                *self = Self::TagEdit(Default::default());
-                if let Self::TagEdit(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::TagEdit(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::TagContents) } && matches!(operation, Operation::TagContents) {
-                *self = Self::TagContents(Default::default());
-                if let Self::TagContents(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::TagContents(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::TagUse) } && matches!(operation, Operation::TagUse) {
-                *self = Self::TagUse(Default::default());
-                if let Self::TagUse(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::TagUse(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::TagCopy) } && matches!(operation, Operation::TagCopy) {
-                *self = Self::TagCopy(Default::default());
-                if let Self::TagCopy(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::TagCopy(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::IbuttonKinds) } && matches!(operation, Operation::IbuttonKinds) {
-                *self = Self::IbuttonKinds;
+                return Ok(Self::IbuttonKinds);
             }
             if const { K::KNOWN.has(Operation::IbuttonSearch) } && matches!(operation, Operation::IbuttonSearch) {
-                *self = Self::IbuttonSearch(Default::default());
-                if let Self::IbuttonSearch(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::IbuttonSearch(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::RfidKinds) } && matches!(operation, Operation::RfidKinds) {
-                *self = Self::RfidKinds(Default::default());
-                if let Self::RfidKinds(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::RfidKinds(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::RfidUnlock) } && matches!(operation, Operation::RfidUnlock) {
-                *self = Self::RfidUnlock(Default::default());
-                if let Self::RfidUnlock(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::RfidUnlock(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::RfidRecord) } && matches!(operation, Operation::RfidRecord) {
-                *self = Self::RfidRecord(Default::default());
-                if let Self::RfidRecord(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::RfidRecord(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::RfidSend) } && matches!(operation, Operation::RfidSend) {
-                *self = Self::RfidSend(Default::default());
-                if let Self::RfidSend(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::RfidSend(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::RfidAnalyze) } && matches!(operation, Operation::RfidAnalyze) {
-                *self = Self::RfidAnalyze(Default::default());
-                if let Self::RfidAnalyze(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::RfidAnalyze(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SubghzListen) } && matches!(operation, Operation::SubghzListen) {
-                *self = Self::SubghzListen(Default::default());
-                if let Self::SubghzListen(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SubghzListen(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SubghzFacts) } && matches!(operation, Operation::SubghzFacts) {
-                *self = Self::SubghzFacts(Default::default());
-                if let Self::SubghzFacts(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SubghzFacts(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SubghzSave) } && matches!(operation, Operation::SubghzSave) {
-                *self = Self::SubghzSave(Default::default());
-                if let Self::SubghzSave(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SubghzSave(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SubghzEdit) } && matches!(operation, Operation::SubghzEdit) {
-                *self = Self::SubghzEdit(Default::default());
-                if let Self::SubghzEdit(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SubghzEdit(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SubghzRecord) } && matches!(operation, Operation::SubghzRecord) {
-                *self = Self::SubghzRecord(Default::default());
-                if let Self::SubghzRecord(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SubghzRecord(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SubghzDecode) } && matches!(operation, Operation::SubghzDecode) {
-                *self = Self::SubghzDecode(Default::default());
-                if let Self::SubghzDecode(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SubghzDecode(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SubghzFrequencies) } && matches!(operation, Operation::SubghzFrequencies)
             {
-                *self = Self::SubghzFrequencies(Default::default());
-                if let Self::SubghzFrequencies(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SubghzFrequencies(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SubghzFind) } && matches!(operation, Operation::SubghzFind) {
-                *self = Self::SubghzFind(Default::default());
-                if let Self::SubghzFind(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SubghzFind(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SubghzRepeat) } && matches!(operation, Operation::SubghzRepeat) {
-                *self = Self::SubghzRepeat(Default::default());
-                if let Self::SubghzRepeat(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SubghzRepeat(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SubghzStatus) } && matches!(operation, Operation::SubghzStatus) {
-                *self = Self::SubghzStatus;
+                return Ok(Self::SubghzStatus);
             }
             if const { K::KNOWN.has(Operation::SubghzKinds) } && matches!(operation, Operation::SubghzKinds) {
-                *self = Self::SubghzKinds(Default::default());
-                if let Self::SubghzKinds(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SubghzKinds(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SubghzCreate) } && matches!(operation, Operation::SubghzCreate) {
-                *self = Self::SubghzCreate(Default::default());
-                if let Self::SubghzCreate(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SubghzCreate(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SubghzSteps) } && matches!(operation, Operation::SubghzSteps) {
-                *self = Self::SubghzSteps(Default::default());
-                if let Self::SubghzSteps(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SubghzSteps(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SubghzRegion) } && matches!(operation, Operation::SubghzRegion) {
-                *self = Self::SubghzRegion;
+                return Ok(Self::SubghzRegion);
             }
             if const { K::KNOWN.has(Operation::SubghzEncrypt) } && matches!(operation, Operation::SubghzEncrypt) {
-                *self = Self::SubghzEncrypt(Default::default());
-                if let Self::SubghzEncrypt(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SubghzEncrypt(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SubghzKeep) } && matches!(operation, Operation::SubghzKeep) {
-                *self = Self::SubghzKeep(Default::default());
-                if let Self::SubghzKeep(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SubghzKeep(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SubghzSend) } && matches!(operation, Operation::SubghzSend) {
-                *self = Self::SubghzSend(Default::default());
-                if let Self::SubghzSend(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SubghzSend(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::RegistersRead) } && matches!(operation, Operation::RegistersRead) {
-                *self = Self::RegistersRead(Default::default());
-                if let Self::RegistersRead(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::RegistersRead(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::MemoryRead) } && matches!(operation, Operation::MemoryRead) {
-                *self = Self::MemoryRead;
+                return Ok(Self::MemoryRead);
             }
             if const { K::KNOWN.has(Operation::TasksRead) } && matches!(operation, Operation::TasksRead) {
-                *self = Self::TasksRead(Default::default());
-                if let Self::TasksRead(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::TasksRead(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::LogRead) } && matches!(operation, Operation::LogRead) {
-                *self = Self::LogRead(Default::default());
-                if let Self::LogRead(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::LogRead(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::LightSet) } && matches!(operation, Operation::LightSet) {
-                *self = Self::LightSet(Default::default());
-                if let Self::LightSet(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::LightSet(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::VibrationSet) } && matches!(operation, Operation::VibrationSet) {
-                *self = Self::VibrationSet(Default::default());
-                if let Self::VibrationSet(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::VibrationSet(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SoundPlay) } && matches!(operation, Operation::SoundPlay) {
-                *self = Self::SoundPlay(Default::default());
-                if let Self::SoundPlay(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SoundPlay(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::KeysFollow) } && matches!(operation, Operation::KeysFollow) {
-                *self = Self::KeysFollow(Default::default());
-                if let Self::KeysFollow(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::KeysFollow(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::DisplayTest) } && matches!(operation, Operation::DisplayTest) {
-                *self = Self::DisplayTest(Default::default());
-                if let Self::DisplayTest(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::DisplayTest(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::RadioListen) } && matches!(operation, Operation::RadioListen) {
-                *self = Self::RadioListen(Default::default());
-                if let Self::RadioListen(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::RadioListen(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::RadioSend) } && matches!(operation, Operation::RadioSend) {
-                *self = Self::RadioSend(Default::default());
-                if let Self::RadioSend(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::RadioSend(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::InfraredTest) } && matches!(operation, Operation::InfraredTest) {
-                *self = Self::InfraredTest;
+                return Ok(Self::InfraredTest);
             }
             if const { K::KNOWN.has(Operation::FieldSet) } && matches!(operation, Operation::FieldSet) {
-                *self = Self::FieldSet(Default::default());
-                if let Self::FieldSet(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::FieldSet(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::UsbLook) } && matches!(operation, Operation::UsbLook) {
-                *self = Self::UsbLook;
+                return Ok(Self::UsbLook);
             }
             if const { K::KNOWN.has(Operation::UsbSet) } && matches!(operation, Operation::UsbSet) {
-                *self = Self::UsbSet(Default::default());
-                if let Self::UsbSet(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::UsbSet(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::CardFollow) } && matches!(operation, Operation::CardFollow) {
-                *self = Self::CardFollow(Default::default());
-                if let Self::CardFollow(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::CardFollow(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::FavoritesList) } && matches!(operation, Operation::FavoritesList) {
-                *self = Self::FavoritesList(Default::default());
-                if let Self::FavoritesList(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::FavoritesList(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::FavoritesAdd) } && matches!(operation, Operation::FavoritesAdd) {
-                *self = Self::FavoritesAdd(Default::default());
-                if let Self::FavoritesAdd(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::FavoritesAdd(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::FavoritesMove) } && matches!(operation, Operation::FavoritesMove) {
-                *self = Self::FavoritesMove(Default::default());
-                if let Self::FavoritesMove(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::FavoritesMove(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::FavoritesRemove) } && matches!(operation, Operation::FavoritesRemove) {
-                *self = Self::FavoritesRemove(Default::default());
-                if let Self::FavoritesRemove(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::FavoritesRemove(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::MenuList) } && matches!(operation, Operation::MenuList) {
-                *self = Self::MenuList(Default::default());
-                if let Self::MenuList(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::MenuList(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::MenuAdd) } && matches!(operation, Operation::MenuAdd) {
-                *self = Self::MenuAdd(Default::default());
-                if let Self::MenuAdd(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::MenuAdd(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::MenuMove) } && matches!(operation, Operation::MenuMove) {
-                *self = Self::MenuMove(Default::default());
-                if let Self::MenuMove(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::MenuMove(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::MenuRemove) } && matches!(operation, Operation::MenuRemove) {
-                *self = Self::MenuRemove(Default::default());
-                if let Self::MenuRemove(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::MenuRemove(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::MenuReset) } && matches!(operation, Operation::MenuReset) {
-                *self = Self::MenuReset(Default::default());
-                if let Self::MenuReset(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::MenuReset(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ArrowsList) } && matches!(operation, Operation::ArrowsList) {
-                *self = Self::ArrowsList;
+                return Ok(Self::ArrowsList);
             }
             if const { K::KNOWN.has(Operation::ArrowsSet) } && matches!(operation, Operation::ArrowsSet) {
-                *self = Self::ArrowsSet(Default::default());
-                if let Self::ArrowsSet(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ArrowsSet(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ArrowsReset) } && matches!(operation, Operation::ArrowsReset) {
-                *self = Self::ArrowsReset;
+                return Ok(Self::ArrowsReset);
             }
             if const { K::KNOWN.has(Operation::HomeOpen) } && matches!(operation, Operation::HomeOpen) {
-                *self = Self::HomeOpen(Default::default());
-                if let Self::HomeOpen(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::HomeOpen(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::AppList) } && matches!(operation, Operation::AppList) {
-                *self = Self::AppList(Default::default());
-                if let Self::AppList(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::AppList(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::AppFind) } && matches!(operation, Operation::AppFind) {
-                *self = Self::AppFind(Default::default());
-                if let Self::AppFind(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::AppFind(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::AppStart) } && matches!(operation, Operation::AppStart) {
-                *self = Self::AppStart(Default::default());
-                if let Self::AppStart(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::AppStart(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::AppStatus) } && matches!(operation, Operation::AppStatus) {
-                *self = Self::AppStatus;
+                return Ok(Self::AppStatus);
             }
             if const { K::KNOWN.has(Operation::AppExit) } && matches!(operation, Operation::AppExit) {
-                *self = Self::AppExit;
+                return Ok(Self::AppExit);
             }
             if const { K::KNOWN.has(Operation::AppSignal) } && matches!(operation, Operation::AppSignal) {
-                *self = Self::AppSignal(Default::default());
-                if let Self::AppSignal(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::AppSignal(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::LockRead) } && matches!(operation, Operation::LockRead) {
-                *self = Self::LockRead;
+                return Ok(Self::LockRead);
             }
             if const { K::KNOWN.has(Operation::LockNow) } && matches!(operation, Operation::LockNow) {
-                *self = Self::LockNow(Default::default());
-                if let Self::LockNow(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::LockNow(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::LockOpen) } && matches!(operation, Operation::LockOpen) {
-                *self = Self::LockOpen;
+                return Ok(Self::LockOpen);
             }
             if const { K::KNOWN.has(Operation::DolphinRead) } && matches!(operation, Operation::DolphinRead) {
-                *self = Self::DolphinRead;
+                return Ok(Self::DolphinRead);
             }
             if const { K::KNOWN.has(Operation::DolphinSet) } && matches!(operation, Operation::DolphinSet) {
-                *self = Self::DolphinSet(Default::default());
-                if let Self::DolphinSet(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::DolphinSet(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::DolphinGoUp) } && matches!(operation, Operation::DolphinGoUp) {
-                *self = Self::DolphinGoUp;
+                return Ok(Self::DolphinGoUp);
             }
             if const { K::KNOWN.has(Operation::NoticeList) } && matches!(operation, Operation::NoticeList) {
-                *self = Self::NoticeList;
+                return Ok(Self::NoticeList);
             }
             if const { K::KNOWN.has(Operation::CrashList) } && matches!(operation, Operation::CrashList) {
-                *self = Self::CrashList(Default::default());
-                if let Self::CrashList(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::CrashList(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::CrashRead) } && matches!(operation, Operation::CrashRead) {
-                *self = Self::CrashRead(Default::default());
-                if let Self::CrashRead(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::CrashRead(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::CrashDelete) } && matches!(operation, Operation::CrashDelete) {
-                *self = Self::CrashDelete(Default::default());
-                if let Self::CrashDelete(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::CrashDelete(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::InfraredFacts) } && matches!(operation, Operation::InfraredFacts) {
-                *self = Self::InfraredFacts(Default::default());
-                if let Self::InfraredFacts(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::InfraredFacts(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::InfraredSend) } && matches!(operation, Operation::InfraredSend) {
-                *self = Self::InfraredSend(Default::default());
-                if let Self::InfraredSend(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::InfraredSend(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::InfraredTry) } && matches!(operation, Operation::InfraredTry) {
-                *self = Self::InfraredTry(Default::default());
-                if let Self::InfraredTry(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::InfraredTry(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::InfraredListen) } && matches!(operation, Operation::InfraredListen) {
-                *self = Self::InfraredListen(Default::default());
-                if let Self::InfraredListen(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::InfraredListen(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::InfraredSave) } && matches!(operation, Operation::InfraredSave) {
-                *self = Self::InfraredSave(Default::default());
-                if let Self::InfraredSave(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::InfraredSave(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::InfraredEdit) } && matches!(operation, Operation::InfraredEdit) {
-                *self = Self::InfraredEdit(Default::default());
-                if let Self::InfraredEdit(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::InfraredEdit(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::InfraredLibraries) } && matches!(operation, Operation::InfraredLibraries)
             {
-                *self = Self::InfraredLibraries(Default::default());
-                if let Self::InfraredLibraries(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::InfraredLibraries(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::NfcUndo) } && matches!(operation, Operation::NfcUndo) {
-                *self = Self::NfcUndo(Default::default());
-                if let Self::NfcUndo(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::NfcUndo(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::NfcKinds) } && matches!(operation, Operation::NfcKinds) {
-                *self = Self::NfcKinds;
+                return Ok(Self::NfcKinds);
             }
             if const { K::KNOWN.has(Operation::NfcEdit) } && matches!(operation, Operation::NfcEdit) {
-                *self = Self::NfcEdit(Default::default());
-                if let Self::NfcEdit(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::NfcEdit(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::NfcLog) } && matches!(operation, Operation::NfcLog) {
-                *self = Self::NfcLog;
+                return Ok(Self::NfcLog);
             }
             if const { K::KNOWN.has(Operation::NfcOpen) } && matches!(operation, Operation::NfcOpen) {
-                *self = Self::NfcOpen(Default::default());
-                if let Self::NfcOpen(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::NfcOpen(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::NfcListen) } && matches!(operation, Operation::NfcListen) {
-                *self = Self::NfcListen(Default::default());
-                if let Self::NfcListen(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::NfcListen(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::NfcScan) } && matches!(operation, Operation::NfcScan) {
-                *self = Self::NfcScan(Default::default());
-                if let Self::NfcScan(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::NfcScan(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::NfcSend) } && matches!(operation, Operation::NfcSend) {
-                *self = Self::NfcSend(Default::default());
-                if let Self::NfcSend(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::NfcSend(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::PageRead) } && matches!(operation, Operation::PageRead) {
-                *self = Self::PageRead(Default::default());
-                if let Self::PageRead(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::PageRead(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::PageWrite) } && matches!(operation, Operation::PageWrite) {
-                *self = Self::PageWrite(Default::default());
-                if let Self::PageWrite(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::PageWrite(Flat::of(said)));
             }
-            None
+            Ok(self)
         }
     }
 

@@ -6,7 +6,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use oxiflipper_chat::{Around, Chat, Trouble};
-use oxiflipper_console::{Greeting, Shell, Trust, Work};
+use oxiflipper_console::{Commands as _, Greeting, Running, Shell, Trust, Work};
 use oxiflipper_device::subghz::{
     ChatTrouble, Decoded, FileTrouble, Keys, Listening, Loaded, NoChat, NotEncrypted, Plain, Pulse, Radio, SimpleKey,
     SubGhz, SubGhzCommands, Talks,
@@ -78,9 +78,10 @@ impl Flipper {
         });
 
         let (clock, typed, seen) = (self.desk.clock.clone(), self.typed.clone(), self.seen.clone());
-        let mut commands = SubGhzCommands::<_, Talks>::new(OnlyChat { name: self.name, desk: self.desk.clone() });
+        let commands = SubGhzCommands::<_, Talks>::new(OnlyChat { name: self.name, desk: self.desk.clone() });
+        let mut commands = Running::new(commands);
         tasks.add(async move {
-            let mut shell = Shell::new();
+            let mut shell = Shell::new(&const { SubGhzCommands::<OnlyChat, Talks>::LIST.with_ours() });
             shell.open(Greeting { drawing: "", firmware: "Oxiflipper" }, Trust::Yes, clock.time());
             loop {
                 let taken = shell.feed(&typed.borrow());

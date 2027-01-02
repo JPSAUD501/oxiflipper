@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, List, Next, Wrong};
+use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, List, Next, Row, Wrong, commands};
 
 use crate::kept::Name;
 
@@ -39,13 +39,11 @@ impl Work {
     }
 }
 
-pub const LIST: List = List::These(&[Command::new(
-    "update",
-    "<install|backup|restore> <path>",
-    "Installs a firmware, or copies the settings",
-)
-.words(&["backup", "help", "install", "restore"])
-.alone()]);
+pub const LIST: List = commands![
+    Row::new("update", "<install|backup|restore> <path>", "Installs a firmware, or copies the settings",)
+        .words(&["backup", "help", "install", "restore"])
+        .alone()
+];
 
 const USAGE: Wrong = Wrong::Say(
     "Commands:\r\n\
@@ -84,7 +82,7 @@ impl<U: Updates> Commands for UpdateCommands<U> {
 
     const LIST: &'static List = &LIST;
 
-    async fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
+    async fn start(&mut self, _: Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
         let work = arguments.one_of(&[("install", Work::Check), ("backup", Work::Backup), ("restore", Work::Restore)]);
         let work = work.filter(|_| !arguments.is_empty()).ok_or(USAGE)?;
         Ok(Run { work, path: Name::of(arguments.rest())?, step: Step::Begins })

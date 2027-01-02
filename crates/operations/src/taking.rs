@@ -60,7 +60,7 @@ impl<J: Jobs, C: Takes> Commands for Taking<'_, J, C> {
 
     const LIST: &'static List = C::LIST;
 
-    async fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<C::Run, Wrong> {
+    async fn start(&mut self, command: Command, arguments: &mut Arguments<'_>) -> Result<C::Run, Wrong> {
         self.commands.start(command, arguments).await
     }
 
@@ -89,7 +89,7 @@ impl<J: Jobs, C: Takes> Commands for Taking<'_, J, C> {
             return Next::Done;
         }
         match next {
-            Next::Done | Next::Unknown => {
+            Next::Done => {
                 self.jobs.finish().await;
                 next
             }

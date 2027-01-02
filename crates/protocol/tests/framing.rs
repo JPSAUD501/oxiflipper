@@ -6,7 +6,7 @@ use oxiflipper_protocol::{
     Broken, Envelope, Frame, Full, Inbox, LARGEST, Outbox,
     bluetooth::{Credit, Overrun},
     pb::{HeardMain, HeardMainContent, SaidMain, SaidMainContent},
-    read, system,
+    system,
 };
 
 fn ping(length: usize) -> Vec<u8> {
@@ -60,14 +60,12 @@ fn what_is_no_message_is_told_from_one_that_is_too_long() {
 
 #[test]
 fn a_reader_takes_what_a_newer_program_adds() {
-    let mut main = HeardMain::default();
     // Field 9 of a ping, and a content that nobody has.
-    assert_eq!(read(&[0x08, 1, 0x2A, 5, 0x48, 9, 0x0A, 1, b'a'], &mut main), Ok(()));
-    assert_eq!(main.content, HeardMainContent::SystemPingRequest(system::PingRequest { data: b"a" }));
+    let content = |bytes| HeardMain::read(bytes).map(|main| main.content);
+    let ping = HeardMainContent::SystemPingRequest(system::PingRequest { data: b"a" });
+    assert_eq!(content(&[0x08, 1, 0x2A, 5, 0x48, 9, 0x0A, 1, b'a']), Ok(ping));
     let unknown = [0x08, 1, 0xA2, 0x1F, 0];
-    let mut main = HeardMain::default();
-    assert_eq!(read(&unknown, &mut main), Ok(()));
-    assert_eq!(main.content, HeardMainContent::Unknown);
+    assert_eq!(content(&unknown), Ok(HeardMainContent::Unknown));
     assert_eq!(Envelope::read(&unknown), Envelope { command_id: 1, has_next: false, content: Some(500) });
 }
 
@@ -85,7 +83,7 @@ fn a_reader_refuses_what_is_cut_or_has_another_type() {
         (&[0xBA, 1, 2, 0x08, 9], Broken::Value),
     ];
     for (bytes, broken) in cases {
-        assert_eq!(read(bytes, &mut HeardMain::default()), Err(broken), "{bytes:02x?}");
+        assert_eq!(HeardMain::read(bytes), Err(broken), "{bytes:02x?}");
     }
 }
 

@@ -1,105 +1,245 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use crate::{Arguments, Effect, Heard, Operation, Page};
+use crate::{Arguments, Effect, Heard, Operation, Page, shell::BUILT_IN};
 
-/// What a person reads about a command, and when it can run.
-#[derive(Clone, Copy, Debug)]
-pub struct Command {
-    pub name: &'static str,
-    /// What goes after the name.
-    pub usage: &'static str,
-    pub about: &'static str,
-    /// What the first argument can be, for Tab.
-    pub words: &'static [&'static str],
-    /// It would disturb an app that is open.
-    pub is_alone: bool,
-    /// The inner command line that has it.
-    pub within: Option<&'static str>,
-    /// The inner command line that it opens, and what is said first there. It does nothing else.
-    pub opens: Option<(&'static str, &'static str)>,
+/// What is said of a command, in the order in which a [`Command`] has it.
+const PARTS: usize = 8;
+/// Before the texts is how long each one is. That takes a byte, and for the last one, which can be a drawing, two.
+const HEAD: usize = PARTS + 1;
+
+/// A command as an area writes it down for [`commands!`](crate::commands). It is never in a program.
+#[derive(Clone, Copy)]
+pub struct Row {
+    name: &'static str,
+    usage: &'static str,
+    about: &'static str,
+    words: &'static [&'static str],
+    is_alone: bool,
+    within: &'static str,
+    opens: &'static str,
+    greeting: &'static str,
 }
 
-impl Command {
+impl Row {
+    /// `usage` is what goes after the name.
     pub const fn new(name: &'static str, usage: &'static str, about: &'static str) -> Self {
-        Self { name, usage, about, words: &[], is_alone: false, within: None, opens: None }
+        Self { name, usage, about, words: &[], is_alone: false, within: "", opens: "", greeting: "" }
     }
 
+    /// What the first argument can be, for Tab.
     pub const fn words(self, words: &'static [&'static str]) -> Self {
         Self { words, ..self }
     }
 
+    /// It would disturb an app that is open.
     pub const fn alone(self) -> Self {
         Self { is_alone: true, ..self }
     }
 
+    /// The inner command line that has it.
     pub const fn within(self, shell: &'static str) -> Self {
-        Self { within: Some(shell), ..self }
+        Self { within: shell, ..self }
     }
 
-    /// The name of the inner command line is what stands before its prompt.
+    /// The inner command line that it opens, by what stands before its prompt, and what is said first there. It does
+    /// nothing else.
     pub const fn opens(self, shell: &'static str, greeting: &'static str) -> Self {
-        Self { opens: Some((shell, greeting)), ..self }
+        Self { opens: shell, greeting, ..self }
     }
+
+    const fn texts(&self) -> [&'static str; PARTS] {
+        let alone = if self.is_alone { "!" } else { "" };
+        // The words are written apart, with a new line between two.
+        [self.name, self.usage, self.about, "", self.within, self.opens, alone, self.greeting]
+    }
+
+    const fn words_length(&self) -> usize {
+        let (mut length, mut at) = (self.words.len().saturating_sub(1), 0);
+        while at < self.words.len() {
+            length += self.words[at].len();
+            at += 1;
+        }
+        length
+    }
+
+    const fn length(&self) -> usize {
+        let (mut length, mut at) = (HEAD + self.words_length(), 0);
+        while at < PARTS {
+            length += self.texts()[at].len();
+            at += 1;
+        }
+        length
+    }
+}
+
+/// How long the rows are as bytes.
+#[doc(hidden)]
+pub const fn length(rows: &[Row]) -> usize {
+    let (mut length, mut at) = (0, 0);
+    while at < rows.len() {
+        length += rows[at].length();
+        at += 1;
+    }
+    length
+}
+
+/// The rows as a [`List`] has them.
+#[doc(hidden)]
+pub const fn written<const LENGTH: usize>(rows: &[Row]) -> [u8; LENGTH] {
+    const fn put(bytes: &mut [u8], at: usize, text: &str) -> usize {
+        let mut count = 0;
+        while count < text.len() {
+            bytes[at + count] = text.as_bytes()[count];
+            count += 1;
+        }
+        at + count
+    }
+
+    let mut bytes = [0; LENGTH];
+    let (mut start, mut number) = (0, 0);
+    while number < rows.len() {
+        let row = &rows[number];
+        let (mut at, mut part) = (start + HEAD, 0);
+        while part < PARTS {
+            let before = at;
+            if part == WORDS {
+                let mut word = 0;
+                while word < row.words.len() {
+                    at = put(&mut bytes, at, if word == 0 { "" } else { "\n" });
+                    at = put(&mut bytes, at, row.words[word]);
+                    word += 1;
+                }
+            } else {
+                at = put(&mut bytes, at, row.texts()[part]);
+            }
+            let length = at - before;
+            assert!(length <= u8::MAX as usize || part == PARTS - 1, "a text of a command is too long");
+            bytes[start + part] = length as u8;
+            bytes[start + PARTS] = (length >> 8) as u8;
+            part += 1;
+        }
+        start = at;
+        number += 1;
+    }
+    bytes
+}
+
+/// The commands of an area, each a [`Row`], as a [`List`].
+#[macro_export]
+macro_rules! commands {
+    ($($row:expr),* $(,)?) => {{
+        const ROWS: &[$crate::Row] = &[$($row),*];
+        const WRITTEN: [u8; $crate::length(ROWS)] = $crate::written(ROWS);
+        $crate::List::These(&WRITTEN)
+    }};
+}
+
+const WORDS: usize = 3;
+
+/// What a person reads about a command, and when it can run: see [`Row`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Command(&'static [u8]);
+
+impl Command {
+    fn part(self, number: usize) -> &'static str {
+        let (head, texts) = self.0.split_at(HEAD);
+        let text = &texts[ends_after(&head[..number])..];
+        // The last one goes to the end.
+        let length = if number == PARTS - 1 { text.len() } else { head[number].into() };
+        str::from_utf8(&text[..length]).unwrap_or_default()
+    }
+
+    pub fn name(self) -> &'static str {
+        self.part(0)
+    }
+
+    pub fn usage(self) -> &'static str {
+        self.part(1)
+    }
+
+    pub(crate) fn about(self) -> &'static str {
+        self.part(2)
+    }
+
+    /// Each in a line.
+    pub(crate) fn words(self) -> &'static str {
+        self.part(WORDS)
+    }
+
+    pub fn within(self) -> &'static str {
+        self.part(4)
+    }
+
+    /// The inner command line that it opens, and what is said first there. Both are empty when it opens none.
+    pub(crate) fn opens(self) -> (&'static str, &'static str) {
+        (self.part(5), self.part(7))
+    }
+
+    pub(crate) fn is_alone(self) -> bool {
+        !self.part(6).is_empty()
+    }
+}
+
+fn ends_after(lengths: &[u8]) -> usize {
+    lengths.iter().map(|length| usize::from(*length)).sum()
 }
 
 /// The commands of one area, or of two.
 #[derive(Debug)]
 pub enum List {
-    These(&'static [Command]),
+    /// What [`commands!`](crate::commands) makes.
+    These(&'static [u8]),
     Both(&'static List, &'static List),
-    /// Commands that nobody knows before they are typed, such as the apps on the card. `help` shows this one in the place
-    /// of all of them, after the others, so its name is in the shape of `<app>` and what it is about says where they are.
-    ///
-    /// It starts when no other command has the name that was typed, and its arguments begin with that name. There is one
-    /// of these at most.
-    ByName(Command),
 }
 
 impl List {
+    /// The same commands with those that are in every command line.
+    pub const fn with_ours(&'static self) -> Self {
+        Self::Both(&BUILT_IN, self)
+    }
+
+    /// Whether there is a command with this name, wherever it can be typed.
+    pub fn knows(&self, name: &str) -> bool {
+        let mut knows = false;
+        self.each(&mut |command| knows |= command.name() == name);
+        knows
+    }
+
     /// Calls `each` with every command, in no order that means something.
-    pub(crate) fn each(&'static self, each: &mut dyn FnMut(&'static Command)) {
+    pub(crate) fn each(&self, each: &mut dyn FnMut(Command)) {
         match self {
-            Self::These(commands) => commands.iter().for_each(each),
+            Self::These(rows) => {
+                let mut rows = *rows;
+                while !rows.is_empty() {
+                    let (row, rest) = rows.split_at(HEAD + ends_after(&rows[..PARTS]) + usize::from(rows[PARTS]) * 256);
+                    each(Command(row));
+                    rows = rest;
+                }
+            }
             Self::Both(first, second) => {
                 first.each(each);
                 second.each(each);
             }
-            Self::ByName(_) => {}
-        }
-    }
-
-    /// The one for a name that no command has.
-    pub(crate) fn by_name(&'static self) -> Option<&'static Command> {
-        match self {
-            Self::These(_) => None,
-            Self::Both(first, second) => first.by_name().or_else(|| second.by_name()),
-            Self::ByName(command) => Some(command),
         }
     }
 
     /// The first by name, after this one, that is `wanted`.
-    pub(crate) fn after(
-        &'static self,
-        name: &str,
-        wanted: &dyn Fn(&'static Command) -> bool,
-    ) -> Option<&'static Command> {
-        let mut found: Option<&'static Command> = None;
+    pub(crate) fn after(&self, name: &str, wanted: &dyn Fn(Command) -> bool) -> Option<Command> {
+        let mut found: Option<(&str, Command)> = None;
         self.each(&mut |command| {
-            if command.name > name && found.is_none_or(|found| command.name < found.name) && wanted(command) {
-                found = Some(command);
+            let here = command.name();
+            if here > name && found.is_none_or(|(found, _)| here < found) && wanted(command) {
+                found = Some((here, command));
             }
         });
-        found
+        found.map(|(_, command)| command)
     }
 
     /// Whether this command is one of them.
-    pub fn has(&self, one: &Command) -> bool {
-        let is_it = |it: &Command| (it.name, it.within) == (one.name, one.within);
-        match self {
-            Self::These(commands) => commands.iter().any(is_it),
-            Self::ByName(command) => is_it(command),
-            Self::Both(first, second) => first.has(one) || second.has(one),
-        }
+    pub fn has(&self, one: Command) -> bool {
+        let mut has = false;
+        self.each(&mut |command| has |= command == one);
+        has
     }
 }
 
@@ -111,7 +251,7 @@ pub enum Wrong {
     Argument(&'static str, &'static str),
     /// A text for the person, such as all that the command can do.
     Say(&'static str),
-    /// The first argument is the name of no command. Only for [`List::ByName`].
+    /// There is no such command.
     Unknown,
 }
 
@@ -128,8 +268,6 @@ pub enum Next {
     /// It is done, and what it turned on stays on for the next command. The display shows that, and it ends with
     /// [`Commands::release`].
     Keeps,
-    /// Nothing has the name that was typed, and the page has that name and nothing else. Only for [`List::ByName`].
-    Unknown,
 }
 
 /// What happens with what is typed while a command runs.
@@ -184,7 +322,7 @@ pub trait Commands {
     const LIST: &'static List;
 
     /// Whether this is one for it. Two areas can have a command together, and then the first says which lines are its own.
-    fn takes(command: &Command, _arguments: Arguments<'_>) -> bool {
+    fn takes(command: Command, _arguments: Arguments<'_>) -> bool {
         Self::LIST.has(command)
     }
 
@@ -192,7 +330,7 @@ pub trait Commands {
     /// that opens a command line does so when this has nothing against it, and never runs.
     ///
     /// It can wait for the code of the command, and be dropped there. Then nothing began.
-    async fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Self::Run, Wrong>;
+    async fn start(&mut self, command: Command, arguments: &mut Arguments<'_>) -> Result<Self::Run, Wrong>;
 
     /// A line of the main command line with a name that is in no list, for commands that come and go while the device is
     /// on. None is that it is not known here either.
@@ -254,11 +392,11 @@ impl<A: Commands, B: Commands> Commands for (A, B) {
 
     const LIST: &'static List = &List::Both(A::LIST, B::LIST);
 
-    fn takes(command: &Command, arguments: Arguments<'_>) -> bool {
+    fn takes(command: Command, arguments: Arguments<'_>) -> bool {
         A::takes(command, arguments) || B::takes(command, arguments)
     }
 
-    async fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Self::Run, Wrong> {
+    async fn start(&mut self, command: Command, arguments: &mut Arguments<'_>) -> Result<Self::Run, Wrong> {
         if A::takes(command, *arguments) {
             self.0.start(command, arguments).await.map(Either::First)
         } else {

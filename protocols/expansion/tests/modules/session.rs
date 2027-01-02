@@ -9,7 +9,10 @@ use oxiflipper_client::pb_gui::{
 };
 use oxiflipper_client::pb_storage::ReadRequest;
 use oxiflipper_expansion::{Control, Data, End, FIRST_SPEED, Frame, Reader, Status as Answer};
-use oxiflipper_link::{Area, Areas, Asked, Link, MOST_PAIRINGS, Manners, NotSaid, Order, SessionId, Ticket};
+use oxiflipper_link::{
+    Area, Areas, MOST_PAIRINGS, Manners, NotSaid, SessionId, Ticket,
+    typed::{Asked, Link, Order},
+};
 use oxiflipper_protocol::oxi::ActorWay;
 use oxiflipper_protocol::pb::{CommandStatus, HeardMainContent, SaidMainContent};
 use oxiflipper_protocol::{gui, storage};

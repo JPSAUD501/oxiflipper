@@ -549,8 +549,8 @@ fn ask(shell: &mut Shell<System<InFlash>>, number: &mut u32) -> Option<Order<Tic
     letter.iter_mut().zip(&REPORT.letter).for_each(|(byte, from)| *byte = from.load(Relaxed));
     let letter = letter.get(..REPORT.letter_length.load(Relaxed) as usize).unwrap_or_default();
     note_asked(Instant::now());
-    let mut request = Request::default();
-    let read = oxiflipper_protocol::read(letter, &mut request);
+    let read = Request::read(letter);
+    let request = read.unwrap_or_default();
     let is_told = shell.answer(&request, &mut |reply| REPORT.found.write(|pen| _ = write!(pen, "{reply:?}")));
     let order = match read {
         _ if is_told => None,

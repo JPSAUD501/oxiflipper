@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Ends, Heard, Hears, List, Next, Page, Wrong};
+use oxiflipper_console::{
+    Arguments, Around, Command, Commands, Effect, Ends, Heard, Hears, List, Next, Page, Row, Wrong, commands,
+};
 
 const CTRL_C: u8 = 0x03;
 /// How often it looks if the person answered.
@@ -52,9 +54,11 @@ pub enum NotStored {
     Failed,
 }
 
-const LIST: List = List::These(&[Command::new("crypto", "<cmd> <args>", "Encrypts with the keys inside of the chip")
-    .words(&["decrypt", "encrypt", "has_key", "store_key"])
-    .alone()]);
+const LIST: List = commands![
+    Row::new("crypto", "<cmd> <args>", "Encrypts with the keys inside of the chip")
+        .words(&["decrypt", "encrypt", "has_key", "store_key"])
+        .alone()
+];
 
 const USAGE: Wrong = Wrong::Say(
     "Usage:\r\n\
@@ -278,7 +282,7 @@ impl<S: Secrets> Commands for SecretCommands<S> {
 
     const LIST: &'static List = &LIST;
 
-    async fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
+    async fn start(&mut self, _: Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
         let way = match arguments.word() {
             Some("encrypt") => Way::Encrypt,
             Some("decrypt") => Way::Decrypt,

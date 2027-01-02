@@ -3,14 +3,14 @@
 use core::mem;
 
 use oxiflipper_protocol::REFUSED_FOR;
-
-use oxiflipper_terminal::{Arguments, Keys, trim};
+use oxiflipper_terminal::{Arguments, Keys};
 
 use crate::{
-    Effect, Operation,
+    Effect, Operation, Page, commands,
     console::{Console, EVERY, RED, RESET},
     heard::Heard,
-    table::{Around, Command, Commands, Ends, Hears, List, Next, Wrong, sooner},
+    runner::{Act, Called, Runner},
+    table::{Command, Ends, Hears, List, Next, Row, Wrong, sooner},
 };
 
 /// Nothing is said before this. qFlipper opens the port and closes it at once, and then opens it again.
@@ -23,20 +23,23 @@ const CTRL_C: u8 = 0x03;
 /// A script that reads only an error would try again.
 const STOPPED: &str = "the person pressed Back on the Flipper, so ask them before you go on";
 const LOCKED: &str = "the Flipper is locked";
+const NOT_ALLOWED: &str = "not allowed on the Flipper";
+const NOBODY: &str = "nobody answered on the Flipper";
 
 const HINT: &str = "Run `help` or `?` to list the commands, and Ctrl+C to stop one.\r\n\
     The Flipper may ask you before the first that reads or changes something.\r\n";
 
-const BUILT_IN: List = List::These(&[
+/// Those that are in every command line.
+pub(crate) const BUILT_IN: List = commands![
     HELP,
     HELP.within(EVERY),
     MARK,
     MARK.within(EVERY),
-    Command::new("start_rpc_session", "", "Hands the cable to a program, such as qFlipper"),
-    Command::new("exit", "", "Goes back to the command line before this one").within(EVERY),
-]);
-const HELP: Command = Command::new("help", "[command]", "Lists the commands, or says more about one");
-const MARK: Command = Command::new("?", "[command]", "The same as help");
+    Row::new("start_rpc_session", "", "Hands the cable to a program, such as qFlipper"),
+    Row::new("exit", "", "Goes back to the command line before this one").within(EVERY),
+];
+const HELP: Row = Row::new("help", "[command]", "Lists the commands, or says more about one");
+const MARK: Row = Row::new("?", "[command]", "The same as help");
 
 /// What is shown first.
 #[derive(Clone, Copy, Debug, Default)]
@@ -45,6 +48,10 @@ pub struct Greeting {
     pub drawing: &'static str,
     /// The name and the version of the firmware.
     pub firmware: &'static str,
+}
+
+impl Greeting {
+    const NONE: Self = Self { drawing: "", firmware: "" };
 }
 
 /// What the person said about whoever is at the other end of the cable. It is good until the cable is out.
@@ -77,29 +84,28 @@ pub enum Work {
     OpenSession,
 }
 
-enum Now<R> {
+#[derive(Clone, Copy)]
+enum Now {
     Closed,
     Greets {
         until: u64,
-        greeting: Greeting,
     },
     Types,
-    /// The arguments of this command are read, which can take a moment. They are still in the console.
+    /// The arguments are read, which can take a moment. They are still in the console.
     Starts {
-        command: &'static Command,
-        /// The arguments begin with what was typed as the name, because no command has that.
-        has_name: bool,
+        /// None for a name that is in no list.
+        command: Option<Command>,
     },
     /// Lists the commands, after the last one that is listed.
     Helps {
         last: &'static str,
     },
+    /// Whether what was typed may be done.
     Asks {
-        run: R,
         is_shown: bool,
         until: u64,
     },
-    Runs(R),
+    Runs,
     /// A command that took every byte was stopped, and who sends them does not know it yet. What still comes was for the
     /// command, and is no line, until nothing came up to this time. `None` when something just came.
     Drops {
@@ -110,18 +116,32 @@ enum Now<R> {
     Talks,
 }
 
-/// The command line, with the commands `C`.
-pub struct Shell<C: Commands> {
+/// What comes next.
+enum Step {
+    /// Whoever has the commands does this, and then it goes on.
+    Do(Act),
+    Tell(Work),
+    /// Nothing runs and nothing is typed, until this time.
+    Rest(Option<u64>),
+}
+
+const AGAIN: Step = Step::Tell(Work::Again);
+
+/// The command line. Whoever has the commands is a [`Runner`], and here is all of it that waits for nothing.
+pub struct Shell {
     console: Console,
     keys: Keys,
     heard: Heard,
-    now: Now<C::Run>,
-    /// What the command that runs waits for.
+    now: Now,
+    greeting: Greeting,
+    /// The command that runs or is asked for, and what it waits for.
+    called: Called,
     next: Next,
     trust: Trust,
     /// What they said to [`Work::AskFor`].
     once: Trust,
-    /// Ctrl+C, or Back on the device.
+    /// Ctrl+C, or Back on the device. It is so too while a command does a piece that nobody may do twice, so whoever
+    /// drops that stops it.
     is_stopping: bool,
     /// What whoever sent the command hears about that, when it was not them.
     why: Option<&'static str>,
@@ -135,23 +155,20 @@ pub struct Shell<C: Commands> {
     /// It has to go off now.
     is_releasing: bool,
     has_app: bool,
+    /// How much was typed before the last piece, once nobody is there any more.
+    waited: Option<usize>,
 }
 
-impl<C: Commands> Default for Shell<C> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl<C: Commands> Shell<C> {
-    const ALL: &'static List = &List::Both(&BUILT_IN, C::LIST);
-
-    pub const fn new() -> Self {
+impl Shell {
+    /// `commands` are those of its [`Runner`], with [ours](List::with_ours).
+    pub const fn new(commands: &'static List) -> Self {
         Self {
-            console: Console::new(),
+            console: Console::new(commands),
             keys: Keys::new(),
             heard: Heard::new(),
             now: Now::Closed,
+            greeting: Greeting::NONE,
+            called: Called::NOTHING,
             next: Next::More,
             trust: Trust::Asks,
             once: Trust::Asks,
@@ -163,14 +180,8 @@ impl<C: Commands> Shell<C> {
             kept: None,
             is_releasing: false,
             has_app: false,
+            waited: None,
         }
-    }
-
-    /// Whether there is a command with this name, wherever it can be typed.
-    pub fn knows(name: &str) -> bool {
-        let mut knows = false;
-        Self::ALL.each(&mut |command| knows |= command.name == name);
-        knows
     }
 
     /// Someone opened the port. `now` is in milliseconds, and only goes up. `trust` is what the person said since the
@@ -181,7 +192,8 @@ impl<C: Commands> Shell<C> {
         self.keys = Keys::new();
         self.trust = trust;
         self.why = None;
-        self.now = Now::Greets { until: now + QUIET_FOR, greeting };
+        self.greeting = greeting;
+        self.now = Now::Greets { until: now + QUIET_FOR };
     }
 
     /// The port is closed, or the device is locked. What runs [ends with that](Ends), or goes on to its end, and so does
@@ -191,74 +203,65 @@ impl<C: Commands> Shell<C> {
     /// It calls `acts` before it does more than read, because the person still has to see that. Call it again at the time
     /// that it gives, when what goes on waits for that, and until it gives none. For the Back of the person, drop it where
     /// it waits, and call it again after [`Shell::stop`].
-    pub async fn close(&mut self, commands: &mut C, now: u64, acts: &mut dyn FnMut()) -> Option<u64> {
-        // Whether what runs would wait for somebody who left.
-        let mut is_in_vain = false;
+    pub async fn close(&mut self, runner: &mut impl Runner, now: u64, acts: &mut dyn FnMut()) -> Option<u64> {
+        self.waited = None;
         loop {
-            // Nobody reads it.
-            self.console.drop_output();
-            match &mut self.now {
-                Now::Types if !self.heard.is_empty() => {}
-                Now::Starts { .. } => {}
-                Now::Helps { .. } => {
-                    self.done();
-                    continue;
-                }
-                Now::Runs(run) => {
-                    let takes_all = C::hears(run) == Hears::All;
-                    let goes_on = match C::ends(run) {
-                        _ if is_in_vain => false,
-                        Ends::ByItself => true,
-                        Ends::WhenTold => !self.is_stopping,
-                        // It is done as far as it needs nobody. What it takes may be there already, such as the yes to
-                        // its question or the end of a text.
-                        Ends::WithPort => {
-                            let has_more = self.next == Next::More || takes_all && !self.heard.is_empty();
-                            !self.is_stopping && has_more && C::effect(run) > Effect::Reads
-                        }
-                    };
-                    if !goes_on {
-                        commands.stop(run).await;
-                        if takes_all {
-                            self.heard.clear();
-                        }
-                        self.done();
-                        is_in_vain = false;
-                        continue;
-                    }
-                    if C::effect(run) > Effect::Reads {
-                        acts();
+            match self.step_to_close(now, acts) {
+                Step::Do(act) => {
+                    runner.act(act, self, now).await;
+                    self.did(act);
+                    if act == Act::Leave {
+                        return None;
                     }
                 }
-                Now::Asks { is_shown, .. } => {
-                    self.is_withdrawn |= *is_shown;
-                    break;
-                }
-                _ => break,
-            }
-            let waiting = self.heard.len();
-            let work = self.work(commands, now).await;
-            if let Now::Runs(run) = &self.now {
-                is_in_vain = match (C::ends(run), work) {
-                    (Ends::WithPort, _) => self.next != Next::More && self.heard.len() == waiting,
-                    (_, Work::Wait(Some(at))) => return Some(at),
-                    (_, work) => work == Work::Wait(None),
-                };
+                Step::Rest(at) => return at,
+                Step::Tell(_) => {}
             }
         }
-        self.release(commands).await;
-        commands.leave().await;
-        self.now = Now::Closed;
-        self.console.clear();
-        self.heard.clear();
-        None
     }
 
-    async fn release(&mut self, commands: &mut C) {
-        if self.kept.is_some() {
-            commands.release().await;
+    fn step_to_close(&mut self, now: u64, acts: &mut dyn FnMut()) -> Step {
+        // Nobody reads it.
+        self.console.drop_output();
+        let waits = self.heard.len();
+        let waited = self.waited.replace(waits);
+        match self.now {
+            Now::Types if waits > 0 => {}
+            Now::Starts { .. } => {}
+            Now::Helps { .. } => {
+                self.done();
+                return AGAIN;
+            }
+            Now::Runs => {
+                let Called { effect, hears, ends, .. } = self.called;
+                let goes_on = match ends {
+                    Ends::ByItself => true,
+                    Ends::WhenTold => !self.is_stopping,
+                    // It is done as far as it needs nobody. What it takes may be there already, such as the yes to its
+                    // question or the end of a text.
+                    Ends::WithPort => {
+                        let has_more = hears == Hears::All && waits > 0 && waited != Some(waits);
+                        !self.is_stopping && effect > Effect::Reads && (has_more || self.next == Next::More)
+                    }
+                };
+                if !goes_on {
+                    return Step::Do(Act::Stop);
+                }
+                if effect > Effect::Reads {
+                    acts();
+                }
+            }
+            now => {
+                self.is_withdrawn |= matches!(now, Now::Asks { is_shown: true, .. });
+                return Step::Do(if self.kept.is_some() { Act::Release } else { Act::Leave });
+            }
         }
-        (self.kept, self.is_releasing) = (None, false);
+        match (self.step(now), self.now) {
+            (Step::Tell(Work::Wait(None)), Now::Runs) => Step::Do(Act::Stop),
+            (Step::Tell(Work::Wait(at)), Now::Runs) => Step::Rest(at),
+            (Step::Do(act), _) => Step::Do(act),
+            _ => AGAIN,
+        }
     }
 
     /// Takes bytes that came, and says how many. The rest has to come again after [`Shell::work`].
@@ -275,7 +278,7 @@ impl<C: Commands> Shell<C> {
             Now::Talks => return 0,
             Now::Greets { .. } | Now::Types | Now::Opens => return self.heard.put(bytes),
             Now::Starts { .. } | Now::Helps { .. } | Now::Asks { .. } => Hears::Stop,
-            Now::Runs(run) => C::hears(run),
+            Now::Runs => self.called.hears,
         };
         if hears == Hears::All {
             return self.heard.put(bytes);
@@ -294,7 +297,7 @@ impl<C: Commands> Shell<C> {
 
     /// Gives the next bytes to send, and says how many.
     pub fn take(&mut self, room: &mut [u8]) -> usize {
-        self.console.take(Self::ALL, room)
+        self.console.take(room)
     }
 
     /// Whether an app has the screen. Some commands do not run then.
@@ -308,8 +311,8 @@ impl<C: Commands> Shell<C> {
 
     /// The answer to [`Work::Ask`] or to [`Work::AskFor`].
     pub fn decide(&mut self, answer: Trust) {
-        match &self.now {
-            Now::Asks { run, .. } if C::needs_yes(run).is_some() => self.once = answer,
+        match self.now {
+            Now::Asks { .. } if self.called.needs_yes.is_some() => self.once = answer,
             _ => self.trust = answer,
         }
     }
@@ -317,16 +320,13 @@ impl<C: Commands> Shell<C> {
     /// The strongest thing that the command that runs can do, or the one that left something on, for the display to show
     /// that someone acts.
     pub fn acts(&self) -> Option<Effect> {
-        let runs = match &self.now {
-            Now::Runs(run) => Some(C::effect(run)),
-            _ => None,
-        };
+        let runs = matches!(self.now, Now::Runs).then_some(self.called.effect);
         runs.max(self.kept)
     }
 
     /// Whether Ctrl+C and Back stop what goes on.
     pub fn hears_stop(&self) -> bool {
-        !matches!(&self.now, Now::Runs(run) if C::ends(run) == Ends::ByItself)
+        !matches!(self.now, Now::Runs if self.called.ends == Ends::ByItself)
     }
 
     /// The person pressed Back on the device. What runs stops, unless it only [ends by itself](Ends::ByItself), and for ten
@@ -337,7 +337,7 @@ impl<C: Commands> Shell<C> {
         if !self.hears_stop() {
             return;
         }
-        if let Now::Starts { .. } | Now::Helps { .. } | Now::Asks { .. } | Now::Runs(_) = self.now {
+        if let Now::Starts { .. } | Now::Helps { .. } | Now::Asks { .. } | Now::Runs = self.now {
             self.interrupt(STOPPED);
         }
     }
@@ -350,8 +350,8 @@ impl<C: Commands> Shell<C> {
             return;
         }
         self.is_releasing = true;
-        if let Now::Asks { run, .. } | Now::Runs(run) = &self.now
-            && C::effect(run) > Effect::Open
+        if let Now::Asks { .. } | Now::Runs = self.now
+            && self.called.effect > Effect::Open
         {
             self.interrupt(LOCKED);
         }
@@ -363,8 +363,8 @@ impl<C: Commands> Shell<C> {
     }
 
     /// What was typed after `start_rpc_session`. It is for the session.
-    pub fn left(&mut self, into: &mut [u8]) -> usize {
-        self.heard.take(into)
+    pub fn left(&mut self) -> &mut Heard {
+        &mut self.heard
     }
 
     /// The session is over, and what comes now is typed again.
@@ -376,9 +376,7 @@ impl<C: Commands> Shell<C> {
 
     /// The session did not start. Programs know the first words.
     pub fn refuse_session(&mut self, reason: &'static str) {
-        self.console.say_text("Session start error: ");
-        self.console.say_text(reason);
-        self.console.say_text("\r\n");
+        self.console.say_texts(&["Session start error: ", reason, "\r\n"]);
         self.session_ended();
     }
 
@@ -402,9 +400,7 @@ impl<C: Commands> Shell<C> {
     }
 
     fn done_with(&mut self, red: &'static str) {
-        self.console.say_text(RED);
-        self.console.say_text(red);
-        self.console.say_text(RESET);
+        self.console.say_texts(&[RED, red, RESET]);
         self.done();
     }
 
@@ -413,161 +409,191 @@ impl<C: Commands> Shell<C> {
     /// It can be dropped where it waits, for Back or when the cable is out. Nobody knows then how far the command came, so
     /// it does not go on: the next call stops it, and so does [`Shell::close`]. Only what [ends by itself](Ends::ByItself)
     /// does that piece again. Never drop it only because bytes came. It does a short piece, and they can wait for that.
-    pub async fn work(&mut self, commands: &mut C, now: u64) -> Work {
+    pub async fn work(&mut self, runner: &mut impl Runner, now: u64) -> Work {
+        loop {
+            let act = match self.step(now) {
+                Step::Do(act) => act,
+                Step::Tell(work) => return work,
+                Step::Rest(until) => return Work::Wait(sooner(until, runner.rest(now))),
+            };
+            runner.act(act, self, now).await;
+            if let Some(work) = self.did(act) {
+                return work;
+            }
+        }
+    }
+
+    fn step(&mut self, now: u64) -> Step {
         if mem::take(&mut self.is_withdrawn) {
-            return Work::AskNoMore;
+            return Step::Tell(Work::AskNoMore);
         }
-        if self.is_releasing {
-            self.release(commands).await;
+        if self.is_releasing && self.kept.is_some() {
+            return Step::Do(Act::Release);
         }
+        self.is_releasing = false;
         if let Now::Types = self.now {
-            return self.read_keys(commands, now);
+            return self.read_keys(now);
         }
         if !self.console.is_quiet() {
-            return Work::Again;
+            return AGAIN;
         }
-        match &mut self.now {
-            Now::Closed | Now::Talks => return Work::Wait(None),
-            Now::Types => {}
-            Now::Greets { until, .. } if now < *until => return Work::Wait(Some(*until)),
-            Now::Greets { greeting, .. } => {
-                for text in ["\r\n", greeting.drawing, "\r\n", greeting.firmware, "\r\n", HINT] {
-                    self.console.say_text(text);
-                }
+        match self.now {
+            Now::Closed | Now::Talks | Now::Types => return Step::Tell(Work::Wait(None)),
+            Now::Greets { until } if now < until => return Step::Tell(Work::Wait(Some(until))),
+            Now::Greets { .. } => {
+                let Greeting { drawing, firmware } = self.greeting;
+                self.console.say_texts(&["\r\n", drawing, "\r\n", firmware, "\r\n", HINT]);
                 self.done();
             }
-            Now::Helps { .. } if self.is_stopping => self.done_early(),
+            Now::Helps { .. } | Now::Starts { .. } if self.is_stopping => self.done_early(),
             Now::Helps { last } => {
-                let (length, next) = self.console.help(Self::ALL, last);
+                let (length, next) = self.console.help(last);
                 self.console.say_page(length);
                 match next {
-                    Some(next) => *last = next,
+                    Some(last) => self.now = Now::Helps { last },
                     None => self.done(),
                 }
             }
-            Now::Opens => {
-                commands.release().await;
-                self.now = Now::Talks;
-                return Work::OpenSession;
-            }
-            Now::Drops { until } => match *until {
-                Some(until) if now < until => return Work::Wait(Some(until)),
+            Now::Opens => return Step::Do(Act::Release),
+            Now::Drops { until } => match until {
+                Some(until) if now < until => return Step::Tell(Work::Wait(Some(until))),
                 Some(_) => self.done_early(),
-                None => *until = Some(now + SENT_WITHIN),
+                None => self.now = Now::Drops { until: Some(now + SENT_WITHIN) },
             },
-            Now::Asks { .. } => return self.go_on_asking(now),
-            Now::Starts { command, has_name } => {
-                let (command, has_name) = (*command, *has_name);
-                self.go_on_starting(commands, command, has_name, now).await;
+            Now::Asks { is_shown, until } => return Step::Tell(self.go_on_asking(is_shown, until, now)),
+            Now::Starts { .. } => {
+                self.is_stopping = true;
+                return Step::Do(Act::Start);
             }
-            Now::Runs(_) => return self.go_on(commands, now).await,
+            Now::Runs => return self.go_on(now),
         }
-        Work::Again
+        AGAIN
     }
 
-    fn read_keys(&mut self, commands: &mut C, now: u64) -> Work {
+    /// Whoever has the commands did this to its end.
+    fn did(&mut self, act: Act) -> Option<Work> {
+        match act {
+            Act::Start | Act::Next => {}
+            Act::Stop => {
+                self.kept = None;
+                if self.called.hears == Hears::All {
+                    self.heard.clear();
+                    self.now = Now::Drops { until: None };
+                } else {
+                    self.done_early();
+                }
+            }
+            Act::Release => {
+                (self.kept, self.is_releasing) = (None, false);
+                if !matches!(self.now, Now::Opens) {
+                    return None;
+                }
+                self.now = Now::Talks;
+                return Some(Work::OpenSession);
+            }
+            Act::Leave => {
+                self.now = Now::Closed;
+                self.console.clear();
+                self.heard.clear();
+            }
+        }
+        Some(Work::Again)
+    }
+
+    fn read_keys(&mut self, now: u64) -> Step {
         loop {
             let adds = |byte: u8| matches!(byte, b' '..=b'~');
-            if !self.console.is_quiet() && !(self.console.takes_letter() && self.heard.first().is_some_and(adds)) {
-                return Work::Again;
+            let is_quiet = self.console.is_quiet();
+            if !is_quiet && !(self.console.takes_letter() && self.heard.first().is_some_and(adds)) {
+                return AGAIN;
             }
             let key = match self.heard.byte() {
                 Some(byte) => self.keys.feed(byte, now),
                 None => match self.keys.wait(now) {
-                    Some(key) => Some(key),
-                    None => {
-                        let is_quiet = self.console.is_quiet();
-                        let wakes_at = sooner(self.keys.wakes_at(), commands.rest(now));
-                        return if is_quiet { Work::Wait(wakes_at) } else { Work::Again };
-                    }
+                    None if is_quiet => return Step::Rest(self.keys.wakes_at()),
+                    None => return AGAIN,
+                    key => key,
                 },
             };
             if let Some(key) = key
-                && self.console.key(Self::ALL, key)
+                && self.console.key(key)
             {
-                self.start(commands, now);
-                return Work::Again;
+                self.start();
+                return AGAIN;
             }
         }
     }
 
-    /// Out of [`Shell::work`], so that what it has on the stack is gone while a command waits for the card.
-    #[inline(never)]
-    fn start(&mut self, commands: &mut C, now: u64) {
-        let line = self.console.text();
-        let (name, rest) = line.split_once(' ').unwrap_or((line, ""));
-        let mut arguments = Arguments::new(trim(rest));
-        let found = self.console.find(Self::ALL, name);
-        let has_name = found.is_none();
-        let Some(command) = found.or_else(|| self.console.by_name(Self::ALL)) else {
-            let is_ours = self.console.within.is_none();
-            return match is_ours.then(|| commands.other(name, trim(rest))).flatten() {
-                Some(run) => self.begin(run, now),
-                None => {
-                    self.console.say_unknown(Self::ALL);
-                    self.done();
-                }
-            };
-        };
-        if command.is_alone && self.has_app {
+    fn start(&mut self) {
+        let console = &mut self.console;
+        let (name, rest) = console.name_and_rest();
+        let command = console.find(name);
+        if command.is_some_and(Command::is_alone) && self.has_app {
             return self.done_with("this command cannot be run while an application is open");
         }
-        match (command.name, command.opens) {
-            ("help" | "?", _) => {
-                let Some(name) = arguments.word() else {
+        match name {
+            _ if command.is_none() && !console.within.is_empty() => console.say_unknown(),
+            "help" | "?" => {
+                let Some(name) = Arguments::new(rest).word() else {
                     self.now = Now::Helps { last: "" };
                     return;
                 };
-                let Some(command) = self.console.find(Self::ALL, name) else {
+                let Some(command) = console.find(name) else {
                     return self.done_with("there is no such command");
                 };
-                for text in ["usage: ", command.name, " ", command.usage, "\r\n", command.about] {
-                    self.console.say_text(text);
-                }
-                self.done();
+                console.say_texts(&["usage: ", command.name(), " ", command.usage(), "\r\n", command.about()]);
             }
-            ("start_rpc_session", _) => self.now = Now::Opens,
-            ("exit", None) if command.within == Some(EVERY) => {
-                self.console.within = None;
+            "start_rpc_session" if command.is_some() => {
+                self.now = Now::Opens;
+                return;
+            }
+            "exit" if command.is_some() => {
+                console.within = "";
                 self.is_releasing = true;
-                self.done();
             }
-            _ => self.now = Now::Starts { command, has_name },
+            _ => {
+                self.now = Now::Starts { command };
+                return;
+            }
+        }
+        self.done();
+    }
+
+    /// For [`Act::Start`]: the command, and what goes to it. There is none when the name is in no list, for commands that
+    /// come and go while the device is on, and then all of the line goes to whoever may know it.
+    pub fn typed(&self) -> (Option<Command>, Arguments<'_>) {
+        match self.now {
+            Now::Starts { command: Some(command) } => (Some(command), Arguments::new(self.console.name_and_rest().1)),
+            _ => (None, Arguments::new(self.console.text())),
         }
     }
 
-    async fn go_on_starting(&mut self, commands: &mut C, command: &'static Command, has_name: bool, now: u64) {
-        if self.is_stopping {
-            return self.done_early();
-        }
-        let line = self.console.text();
-        let mut arguments =
-            Arguments::new(if has_name { line } else { line.split_once(' ').map_or("", |(_, rest)| trim(rest)) });
-        // It stays so when this is dropped where it waits.
-        self.is_stopping = true;
-        let started = commands.start(command, &mut arguments).await;
+    /// The arguments were read, up to the last `left` bytes of them. It runs, or the person is asked first.
+    pub fn started(&mut self, called: Result<Called, Wrong>, left: usize, now: u64) {
         self.is_stopping = false;
-        let left = arguments.rest().len();
-        match started {
+        let Now::Starts { command, .. } = self.now else { return };
+        match called {
             Err(Wrong::Argument(name, usage)) => self.console.say_usage(name, usage, left),
             Err(Wrong::Say(text)) => self.console.say_text(text),
-            Err(Wrong::Unknown) => self.console.say_unknown(Self::ALL),
-            Ok(run) => match command.opens {
-                Some((inner, greeting)) => {
-                    self.console.say_text(greeting);
-                    self.console.within = Some(inner);
+            Err(Wrong::Unknown) => self.console.say_unknown(),
+            Ok(called) => match command.map_or(("", ""), Command::opens) {
+                ("", _) => {
+                    self.called = called;
+                    return self.begin(now);
                 }
-                None => return self.begin(run, now),
+                (inner, greeting) => {
+                    self.console.say_text(greeting);
+                    self.console.within = inner;
+                }
             },
         }
         self.done();
     }
 
-    /// Runs it, or asks the person first.
-    fn begin(&mut self, run: C::Run, now: u64) {
-        let effect = C::effect(&run);
+    fn begin(&mut self, now: u64) {
+        let Called { effect, needs_yes, .. } = self.called;
         if effect == Effect::Open {
-            return self.run(run);
+            return self.run();
         }
         if self.is_locked {
             return self.done_with(LOCKED);
@@ -575,105 +601,83 @@ impl<C: Commands> Shell<C> {
         if effect > Effect::Reads && self.stopped_at.is_some_and(|at| now < at + u64::from(REFUSED_FOR)) {
             return self.done_with(STOPPED);
         }
-        let trust = match C::needs_yes(&run) {
-            Some(_) if matches!(self.trust, Trust::Yes | Trust::Asks) => {
-                self.once = Trust::Asks;
-                Trust::Asks
-            }
-            _ => self.trust,
-        };
+        let mut trust = self.trust;
+        if needs_yes.is_some() && trust == Trust::Yes {
+            trust = Trust::Asks;
+        }
+        self.once = Trust::Asks;
         match trust {
-            Trust::Yes => self.run(run),
-            Trust::Asks => self.now = Now::Asks { run, is_shown: false, until: now + ANSWER_WITHIN },
-            Trust::No => self.done_with("not allowed on the Flipper"),
-            Trust::Silent => self.done_with("nobody answered on the Flipper"),
+            Trust::Yes => self.run(),
+            Trust::Asks => self.now = Now::Asks { is_shown: false, until: now + ANSWER_WITHIN },
+            Trust::No => self.done_with(NOT_ALLOWED),
+            Trust::Silent => self.done_with(NOBODY),
         }
     }
 
-    fn run(&mut self, run: C::Run) {
-        if C::hears(&run) == Hears::OnlyStop {
+    fn run(&mut self) {
+        if self.called.hears == Hears::OnlyStop {
             // As it is with what comes while it runs.
             self.is_stopping = self.heard.skip_past(CTRL_C);
         }
-        self.now = Now::Runs(run);
+        self.now = Now::Runs;
     }
 
-    fn go_on_asking(&mut self, now: u64) -> Work {
-        let Now::Asks { run, is_shown, until } = mem::replace(&mut self.now, Now::Types) else { return Work::Again };
-        let needs = C::needs_yes(&run);
+    fn go_on_asking(&mut self, is_shown: bool, until: u64, now: u64) -> Work {
+        let Called { effect, needs_yes, .. } = self.called;
         if self.is_stopping || now >= until {
-            if !self.is_stopping {
-                if needs.is_none() {
+            if self.is_stopping {
+                self.done_early();
+            } else {
+                if needs_yes.is_none() {
                     self.trust = Trust::Silent;
                 }
-                self.done_with("nobody answered on the Flipper");
-            } else {
-                self.done_early();
+                self.done_with(NOBODY);
             }
             return if is_shown { Work::AskNoMore } else { Work::Again };
         }
-        match if needs.is_some() { self.once } else { self.trust } {
-            Trust::Asks if is_shown => {
-                self.now = Now::Asks { run, is_shown, until };
-                Work::Wait(Some(until))
-            }
+        match if needs_yes.is_some() { self.once } else { self.trust } {
+            Trust::Asks if is_shown => return Work::Wait(Some(until)),
             Trust::Asks => {
-                let effect = C::effect(&run);
-                self.now = Now::Asks { run, is_shown: true, until };
-                needs.map_or(Work::Ask(effect), Work::AskFor)
+                self.now = Now::Asks { is_shown: true, until };
+                return needs_yes.map_or(Work::Ask(effect), Work::AskFor);
             }
-            Trust::Yes => {
-                self.run(run);
-                Work::Again
-            }
-            Trust::No | Trust::Silent => {
-                self.done_with("not allowed on the Flipper");
-                Work::Again
-            }
+            Trust::Yes => self.run(),
+            Trust::No | Trust::Silent => self.done_with(NOT_ALLOWED),
         }
+        Work::Again
     }
 
-    async fn go_on(&mut self, commands: &mut C, now: u64) -> Work {
-        let Now::Runs(run) = &mut self.now else { return Work::Again };
+    fn go_on(&mut self, now: u64) -> Step {
+        let Called { hears, ends, .. } = self.called;
         if self.is_stopping {
-            commands.stop(run).await;
-            self.kept = None;
-            if C::hears(run) == Hears::All {
-                self.heard.clear();
-                self.now = Now::Drops { until: None };
-            } else {
-                self.done_early();
-            }
-            return Work::Again;
+            return Step::Do(Act::Stop);
         }
-        let has_news = !self.heard.is_empty() && C::hears(run) == Hears::All;
         let until = match self.next {
             Next::At(at) if now < at => Some(at),
             Next::Listen => None,
-            Next::More | Next::At(_) | Next::Done | Next::Keeps | Next::Unknown => Some(now),
+            _ => Some(now),
         };
-        if until != Some(now) && !has_news {
-            return Work::Wait(until);
+        if until != Some(now) && !(hears == Hears::All && !self.heard.is_empty()) {
+            return Step::Tell(Work::Wait(until));
         }
-        let mut page = self.console.page();
-        // It stays so when this is dropped where it waits.
-        self.is_stopping = C::ends(run) != Ends::ByItself;
-        self.next = commands.next(run, Around { now, heard: &mut self.heard, page: &mut page }).await;
-        self.is_stopping = false;
-        let length = page.len();
-        if self.next == Next::Unknown {
-            self.console.take_page(length);
-            self.console.say_unknown(Self::ALL);
-            self.done();
-            return Work::Again;
-        }
+        self.is_stopping = ends != Ends::ByItself;
+        Step::Do(Act::Next)
+    }
+
+    /// For [`Act::Next`]: what was typed for the command, and where the next piece of its answer goes.
+    pub fn around(&mut self) -> (&mut Heard, Page<'_>) {
+        (&mut self.heard, self.console.page())
+    }
+
+    /// The command did a piece, and this much of the page is its answer.
+    pub fn went(&mut self, next: Next, called: Called, length: usize) {
+        (self.next, self.called, self.is_stopping) = (next, called, false);
         if length > 0 {
             self.console.say_page(length);
         }
-        if let Next::Done | Next::Keeps = self.next {
-            self.kept = if self.next == Next::Keeps { Some(C::effect(run)) } else { None };
+        if let Next::Done | Next::Keeps = next {
+            self.kept = (next == Next::Keeps).then_some(called.effect);
             self.done();
         }
-        Work::Again
     }
 }

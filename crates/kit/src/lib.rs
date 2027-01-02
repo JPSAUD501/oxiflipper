@@ -117,8 +117,8 @@ pub mod cards {
     pub use oxiflipper_st25tb as st25tb;
 }
 
-/// The bytes of protobuf, for an app that talks to something that speaks it. A message is a type of the app that takes and
-/// gives its fields one by one.
+/// The bytes of protobuf, for an app that talks to something that speaks it. What comes is read one field after the other,
+/// and a message that goes out is a type of the app that writes its own.
 pub mod protobuf {
-    pub use oxiflipper_protocol::{Broken, Read, Value, Write, Writer, read};
+    pub use oxiflipper_protocol::{Broken, Value, Write, Writer, fields};
 }

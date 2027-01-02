@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_console::{Greeting, Shell, Trust, Work};
+use oxiflipper_console::{Commands as _, Greeting, Running, Shell, Trust, Work};
 use oxiflipper_device::Still;
 use oxiflipper_protocol::gui::{InputKey, InputType};
 use oxiflipper_storage::System;
@@ -15,8 +15,8 @@ use crate::{
 
 /// The other end of the cable.
 pub struct Terminal {
-    shell: Shell<All>,
-    commands: All,
+    shell: Shell,
+    commands: Running<All>,
     pub files: Files,
     pub world: World,
     now: u64,
@@ -28,10 +28,10 @@ pub struct Terminal {
 
 impl Terminal {
     pub fn new(files: Files, device: Fake) -> Self {
-        let mut shell = Shell::new();
+        let mut shell = Shell::new(&const { All::LIST.with_ours() });
         shell.open(Greeting { drawing: "", firmware: "Oxiflipper" }, Trust::Yes, 0);
         let world = World::around(&files, &device);
-        let commands = world.commands(device);
+        let commands = Running::new(world.commands(device));
         Self { shell, commands, files, world, now: 100, wakes: None, polls: None }
     }
 

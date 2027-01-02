@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The bytes of protobuf. The generated types say which field has which number, and everything that is the same for all of
-//! them is here once: a message is read and written through a `dyn`, so another message costs its fields and nothing else.
+//! them is here once: a message is written through a `dyn`, so another one costs its fields and nothing else.
 
 use core::{fmt, iter::from_fn};
 
@@ -80,86 +80,6 @@ impl<'a> Value<'a> {
     }
 }
 
-/// Where a field goes, and which value it takes. A message says only this of each field, and [`read`] does the rest once
-/// for all of them.
-pub enum Slot<'s, 'a> {
-    /// A field that we do not know. It is left out.
-    Unknown,
-    /// A message without fields. That it is there says it all.
-    Nothing,
-    Uint32(&'s mut u32),
-    Int32(&'s mut i32),
-    Bool(&'s mut bool),
-    /// With the most bytes that it may have.
-    Text(&'s mut &'a str, usize),
-    Bytes(&'s mut &'a [u8], usize),
-    Choice(&'s mut dyn Choice),
-    Message(&'s mut dyn Read<'a>),
-}
-
-/// One of a few, by its number.
-pub trait Choice {
-    fn choose(&mut self, value: Value<'_>) -> Result<(), Broken>;
-}
-
-impl<C: for<'v> TryFrom<Value<'v>, Error = Broken>> Choice for C {
-    fn choose(&mut self, value: Value<'_>) -> Result<(), Broken> {
-        *self = value.try_into()?;
-        Ok(())
-    }
-}
-
-/// A message that says where each of its fields goes, by the number.
-pub trait Read<'a> {
-    fn slot(&mut self, number: u32) -> Slot<'_, 'a>;
-}
-
-/// Reads the fields of a message into it, in any order. When a field comes twice the last one counts.
-pub fn read<'a>(bytes: &'a [u8], message: &mut (dyn Read<'a> + '_)) -> Result<(), Broken> {
-    for field in fields(bytes) {
-        let (number, value) = field?;
-        match message.slot(number) {
-            Slot::Unknown => {}
-            Slot::Nothing => value.nothing()?,
-            Slot::Uint32(to) => *to = value.uint32()?,
-            Slot::Int32(to) => *to = value.int32()?,
-            Slot::Bool(to) => *to = value.number()? != 0,
-            Slot::Text(to, most) => *to = value.text(most)?,
-            Slot::Bytes(to, most) => *to = value.bytes(most)?,
-            Slot::Choice(to) => to.choose(value)?,
-            Slot::Message(to) => read(value.bytes(usize::MAX)?, to)?,
-        }
-    }
-    Ok(())
-}
-
-/// [`read`] of the program that took the message, which goes with it: a part of an area calls that, and has none of its own.
-#[derive(Clone, Copy)]
-pub struct Reader(for<'a, 'm> fn(&'a [u8], &'m mut (dyn Read<'a> + 'm)) -> Result<(), Broken>);
-
-impl Reader {
-    pub(crate) const HERE: Self = Self(read);
-
-    pub(crate) fn read<'a>(self, bytes: &'a [u8], message: &mut (dyn Read<'a> + '_)) -> Result<(), Broken> {
-        (self.0)(bytes, message)
-    }
-}
-
-/// It says nothing about the message.
-impl PartialEq for Reader {
-    fn eq(&self, _: &Self) -> bool {
-        true
-    }
-}
-
-impl Eq for Reader {}
-
-impl fmt::Debug for Reader {
-    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
-        to.write_str("Reader")
-    }
-}
-
 /// The fields of a message as they come, for one that is not made from a definition. Nothing comes after what is broken.
 pub fn fields(mut bytes: &[u8]) -> impl Iterator<Item = Result<(u32, Value<'_>), Broken>> {
     from_fn(move || {
@@ -175,13 +95,13 @@ pub fn fields(mut bytes: &[u8]) -> impl Iterator<Item = Result<(u32, Value<'_>),
 }
 
 /// The number of the next field, and which kind of value comes after it.
-pub(crate) fn key(bytes: &mut &[u8]) -> Result<(u32, u8), Broken> {
+pub fn key(bytes: &mut &[u8]) -> Result<(u32, u8), Broken> {
     let key = varint(bytes)?;
     let number = u32::try_from(key >> 3).ok().filter(|number| *number != 0).ok_or(Broken::Wire)?;
     Ok((number, key as u8 & 7))
 }
 
-pub(crate) fn value<'a>(bytes: &mut &'a [u8], kind: u8) -> Result<Value<'a>, Broken> {
+pub fn value<'a>(bytes: &mut &'a [u8], kind: u8) -> Result<Value<'a>, Broken> {
     Ok(match kind {
         0 => Value::Number(varint(bytes)?),
         1 => Value::Fixed64(u64::from_le_bytes(array(bytes)?)),
@@ -231,7 +151,7 @@ pub struct Writer<'b> {
     length: usize,
     is_full: bool,
     /// How the program that made the writer puts a field in it. A part that writes its message into it has no code of its
-    /// own for that, as with [`Reader`].
+    /// own for that, as with [`Reader`](crate::said::Reader).
     put_field: fn(&mut Self, u32, Field<'_>),
 }
 
@@ -322,23 +242,34 @@ impl<'b> Writer<'b> {
 
     /// Writes the length of a message, and the message.
     pub fn sized(&mut self, message: &dyn Write) {
-        // Almost every message is shorter than 128 bytes, so its length has one byte. A longer one is moved to make room.
-        let at = self.length;
-        self.put(&[0]);
+        let at = self.start();
         message.write(self);
-        if self.is_full {
-            return;
-        }
-        let length = self.length - at - 1;
-        let start = at + varint_length(length);
-        if start + length > self.buffer.len() {
+        self.close(at);
+    }
+
+    /// Starts a message inside this one. What is written from here on is of that, until [`Writer::close`] hears what this
+    /// gave.
+    pub fn open(&mut self, field: u32) -> usize {
+        self.begin(field, 2).start()
+    }
+
+    /// Almost every message is shorter than 128 bytes, so its length has one byte. A longer one is moved to make room.
+    pub(crate) fn start(&mut self) -> usize {
+        self.put(&[0]);
+        self.length
+    }
+
+    pub fn close(&mut self, from: usize) {
+        let length = self.length - from;
+        let more = varint_length(length) - 1;
+        if self.is_full || self.length + more > self.buffer.len() {
             self.is_full = true;
             return;
         }
-        self.buffer.copy_within(at + 1..self.length, start);
-        self.length = at;
+        self.buffer.copy_within(from..self.length, from + more);
+        self.length = from - 1;
         self.varint(length as u64);
-        self.length = start + length;
+        self.length += length;
     }
 
     fn varint(&mut self, mut number: u64) -> &mut Self {

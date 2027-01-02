@@ -10,7 +10,7 @@ use std::{
 
 use oxiflipper_area_connection::{self as connection, Work};
 use oxiflipper_design::Text;
-use oxiflipper_link::{Link, NotSaid, Program, Ticket};
+use oxiflipper_link::{Link, NotSaid, Program, Ticket, typed};
 use oxiflipper_ports::{
     Clock, Deed, LinkTrouble, LinkWay, Links, PEER_NAME, Peer, PeerKind, Permit, Stack, StackKind, StackVersion, Which,
 };
@@ -40,7 +40,7 @@ impl<'a> People<'a> {
     /// Answers "connection.list".
     pub fn list(&self, ticket: Ticket, first: u32) -> Result<(), NotSaid> {
         connection::list(self, first, |result| {
-            self.link.borrow_mut().reply(ticket, Reply::ConnectionList(*result).by::<Everyone>())
+            typed::reply(&mut self.link.borrow_mut(), ticket, Reply::ConnectionList(*result).by::<Everyone>())
         })
     }
 
