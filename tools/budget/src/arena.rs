@@ -196,11 +196,12 @@ pub fn look(only: Option<&str>) -> Result<ExitCode, Box<dyn Error>> {
     let parts = arena.cases_of_parts()?;
     let scripts = arena.cases_of_scripts()?;
     let apps = arena.cases_of_apps()?;
+    let choosers = arena.cases_of_choosers()?;
     let commands = arena.cases_of_commands()?;
     let beside = arena.beside(&parts)?;
     let unknown = recipes::unknown(&arena.facts);
     if let Some(name) = only {
-        let all = [&parts, &scripts, &apps, &commands];
+        let all = [&parts, &scripts, &choosers, &apps, &commands];
         let case = all.into_iter().flatten().find(|case| stem(&case.name) == stem(name));
         println!("{}", arena.blocks(case.ok_or_else(|| format!("there is no case {name}"))?));
         return Ok(ExitCode::SUCCESS);
@@ -216,8 +217,12 @@ pub fn look(only: Option<&str>) -> Result<ExitCode, Box<dyn Error>> {
         number(free as u64)
     );
     print(&["A part", "Its screen", "Its largest work", "A program too", "And locked"], &parts);
-    print(&["A script from its screen", "For the script", "With a program"], &scripts);
+    print(&["A script from its screen", "Over what it needs", "With a program"], &scripts);
     print(&["An app", "Left", "With a program"], &apps);
+    print(
+        &["An app that lets you choose a file", "With the list", "A program too", "Bluetooth too", "And locked"],
+        &choosers,
+    );
     print(&["Asked by a program, over the first screen", "Left"], &commands);
     println!("{beside}");
 
@@ -239,7 +244,8 @@ pub fn look(only: Option<&str>) -> Result<ExitCode, Box<dyn Error>> {
             )
         })
         .collect();
-    wrong.extend(against_known(&[parts, scripts, commands], &apps));
+    wrong.extend(recipes::gone(&arena.facts));
+    wrong.extend(against_known(&[parts, scripts, commands], &[apps, choosers]));
     if wrong.is_empty() {
         return Ok(ExitCode::SUCCESS);
     }
@@ -253,7 +259,7 @@ fn stem(name: &str) -> &str {
 }
 
 /// What is missing and not [known], and what is known and fits.
-fn against_known(groups: &[Vec<Case>], apps: &[Case]) -> Vec<String> {
+fn against_known(groups: &[Vec<Case>], apps: &[Vec<Case>]) -> Vec<String> {
     let has = |all: &[Known], name: &str| all.iter().any(|known| known.cases.contains(&name));
     let mut wrong = Vec::new();
     for case in groups.iter().flatten() {
@@ -277,9 +283,10 @@ fn against_known(groups: &[Vec<Case>], apps: &[Case]) -> Vec<String> {
     let known = known::ALONE.iter().chain(known::AFTER).flat_map(|known| known.cases);
     let gone = known.filter(|name| !groups.iter().flatten().any(|case| stem(&case.name) == **name));
     wrong.extend(gone.map(|name| format!("There is no `{name}` any more, so it goes out of arena/known.rs.")));
-    let closed = apps.iter().filter(|app| app.left() < 0).count();
+    let apps = || apps.iter().flatten();
+    let closed = apps().filter(|app| app.left() < 0).count();
     if closed != known::APPS {
-        let (all, known) = (apps.len(), known::APPS);
+        let (all, known) = (apps().count(), known::APPS);
         wrong.push(format!("{closed} of {all} apps do not open, and arena/known.rs says {known}. {}", known::WHY_APPS));
     }
     wrong
@@ -350,18 +357,19 @@ impl Arena {
         Ok(sorted(cases))
     }
 
-    /// What is left is what the script has.
+    /// What is left is over what the script itself needs.
     fn cases_of_scripts(&self) -> Found<Vec<Case>> {
         let languages = [("JavaScript", Language::JavaScript), ("TypeScript", Language::TypeScript)];
         let cases = languages.into_iter().map(|(name, language)| {
             let (open, halves) = recipes::runs(&self.facts, language)?;
             let moments = [false, true].map(|has_program| {
-                let moment = Moment { open: Some(&open), much: Much::Work, has_program, more: &[], needs: halves + 1 };
+                let needs = halves + recipes::script_needs(has_program);
+                let moment = Moment { open: Some(&open), much: Much::Work, has_program, more: &[], needs };
                 let mut ends = self.ends(&moment);
                 for outcome in std::iter::once(&mut ends.plain).chain(ends.after.as_mut().map(|(outcome, _)| outcome)) {
                     if let Outcome::Left { widest, free, .. } = outcome {
-                        *widest -= halves;
-                        *free -= halves;
+                        *widest -= needs;
+                        *free -= needs;
                     }
                 }
                 ends
@@ -373,12 +381,31 @@ impl Arena {
     }
 
     fn cases_of_apps(&self) -> Found<Vec<Case>> {
-        let cases = self.facts.apps.iter().map(|(id, memory)| {
+        let others = self.facts.apps.iter().filter(|(id, _)| !recipes::chooses(id));
+        let cases = others.map(|(id, memory)| {
             let open = recipes::app(&self.facts, *memory)?;
             let moments = [false, true].map(|has_program| {
                 self.ends(&Moment { open: Some(&open), much: Much::Work, has_program, more: &[], needs: 0 })
             });
             let blocks = self.always.iter().chain([&self.console]).chain(blocks_of(&open)).cloned();
+            Ok(Case { name: id.clone(), moments: moments.into(), blocks: blocks.collect() })
+        });
+        Ok(sorted(cases.collect::<Found<_>>()?))
+    }
+
+    /// The same with the list of files, and then with all that goes on beside it.
+    fn cases_of_choosers(&self) -> Found<Vec<Case>> {
+        let folder = vec![recipes::folder(&self.facts)?];
+        let bluetooth = [folder.clone(), recipes::bluetooth(&self.facts)?].concat();
+        let locked = [bluetooth.clone(), recipes::lock(&self.facts)?].concat();
+        let choosers = self.facts.apps.iter().filter(|(id, _)| recipes::chooses(id));
+        let cases = choosers.map(|(id, memory)| {
+            let open = recipes::app(&self.facts, *memory)?;
+            let moments = [(false, &folder), (true, &folder), (true, &bluetooth), (true, &locked)];
+            let moments = moments.map(|(has_program, more)| {
+                self.ends(&Moment { open: Some(&open), much: Much::Work, has_program, more, needs: 0 })
+            });
+            let blocks = self.always.iter().chain([&self.console]).chain(blocks_of(&open)).chain(&locked).cloned();
             Ok(Case { name: id.clone(), moments: moments.into(), blocks: blocks.collect() })
         });
         Ok(sorted(cases.collect::<Found<_>>()?))

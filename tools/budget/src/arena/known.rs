@@ -98,7 +98,6 @@ pub const AFTER: &[Known] = &[Known {
         "nfc-copy",
         "nfc-desfire",
         "nfc-read-other",
-        "nfc-tag-memory",
         "rfid",
         "rfid-copy",
         "rfid-keep",
@@ -119,6 +118,7 @@ pub const AFTER: &[Known] = &[Known {
 }];
 
 /// How many apps do not open. Each that does makes it smaller.
-pub const APPS: usize = 86;
+pub const APPS: usize = 22;
 /// Why they do not.
-pub const WHY_APPS: &str = "The screen that opened an app waits for its end, so the code of the mods stays beside it.";
+pub const WHY_APPS: &str = "An app and what it keeps do not fit beside the area of the mods with its list of files, \
+                            Bluetooth and the work behind the lock, or beside a program that connected before.";

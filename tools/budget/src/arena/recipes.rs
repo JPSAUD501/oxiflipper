@@ -25,7 +25,7 @@ pub struct Open {
 }
 
 /// A part whose work is done by its own code, with ports that are always there.
-const PLAIN: [&str; 7] = ["mine", "mods", "find", "settings", "connection", "parts", "computer"];
+const PLAIN: [&str; 6] = ["mine", "find", "settings", "connection", "parts", "computer"];
 
 /// The name of the area that a part is of, which its file begins with.
 fn area_of(file: &str) -> &str {
@@ -137,6 +137,7 @@ pub fn open(facts: &Facts, file: &str) -> Found<Vec<Open>> {
             ways.push(way);
         }
         "look" => ways.push(vec![future("look")?]),
+        "mods" => ways.push(vec![future("mods")?]),
         "update" => {
             ways.push(vec![future("update")?, facts.made(Maker::Kept, "oxiflipper_update::work::Workspace")?]);
         }
@@ -211,19 +212,74 @@ pub fn runs(facts: &Facts, language: Language) -> Found<(Open, usize)> {
     Ok((open, half.next_multiple_of(oxiflipper_modules::ALIGN)))
 }
 
-/// An app, in the order of `firmware/src/platform/app.rs`. The screen that opened it waits for its end.
+/// How much a script and what it asks for take beside the runner, with and without a program:
+/// `docs/architecture/scripts.md`.
+pub const fn script_needs(has_program: bool) -> usize {
+    if has_program { 11_900 } else { 28_700 }
+}
+
+/// The apps that let a person choose a file: who has `Ask::File`, `Ask::Browse` or `Ask::Several`, also through
+/// `crates/sketch` and `crates/viewer`.
+const CHOOSERS: [&str; 26] = [
+    "barcode_app",
+    "can_tools",
+    "em4100_generator",
+    "etch",
+    "flip_crypt",
+    "flizzer_tracker",
+    "fmf_to_sub",
+    "geometry_flip",
+    "hex_editor",
+    "hex_viewer",
+    "ibutton_converter",
+    "iconedit",
+    "image_viewer",
+    "key_copier",
+    "malveke_gb_photo",
+    "music_player",
+    "paint",
+    "pinball0",
+    "qrcode",
+    "sub_analyzer",
+    "subghz_playlist_creator",
+    "tama_p1",
+    "text2sam",
+    "text_viewer",
+    "video_player",
+    "wav_player",
+];
+
+/// An app of [`Facts::apps`] with its files to choose from.
+pub fn chooses(id: &str) -> bool {
+    CHOOSERS.contains(&id)
+}
+
+/// The list that a person chooses a file from, which is there as long as the question is.
+pub fn folder(facts: &Facts) -> Found<Ask> {
+    far(facts, "oxiflipper_sandbox::ask::folder::Folder")
+}
+
+/// An app, in the order of `firmware/src/platform/app.rs`. The screen that opened it gave away its code, and its part has
+/// done its work, so the app lies where that code was.
 pub fn app(facts: &Facts, memory: usize) -> Found<Open> {
     let mut open = open(facts, "mods.mod")?.swap_remove(0);
-    let kept = |name: &str| facts.made(Maker::Kept, name);
-    open.work.extend([
-        kept("oxiflipper_sandbox::shelf::{impl#1}::serve::")?,
-        kept("whole::platform::app::{impl#5}::run::")?,
-        ask("the app", Layout::from_size_align(memory, oxiflipper_modules::ALIGN)?, End::Low),
-        kept("oxiflipper_sandbox::visit::Visit")?,
-        kept("whole::voice::Voice")?,
-        kept("oxiflipper_sandbox::guest::Guest<")?,
-    ]);
+    open.code = ask("the app", Layout::from_size_align(memory, oxiflipper_modules::ALIGN)?, End::Low);
+    open.work.pop();
+    for name in [
+        "oxiflipper_sandbox::shelf::{impl#0}::serve::",
+        "whole::platform::app::{impl#0}::open::",
+        "oxiflipper_sandbox::visit::Visit",
+        "whole::voice::Voice",
+        "oxiflipper_sandbox::guest::Guest<",
+    ] {
+        open.work.push(far(facts, name)?);
+    }
     Ok(open)
+}
+
+/// What an app has beside it: `Kept::beside`.
+fn far(facts: &Facts, name: &str) -> Found<Ask> {
+    Ok(Ask { end: End::High, ..facts.made(Maker::Kept, name)? })
 }
 
 /// What a program asks for by name, with its code in a piece of its own: `firmware/src/platform/commands.rs`.
@@ -238,7 +294,7 @@ pub fn commands(facts: &Facts) -> Found<Vec<(&'static str, Vec<Ask>)>> {
 }
 
 /// A role of Bluetooth, which is there from when the person turns it on, and how an app looks to who reads it.
-fn bluetooth(facts: &Facts) -> Found<Vec<Ask>> {
+pub fn bluetooth(facts: &Facts) -> Found<Vec<Ask>> {
     let boxed = |name: &str| facts.made(Maker::Boxed, name);
     Ok(vec![
         boxed("oxiflipper_second_core::host::Host")?,
@@ -264,6 +320,12 @@ pub fn beside(facts: &Facts) -> Found<Vec<(&'static str, Vec<Ask>)>> {
     Ok(beside)
 }
 
+/// What the lists here name and nobody has any more.
+pub fn gone(facts: &Facts) -> Vec<String> {
+    let gone = CHOOSERS.iter().filter(|id| !facts.apps.iter().any(|(app, _)| app == *id));
+    gone.map(|id| format!("There is no app {id} any more, so it goes out of arena/recipes.rs.")).collect()
+}
+
 /// What no moment here has, and why. Whoever adds one says what it is.
 const ELSEWHERE: &[(Maker, &str, &str)] = &[
     (
@@ -271,8 +333,10 @@ const ELSEWHERE: &[(Maker, &str, &str)] = &[
         "whole::works::in_flash::{closure#",
         "a restart, or a part that is brought back, over the first screen",
     ),
-    (Maker::Kept, "oxiflipper_app_air::state::Space", "beside app-air.piece"),
-    (Maker::Kept, "oxiflipper_sandbox::ask::folder::Folder", "while an app shows a folder"),
+    (Maker::Kept, "oxiflipper_app_air::", "beside app-light.piece and the others of the air"),
+    (Maker::Kept, "oxiflipper_app_nfc::desk::Desk", "beside app-tag.piece and app-reads.piece"),
+    (Maker::Kept, "oxiflipper_codes::settings::Settings<", "beside app-knows.piece"),
+    (Maker::Kept, "oxiflipper_sandbox::shelf::counter::Asked", "while somebody asks for the list of the mods"),
     (Maker::Kept, "oxiflipper_sandbox::shelf::make::Sorter", "while the list of the mods is made, with no app open"),
     (Maker::Kept, "oxiflipper_sandbox::guest::Screen", "an app that only says what went wrong"),
     (Maker::Kept, "oxiflipper_sandbox::window::Window", "an app that only says what went wrong"),
