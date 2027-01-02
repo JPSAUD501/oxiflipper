@@ -101,11 +101,6 @@ fn lend(window: &Window, world: &impl World, is_on: bool) {
     }
 }
 
-/// Who hears what the app did. It is the same one for all that an app is told, so that the wait for it is there once.
-fn hears(visit: &Visit<'_>, world: &impl World, now: &Now, from: From) -> impl FnOnce(Did<'_>) -> Heard {
-    move |did| visit.hear(did, from, world.time(), &now.clock)
-}
-
 struct Host<'a, 's, 'c, 'w, C, S, D, W> {
     guest: &'a mut Guest<'s, C, Home<'c>, S, D>,
     visit: &'a Visit<'w>,
@@ -218,16 +213,16 @@ impl<C: Cage, S: Sound, D: Device + Slots, W: World> Host<'_, '_, '_, '_, C, S, 
 
     async fn tell(&mut self, event: Event<'_>, from: From) -> Result<Next, End> {
         self.lend();
-        let now = self.now();
-        let hear = hears(self.visit, self.world, &now, from);
-        let heard = apart(|| self.guest.tell(event, now, hear)).await?;
+        let (visit, world, now) = (self.visit, self.world, self.now());
+        let heard =
+            apart(|| self.guest.tell(event, now, |did| visit.hear(did, from, world.time(), &now.clock))).await?;
         Ok(self.goes_on(heard))
     }
 
     async fn come(&mut self) -> Result<Next, End> {
         self.lend();
-        let now = self.now();
-        let hear = hears(self.visit, self.world, &now, From::Itself);
+        let (visit, world, now) = (self.visit, self.world, self.now());
+        let hear = |did: Did<'_>| visit.hear(did, From::Itself, world.time(), &now.clock);
         let heard = apart(|| self.guest.come(now, hear)).await?;
         Ok(heard.map_or(Next::GoesOn, |heard| self.goes_on(heard)))
     }
@@ -287,7 +282,7 @@ impl<C: Cage, S: Sound, D: Device + Slots, W: World> Host<'_, '_, '_, '_, C, S, 
             Given::Date(date) => Answer::Date(date),
             Given::Time(time) => Answer::Time(time),
             Given::Typed => return self.answer_typed().await,
-            Given::Several => return apart(|| self.hand_over()).await,
+            Given::Several => return self.hand_over().await,
             Given::File => {
                 let Some(file) = self.visit.folder(|folder| folder.chosen()).flatten() else {
                     return self.tell(Event::Answered(Answer::Nothing), From::Answer).await;
@@ -331,11 +326,15 @@ impl<C: Cage, S: Sound, D: Device + Slots, W: World> Host<'_, '_, '_, '_, C, S, 
             at += 1;
             self.guest.files().choose(&file);
             self.lend();
-            let (now, event) = (self.now(), Event::Answered(Answer::OneOf { file: file.as_str(), left }));
-            let hear = hears(self.visit, self.world, &now, From::OneOf { left });
+            let (visit, world, now) = (self.visit, self.world, self.now());
+            let event = Event::Answered(Answer::OneOf { file: file.as_str(), left });
+            let hear = |did: Did<'_>| visit.hear_one_of(did, left, world.time(), &now.clock);
             let heard = apart(|| self.guest.tell(event, now, hear)).await?;
-            if let closed @ Next::Closed(_) = self.goes_on(heard) {
-                return Ok(closed);
+            if heard.is_closed {
+                return Ok(Next::Closed(heard.next));
+            }
+            if heard.is_felt {
+                world.felt();
             }
         }
         Ok(Next::GoesOn)
