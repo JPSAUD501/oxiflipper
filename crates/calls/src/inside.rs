@@ -12,7 +12,7 @@ mod wires;
 pub(crate) use hardware::has;
 use hardware::has_any;
 
-use core::{cell::RefCell, fmt::Write as _};
+use core::{cell::RefCell, fmt::Write as _, slice};
 
 use oxiflipper_design::{Line, Turn};
 use oxiflipper_kit::{
@@ -116,7 +116,8 @@ impl<A: App> Inside<A> {
             hardware,
             room,
         };
-        let (app, did) = match (event, app) {
+        let mut did = Some(Change::Opened);
+        let app = match (event, app) {
             (Kept::Open { has_file, .. }, app) => {
                 self.is_open = true;
                 let file = has_file.then_some(word.as_str());
@@ -127,7 +128,7 @@ impl<A: App> Inside<A> {
                 }
                 let app = app.as_mut().ok_or(TooMuch)?;
                 apart(|| app.opened(file, with));
-                (&*app, Some(Change::Opened))
+                &*app
             }
             (Kept::Explain, _) => return Ok(explain::<A>(&word, with, firmware)),
             (_, None) => return Err(TooMuch),
@@ -138,31 +139,17 @@ impl<A: App> Inside<A> {
                 return if is_for_it { Ok(air::pulses(app, part, most, with, firmware)) } else { Err(TooMuch) };
             }
             (Kept::News, Some(app)) => {
-                // An app that uses nothing of the hardware only hears of letters, and then the others take no room in it.
-                let has_none = const { !has_any::<A>() && !A::IS_LED };
-                let raw =
-                    if const { A::RIGHTS.has(Right::Radio) } { air::raw(app, length, with, firmware) } else { None };
-                let did = match raw {
-                    Some(did) => did,
-                    None if has_none => {
-                        letter(length, firmware).map_or(Change::Stay, |letter| app.news(News::Typed(letter), with))
-                    }
-                    None if const { A::IS_LED || A::RIGHTS.has(Right::Terminal) } => {
-                        news::<A, LONGEST_TOLD>(app, length, with, firmware)?
-                    }
-                    None => news::<A, LONGEST_NEWS>(app, length, with, firmware)?,
-                };
-                let did = Some(did.by_itself());
+                hear(app, &mut did, length, with, firmware)?;
                 close(app, &did, with);
-                (&*app, did)
+                &*app
             }
             (event, Some(app)) => {
-                let did = act(app, event, &word, with);
+                act(app, &mut did, event, &word, with);
                 close(app, &did, with);
                 if matches!(event, Kept::Secret) {
                     word.wipe();
                 }
-                (&*app, did)
+                &*app
             }
         };
         say(app, &did, language, turn, now, firmware.borrow_mut().desk())
@@ -263,8 +250,8 @@ fn open<A: App>(app: &mut Option<A>, file: Option<&str>, with: &mut With<'_>) {
     *app = Some(A::open(file, with));
 }
 
-/// None when the app is over.
-fn act<A: App>(app: &mut A, event: Kept, word: &Line, with: &mut With<'_>) -> Option<Change> {
+/// What the app says to it goes where it is read, as it is half a kilobyte. None is that the app is over.
+fn act<A: App>(app: &mut A, did: &mut Option<Change>, event: Kept, word: &Line, with: &mut With<'_>) {
     let answer = match &event {
         // It is open, and what is made or heard was before.
         Kept::Open { .. }
@@ -273,25 +260,30 @@ fn act<A: App>(app: &mut A, event: Kept, word: &Line, with: &mut With<'_>) -> Op
         | Kept::Strokes { .. }
         | Kept::News
         | Kept::Explain
-        | Kept::Pulses { .. } => return Some(Change::Stay),
-        Kept::Touch { touch, is_ok } => return Some(apart(|| app.touch(*touch, *is_ok, with))),
+        | Kept::Pulses { .. } => return *did = Some(Change::Stay),
+        Kept::Touch { touch, is_ok } => return *did = Some(apart(|| app.touch(*touch, *is_ok, with))),
         Kept::Back => {
-            let change = apart(|| app.back(with));
-            if change.is_none() {
+            *did = apart(|| app.back(with));
+            if did.is_none() {
                 apart(|| app.leave(with));
             }
-            return change;
+            return;
         }
-        Kept::Wake => return Some(apart(|| app.wake(with).by_itself())),
-        Kept::ClockSet => return Some(apart(|| app.clock_set(with).by_itself())),
-        Kept::CardChanged => return Some(apart(|| app.card_changed(with).by_itself())),
+        Kept::Wake | Kept::ClockSet | Kept::CardChanged => {
+            match event {
+                Kept::Wake => *did = Some(apart(|| app.wake(with))),
+                Kept::ClockSet => *did = Some(apart(|| app.clock_set(with))),
+                _ => *did = Some(apart(|| app.card_changed(with))),
+            }
+            return did.iter_mut().for_each(Change::by_itself);
+        }
         Kept::Pause => {
             apart(|| app.pause(with));
-            return Some(Change::Stay);
+            return *did = Some(Change::Stay);
         }
         Kept::Leave => {
             apart(|| app.leave(with));
-            return None;
+            return *did = None;
         }
         Kept::Text => Known::Text(word.as_str()),
         Kept::Name => Known::Name(word.as_str()),
@@ -305,7 +297,7 @@ fn act<A: App>(app: &mut A, event: Kept, word: &Line, with: &mut With<'_>) -> Op
         Kept::Time(time) => Known::Time(*time),
         Kept::Nothing => Known::Nothing,
     };
-    Some(apart(|| app.answered(answer, with)))
+    *did = Some(apart(|| app.answered(answer, with)));
 }
 
 /// One that ends by itself hears of it as of any other end.
@@ -342,13 +334,39 @@ const LONGEST_NEWS: usize = ROW + 128;
 /// The same for an app that a program leads, or that answers in the terminal.
 pub const LONGEST_TOLD: usize = LONG + 128;
 
-#[inline(never)]
-fn news<A: App, const MOST: usize>(
+/// As [`act`], for the news that are on the desk.
+fn hear<A: App>(
     app: &mut A,
+    did: &mut Option<Change>,
     length: usize,
     with: &mut With<'_>,
     firmware: &Shared<'_>,
-) -> Result<Change, TooMuch> {
+) -> Result<(), TooMuch> {
+    *did = Some(Change::Stay);
+    let is_raw = const { A::RIGHTS.has(Right::Radio) } && air::raw(app, did, length, with, firmware);
+    if is_raw {
+    } else if const { !has_any::<A>() && !A::IS_LED } {
+        // An app that uses nothing of the hardware only hears of letters, and then the others take no room in it.
+        if let Some(letter) = letter(length, firmware) {
+            *did = Some(apart(|| app.news(News::Typed(letter), with)));
+        }
+    } else if const { A::IS_LED || A::RIGHTS.has(Right::Terminal) } {
+        news::<A, LONGEST_TOLD>(app, did, length, with, firmware)?;
+    } else {
+        news::<A, LONGEST_NEWS>(app, did, length, with, firmware)?;
+    }
+    did.iter_mut().for_each(Change::by_itself);
+    Ok(())
+}
+
+#[inline(never)]
+fn news<A: App, const MOST: usize>(
+    app: &mut A,
+    did: &mut Option<Change>,
+    length: usize,
+    with: &mut With<'_>,
+    firmware: &Shared<'_>,
+) -> Result<(), TooMuch> {
     let mut bytes = [0; MOST];
     let bytes = bytes.get_mut(..length).ok_or(TooMuch)?;
     // Out of the desk, because the app may ask for something while it is at it.
@@ -357,8 +375,8 @@ fn news<A: App, const MOST: usize>(
         return Err(TooMuch);
     };
     let told: Told<'_> = told.open().map_err(|Bad| TooMuch)?;
-    let did = told.tell::<A, _>(|news| app.news(news, with)).map_err(|Bad| TooMuch)?;
-    Ok(did.unwrap_or(Change::Stay))
+    told.tell::<A, _>(|news| *did = Some(app.news(news, with))).map_err(|Bad| TooMuch)?;
+    Ok(())
 }
 
 /// What a person typed on a computer.
@@ -427,47 +445,54 @@ fn say<A: App>(
 
 fn wish_of(ask: &Ask) -> Result<Wish<'_>, TooMuch> {
     let size = |count: usize| i32::try_from(count).map_err(|_| TooMuch);
-    let several = |ends: &[&'static str]| Ends::new(ends).ok_or(TooMuch);
-    let wish = Wish::new;
-    Ok(match ask {
-        Ask::Text { title, longest, text } => {
-            Wish { text: text.as_str(), numbers: [1, size(*longest)?, 0], ..wish(Asks::Text, title) }
+    let (kind, title) = match ask {
+        Ask::Text { title, .. } => (Asks::Text, title),
+        Ask::Optional { title, .. } => (Asks::Optional, title),
+        Ask::Exact { title, .. } => (Asks::Exact, title),
+        Ask::Secret { title, .. } => (Asks::Secret, title),
+        Ask::Name { title, .. } => (Asks::Name, title),
+        Ask::File { title, .. } | Ask::Browse { title, .. } => (Asks::File, title),
+        Ask::Several { title, .. } => (Asks::Files, title),
+        Ask::Hex { title, .. } => (Asks::Hex, title),
+        Ask::Number { title, .. } => (Asks::Number, title),
+        Ask::Date { title, .. } => (Asks::Date, title),
+        Ask::Time { title, .. } => (Asks::Time, title),
+        Ask::Type { title, through, .. } => (Asks::Type(*through), title),
+    };
+    let mut wish = Wish::new(kind, title);
+    let mut ends_with: &[&'static str] = &[];
+    match ask {
+        Ask::Text { longest, text, .. } | Ask::Optional { longest, text, .. } | Ask::Exact { longest, text, .. } => {
+            (wish.text, wish.numbers) = (text.as_str(), [1, size(*longest)?, 0]);
         }
-        Ask::Optional { title, longest, text } => {
-            Wish { text: text.as_str(), numbers: [1, size(*longest)?, 0], ..wish(Asks::Optional, title) }
+        Ask::Secret { longest, .. } => wish.numbers = [1, size(*longest)?, 0],
+        Ask::Name { ends, name, own, .. } => {
+            (wish.text, wish.at, ends_with) = (name.as_str(), own.as_ref().map(Line::as_str), slice::from_ref(ends));
         }
-        Ask::Exact { title, longest, text } => {
-            Wish { text: text.as_str(), numbers: [1, size(*longest)?, 0], ..wish(Asks::Exact, title) }
+        Ask::File { ends, empty, .. } => {
+            wish.empty = empty;
+            if !ends.is_empty() {
+                ends_with = slice::from_ref(ends);
+            }
         }
-        Ask::Secret { title, longest } => Wish { numbers: [1, size(*longest)?, 0], ..wish(Asks::Secret, title) },
-        Ask::Name { title, ends, name, own } => {
-            let (ends, at) = (several(&[ends])?, own.as_ref().map(Line::as_str));
-            Wish { text: name.as_str(), ends, at, ..wish(Asks::Name, title) }
+        Ask::Browse { ends, empty, top, at, .. } => {
+            (wish.text, wish.empty, wish.at, ends_with) = (top, empty, at.as_ref().map(Line::as_str), ends);
         }
-        Ask::File { title, ends: "", empty } => Wish { empty, ..wish(Asks::File, title) },
-        Ask::File { title, ends, empty } => Wish { empty, ends: several(&[ends])?, ..wish(Asks::File, title) },
-        Ask::Browse { title, ends, empty, top, at } => {
-            let (ends, at) = (several(ends)?, at.as_ref().map(Line::as_str));
-            Wish { text: top, empty, ends, at, ..wish(Asks::File, title) }
+        Ask::Several { ends, empty, top, most, .. } => {
+            (wish.text, wish.empty, wish.numbers, ends_with) = (top, empty, [1, size(*most)?, 0], ends);
         }
-        Ask::Several { title, ends, empty, top, most } => {
-            let (ends, numbers) = (several(ends)?, [1, size(*most)?, 0]);
-            Wish { text: top, empty, ends, numbers, ..wish(Asks::Files, title) }
+        Ask::Hex { least, most, bytes, .. } => {
+            (wish.bytes, wish.numbers) = (bytes.as_slice(), [size(*least)?, size(*most)?, 0]);
         }
-        Ask::Hex { title, least, most, bytes } => {
-            Wish { bytes: bytes.as_slice(), numbers: [size(*least)?, size(*most)?, 0], ..wish(Asks::Hex, title) }
+        Ask::Number { least, most, number, unit, .. } => {
+            (wish.text, wish.numbers) = (unit, [*least, *most, *number]);
         }
-        Ask::Number { title, least, most, number, unit } => {
-            Wish { text: unit, numbers: [*least, *most, *number], ..wish(Asks::Number, title) }
-        }
-        Ask::Date { title, date } => Wish { numbers: date.map(i32::from), ..wish(Asks::Date, title) },
-        Ask::Time { title, time: [hour, minute] } => {
-            Wish { numbers: [(*hour).into(), (*minute).into(), 0], ..wish(Asks::Time, title) }
-        }
-        Ask::Type { title, through, count } => {
-            Wish { numbers: [0, 0, count.cast_signed()], ..wish(Asks::Type(*through), title) }
-        }
-    })
+        Ask::Date { date, .. } => wish.numbers = date.map(i32::from),
+        Ask::Time { time: [hour, minute], .. } => wish.numbers = [(*hour).into(), (*minute).into(), 0],
+        Ask::Type { count, .. } => wish.numbers = [0, 0, count.cast_signed()],
+    }
+    wish.ends = Ends::new(ends_with).ok_or(TooMuch)?;
+    Ok(wish)
 }
 
 /// The files, the speaker and the device of the app all ask the firmware, and they do it one after the other.
@@ -480,11 +505,15 @@ fn odd(_: Bad) -> Trouble {
 
 /// Gives what the firmware wrote after the reply.
 fn ask<'d>(firmware: &'d mut dyn Firmware, request: Request<'_>) -> Result<Reader<'d>, Trouble> {
+    let length = put(firmware, request)?;
+    send(firmware, length)
+}
+
+fn put(firmware: &mut dyn Firmware, request: Request<'_>) -> Result<usize, Trouble> {
     let mut to = Writer::new(&mut firmware.desk()[..REQUEST]);
     to.put(request);
     // Only a name is longer than there is room for.
-    let length = to.finish().ok_or(Trouble::BadName)?;
-    send(firmware, length)
+    to.finish().ok_or(Trouble::BadName)
 }
 
 fn send(firmware: &mut dyn Firmware, length: usize) -> Result<Reader<'_>, Trouble> {
@@ -689,8 +718,22 @@ impl Body<'_, '_> {
         request: Request<'_>,
         take: impl FnOnce(&mut Reader<'_>) -> Result<T, Bad>,
     ) -> Result<T, NoKey> {
+        let length = self.put_secret(request)?;
+        self.take_secret(length, take)
+    }
+
+    fn put_secret(&mut self, request: Request<'_>) -> Result<usize, NoKey> {
         let mut firmware = self.0.try_borrow_mut().map_err(|_| NoKey::Silent)?;
-        let answer = ask(&mut **firmware, request).map_err(|_| NoKey::Silent);
+        put(&mut **firmware, request).map_err(|_| NoKey::Silent)
+    }
+
+    fn take_secret<T>(
+        &mut self,
+        length: usize,
+        take: impl FnOnce(&mut Reader<'_>) -> Result<T, Bad>,
+    ) -> Result<T, NoKey> {
+        let mut firmware = self.0.try_borrow_mut().map_err(|_| NoKey::Silent)?;
+        let answer = send(&mut **firmware, length).map_err(|_| NoKey::Silent);
         let taken = answer.and_then(|mut answer| match answer.take::<Option<NoKey>>() {
             Ok(None) => take(&mut answer).map_err(|Bad| NoKey::Silent),
             Ok(Some(none)) => Err(none),
@@ -748,13 +791,12 @@ impl Device for Body<'_, '_> {
         let mut work = |piece: &mut [Block]| {
             let before = piece.last().copied().unwrap_or_default();
             let request = Request::UseSlot { slot, crypt, start, blocks: piece.as_flattened() };
-            let done = self.ask_secret(request, |answer| {
-                let mut done = [Block::default(); BLOCKS];
-                let done_now = &mut done[..piece.len()];
-                done_now.as_flattened_mut().copy_from_slice(answer.raw(size_of_val(piece))?);
-                Ok(done)
+            let length = self.put_secret(request)?;
+            self.take_secret(length, |answer| {
+                let piece = piece.as_flattened_mut();
+                piece.copy_from_slice(answer.raw(piece.len())?);
+                Ok(())
             })?;
-            piece.copy_from_slice(&done[..piece.len()]);
             // The next ones go on from the last that is encrypted.
             start = match crypt {
                 Crypt::Encrypt => piece.last().copied().unwrap_or_default(),

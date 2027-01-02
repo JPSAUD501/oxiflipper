@@ -51,6 +51,16 @@ pub struct Both<T> {
 
 impl<T> Both<T> {
     pub const fn of(&self, language: Language) -> &T {
+        // With all the words of an app the compiler would choose between two texts again at each place that says one.
+        if size_of::<T>() > size_of::<&str>() { self.apart(language) } else { self.one(language) }
+    }
+
+    #[inline(never)]
+    const fn apart(&self, language: Language) -> &T {
+        self.one(language)
+    }
+
+    const fn one(&self, language: Language) -> &T {
         match language {
             Language::English => &self.english,
             Language::Portuguese => &self.portuguese,
