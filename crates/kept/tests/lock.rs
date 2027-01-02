@@ -205,7 +205,7 @@ fn a_store_that_is_damaged_never_opens_a_locked_device() {
         let pages: Vec<_> = (0..Chip::COUNT).filter(has).collect();
         let both = pages.iter().filter(|_| pages.len() == 1).map(|page| vec![page * PIECES, page * PIECES + 1]);
         // What is there twice, and is damaged in the same way: the last piece of each. The one from before is there too.
-        let last = written.clone().last().expect("the lock is there");
+        let last = written.clone().next_back().expect("the lock is there");
         let twice = vec![last - LOCK_PIECES, last];
         for places in written.map(|piece| vec![piece]).chain(both).chain([twice.clone()]) {
             for is_torn in [true, false] {
