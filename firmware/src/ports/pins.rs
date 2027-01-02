@@ -4,6 +4,7 @@ use core::{
     cell::{Cell, RefCell},
     future::poll_fn,
     hint::black_box,
+    mem,
     task::{Context, Poll, Waker, ready},
 };
 
@@ -13,7 +14,6 @@ use embassy_stm32::{
     pac::{self, gpio::vals::Moder},
     peripherals::PA7,
 };
-use embassy_sync::blocking_mutex::CriticalSectionMutex;
 use embassy_time::{Duration, Instant};
 use oxiflipper_header::{Duty, Parts, Pin as Wired, Scale, State, Stays, Trace};
 use oxiflipper_ports::{Drives, Holder, Pin, PinSet, Pins, Pull, Taken, Use};
@@ -30,7 +30,9 @@ use crate::{
         pulses::Beats,
     },
     held::Held,
-    log, power, sleep,
+    log,
+    placed::{Share, Spot},
+    power, sleep,
     turns::close,
 };
 
@@ -123,7 +125,7 @@ enum Does<'b> {
     /// Without a line, the changes are the ones that somebody saw by looking.
     Listens {
         _wire: Loose<'b>,
-        line: Option<Line<'b>>,
+        line: Option<Hears<'b>>,
         seen: Seen,
     },
 }
@@ -134,17 +136,16 @@ struct Seen {
     changes: u32,
 }
 
-/// What the interrupts hear: for each line, and how many edges it may still have until the next look.
-struct Ears([Option<(Trace, u16)>; Parts::LINES.len()]);
+/// What the interrupts hear.
+struct Ears {
+    /// Of each line, and how many edges it may still have until the next look.
+    lines: [Option<(Trace, u16)>; Parts::LINES.len()],
+    /// Of the pin that somebody listened to last. The others are only counted.
+    last: Option<Wired>,
+    stays: Stays<ROOM>,
+}
 
-static EARS: CriticalSectionMutex<RefCell<Ears>> =
-    CriticalSectionMutex::new(RefCell::new(Ears([None; Parts::LINES.len()])));
-
-/// Of the pin that somebody listened to last. The others are only counted. It is apart from them and a list of one, because
-/// the flash keeps what a `static` has at first, and of an empty list that is nothing.
-type Last = heapless::Vec<(Wired, Stays<ROOM>), 1>;
-
-static LAST: CriticalSectionMutex<RefCell<Last>> = CriticalSectionMutex::new(RefCell::new(Last::new()));
+static EARS: Spot<Ears> = Spot::new();
 
 /// For whoever starts an app. An interrupt writes to these, so they are in the firmware even where all that hears is in a
 /// [piece](crate::piece).
@@ -153,44 +154,26 @@ pub fn stays() {
     black_box(&EARS);
 }
 
-fn with_ears<R>(act: impl FnOnce(&mut Ears) -> R) -> R {
-    EARS.lock(|ears| act(&mut ears.borrow_mut()))
+fn place_of(pin: Wired) -> Option<usize> {
+    let line = pin.line()?;
+    Parts::LINES.into_iter().position(|other| other == line)
 }
 
-/// When somebody listened to this pin last.
-fn with_stays<R>(pin: Wired, act: impl FnOnce(&mut Stays<ROOM>) -> R) -> Option<R> {
-    LAST.lock(|last| last.borrow_mut().iter_mut().find(|(of, _)| *of == pin).map(|(_, stays)| act(stays)))
-}
-
-impl Ears {
-    fn line(&mut self, pin: Wired) -> Option<&mut (Trace, u16)> {
-        let line = pin.line()?;
-        let place = Parts::LINES.into_iter().position(|other| other == line)?;
-        self.0.get_mut(place)?.as_mut()
-    }
-
-    fn start(&mut self, pin: Wired) {
-        let is_high = edges::is_high(pin);
-        let place = Parts::LINES.into_iter().position(|line| pin.line() == Some(line));
-        if let Some(slot) = place.and_then(|place| self.0.get_mut(place)) {
-            *slot = Some((Trace::new(is_high, edges::now()), MOST_EDGES));
-        }
-        LAST.lock(|last| {
-            let mut last = last.borrow_mut();
-            last.clear();
-            // There is room, as it is empty.
-            _ = last.push((pin, Stays::new(is_high)));
-        });
-    }
+/// What is heard of this pin, when somebody listens to it.
+fn with_ear<R>(pin: Wired, act: impl FnOnce(&mut Trace, &mut u16) -> R) -> Option<R> {
+    let place = place_of(pin)?;
+    EARS.with(|ears| ears.lines.get_mut(place)?.as_mut().map(|(heard, left)| act(heard, left))).flatten()
 }
 
 /// Runs in the interrupt of the line.
 fn on_edge(pin: Wired, is_high: bool) {
-    let now = edges::now();
-    with_ears(|ears| {
-        if let Some((heard, left)) = ears.line(pin) {
+    let (now, place) = (edges::now(), place_of(pin));
+    EARS.with(|Ears { lines, last, stays }| {
+        if let Some(Some((heard, left))) = place.and_then(|place| lines.get_mut(place)) {
             heard.edge(is_high, now, |is_high, stay| {
-                with_stays(pin, |stays| stays.add(is_high, stay));
+                if *last == Some(pin) {
+                    stays.add(is_high, stay);
+                }
             });
             *left = left.saturating_sub(1);
             if *left == 0 {
@@ -198,6 +181,28 @@ fn on_edge(pin: Wired, is_high: bool) {
             }
         }
     });
+}
+
+/// The edges of a pin that has a line, until this is dropped.
+struct Hears<'b> {
+    line: Line<'b>,
+    _ears: Share<Ears>,
+}
+
+impl<'b> Hears<'b> {
+    fn new(header: &Header<'b>, pin: Wired) -> Result<Self, Refusal> {
+        let none = || Ears { lines: [None; _], last: None, stays: Stays::new(false) };
+        let ears = EARS.share(none).ok_or(Refusal::NoRoom)?;
+        let line = Line::new(header, pin, Edges::Both, on_edge)?;
+        EARS.with(|ears| {
+            let is_high = edges::is_high(pin);
+            if let Some(slot) = place_of(pin).and_then(|place| ears.lines.get_mut(place)) {
+                *slot = Some((Trace::new(is_high, edges::now()), MOST_EDGES));
+            }
+            (ears.last, ears.stays) = (Some(pin), Stays::new(is_high));
+        });
+        Ok(Self { line, _ears: ears })
+    }
 }
 
 impl<'b> Kept<'b> {
@@ -285,7 +290,7 @@ impl<'b> Now<'b> {
             && let Poll::Ready(Ok(loan)) = wish.look(self.keeper.as_ref())
         {
             if let Some(Does::Listens { line, .. }) = self.does.get_mut(Pin::A7 as usize) {
-                *line = hear(&loan, Wired::A7).ok();
+                *line = Hears::new(&loan, Wired::A7).ok();
             }
             self.line_7 = Some(Line7::Here { _loan: loan });
         }
@@ -298,13 +303,15 @@ impl<'b> Now<'b> {
                 seen.was_high = is_high;
                 continue;
             };
-            let was_closed = with_ears(|ears| {
-                let (heard, left) = ears.line(pin)?;
-                let was_closed = core::mem::replace(left, MOST_EDGES) == 0;
-                was_closed.then(|| heard.look(edges::is_high(pin)))
+            let was_closed = with_ear(pin, |heard, left| {
+                let was_closed = mem::replace(left, MOST_EDGES) == 0;
+                if was_closed {
+                    heard.look(edges::is_high(pin));
+                }
+                was_closed
             });
-            if was_closed.is_some() {
-                line.open();
+            if was_closed == Some(true) {
+                line.line.open();
             }
         }
     }
@@ -331,35 +338,30 @@ impl<'b> Now<'b> {
         if pin == Pin::A7 {
             self.line_7 = None;
         }
-        let done = match (*told, &mut *does) {
+        // What is there may only have to change.
+        match (*told, &mut *does) {
             (_, Does::Shines) => return,
-            (Told::Nothing, _) => Ok(Does::Nothing),
             (Told::Drives(Drives::Wave { hertz, pulse }), Does::Beats(beats)) => {
                 if Duty::percent(pulse).is_some_and(|duty| beats.change(hertz, duty).is_ok()) {
                     return;
                 }
-                Err(Refusal::Unable)
-            }
-            (Told::Drives(Drives::Wave { hertz, pulse }), _) => {
                 *does = Does::Nothing;
-                let duty = Duty::percent(pulse).ok_or(Refusal::Unable);
-                duty.and_then(|duty| Beats::new(&header, wired(pin), hertz, duty)).map(Does::Beats)
             }
-            (Told::Drives(to), does) => {
-                let level = if to == Drives::High { Level::High } else { Level::Low };
-                if let Does::Holds(wire) = does {
-                    return wire.drive(level);
-                }
-                *does = Does::Nothing;
-                header.pin(wired(pin)).map(|mut wire| {
-                    wire.drive(level);
-                    Does::Holds(wire)
-                })
-            }
-            (Told::Listens(pull), _) => {
-                *does = Does::Nothing;
-                listen(&header, wired(pin), pull)
-            }
+            (Told::Drives(to @ (Drives::High | Drives::Low)), Does::Holds(wire)) => return wire.drive(level(to)),
+            _ => *does = Does::Nothing,
+        }
+        let pin_of = wired(pin);
+        let done = match *told {
+            Told::Nothing => Ok(Does::Nothing),
+            Told::Drives(Drives::Wave { hertz, pulse }) => Duty::percent(pulse)
+                .ok_or(Refusal::Unable)
+                .and_then(|duty| Beats::new(&header, pin_of, hertz, duty))
+                .map(Does::Beats),
+            Told::Drives(to) => header.pin(pin_of).map(|mut wire| {
+                wire.drive(level(to));
+                Does::Holds(wire)
+            }),
+            Told::Listens(pull) => listen(&header, pin_of, pull),
         };
         if let Err(why) = &done {
             log::say!(Matters::Error, "header", "pin {} does not do that: {why:?}", pin.number());
@@ -376,6 +378,10 @@ impl<'b> Now<'b> {
     }
 }
 
+fn level(to: Drives) -> Level {
+    if to == Drives::High { Level::High } else { Level::Low }
+}
+
 fn listen<'b>(header: &Header<'b>, pin: Wired, pull: Pull) -> Result<Does<'b>, Refusal> {
     let mut wire = header.pin(pin)?;
     wire.hear(match pull {
@@ -386,13 +392,7 @@ fn listen<'b>(header: &Header<'b>, pin: Wired, pull: Pull) -> Result<Does<'b>, R
     // The pull needs a moment for a wire of a meter, and what that does is no change.
     cortex_m::asm::delay(64 * 10);
     let seen = Seen { was_high: edges::is_high(pin), changes: 0 };
-    Ok(Does::Listens { _wire: wire, line: hear(header, pin).ok(), seen })
-}
-
-fn hear<'b>(header: &Header<'b>, pin: Wired) -> Result<Line<'b>, Refusal> {
-    let line = Line::new(header, pin, Edges::Both, on_edge)?;
-    with_ears(|ears| ears.start(pin));
-    Ok(line)
+    Ok(Does::Listens { _wire: wire, line: Hears::new(header, pin).ok(), seen })
 }
 
 /// What everybody can see of a pin that somebody has.
@@ -499,8 +499,8 @@ impl Pins for &Kept<'_> {
     fn changes(&self, pin: Pin) -> u32 {
         self.with(|now| {
             let Some(Does::Listens { line, seen, .. }) = now.does.get(pin as usize) else { return 0 };
-            let heard = line.as_ref().and_then(|_| with_ears(|ears| ears.line(wired(pin)).map(|(heard, _)| *heard)));
-            seen.changes.wrapping_add(heard.map_or(0, |heard| heard.changes()))
+            let heard = line.as_ref().and_then(|_| with_ear(wired(pin), |heard, _| heard.changes()));
+            seen.changes.wrapping_add(heard.unwrap_or(0))
         })
     }
 
@@ -509,7 +509,8 @@ impl Pins for &Kept<'_> {
             if !matches!(now.does.get(pin as usize), Some(Does::Listens { line: Some(_), .. })) {
                 return 0;
             }
-            with_stays(wired(pin), |stays| stays.take(into)).unwrap_or(0)
+            let of = Some(wired(pin));
+            EARS.with(|ears| if ears.last == of { ears.stays.take(into) } else { 0 }).unwrap_or(0)
         })
     }
 

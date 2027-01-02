@@ -4,7 +4,8 @@ use core::{
     alloc::Layout,
     ops::{Deref, DerefMut},
     pin::Pin,
-    ptr::NonNull,
+    ptr::{self, NonNull},
+    sync::atomic::{AtomicPtr, AtomicU8, Ordering::Relaxed},
     task::{Context, Poll},
 };
 
@@ -110,5 +111,88 @@ impl<T> Drop for Boxed<T> {
     fn drop(&mut self) {
         // SAFETY: `new` wrote it there, and nobody uses it after this.
         unsafe { self.value.drop_in_place() };
+    }
+}
+
+/// What an interrupt writes and a job reads. It is in the arena, and only for as long as somebody has a [`Share`] of it.
+/// Tasks take turns, so only what an interrupt does can come in between.
+pub struct Spot<T> {
+    /// Nothing while nobody has a share, or somebody is at it.
+    value: AtomicPtr<Kept<T>>,
+    shares: AtomicU8,
+}
+
+#[allow(dead_code, reason = "as below")]
+struct Kept<T> {
+    value: T,
+    block: Block<'static>,
+}
+
+#[allow(dead_code, reason = "a trial can have no interrupt that writes anything")]
+impl<T: Send> Spot<T> {
+    pub const fn new() -> Self {
+        Self { value: AtomicPtr::new(ptr::null_mut()), shares: AtomicU8::new(0) }
+    }
+
+    /// The first who shares it makes it. None when there is no room for it.
+    #[inline(always)]
+    pub fn share(&'static self, make: impl FnOnce() -> T) -> Option<Share<T>> {
+        let shares = self.shares.load(Relaxed);
+        if shares == 0 {
+            let block = Arena::shared()?.block_beside(Layout::new::<Kept<T>>())?;
+            let value = block.start().cast::<Kept<T>>();
+            // SAFETY: the block is as large as this and lies as it has to, and nobody else has it.
+            unsafe { value.write(Kept { value: make(), block }) };
+            self.value.store(value.as_ptr(), Relaxed);
+        }
+        self.shares.store(shares + 1, Relaxed);
+        Some(Share(self))
+    }
+
+    /// None while nobody has a share.
+    pub fn with<R>(&self, act: impl FnOnce(&mut T) -> R) -> Option<R> {
+        cortex_m::interrupt::free(|_| {
+            let value = self.value.load(Relaxed);
+            // Nobody gets it twice.
+            self.value.store(ptr::null_mut(), Relaxed);
+            // SAFETY: it stays until the last share is gone, which cannot be now.
+            let done = unsafe { value.as_mut() }.map(|kept| act(&mut kept.value));
+            self.value.store(value, Relaxed);
+            done
+        })
+    }
+
+    /// The same for an interrupt that has to be quick and lets others come between.
+    ///
+    /// # Safety
+    /// No interrupt that uses it is more urgent than the one that calls this.
+    pub unsafe fn get(&self, act: impl FnOnce(&mut T)) {
+        // SAFETY: as above, and a task only reaches it while no interrupt comes.
+        if let Some(kept) = unsafe { self.value.load(Relaxed).as_mut() } {
+            act(&mut kept.value);
+        }
+    }
+}
+
+#[allow(dead_code, reason = "as above")]
+pub struct Share<T: 'static>(&'static Spot<T>);
+
+impl<T> Drop for Share<T> {
+    fn drop(&mut self) {
+        let Spot { value, shares } = self.0;
+        let left = shares.load(Relaxed) - 1;
+        shares.store(left, Relaxed);
+        if left != 0 {
+            return;
+        }
+        let kept = value.load(Relaxed);
+        // An interrupt is over before this goes on, so it comes before or finds nothing.
+        value.store(ptr::null_mut(), Relaxed);
+        // SAFETY: nobody else can reach it any more, and its block is given back after it, once.
+        unsafe {
+            let block = ptr::read(&raw const (*kept).block);
+            ptr::drop_in_place(&raw mut (*kept).value);
+            drop(block);
+        }
     }
 }

@@ -53,6 +53,8 @@ pub enum Refusal {
     Unable,
     /// The part did not start.
     Broken,
+    /// There is no memory for what it hears.
+    NoRoom,
 }
 
 /// What of the header a job has. It comes out of its [`owner::Loan`], also with what the job [brings](owner::Loan::with).
