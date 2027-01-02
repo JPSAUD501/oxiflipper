@@ -179,10 +179,11 @@ struct Region {
 /// 32 bytes that are there for nobody, and hold no code.
 const NOTHING: u32 = 1 << 28 | 4 << 1 | 1;
 
-/// Puts this in the place of what the last region of an app says, and gives that. An app only runs while no task does, so
-/// it never sees this one.
+/// Puts this in the place of what the first region of an app says, and gives that. An app only runs while no task does, so
+/// it never sees this one. The first one is of its code: without it a task can also write there, and without one of its data
+/// it could not write where that [lies over the code](oxiflipper_sandbox::Placed).
 fn guard(region: Region) -> Region {
-    const NUMBER: u32 = 5;
+    const NUMBER: u32 = 0;
     const VALID: u32 = 1 << 4;
     asm::dmb();
     // SAFETY: what is taken is the end of a stack, which nobody uses who does not go too deep, and it is given back before
