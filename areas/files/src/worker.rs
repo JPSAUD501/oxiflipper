@@ -256,7 +256,8 @@ impl<'a> On<'a> {
         let mut all = Measured::default();
         for (at, part) in trash::family(path, parts).enumerate() {
             let part = part.ok_or(Error::BadName)?;
-            match trash::measure(files, part.as_str(), &mut |_| {}).await {
+            let measure = async || trash::measure(files, part.as_str(), &mut |_| {}).await;
+            match self.stop.race(measure).await.map_err(|_| Cut::Stopped)? {
                 Ok(one) => {
                     all.bytes = all.bytes.saturating_add(one.bytes);
                     (all.files, all.folders) = (all.files + one.files, all.folders + one.folders);

@@ -10,7 +10,7 @@ use oxiflipper_storage::Info;
 use oxiflipper_trash::{self as trash, is_in};
 use oxiflipper_ui::{Ending, Permit};
 
-use super::{Done, NOT_OURS, On, Worker, ending};
+use super::{Cut, Done, NOT_OURS, On, Worker, ending};
 use crate::work::{Ends, Found, Work};
 
 /// A file under this fits in the trash of any card there is, so nobody waits for the size of the card.
@@ -56,10 +56,11 @@ impl On<'_> {
     /// Deletes one thing in the trash for good, or all of them.
     async fn free(&self, files: &mut Files<'_>, id: Option<u32>) -> Done {
         let before = trash::totals(files).await?.bytes;
-        match id {
-            Some(id) => trash::remove(files, id, &mut |gone| self.tell.progress(gone, 0)).await?,
-            None => _ = trash::empty(files, &mut |done, all| self.tell.progress(done, all)).await?,
-        }
+        let free = async || match id {
+            Some(id) => trash::remove(files, id, &mut |gone| self.tell.progress(gone, 0)).await,
+            None => trash::empty(files, &mut |done, all| self.tell.progress(done, all)).await.map(drop),
+        };
+        self.stop.race(free).await.map_err(|_| Cut::Stopped)??;
         let all = trash::totals(files).await?;
         self.tell.fact(Found::Freed { bytes: before.saturating_sub(all.bytes), left: all.things }).await;
         Ok(())

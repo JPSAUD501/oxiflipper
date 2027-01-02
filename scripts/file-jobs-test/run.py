@@ -13,6 +13,7 @@ so is every disk image on it, so no code of ours says whether ours is right. The
     errand   another area has the person pick a file
     trouble  images that are cut or no disk, a card that comes out at each step, and somebody else who has the card
     long     a folder with 1,000 files, a file of 10 MB, and how long they take
+    emptied  the trash, stopped halfway
 
 Without one, it runs all of them. It ends with 0 when all of that held, 1 when it did not, and with the other codes of
 scripts/emulator/boot.py, which it uses. OXIFLIPPER_EMULATOR says which emulator.
@@ -709,7 +710,13 @@ def copy_into(device: Device, folder: str, name: str = "big.bin") -> None:
 def long(firmware: Path, folder: Path) -> Device:
     big = some(10 * MB, 11)
     many = {f"many/File {number}.txt": b"x" for number in range(1, 1001)}
-    lines = ["whole|0|copy|/ext/big.bin|/ext/copy.bin", "stop|1500|delete|/ext/half", "whole|0|delete|/ext/more"]
+    # It first counts what there is, for two seconds and a half.
+    lines = [
+        "whole|0|copy|/ext/big.bin|/ext/copy.bin",
+        "stop|1500|delete|/ext/half",
+        "stop|6000|delete|/ext/half",
+        "whole|0|delete|/ext/more",
+    ]
     more = {path.replace("many", other): data for other in ("half", "more") for path, data in many.items()}
     # The screen of a job goes with the job.
     asked = "\n".join([*lines, "whole|0|open|files"]).encode()
@@ -726,6 +733,8 @@ def long(firmware: Path, folder: Path) -> Device:
             answer = now.answers[at]
             print(f"      {answer.ending} {answer.took:6} ms, a key {slowest} ms at most, a look {latest} ms late: {line}")
             right("a key has its picture within a frame", slowest <= 50 and latest <= 20, (slowest, latest))
+            if line.startswith("stop"):
+                right("it ends as soon as it is stopped", answer.took - int(line.split("|")[1]) < 200, answer.took)
         device.all_asked()
         device.back_to("Files")
         device.choose("many")
@@ -750,7 +759,20 @@ def long(firmware: Path, folder: Path) -> Device:
     return device
 
 
-TRIALS = {"keys": keys, "asks": asks, "errand": errand, "trouble": trouble, "long": long}
+def emptied(firmware: Path, folder: Path) -> Device:
+    lines = "whole|0|trash|/ext/many", "stop|2000|empty|0", "whole|0|list"
+    many = {f"many/File {number}.txt": b"x" for number in range(1, 301)}
+    card = Card(folder / "emptied.img").put({"asks.txt": "\n".join(lines).encode(), **many})
+    with Device(firmware, card) as device:
+        _, stopped, rows = device.all_asked()
+    right("it ends as soon as it is stopped", stopped.ending == STOPPED and stopped.took < 2200, stopped.took)
+    right("the folder is still in the trash", rows.words.endswith("/ext/many"), rows.words)
+    left = [path for path in card.check("the card") if path.startswith(".trash/") and "File " in path]
+    right("with a part of what was in it", 0 < len(left) < 300, len(left))
+    return device
+
+
+TRIALS = {"keys": keys, "asks": asks, "errand": errand, "trouble": trouble, "long": long, "emptied": emptied}
 
 
 def main() -> int:
