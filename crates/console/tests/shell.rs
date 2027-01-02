@@ -575,6 +575,8 @@ fn tab_knows_what_goes_after_a_command() {
     let mut terminal = Terminal::ready();
     assert_eq!(terminal.types("sa\t"), "sa\x1b[4Gsay\x1b[0K");
     assert_eq!(terminal.types(" n\t\r"), " n\x1b[4Gsay no\x1b[0K\r\nno\r\n>: ");
+    assert!(terminal.types("mark \t").contains("no completions"));
+    terminal.types("\x03");
     let menu = terminal.types("say h\t");
     assert!(menu.contains("\x1b[7mhello") && menu.contains("help me"));
     // The next one, then into the line, then run.

@@ -263,7 +263,8 @@ impl Console {
             Some((name, rest)) => {
                 let command = self.find(name)?;
                 let word = rest.trim_start_matches(' ');
-                command.words().split('\n').filter(|choice| choice.starts_with(word)).nth(number)
+                let is_it = |choice: &&str| !choice.is_empty() && choice.starts_with(word);
+                command.words().split('\n').filter(is_it).nth(number)
             }
         }
     }
