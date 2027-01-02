@@ -27,8 +27,8 @@ use oxiflipper_second_core::{
 };
 
 use crate::{
+    arena::Movable,
     clock,
-    placed::Boxed,
     random::Random,
     second_core::{self, Heard, Known, Mailbox, SecondCore},
 };
@@ -202,10 +202,11 @@ pub struct Bluetooth {
     bell: Signal<NoopRawMutex, ()>,
     said: RefCell<Said>,
     waiting: RefCell<MultiWakerRegistration<WAITING>>,
-    /// There while there is a role.
-    pipes: RefCell<Option<Boxed<Pipes>>>,
+    /// Both are there while there is a role.
+    host: Movable<Host>,
+    pipes: Movable<Pipes>,
     /// What is in the next [`Role::Own`], while an app wants one.
-    layout: RefCell<Option<Boxed<Layout>>>,
+    layout: Movable<Layout>,
 }
 
 /// What a role needs room for, next to its [`Host`].
@@ -321,8 +322,9 @@ impl Bluetooth {
                 version: None,
             }),
             waiting: RefCell::new(MultiWakerRegistration::new()),
-            pipes: RefCell::new(None),
-            layout: RefCell::new(None),
+            host: Movable::new(),
+            pipes: Movable::new(),
+            layout: Movable::new(),
         }
     }
 
@@ -418,16 +420,12 @@ impl Bluetooth {
         self.line_to_phone().map_or(0, |mut line| line.put(bytes))
     }
 
-    fn pipes(&self) -> Option<RefMut<'_, Pipes>> {
-        RefMut::filter_map(self.pipes.borrow_mut(), |pipes| pipes.as_deref_mut()).ok()
-    }
-
     fn line_from_phone(&self) -> Option<RefMut<'_, Line<[u8]>>> {
-        self.pipes().map(|pipes| RefMut::map(pipes, |pipes| &mut pipes.from_phone as _))
+        self.pipes.open().map(|pipes| RefMut::map(pipes, |pipes| &mut pipes.from_phone as _))
     }
 
     fn line_to_phone(&self) -> Option<RefMut<'_, Line<[u8]>>> {
-        self.pipes().map(|pipes| RefMut::map(pipes, |pipes| &mut pipes.to_phone as _))
+        self.pipes.open().map(|pipes| RefMut::map(pipes, |pipes| &mut pipes.to_phone as _))
     }
 
     /// What is pressed on the keyboard, one report at a time. False when another one still waits.
@@ -449,19 +447,14 @@ impl Bluetooth {
     }
 
     /// What is in the next [`Role::Own`], for as long as somebody wants that. False when there is no room for it.
-    pub fn set_layout(&self, layout: Option<&Layout>) -> bool {
-        // First, so that this leaves room for the other.
-        *self.layout.borrow_mut() = None;
-        let Some(layout) = layout else { return true };
-        let kept = Boxed::new(|| *layout);
-        let is_there = kept.is_some();
-        *self.layout.borrow_mut() = kept;
-        is_there
+    pub fn set_layout(&'static self, layout: Option<&Layout>) -> bool {
+        self.layout.end();
+        layout.is_none_or(|layout| self.layout.begin(|| *layout))
     }
 
     /// What was [set](Bluetooth::set_layout) for this channel.
     pub fn size(&self, channel: u8) -> Option<Size> {
-        self.layout.borrow().as_ref()?.size(channel)
+        self.layout.open()?.size(channel)
     }
 
     /// The value of a channel of [`Role::Own`] from now on, whoever is there. False when there is no room for it yet.
@@ -506,34 +499,34 @@ impl Bluetooth {
         said.times = said.times.wrapping_add(1);
     }
 
-    /// The role that is wanted, from its start, which is none when nobody wants one any more. None when there is no room
-    /// yet for what it needs.
+    /// Begins the role that is wanted. False when nobody wants one any more, and none when there is no room yet for what it
+    /// needs.
     #[inline(never)]
-    fn begin(&self, kind: Kind) -> Option<Option<Boxed<Host>>> {
+    fn begin(&'static self, kind: Kind) -> Option<bool> {
         let wanted = &mut *self.wanted.borrow_mut();
         let Wish::Be(role, keys) = wanted.role else {
             wanted.role = Wish::Nothing;
-            return Some(None);
+            return Some(false);
         };
-        let layout = self.layout.borrow();
+        let layout = self.layout.open();
         // An app that closed meanwhile took its layout along.
         let is_whole = layout.is_some() || !matches!(role, Role::Own { .. });
-        let make = || Host::new(role, layout.as_deref(), keys, chip(), kind);
-        let host = if is_whole { Boxed::new(make) } else { None };
-        let pipes = Boxed::new(|| Pipes::EMPTY);
-        if host.is_none() || pipes.is_none() {
+        let has_room = is_whole
+            && self.host.begin(|| Host::new(role, layout.as_deref(), keys, chip(), kind))
+            && self.pipes.begin(|| Pipes::EMPTY);
+        if !has_room {
+            self.host.end();
             // The app that is open is what takes the room, so it hears that there is none.
             if !matches!(role, Role::Own { .. } | Role::Serial { .. }) {
                 return None;
             }
             wanted.role = Wish::Nothing;
             self.tell().is_refused = true;
-            return Some(None);
+            return Some(false);
         }
-        *self.pipes.borrow_mut() = pipes;
         (wanted.role, wanted.is_new_beacon) = (Wish::Nothing, true);
         self.tell().was_taken = true;
-        Some(host)
+        Some(true)
     }
 
     /// The values of an app are not of a session: whoever comes next can read them.
@@ -550,7 +543,8 @@ impl Bluetooth {
 
     fn forget_the_role(&self) {
         self.forget_the_session(&Role::Alone);
-        *self.pipes.borrow_mut() = None;
+        self.host.end();
+        self.pipes.end();
         self.news().lost = 0;
     }
 
@@ -672,7 +666,7 @@ impl Giver {
 
     /// What the second core said of who is on the sheet.
     pub fn look_at_the_list<T>(&self, look: impl FnOnce(Devices<'_>) -> T) -> T {
-        let pipes = self.bluetooth.pipes();
+        let pipes = self.bluetooth.pipes.open();
         let said = pipes.as_ref().and_then(|pipes| pipes.devices.bytes.get(..pipes.devices.length.into()));
         look(Devices(said.unwrap_or_default()))
     }
@@ -744,6 +738,7 @@ impl From<second_core::Fault> for Fault {
 impl Driver {
     /// One role after another, until something is so wrong that nothing can be done.
     async fn go_on(&mut self) -> Result<Infallible, Fault> {
+        let bluetooth = self.bluetooth;
         loop {
             self.bluetooth.say(State::Starting);
             let is_the_installer = self.mailbox.start().await?;
@@ -752,20 +747,28 @@ impl Driver {
             self.bluetooth.say(State::Starting);
             self.mailbox.start_bluetooth().await?;
             // Somebody may have changed their mind meanwhile.
-            if let Some(mut host) = self.begin(kind).await {
+            if self.begin(kind).await {
                 (self.is_broken, self.is_reporting, self.over_at) = (false, false, None);
                 loop {
-                    match poll_fn(|cx| self.poll_role(cx, &mut host)).await {
+                    let go_on = |cx: &mut Context<'_>| match &mut bluetooth.host.open() {
+                        Some(host) => self.poll_role(cx, host),
+                        None => Poll::Ready(Stop::Over),
+                    };
+                    match poll_fn(go_on).await {
                         Stop::Over => break,
                         Stop::Broken(fault) => return Err(fault),
-                        Stop::CodeWanted => match self.random.code().await {
-                            Ok(code) => {
-                                host.show(code);
-                                self.say_of_who_is_there(|device| State::ShowsCode(device, code));
+                        Stop::CodeWanted => {
+                            let code = self.random.code().await;
+                            match (code, &mut bluetooth.host.open()) {
+                                (Ok(code), Some(host)) => {
+                                    host.show(code);
+                                    self.say_of_who_is_there(|device| State::ShowsCode(device, code));
+                                }
+                                // A code that somebody could guess proves nothing, so nobody pairs.
+                                (Err(_), Some(host)) => host.disconnect(),
+                                (_, None) => break,
                             }
-                            // A code that somebody could guess proves nothing, so nobody pairs.
-                            Err(_) => host.disconnect(),
-                        },
+                        }
                     }
                 }
                 self.bluetooth.forget_the_role();
@@ -774,7 +777,7 @@ impl Driver {
         }
     }
 
-    async fn begin(&self, kind: Kind) -> Option<Boxed<Host>> {
+    async fn begin(&self, kind: Kind) -> bool {
         loop {
             if let Some(begun) = self.bluetooth.begin(kind) {
                 return begun;
@@ -996,7 +999,7 @@ fn hear(bluetooth: &Bluetooth, host: &mut Host, packet: &[u8], is_broken: &mut b
         // Nobody has to know.
         News::Sleeps(_) => {}
         News::Known(Devices(said)) => {
-            if let Some(mut pipes) = bluetooth.pipes() {
+            if let Some(mut pipes) = bluetooth.pipes.open() {
                 let devices: &mut Line<[u8]> = &mut pipes.devices;
                 devices.clear();
                 devices.put(said);

@@ -376,6 +376,14 @@ impl<const IS_ON_CARD: bool> Memory for Rooms<IS_ON_CARD> {
         self.0.0.code(listed).map(Code::Card).map_err(|lack| Missing::from(lack).0)
     }
 
+    fn has_room_for_works(&mut self) -> Result<(), NotHere> {
+        self.0.0.has_room_beside().map_err(|lack| Missing::from(lack).0)
+    }
+
+    fn rises<H: Stays + Default>(&mut self, erased: &mut Erased<H>) -> bool {
+        erased.block.rises()
+    }
+
     fn always(gate: &'static dyn Gate<Marked>) -> Code {
         Code::Flash(gate)
     }

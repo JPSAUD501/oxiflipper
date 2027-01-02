@@ -57,7 +57,7 @@ where
 
 impl Role for Comes {
     fn play<'s>(&'s self, stage: Stage<'s>, arena: &'static Arena) -> Option<Placed<'s>> {
-        Placed::new(arena, move || async move {
+        Placed::lasting(arena, move || async move {
             let Some(code) = bring_for(self.name, stage.users, arena, self.keeper).await else { return };
             // SAFETY: `new` made both of the same `R`, which is there for good.
             if let Some(acts) = unsafe { (self.begin)(code, stage, self.of) } {

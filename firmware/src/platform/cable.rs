@@ -39,7 +39,7 @@ pub trait Acts<As = ()> {
 
 impl<R: Acts> Role for R {
     fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
-        Placed::new(arena, || self.act(stage))
+        Placed::lasting(arena, || self.act(stage))
     }
 }
 

@@ -255,7 +255,7 @@ async fn hear_door(
             Err(power) => power.supply(),
         };
         if told != Some(supply) {
-            tell.fact(Found::Supply(supply)).await;
+            super::tell_supply(tell, supply).await;
             told = Some(supply);
         }
         if given.as_ref().is_ok_and(|given| !given.is_there()) {

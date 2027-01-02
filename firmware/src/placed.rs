@@ -2,7 +2,6 @@
 
 use core::{
     alloc::Layout,
-    ops::{Deref, DerefMut},
     pin::Pin,
     ptr::{self, NonNull},
     sync::atomic::{AtomicPtr, AtomicU8, Ordering::Relaxed},
@@ -26,6 +25,13 @@ impl<'a, T> Placed<'a, T> {
     #[inline(always)]
     pub fn new<F: Future<Output = T> + 'a>(arena: &'a Arena, make: impl FnOnce() -> F) -> Option<Self> {
         Some(Self::inside(arena.block_beside(Layout::new::<F>())?, make))
+    }
+
+    /// The same for work that goes on while areas come and go.
+    #[allow(dead_code, reason = "a trial can have nothing that stays for so long")]
+    #[inline(always)]
+    pub fn lasting<F: Future<Output = T> + 'a>(arena: &'a Arena, make: impl FnOnce() -> F) -> Option<Self> {
+        Some(Self::inside(arena.block_apart(Layout::new::<F>())?, make))
     }
 
     /// The block is one for `F`.
@@ -66,51 +72,6 @@ impl<T> Drop for Placed<'_, T> {
     fn drop(&mut self) {
         // SAFETY: `new` wrote it there, and nobody uses it after this.
         unsafe { self.work.drop_in_place() };
-    }
-}
-
-/// A value in the arena, whose memory is free again when this is dropped. It is for what is only there now and then and has
-/// an owner that always is.
-#[allow(dead_code, reason = "a trial can have nothing that is there only now and then")]
-pub struct Boxed<T> {
-    value: NonNull<T>,
-    /// Dropped after the value.
-    _block: Block<'static>,
-}
-
-#[allow(dead_code, reason = "a trial can have nothing that is there only now and then")]
-impl<T> Boxed<T> {
-    /// None when there is no room for it. As above, it is made where it stays.
-    #[inline(always)]
-    pub fn new(make: impl FnOnce() -> T) -> Option<Self> {
-        let block = Arena::shared()?.block_beside(Layout::new::<T>())?;
-        let value = block.start().cast::<T>();
-        // SAFETY: the block is as large as this and lies as it has to, and is nobody else's.
-        unsafe { value.write(make()) };
-        Some(Self { value, _block: block })
-    }
-}
-
-impl<T> Deref for Boxed<T> {
-    type Target = T;
-
-    fn deref(&self) -> &T {
-        // SAFETY: `new` wrote it there, and it stays until this is dropped.
-        unsafe { self.value.as_ref() }
-    }
-}
-
-impl<T> DerefMut for Boxed<T> {
-    fn deref_mut(&mut self) -> &mut T {
-        // SAFETY: as above, and nobody else has it.
-        unsafe { self.value.as_mut() }
-    }
-}
-
-impl<T> Drop for Boxed<T> {
-    fn drop(&mut self) {
-        // SAFETY: `new` wrote it there, and nobody uses it after this.
-        unsafe { self.value.drop_in_place() };
     }
 }
 

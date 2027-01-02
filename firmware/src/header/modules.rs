@@ -35,8 +35,8 @@ use super::{
     serial::{Came, Closed, Port, Ways, Which, Wiring},
 };
 use crate::{
+    arena::Movable,
     log,
-    placed::Boxed,
     shared::{Shared, Supply},
     turns::{Turn, Turns},
 };
@@ -163,6 +163,29 @@ struct Watch {
     stage: Stage,
 }
 
+/// What goes on at a port, which can be for as long as the module stays plugged in.
+struct Jobs {
+    serves: Movable<Served>,
+    says: Movable<Says>,
+}
+
+/// Nothing goes on there any more when this is dropped.
+struct InJobs(&'static Jobs);
+
+impl InJobs {
+    fn of(port: Which) -> Self {
+        static JOBS: [Jobs; 2] = [const { Jobs { serves: Movable::new(), says: Movable::new() } }; 2];
+        Self(&JOBS[port as usize])
+    }
+}
+
+impl Drop for InJobs {
+    fn drop(&mut self) {
+        self.0.serves.end();
+        self.0.says.end();
+    }
+}
+
 enum Stage {
     /// Until there are other settings: nobody wants anything here, or the port does not open.
     Rests,
@@ -173,8 +196,7 @@ enum Stage {
 /// What it has while nobody else wants the pins. What takes more than to wait is in the arena, and only while it goes on.
 /// All of it goes before the loan, and a module finds out because nobody answers.
 struct Has {
-    serves: Option<Boxed<Served>>,
-    says: Option<Boxed<Says>>,
+    jobs: InJobs,
     line: Option<Listens>,
     /// When there may be memory again for the lines of the log, which wait there.
     later: Option<Instant>,
@@ -210,8 +232,8 @@ impl Watch {
                     Poll::Pending => return,
                     Poll::Ready(Err(_)) => self.choose(),
                     Poll::Ready(Ok(loan)) => {
-                        let (serves, says, line, later) = (None, None, None, None);
-                        self.stage = Stage::Has(Has { serves, says, line, later, was_told: false, loan });
+                        let jobs = InJobs::of(self.port);
+                        self.stage = Stage::Has(Has { jobs, line: None, later: None, was_told: false, loan });
                     }
                 },
                 Stage::Has(has) if has.loan.look(waker).is_ready() => self.choose(),
@@ -234,14 +256,15 @@ impl Watch {
 
         let port = self.port;
         let Stage::Has(has) = &mut self.stage else { return Poll::Pending };
-        if let Some(served) = &mut has.serves {
+        let Jobs { serves, says } = has.jobs.0;
+        if let Some(served) = &mut serves.open() {
             ready!(served.look(&has.loan, context))?;
-            has.serves = None;
         }
-        if let Some(says) = &mut has.says {
+        serves.end();
+        if let Some(says) = &mut says.open() {
             ready!(says.look(&has.loan, port, &mut self.reader, context))?;
-            has.says = None;
         }
+        says.end();
         if self.listens {
             ready!(listen_on(&mut has.line, &has.loan, port, context))?;
         }
@@ -249,15 +272,15 @@ impl Watch {
             && !pin!(log::more(&self.reader)).poll(context).is_pending()
         {
             ready!(until(has.later, context));
-            has.says = Boxed::new(|| Says { line, port: None });
-            has.later = has.says.is_none().then(|| Instant::now() + LATER);
+            let is_there = says.begin(|| Says { line, port: None });
+            has.later = (!is_there).then(|| Instant::now() + LATER);
             return Poll::Ready(Ok(()));
         }
         if self.listens {
             ready!(pin!(CALLED.wait()).poll(context));
             let line = has.line.take();
-            has.serves = Boxed::new(|| Served::new(port, self.supply, line));
-            if has.serves.is_none() && !core::mem::replace(&mut has.was_told, true) {
+            let is_there = serves.begin(|| Served::new(port, self.supply, line));
+            if !is_there && !core::mem::replace(&mut has.was_told, true) {
                 log::say!(Level::Warning, "modules", "no memory is left for the module that calls");
             }
             return Poll::Ready(Ok(()));

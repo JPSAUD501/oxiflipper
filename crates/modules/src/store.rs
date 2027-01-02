@@ -11,7 +11,7 @@ use core::task::{Context, Poll, Waker};
 use oxiflipper_hash::Sha256;
 
 use crate::load::{adds, fill};
-use crate::{Beside, Listed, Manifest, Refusal, Source, read};
+use crate::{ALIGN, Beside, Listed, Manifest, Refusal, Source, read};
 
 /// The code of so many parts is kept, while there is memory for it.
 const CODES: usize = 8;
@@ -21,6 +21,9 @@ const ROOMS: usize = 3;
 /// How much of an area goes to the card at once, in bytes. It is a few blocks, and most cards take no longer for them than
 /// for one.
 const SHEET: usize = 4096;
+
+/// What the works of an area may take beside its code, in one piece. `cargo budget --arena` says when one takes more.
+pub const BESIDE: usize = 48 * 1024;
 
 /// The memory, and what it takes to run what is there.
 pub trait Ground: 'static {
@@ -284,11 +287,13 @@ impl<G: Ground, E> Store<G, E> {
         self.manifest.find(name)
     }
 
-    /// The code of a part. What came is kept at least until something else needs its memory.
+    /// The code of a part. What came is kept until other code comes. Nothing goes above code that nobody uses, or there
+    /// would be a hole under it as soon as somebody needs that place.
     pub fn code(&self, part: &'static Listed) -> Result<G::Code, Lack> {
         if let Some(there) = self.code_or_wait(part) {
             return there;
         }
+        self.forget_codes();
         let block = self.ground.block_for(part);
         let inside = &mut *self.inside.borrow_mut();
         if block.is_none() {
@@ -337,6 +342,16 @@ impl<G: Ground, E> Store<G, E> {
     pub fn block(&self, layout: Layout) -> Result<G::Block, Lack> {
         self.inside.borrow_mut().asks(&self.wish);
         self.ground.block(layout).ok_or_else(|| self.inside.borrow_mut().makes_room())
+    }
+
+    /// Whether the works of what is open have [their room](BESIDE), or what has to go before. It is asked for together
+    /// here, because whoever does a work cannot make room for it any more.
+    pub fn has_room_beside(&self) -> Result<(), Lack> {
+        const ALL: Layout = match Layout::from_size_align(BESIDE, ALIGN) {
+            Ok(layout) => layout,
+            Err(_) => panic!("it is small"),
+        };
+        self.block(ALL).map(drop)
     }
 
     /// Keeps what an area knows until it is asked for again. It only goes to the card when somebody needs its memory. When

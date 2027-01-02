@@ -201,23 +201,30 @@ fn placed<'j, F: Future<Output = Ending> + 'j>(arena: &'static Arena, make: impl
     Placed::new(arena, make).map(Goes::Here).ok_or(NO_ROOM)
 }
 
-/// What goes on beside the screen for as long as the person wants it.
+/// The same for what goes on beside the screen for as long as the person wants it.
+fn lasts<'j, F: Future<Output = Ending> + 'j>(arena: &'static Arena, make: impl FnOnce() -> F) -> Put<'j> {
+    Placed::lasting(arena, make).map(Goes::Here).ok_or(NO_ROOM)
+}
+
 fn lasting_work<'j>(running: &'j Running<'_>, order: &'j Order<Work>, world: &'static World) -> Put<'j> {
     let Work::Lasts(lasting) = &order.work else { return Err(Ending::Failed(ProblemCode::Unsupported)) };
     let (arena, permit, stop) = (world.arena, order.permit.as_ref(), running.stop());
     match order.beside {
-        Some(Beside::FiveVolts) => placed(arena, async move || {
+        Some(Beside::FiveVolts) => lasts(arena, async move || {
             let telling = order.work.telling::<area::Pins>(running.tell());
-            five_volts(stop, Tell::new(&telling), permit, world).await
+            let (tell, mut power) = (Tell::new(&telling), power::Given::to_person(world.shared));
+            let permit = permit.map(|permit| permit as &dyn Allows);
+            oxiflipper_area_pins::keep_five_volts(&mut power, permit, stop, &Ticking, &tell).await.into()
         }),
         Some(Beside::Disk) => {
             let work = area::Files::work_of(lasting).ok_or(Ending::Failed(ProblemCode::Refused))?;
+            // It brings more with it than there is room for with what lasts.
             placed(arena, async move || {
                 let telling = order.work.telling::<area::Files>(running.tell());
                 lend(&work, stop, Tell::new(&telling), permit, world).await
             })
         }
-        Some(Beside::Beacon) => placed(arena, || beacon(lasting, permit, stop, world)),
+        Some(Beside::Beacon) => lasts(arena, || beacon(lasting, permit, stop, world)),
         _ => Err(Ending::Failed(ProblemCode::Unsupported)),
     }
 }
@@ -615,17 +622,6 @@ async fn pins(doing: Doing<'_>, card: &dyn Card) -> Ending {
         Some(which) => sets.header(which, stop, begins).await,
         None => sets.run::<BridgeDriver>(stop, (adapter.of, &adapter.role, begins)).await,
     })
-}
-
-async fn five_volts(
-    stop: &Stop,
-    tell: Tell<'_, oxiflipper_area_pins::Found>,
-    permit: Option<&Permit>,
-    world: &World,
-) -> Ending {
-    let permit = permit.map(|permit| permit as &dyn Allows);
-    let mut power = power::Given::to_person(world.shared);
-    oxiflipper_area_pins::keep_five_volts(&mut power, permit, stop, &Ticking, &tell).await.into()
 }
 
 /// The part says what an app is and whether it may open. It is gone by the time that one does.

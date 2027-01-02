@@ -305,28 +305,32 @@ impl Console {
         self.turn(Port::Open);
         let _left = Left(self);
         let Serial { reader, writer, .. } = port;
+        // Each packet goes from one end to the other at once, because this is there for as long as the program is.
         let hear = async {
-            let mut packet = [0; PACKET];
-            while let Ok(count) = reader.read(&mut packet).await {
+            loop {
                 self.until(|this| this.came.has_room_for(PACKET)).await;
-                self.came.room()[..count].copy_from_slice(&packet[..count]);
+                let read = poll_fn(|cx| match self.came.room().first_chunk_mut() {
+                    Some(room) => reader.poll_read(cx, room),
+                    None => Poll::Ready(Ok(0)),
+                });
+                let Ok(count) = read.await else { return };
                 self.came.came(count);
                 self.is_new();
             }
         };
         let say = async {
-            let mut packet = [0; PACKET];
             loop {
                 self.until(|this| !this.said.is_empty() || this.is_last.get()).await;
                 if let Some(program) = self.called.take() {
                     guest.is_called(program.as_str());
                 }
-                let count = self.said.left().len().min(PACKET);
+                // After a whole packet the computer would wait for more.
+                let count = self.said.left().len().min(PACKET - 1);
                 let result = if count > 0 {
-                    packet[..count].copy_from_slice(&self.said.left()[..count]);
+                    let result = poll_fn(|cx| writer.poll_write(cx, &self.said.left()[..count])).await;
                     self.said.went(count);
                     self.is_new();
-                    writer.write(&packet[..count]).await
+                    result
                 } else {
                     let result = writer.settle().await;
                     self.is_last.set(result.is_err());
@@ -541,7 +545,7 @@ impl Role for Console {
     fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
         let plug = stage.users.look().plug;
         let session = async move |port: &mut Serial<'_>, guest: &Guest<'_>| self.serve(port, guest, plug).await;
-        Placed::new(arena, || async move {
+        Placed::lasting(arena, || async move {
             let known = self.own.on_the_cable();
             usb::command_line(stage, known.name(), session).await;
         })

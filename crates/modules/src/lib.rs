@@ -27,4 +27,4 @@ pub use guard::{GUARD, guard};
 pub use load::{Beside, Refusal, Source, read};
 pub use moves::{Mover, Moves, NotAMove};
 pub use shelf::Shelf;
-pub use store::{Away, Both, Files, Ground, Lack, Store, Task, Trouble};
+pub use store::{Away, BESIDE, Both, Files, Ground, Lack, Store, Task, Trouble};

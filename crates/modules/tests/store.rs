@@ -31,13 +31,13 @@ const BUILD: Build = Build([7; 16]);
 
 #[derive(Clone)]
 struct Memory {
-    shelf: Rc<RefCell<Shelf<32>>>,
+    shelf: Rc<RefCell<Shelf<32, 0>>>,
     store: Rc<OnceCell<Weak<Store<Self, Gone>>>>,
 }
 
 impl Memory {
     /// As the arena of the device does.
-    fn find(&self, size: usize, take: impl Fn(&mut Shelf<32>) -> Option<Range<usize>>) -> Option<Block> {
+    fn find(&self, size: usize, take: impl Fn(&mut Shelf<32, 0>) -> Option<Range<usize>>) -> Option<Block> {
         loop {
             let range = take(&mut self.shelf.borrow_mut());
             if let Some(range) = range {
@@ -410,6 +410,10 @@ proptest! {
                 assert!(knows(&device.back(one).await.ok().unwrap(), with));
             }
             drop(device.code("a").await.unwrap());
+            // What nobody wants any more may still be on its way.
+            for _ in 0..100 {
+                yield_now().await;
+            }
             device.store.forget_codes();
             assert_eq!(device.store.ground.shelf.borrow().free(), ALL);
         });

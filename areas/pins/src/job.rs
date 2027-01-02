@@ -93,7 +93,7 @@ pub async fn keep_five_volts(
     tell: &Tell<'_, Found>,
 ) -> Result<(), ProblemCode> {
     let permit = permit.ok_or(ProblemCode::Refused)?;
-    stop.race(async || give_power(power, permit, clock, tell).await).await.unwrap_or(Ok(()))
+    stop.race(|| give_power(power, permit, clock, tell)).await.unwrap_or(Ok(()))
 }
 
 async fn go_on(
@@ -170,11 +170,11 @@ async fn turn(
 ) -> Result<(), ProblemCode> {
     if !is_on {
         power.turn_off();
-        tell.fact(Found::Supply(Supply::Off)).await;
+        tell_supply(tell, Supply::Off).await;
         return Ok(());
     }
     let given = Given::turn_on(power, permit, clock, tell).await?;
-    tell.fact(Found::Supply(Supply::On)).await;
+    tell_supply(tell, Supply::On).await;
     if let Some(volts) = given.0.volts().await {
         tell.fact(Found::Volts(volts)).await;
     }
@@ -194,8 +194,13 @@ async fn give_power(
     while given.is_there() {
         clock.sleep(NEXT_LOOK).await;
     }
-    tell.fact(Found::Supply(given.0.supply())).await;
+    tell_supply(tell, given.0.supply()).await;
     Err(ProblemCode::Failed)
+}
+
+/// As [`Tell::fact`]. The 5 V go on for hours, so what waits here is no larger than this.
+fn tell_supply(tell: &Tell<'_, Found>, supply: Supply) -> impl Future<Output = ()> {
+    poll_fn(move |cx| tell.poll_fact(cx, &mut Some(Found::Supply(supply))))
 }
 
 async fn turn_low_rail(
@@ -325,14 +330,14 @@ impl<'p> Given<'p> {
         let came = match clock.within(POWER_COMES, || given.0.turn_on(permit)).await {
             Some(came) => came,
             None => {
-                tell.fact(Found::Supply(Supply::Comes)).await;
+                tell_supply(tell, Supply::Comes).await;
                 given.0.turn_on(permit).await
             }
         };
         match came {
             Ok(()) => Ok(given),
             Err(fault) => {
-                tell.fact(Found::Supply(Supply::Failed(fault))).await;
+                tell_supply(tell, Supply::Failed(fault)).await;
                 Err(ProblemCode::Failed)
             }
         }
