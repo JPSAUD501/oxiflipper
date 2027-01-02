@@ -154,20 +154,26 @@ fn memory() -> Result<String, Box<dyn Error>> {
     // An example that has the whole platform in it is larger than the flash, has more that is always there, and its work with
     // files takes more of the stack than the chip has. So it only runs in the emulator, which has more of all: see its patch
     // 118. The tasks are first in the memory that it adds, but for the two of the programs, and the stack is after them. The
-    // arena is that of the chip.
+    // arena is that of the chip. The emulator only adds it for a program that has something in MORE, so that is never empty.
+    //
+    // Nobody sets those tasks to zero after a restart. One of `cargo firmware --quick` only needs more for its code and its
+    // stack, so its tasks are where they always are, and it can restart.
     const THEME: &str = "THEME : ORIGIN";
     const SECTIONS: &str = "SECTIONS\n{\n";
-    const MORE: &str = "MORE : ORIGIN = 0x08100000, LENGTH = 2M\n  TASKS : ORIGIN = 0x20040000, LENGTH = 36K\n  ";
-    const IN_MORE: &str = "  .more : ALIGN(4) { *(.text*oxiflipper_*) } > MORE
-  .programs (NOLOAD) : ALIGN(8) { _programs_start = .; *(.bss.*run_sessions4POOL*); *(.bss.*run_console4POOL*); \
-. = ALIGN(4); _programs_end = .; } > RAM
+    const MORE: &str = "MORE : ORIGIN = 0x08100000, LENGTH = 2M\n  ";
+    const IN_MORE: &str = "  .more : ALIGN(4) { LONG(0) *(.text*oxiflipper_*) } > MORE\n";
+    const TASKS: &str = "TASKS : ORIGIN = 0x20040000, LENGTH = 36K\n  ";
+    const IN_TASKS: &str = "  .programs (NOLOAD) : ALIGN(8) { _programs_start = .; *(.bss.*run_sessions4POOL*); \
+*(.bss.*run_console4POOL*); . = ALIGN(4); _programs_end = .; } > RAM
   .tasks (NOLOAD) : ALIGN(8) { _tasks_start = .; *(.bss.*4POOL*); . = ALIGN(4); _tasks_end = .; } > TASKS\n";
     println!("cargo::rerun-if-env-changed=OXIFLIPPER_LARGE_EXAMPLE");
-    if !is_given("OXIFLIPPER_LARGE_EXAMPLE") {
-        return Ok(memory);
-    }
-    Ok(memory.replace(THEME, &format!("{MORE}{THEME}")).replacen(SECTIONS, &format!("{SECTIONS}{IN_MORE}"), 1)
-        + "_stack_end = 0x20049000;\n_stack_start = 0x20050000;\n")
+    let (more, in_more, stack_end) = match env::var("OXIFLIPPER_LARGE_EXAMPLE").as_deref() {
+        Err(_) => return Ok(memory),
+        Ok("quick") => (MORE.to_owned(), IN_MORE.to_owned(), 0x2004_0000),
+        Ok(_) => ([MORE, TASKS].concat(), [IN_MORE, IN_TASKS].concat(), 0x2004_9000),
+    };
+    Ok(memory.replace(THEME, &format!("{more}{THEME}")).replacen(SECTIONS, &format!("{SECTIONS}{in_more}"), 1)
+        + &format!("_stack_end = {stack_end:#x};\n_stack_start = 0x20050000;\n"))
 }
 
 /// Room for anything, where the chip has nothing: a probe refuses to write it, and it could not run. The stack still ends

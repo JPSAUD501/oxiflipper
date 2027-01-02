@@ -19,7 +19,7 @@ What is always there only waits for somebody who needs one of them:
 - **The settings of a card:** reading and writing those of both firmwares.
 - **[The answers about the settings](../../firmware/src/platform/answers.rs):** this one lends a function for as long as it is there, because whoever has the shell calls it and waits for nothing.
 
-**There is one way to build.** All that makes a firmware calls `cargo firmware`: the package, the budget, the trials and a release. A program that has no piece is linked once, as it would be without this.
+**There is one way to build.** All that makes a firmware calls `cargo firmware`: the package, the budget, the trials and a release. A program that has no piece is linked once, as it would be without this. With `--quick` it makes [one for the emulator](emulator.md#how-to-use-it) and its pieces, and does not look whether the program has code of a piece.
 
 ## To make one
 
