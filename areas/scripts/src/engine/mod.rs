@@ -518,7 +518,10 @@ impl Turn<'_, '_, '_> {
     /// Has what the script wants before it goes on.
     fn fetches(&mut self, machine: &mut impl Machine) -> Result<(), Halt> {
         if self.life.now.lacks_room {
-            let is_more = machine.lets_go(&|extra| self.life.gives_way(extra));
+            let life = &*self.life;
+            // What is in use goes last. It comes back after the others, where it is no longer in the way of the script.
+            let is_more = machine.lets_go(&|extra| life.gives_way(extra) && !life.is_in_use(extra))
+                || machine.lets_go(&|extra| life.gives_way(extra));
             self.life.has_way(is_more);
             return Ok(());
         }

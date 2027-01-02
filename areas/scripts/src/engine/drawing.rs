@@ -370,7 +370,9 @@ fn tell_dots(
     is_upright: bool,
     says: &mut dyn FnMut(&mut Option<Found>) -> Result<(), Stopped>,
 ) -> Result<(), Stopped> {
-    (0..1024).step_by(DOTS).try_for_each(|from| says(&mut Some(Found::Dots(from as u16, dots(frame, is_upright, from)))))
+    (0..1024)
+        .step_by(DOTS)
+        .try_for_each(|from| says(&mut Some(Found::Dots(from as u16, dots(frame, is_upright, from)))))
 }
 
 /// The dots from this byte on, eight in each, from the picture as it is seen. An upright one is half as wide.

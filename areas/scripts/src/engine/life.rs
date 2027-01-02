@@ -579,17 +579,20 @@ impl Life {
         Ok(Step::Busy)
     }
 
-    /// Whether this can go for more room. What the script waits for right now would only come back.
+    /// Whether this can go for more room.
     pub fn gives_way(&self, extra: Extra) -> bool {
         const MOST: u8 = 2 * Room::MOST as u8;
+        self.now.gave_way < MOST && self.can_go(extra)
+    }
+
+    /// Whether what the script does right now needs this, so that it would only come back.
+    pub fn is_in_use(&self, extra: Extra) -> bool {
         let asked = self.now.asked.and_then(|asked| Which::of(asked.class)).map(|(which, _)| which);
-        let is_used = match extra {
-            // The step that lacks the room may need it too.
+        match extra {
             Extra::Code(_) => true,
             Extra::Device(which) => asked == Some(which) || self.devices.owner() == Some(which),
             _ => false,
-        };
-        self.now.gave_way < MOST && !is_used && self.can_go(extra)
+        }
     }
 
     /// Something went, or nothing can.
