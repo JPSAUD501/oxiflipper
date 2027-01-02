@@ -10,9 +10,10 @@ use oxiflipper_parts::{
 };
 
 use crate::{
-    card::{set_speed, swap},
+    card::set_speed,
     clock::wait,
     pins::{DISPLAY_DATA, DISPLAY_RESET, DISPLAY_SELECT},
+    port::swap,
 };
 
 pub struct Display(());

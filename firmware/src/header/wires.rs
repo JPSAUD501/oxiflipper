@@ -9,8 +9,7 @@ use core::{
 };
 
 use embassy_stm32::{
-    bind_interrupts,
-    dma::{self, TransferOptions},
+    bind_interrupts, dma,
     gpio::{AfType, Level, OutputType, Pull, Speed},
     i2c::{Address, Error},
     interrupt::typelevel::{Handler, I2C3_ER, I2C3_EV, Interrupt},
@@ -32,7 +31,7 @@ use embedded_hal::i2c::Operation;
 use oxiflipper_header::Pin;
 
 use super::{Claim, Header, Loose, Parts, Refusal, Wire, wire};
-use crate::{held::Held, interrupts, sleep};
+use crate::{held::Held, interrupts, shared::exchange, sleep};
 
 bind_interrupts!(struct Interrupts {
     I2C3_EV => Tells;
@@ -439,27 +438,18 @@ impl Words {
 /// What the pins call the port.
 const SPI_1: u8 = 5;
 
-/// DMA reads each word before it writes what came for it, because nothing comes before something went out.
-///
 /// # Safety
 ///
 /// Whoever calls it has the port and its two channels, and `count` words begin at `words`.
 async unsafe fn go<W: dma::word::Word>(words: *mut W, count: usize) {
-    let port = pac::SPI1.dr16().as_ptr();
     let all = core::ptr::slice_from_raw_parts_mut(words, count);
     // SAFETY: the claim to the port is there once, and the channels go with it.
     let (into, out) = unsafe { (DMA2_CH6::steal(), DMA2_CH7::steal()) };
     let requests = (RxDma::<SPI1>::request(&*into), TxDma::<SPI1>::request(&*out));
-    let mut into = dma::Channel::new(into, interrupts::Interrupts);
-    let mut out = dma::Channel::new(out, interrupts::Interrupts);
-    let mut first = TransferOptions::default();
-    first.priority = dma::Priority::High;
-    // SAFETY: the words stay until both are over, or dropped, which stops them.
-    unsafe {
-        let comes = into.read_raw(requests.0, port.cast::<W>(), all, first);
-        let _goes = out.write_raw(requests.1, all.cast_const(), port.cast::<W>(), TransferOptions::default());
-        comes.await;
-    }
+    let into = (dma::Channel::new(into, interrupts::Interrupts), requests.0);
+    let out = (dma::Channel::new(out, interrupts::Interrupts), requests.1);
+    // SAFETY: as the caller promises.
+    unsafe { exchange(pac::SPI1, into, out, all) }.await;
 }
 
 impl Drop for Chip<'_> {

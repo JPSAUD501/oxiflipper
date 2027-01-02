@@ -7,14 +7,7 @@
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
 use embassy_executor::InterruptExecutor;
-use embassy_stm32::{
-    gpio::Output,
-    interrupt,
-    interrupt::InterruptExt,
-    mode::Async,
-    spi::{Config, Error, Spi, mode::Master},
-    time::Hertz,
-};
+use embassy_stm32::{gpio::Output, interrupt, interrupt::InterruptExt};
 use embassy_sync::{
     blocking_mutex::{CriticalSectionMutex, raw::CriticalSectionRawMutex},
     mutex::Mutex,
@@ -29,12 +22,11 @@ use oxiflipper_parts::{
 };
 
 use crate::{
-    interrupts::{self, Interrupts},
-    shared::DisplayAndCard,
+    interrupts,
+    shared::{DisplayAndCard, no_faster_than},
     turns::Turns,
 };
 
-const SPEED: Hertz = Hertz::khz(panel::KILOHERTZ);
 /// To set DMA up takes longer than these many bytes do.
 const SHORT: usize = 16;
 
@@ -136,13 +128,6 @@ fn wanted(panel: Panel) -> Voltages {
 
 #[embassy_executor::task(name = "display", embassy_executor = oxiflipper_firmware_lasting)]
 async fn run(mut wires: Wires, bus: &'static Turns<DisplayAndCard>, panel: Panel) {
-    while let Err(error) = follow(&mut wires, bus, panel).await {
-        defmt::error!("the display starts again: {}", error);
-        Timer::after_millis(100).await;
-    }
-}
-
-async fn follow(wires: &mut Wires, bus: &Turns<DisplayAndCard>, panel: Panel) -> Result<(), Error> {
     wires.reset.set_low();
     Timer::after_millis(1).await;
     wires.reset.set_high();
@@ -152,10 +137,10 @@ async fn follow(wires: &mut Wires, bus: &Turns<DisplayAndCard>, panel: Panel) ->
     {
         let mut turn = bus.take().await;
         let mut link = Link::new(&mut wires.data, &mut turn);
-        link.command(&panel::start(has))?;
+        link.command(&panel::start(has));
         GLASS.lock().await.forget();
-        link.catch_up().await?;
-        link.command(&panel::ON)?;
+        link.catch_up().await;
+        link.command(&panel::ON);
     }
     loop {
         NEW.wait().await;
@@ -163,61 +148,52 @@ async fn follow(wires: &mut Wires, bus: &Turns<DisplayAndCard>, panel: Panel) ->
         let mut link = Link::new(&mut wires.data, &mut turn);
         let wanted = wanted(panel);
         if wanted != has {
-            link.command(&panel::adjust(wanted))?;
+            link.command(&panel::adjust(wanted));
             has = wanted;
         }
-        link.catch_up().await?;
+        link.catch_up().await;
     }
 }
 
 /// What it says while it has its turn.
 struct Link<'t> {
-    spi: Spi<'t, Async, Master>,
-    select: &'t mut Output<'static>,
+    bus: &'t mut DisplayAndCard,
     data: &'t mut Output<'static>,
 }
 
 impl<'t> Link<'t> {
     fn new(data: &'t mut Output<'static>, bus: &'t mut DisplayAndCard) -> Self {
-        let mut config = Config::default();
-        config.frequency = SPEED;
-        let spi = Spi::new_txonly(
-            bus.spi.reborrow(),
-            bus.spi_clock.reborrow(),
-            bus.spi_out.reborrow(),
-            bus.out_dma.reborrow(),
-            Interrupts,
-            config,
-        );
-        Self { spi, select: &mut bus.display, data }
+        bus.open(const { no_faster_than(panel::KILOHERTZ) });
+        Self { bus, data }
     }
 
     /// Sends all that is late.
-    async fn catch_up(&mut self) -> Result<(), Error> {
+    async fn catch_up(&mut self) {
         let mut glass = GLASS.lock().await;
         while let Some((strip, column, pixels)) = glass.next() {
-            self.command(&panel::place(strip, column))?;
-            self.pixels(pixels).await?;
+            self.command(&panel::place(strip, column));
+            self.pixels(pixels).await;
             glass.has(strip);
         }
         IS_LATE.store(false, Relaxed);
         DONE.signal(());
-        Ok(())
     }
 
-    fn command(&mut self, bytes: &[u8]) -> Result<(), Error> {
+    fn command(&mut self, bytes: &[u8]) {
         self.data.set_low();
-        self.select.set_low();
-        let sent = self.spi.blocking_write(bytes);
-        self.select.set_high();
-        sent
+        self.bus.display.set_low();
+        self.bus.send_now(bytes);
+        self.bus.display.set_high();
     }
 
-    async fn pixels(&mut self, bytes: &[u8]) -> Result<(), Error> {
+    async fn pixels(&mut self, bytes: &[u8]) {
         self.data.set_high();
-        self.select.set_low();
-        let sent = if bytes.len() <= SHORT { self.spi.blocking_write(bytes) } else { self.spi.write(bytes).await };
-        self.select.set_high();
-        sent
+        self.bus.display.set_low();
+        if bytes.len() <= SHORT {
+            self.bus.send_now(bytes);
+        } else {
+            self.bus.send(bytes).await;
+        }
+        self.bus.display.set_high();
     }
 }

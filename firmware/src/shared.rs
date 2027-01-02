@@ -25,6 +25,12 @@ use crate::{
     usb::Cable,
 };
 
+/// Inside of this, so that a trial which has these parts needs nothing else.
+#[path = "link.rs"]
+mod link;
+
+pub use link::{exchange, no_faster_than};
+
 /// Whoever needs two of them at once takes them from the top down, so that no two wait for each other. The pins on top of
 /// the device are lent one by one, by `header::owner`.
 pub struct Shared {
@@ -124,7 +130,7 @@ impl Rest for Supply {
     }
 }
 
-/// SPI2, with its wires. Each of the two makes of them what it needs when its turn comes, and holds its own select low
+/// SPI2, with its wires. Each of the two opens it as it needs it when its turn comes, and holds its own select low
 /// while it talks. The card can also pull all of them low, to be without any power for a while.
 pub struct DisplayAndCard {
     pub spi: Peri<'static, SPI2>,
@@ -146,5 +152,7 @@ impl Rest for DisplayAndCard {
         // The display and the card always listen to these two.
         hold(self.spi_clock.reborrow(), Level::Low);
         hold(self.spi_out.reborrow(), Level::Low);
+        // It lets go of this one.
+        drop(Flex::new(self.spi_in.reborrow()));
     }
 }

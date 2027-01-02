@@ -12,11 +12,8 @@ use embassy_futures::yield_now;
 use embassy_stm32::{
     Peri,
     gpio::{Flex, Input, Level, Output, OutputOpenDrain, Pull, Speed},
-    mode::Async,
-    pac,
+    pac::{self, spi::vals::Br},
     peripherals::PC10,
-    spi::{Config, Error, Spi, mode::Master},
-    time::Hertz,
 };
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_time::{Duration, Instant, Timer};
@@ -28,10 +25,8 @@ use oxiflipper_storage::{
 };
 
 use crate::{
-    calendar,
-    interrupts::Interrupts,
-    log,
-    shared::{DisplayAndCard, Shared, Supply},
+    calendar, log,
+    shared::{DisplayAndCard, Shared, Supply, no_faster_than},
     turns::{Turn, Turns},
 };
 
@@ -59,17 +54,9 @@ pub struct Socket {
     contact: Peri<'static, PC10>,
     supply: &'static Turns<Supply>,
     bus: &'static Turns<DisplayAndCard>,
-    selected: Option<Selected>,
+    /// While the card is selected.
+    selected: Option<(Pace, Turn<'static, DisplayAndCard>)>,
 }
-
-/// What the card has while it is selected. The port goes before the turn with its parts.
-struct Selected {
-    spi: Link,
-    pace: Pace,
-    turn: Turn<'static, DisplayAndCard>,
-}
-
-type Link = Spi<'static, Async, Master>;
 
 /// The contact closes to ground. The pin stays like this after the borrow ends, because nothing lets go of it.
 fn listen(contact: &mut Peri<'static, PC10>) {
@@ -89,45 +76,44 @@ impl Slot for Socket {
         // The other tasks run in between, also with a card that never lets us wait. The one of the emulator is like that.
         fiber::wait(yield_now())?;
         let mut turn = fiber::wait(self.bus.take())?;
-        let spi = link(&mut turn, pace);
+        turn.open_both_ways(speed(pace));
         turn.card.set_low();
-        self.selected = Some(Selected { spi, pace, turn });
+        self.selected = Some((pace, turn));
         Ok(())
     }
 
     fn let_go(&mut self) {
-        if let Some(Selected { mut spi, mut turn, .. }) = self.selected.take() {
+        if let Some((_, mut turn)) = self.selected.take() {
             turn.card.set_high();
             // The card lets go of its wire with these clocks.
-            if let Err(error) = spi.blocking_write(&[0xff_u8]) {
-                failed(error);
-            }
-            drop(spi);
+            turn.send_now(&[0xff]);
         }
     }
 
     fn write(&mut self, bytes: &[u8]) -> Result<(), Fault> {
-        let Some(Selected { spi, pace, .. }) = &mut self.selected else { return Err(Fault::Gone) };
-        let sent = if is_short(bytes, *pace) { spi.blocking_write(bytes) } else { fiber::wait(spi.write(bytes))? };
-        sent.map_err(failed)
+        let (pace, turn) = self.selected.as_mut().ok_or(Fault::Gone)?;
+        if is_short(bytes, *pace) {
+            turn.send_now(bytes);
+            return Ok(());
+        }
+        fiber::wait(turn.send(bytes))
     }
 
     fn read(&mut self, into: &mut [u8]) -> Result<(), Fault> {
-        let Some(Selected { spi, pace, .. }) = &mut self.selected else { return Err(Fault::Gone) };
+        let (pace, turn) = self.selected.as_mut().ok_or(Fault::Gone)?;
         // What comes takes the place of the ones that go.
         into.fill(0xff);
-        let read = if is_short(into, *pace) {
-            spi.blocking_transfer_in_place(into)
-        } else {
-            fiber::wait(spi.transfer_in_place(into))?
-        };
-        read.map_err(failed)
+        if is_short(into, *pace) {
+            turn.swap_now(into);
+            return Ok(());
+        }
+        fiber::wait(turn.swap(into))
     }
 
     fn wake(&mut self) -> Result<(), Fault> {
         let mut bus = fiber::wait(self.bus.take())?;
-        // It cannot fail without DMA and without anything to receive.
-        _ = link(&mut bus, Pace::Slow).blocking_write(&[0xff_u8; 10]);
+        bus.open_both_ways(speed(Pace::Slow));
+        bus.send_now(&[0xff; 10]);
         Ok(())
     }
 
@@ -184,33 +170,13 @@ fn is_short(bytes: &[u8], pace: Pace) -> bool {
     bytes.len() <= 16 && pace != Pace::Slow
 }
 
-/// The port with its wires, which are at rest until it has them, so they never float while the card listens. It has to go
-/// before the turn does.
-fn link(bus: &mut DisplayAndCard, pace: Pace) -> Link {
-    let mut config = Config::default();
-    config.frequency = match pace {
-        // 250 kHz, because the next step is over the 400 that a card can take.
-        Pace::Slow => Hertz::khz(250),
-        Pace::Fast => Hertz::mhz(16),
-        Pace::High => Hertz::mhz(32),
-    };
-    // SAFETY: only whoever has the turn uses these parts, and both callers drop the port before their turn.
-    let (spi, clock, out, into, out_dma, in_dma) = unsafe {
-        (
-            bus.spi.clone_unchecked(),
-            bus.spi_clock.clone_unchecked(),
-            bus.spi_out.clone_unchecked(),
-            bus.spi_in.clone_unchecked(),
-            bus.out_dma.clone_unchecked(),
-            bus.in_dma.clone_unchecked(),
-        )
-    };
-    Spi::new(spi, clock, out, into, out_dma, in_dma, Interrupts, config)
-}
-
-fn failed(error: Error) -> Fault {
-    defmt::warn!("the card's bus: {}", error);
-    Fault::Damaged
+const fn speed(pace: Pace) -> Br {
+    match pace {
+        // The next step is over the 400 that a card can take.
+        Pace::Slow => no_faster_than(250),
+        Pace::Fast => no_faster_than(16_000),
+        Pace::High => no_faster_than(32_000),
+    }
 }
 
 /// The rest of what the keeper needs to know.

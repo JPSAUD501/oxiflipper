@@ -6,19 +6,13 @@ use oxiflipper_storage::{
     Fault,
     sd::{self, Pace},
 };
-use stm32_metapac::{
-    RCC, SPI2,
-    gpio::vals::Pupdr,
-    spi::vals::{Br, Ds, Frxth, Mstr},
-};
+use stm32_metapac::{RCC, gpio::vals::Pupdr, spi::vals::Br};
 
 use crate::{
     clock::{halvings, wait},
     pins::{self, CARD_CONTACT, CARD_POWER, CARD_SELECT, DISPLAY_RESET, DISPLAY_SELECT, SPI_CLOCK, SPI_IN, SPI_OUT},
+    port::{self, ON_ITS_PINS, swap},
 };
-
-/// What SPI2 is on each of its pins.
-const SPI: u8 = 5;
 
 pub fn has_card() -> bool {
     pins::wake();
@@ -46,7 +40,7 @@ pub fn open_slot() {
 fn connect() {
     CARD_SELECT.drive(true);
     for pin in [SPI_CLOCK, SPI_IN, SPI_OUT] {
-        pin.lend(SPI);
+        pin.lend(ON_ITS_PINS);
     }
     set_pace(Pace::Slow);
 }
@@ -59,27 +53,9 @@ fn set_pace(pace: Pace) {
     });
 }
 
-/// In kHz. The card and the display each set their own before they use the wires.
+/// In kHz.
 pub(crate) fn set_speed(kilohertz: u32) {
-    let halvings = halvings(kilohertz);
-    SPI2.cr1().modify(|w| w.set_spe(false));
-    SPI2.cr2().write(|w| {
-        w.set_ds(Ds::Bits8);
-        w.set_frxth(Frxth::Quarter);
-    });
-    SPI2.cr1().write(|w| {
-        w.set_mstr(Mstr::Master);
-        w.set_br(Br::from_bits(halvings));
-        w.set_ssm(true);
-        w.set_ssi(true);
-        w.set_spe(true);
-    });
-}
-
-pub(crate) fn swap(byte: u8) -> u8 {
-    SPI2.dr8().write_value(byte);
-    while !SPI2.sr().read().rxne() {}
-    SPI2.dr8().read()
+    port::set_speed(Br::from_bits(halvings(kilohertz)));
 }
 
 impl sd::Slot for Slot {

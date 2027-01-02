@@ -18,7 +18,11 @@ mod keys;
 pub mod light;
 mod memory;
 pub mod pins;
+mod port;
 pub mod radios;
+
+/// As the firmware calls it, which has `port` too.
+use stm32_metapac as pac;
 
 pub use card::{Slot, has_card, open_slot};
 pub use display::Display;

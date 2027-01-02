@@ -165,7 +165,6 @@ use arena::Arena;
 use bench::Bench;
 use board::Board;
 use header::five_volts;
-use interrupts::Interrupts;
 use keys::Keys;
 use ports::{
     coil::{self, RfidCoil},
@@ -175,7 +174,7 @@ use ports::{
     pins::{Kept, Shining},
 };
 use rest::not_at_rest;
-use shared::{DisplayAndCard, Shared};
+use shared::{DisplayAndCard, Shared, no_faster_than};
 use signals::{Dma, Ear, Lane, Rings, ibutton, infrared, subghz};
 use turns::Turns;
 
@@ -432,18 +431,8 @@ async fn carry(bus: &'static Turns<DisplayAndCard>) {
     loop {
         {
             let mut turn = bus.take().await;
-            let part = &mut *turn;
-            let mut spi = Spi::new(
-                part.spi.reborrow(),
-                part.spi_clock.reborrow(),
-                part.spi_out.reborrow(),
-                part.spi_in.reborrow(),
-                part.out_dma.reborrow(),
-                part.in_dma.reborrow(),
-                Interrupts,
-                Config::default(),
-            );
-            defmt::unwrap!(spi.transfer_in_place(&mut block).await);
+            turn.open_both_ways(no_faster_than(1_000));
+            turn.swap(&mut block).await;
         }
         REPORT.blocks.fetch_add(1, Relaxed);
         Timer::after_millis(3).await;

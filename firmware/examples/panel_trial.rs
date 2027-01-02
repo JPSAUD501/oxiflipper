@@ -24,8 +24,6 @@ use embassy_stm32::{
     interrupt,
     interrupt::InterruptExt,
     peripherals,
-    spi::{Config, Spi},
-    time::Hertz,
 };
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_design::{
@@ -34,6 +32,7 @@ use oxiflipper_design::{
 use oxiflipper_parts::{
     identity::{Panel, Voltages},
     keys::{BOUNCE, Contacts},
+    panel,
 };
 use panic_probe as _;
 
@@ -102,7 +101,7 @@ mod watch;
 
 use board::Board;
 use keys::Keys;
-use shared::{DisplayAndCard, Shared};
+use shared::{DisplayAndCard, Shared, no_faster_than};
 use turns::Turns;
 
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
@@ -368,14 +367,10 @@ async fn scan(bus: &Turns<DisplayAndCard>, scan: usize, voltages: Voltages) {
     let bus = &mut *turn;
     // SAFETY: the display only moves this pin while it has the bus, and that is taken here.
     let command = Output::new(unsafe { peripherals::PB1::steal() }, Level::Low, Speed::Low);
-    let mut config = Config::default();
-    config.frequency = Hertz::mhz(4);
-    let mut spi =
-        Spi::new_blocking_txonly(bus.spi.reborrow(), bus.spi_clock.reborrow(), bus.spi_out.reborrow(), config);
+    bus.open(no_faster_than(panel::KILOHERTZ));
     bus.display.set_low();
-    let sent = spi.blocking_write(bytes);
+    bus.send_now(bytes);
     bus.display.set_high();
     // The pin stays as it is.
     core::mem::forget(command);
-    defmt::unwrap!(sent);
 }
