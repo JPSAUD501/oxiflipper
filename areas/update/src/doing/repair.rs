@@ -58,8 +58,7 @@ fn how_much(doing: &Doing<'_>, archive: &str) -> Result<u64, Missed> {
 /// The files of this version, in the first package that has them.
 fn archive_of(doing: &Doing<'_>) -> Until<Text<200>> {
     let (files, mut walk) = (doing.files(), Walk::START);
-    while let Some(place) = walk.next(files).map_err(missed)? {
-        let Some(place) = Place::whole(place.as_str()) else { continue };
+    while let Some(place) = walk.next_named(files).map_err(missed)? {
         let (package, description) = match described(files, &place, doing.ports.machine.chip()) {
             Err(Missed::Card(Error::NotFound)) => continue,
             described => described.map_err(missed)?,

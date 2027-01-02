@@ -134,8 +134,10 @@ pub fn ways(ways: &Ways) -> String {
             None => format!("There are {room} bytes for the stack."),
         });
     }
-    if let Some((card, most)) = ways.card {
-        lines.push(format!("The one of the card takes {} bytes of {}.", depth(card, None), number(most)));
+    for (of, stack) in [("the card", ways.card), ("the errands", ways.errands)] {
+        if let Some((takes, most)) = stack {
+            lines.push(format!("The one of {of} takes {} bytes of {}.", depth(takes, None), number(most)));
+        }
     }
     if !lines.is_empty() {
         lines.push(String::new());

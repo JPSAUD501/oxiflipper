@@ -144,6 +144,8 @@ pub struct Ways {
     pub room: Option<u64>,
     /// Of the stack of the card, and how much there is. None for a part.
     pub card: Option<(Depth, u64)>,
+    /// The same of the stack of the errands.
+    pub errands: Option<(Depth, u64)>,
     pub groups: Vec<(&'static str, Vec<Way>)>,
 }
 
@@ -206,6 +208,7 @@ impl Ways {
                 stack: None,
                 room: None,
                 card: None,
+                errands: None,
                 groups: vec![("Into the part", all(&stack, &doors))],
             });
         }
@@ -214,6 +217,7 @@ impl Ways {
             stack: has_start(&program).then(|| stacks.layers(&program).all()),
             room: Some(room(&program)?),
             card: Some(stacks.card(&program)),
+            errands: Some(stacks.errands(&program)),
             groups: vec![
                 ("Before any task runs", all(&stacks.starting, &[stacks.main])),
                 ("The same without interrupts", all(&stacks.alone, &[stacks.main])),

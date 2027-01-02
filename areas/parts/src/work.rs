@@ -5,7 +5,7 @@
 use oxiflipper_app::Tell;
 use oxiflipper_design::Text;
 use oxiflipper_packages::{
-    Place, Ports, VERSION, Version, Walk, beside, called, describe, put_back, size, version, version_of,
+    Place, Ports, VERSION, Version, Walk, called, describe, put_back, size, version, version_of,
 };
 use oxiflipper_ports::{
     Missed, PlainFiles, Stand, Stopped,
@@ -160,8 +160,7 @@ fn choose(files: PlainFiles<'_>, ports: Ports<'_>) -> Result<Offer, Missed> {
     let (chip, here) = (ports.machine.chip(), version(VERSION));
     let (mut best, mut offer) = ((0, None), Offer::Nothing);
     let mut walk = Walk::START;
-    while let Some(place) = walk.next(files)? {
-        let Some(place) = Place::whole(place.as_str()) else { continue };
+    while let Some(place) = walk.next_named(files)? {
         let (rank, found) = match describe(files, &place, &chip.options) {
             // Most folders have none.
             Err(Missed::Card(Error::NotFound | Error::NotAFolder | Error::IsAFolder)) => continue,
@@ -176,7 +175,7 @@ fn choose(files: PlainFiles<'_>, ports: Ports<'_>) -> Result<Offer, Missed> {
                 let is_other = version != here;
                 let mut needs = Some(0);
                 for file in [&description.loader, &description.firmware, &description.resources] {
-                    needs = size(files, beside(&place, file).as_str())?.filter(|_| needs.is_some());
+                    needs = size(files, &place, file)?.filter(|_| needs.is_some());
                 }
                 match (needs, is_other) {
                     (Some(needs), _) => (

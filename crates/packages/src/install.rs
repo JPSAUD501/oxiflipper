@@ -142,8 +142,7 @@ fn has_updater(files: PlainFiles<'_>, of_package: &str) -> Result<bool, Missed> 
         return Ok(true);
     }
     let mut walk = Walk::START;
-    while let Some(place) = walk.next(files)? {
-        let Some(place) = Place::whole(place.as_str()) else { continue };
+    while let Some(place) = walk.next_named(files)? {
         if !place.as_str().strip_prefix(PACKAGES).is_some_and(|rest| rest.starts_with('/')) {
             break;
         }

@@ -21,7 +21,6 @@ use crate::{
 /// A package of ours as it says it itself.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Said {
-    pub place: Place,
     pub name: Text<40>,
     pub version: Option<Version>,
     /// So many bytes its files take on the card. None when one that it names is not there.
@@ -73,48 +72,59 @@ impl Walk {
         *self = Self::Over;
         Ok(is_last.then(|| Text::of(DESCRIPTION)))
     }
+
+    /// The same, without those that are too long to be named.
+    #[inline(never)] // Or what it needs stays on the stack for whatever is done with one.
+    pub fn next_named(&mut self, files: PlainFiles<'_>) -> Result<Option<Place>, Missed> {
+        while let Some(place) = self.next(files)? {
+            if let Some(place) = Place::whole(place.as_str()) {
+                return Ok(Some(place));
+            }
+        }
+        Ok(None)
+    }
 }
 
-/// The first package of this version.
-pub fn find(files: PlainFiles<'_>, wanted: Option<Version>) -> Result<Option<Said>, Missed> {
+/// The first package of this version, and where it is.
+pub fn find(files: PlainFiles<'_>, wanted: Option<Version>) -> Result<Option<(Place, Said)>, Missed> {
     let mut walk = Walk::START;
-    while let Some(place) = walk.next(files)? {
-        // One that is too long can not be named.
-        let Some(place) = Place::whole(place.as_str()) else { continue };
-        if let Some(said) = said(files, place, wanted)? {
-            return Ok(Some(said));
+    while let Some(place) = walk.next_named(files)? {
+        if let Some(said) = said(files, &place, wanted)? {
+            return Ok(Some((place, said)));
         }
     }
     Ok(None)
 }
 
 /// What this one says, when it is of this version, or of any when it is all the same.
-#[inline(never)] // Or what it needs stays on the stack for whatever comes after it.
-pub fn said(files: PlainFiles<'_>, place: Place, wanted: Option<Version>) -> Result<Option<Said>, Missed> {
-    let value = |wanted: &str| {
-        let mut said = Text::<64>::default();
-        fields(files, place.as_str(), &mut |key, value| {
-            if key == wanted {
-                said = Text::of(value)
-            }
-        })
-        .map(|_| said)
-    };
-    let name = called(value("Info")?.as_str());
+#[inline(never)] // As above.
+pub fn said(files: PlainFiles<'_>, place: &Place, wanted: Option<Version>) -> Result<Option<Said>, Missed> {
+    const KEYS: [&str; 4] = ["Info", "Loader", "Firmware", "Resources"];
+    let mut values = [const { Text::<64>::EMPTY }; KEYS.len()];
+    fields(files, place.as_str(), &mut |key, value| {
+        if let Some(at) = KEYS.iter().position(|wanted| *wanted == key) {
+            values[at] = Text::of(value);
+        }
+    })?;
+    let [name, names @ ..] = &values;
+    let name = called(name.as_str());
     let version = version_of(name.as_str());
     if version.is_none() || (wanted.is_some() && version != wanted) {
         return Ok(None);
     }
     let mut needs = Some(0);
     // Each has to be there, and the last one is what is unpacked on the card.
-    for key in ["Loader", "Firmware", "Resources"] {
-        needs = size(files, beside(&place, value(key)?.as_str()).as_str())?.filter(|_| needs.is_some());
+    for name in names {
+        needs = size(files, place, name.as_str())?.filter(|_| needs.is_some());
     }
-    Ok(Some(Said { place, name, version, needs }))
+    Ok(Some(Said { name, version, needs }))
 }
 
-/// How large a file is when it is unpacked: with gzip, its last four bytes say it. None when it is not there.
-pub fn size(files: PlainFiles<'_>, name: &str) -> Result<Option<u32>, Missed> {
+/// How large a file of a package is when it is unpacked: with gzip, its last four bytes say it. None when it is not there.
+#[inline(never)] // As above.
+pub fn size(files: PlainFiles<'_>, place: &Place, name: &str) -> Result<Option<u32>, Missed> {
+    let name = beside(place, name);
+    let name = name.as_str();
     let mut file = match path(name).map_err(Missed::from).and_then(|path| files.open(path)) {
         // A package can name anything, and nothing at all.
         Err(Missed::Card(Error::NotFound | Error::NotAFolder | Error::IsAFolder | Error::BadName)) => return Ok(None),
@@ -128,20 +138,29 @@ pub fn size(files: PlainFiles<'_>, name: &str) -> Result<Option<u32>, Missed> {
     Ok(Some(u32::from_le_bytes(last)))
 }
 
-/// Gives each field of a short text of ours, and says whether there is such a file.
+/// Gives each field of a text of ours, and says whether there is such a file. A line that is longer than what it reads at
+/// once comes in pieces.
 pub(crate) fn fields(files: PlainFiles<'_>, name: &str, each: &mut dyn FnMut(&str, &str)) -> Result<bool, Missed> {
     let mut file = match files.open(path(name)?) {
         Ok(file) => file,
         Err(missed) => return but(Error::NotFound)(missed).map(|()| false),
     };
-    let mut text = [0; 512];
-    let count = files.read(&mut file, 0, &mut text)?;
-    for line in text[..count].split(|byte| *byte == b'\n') {
-        if let Some((key, value)) = str::from_utf8(line).ok().and_then(|line| line.split_once(':')) {
-            each(key, value.trim_ascii());
+    let (mut at, mut text) = (0, [0; 192]);
+    loop {
+        let count = files.read(&mut file, at, &mut text)?;
+        if count == 0 {
+            return Ok(true);
         }
+        // Before the end the last line may not be whole yet.
+        let end = text[..count].iter().rposition(|byte| *byte == b'\n' && count == text.len());
+        let end = end.map_or(count, |end| end + 1);
+        for line in text[..end].split(|byte| *byte == b'\n') {
+            if let Some((key, value)) = str::from_utf8(line).ok().and_then(|line| line.split_once(':')) {
+                each(key, value.trim_ascii());
+            }
+        }
+        at += end as u64;
     }
-    Ok(true)
 }
 
 /// What the parts were put back for, and what went wrong, if anything did. It is nothing after an update.

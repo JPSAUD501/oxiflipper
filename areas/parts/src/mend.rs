@@ -4,7 +4,7 @@
 
 use oxiflipper_app::Tell;
 use oxiflipper_packages::{
-    Asker, Ports, Said, VERSION, Word, find, forget, is_too_low, leave, put_back, restart, said, version,
+    Asker, Place, Ports, Said, VERSION, Word, find, forget, is_too_low, leave, put_back, restart, said, version,
 };
 use oxiflipper_ports::{
     Errands, Missed, PlainFiles, Stop,
@@ -100,26 +100,36 @@ enum Next {
 fn begin(work: &Work, ports: Ports<'_>, asker: Asker<'_>, files: PlainFiles<'_>) -> Result<Begun, Missed> {
     let here = version(VERSION);
     let found = match work {
-        Work::PutBack { place: Some(place), .. } => said(files, place.clone(), None)?,
+        Work::PutBack { place: Some(place), .. } => said(files, place, None)?.map(|said| (place.clone(), said)),
         _ => find(files, here)?,
     };
-    let ended = |offer, next| Ok(Begun { offer, next });
-    let Some(Said { place, name, version, needs }) = found else {
-        return ended(Offer::Nothing, Next::Fails(ProblemCode::NotFound));
+    let Some((place, Said { name, version, needs })) = found else {
+        return Ok(Begun { offer: Offer::Nothing, next: Next::Fails(ProblemCode::NotFound) });
     };
-    let Some(needs) = needs else { return ended(Offer::Broken(Reason::NotWhole), Next::Nothing) };
-    let offer = Offer::Package { place: place.clone(), name, other: version.filter(|_| version != here), needs };
-    let Work::PutBack { wants, may_be_unsigned, reader, .. } = work else { return ended(offer, Next::Nothing) };
+    let Some(needs) = needs else { return Ok(Begun { offer: Offer::Broken(Reason::NotWhole), next: Next::Nothing }) };
+    let next = next(work, ports, asker, files, &place, needs)?;
+    Ok(Begun { offer: Offer::Package { place, name, other: version.filter(|_| version != here), needs }, next })
+}
+
+fn next(
+    work: &Work,
+    ports: Ports<'_>,
+    asker: Asker<'_>,
+    files: PlainFiles<'_>,
+    place: &Place,
+    needs: u32,
+) -> Result<Next, Missed> {
+    let Work::PutBack { wants, may_be_unsigned, reader, .. } = work else { return Ok(Next::Nothing) };
     // Nobody signs a package yet, so all of them need a yes.
     if !may_be_unsigned {
-        return ended(offer, Next::Fails(ProblemCode::Refused));
+        return Ok(Next::Fails(ProblemCode::Refused));
     }
     if is_too_low(ports.battery.charge()) {
-        return ended(offer, Next::Charges);
+        return Ok(Next::Charges);
     }
     let free = files.space()?.free;
     if u64::from(needs) > free {
-        return ended(offer, Next::MakesRoom(u64::from(needs) - free));
+        return Ok(Next::MakesRoom(u64::from(needs) - free));
     }
     let word = Word {
         date: ports.clock.date(),
@@ -129,6 +139,6 @@ fn begin(work: &Work, ports: Ports<'_>, asker: Asker<'_>, files: PlainFiles<'_>)
         rest: ON_THE_WAY,
         speed: None,
     };
-    leave(files, &place, word, ports.own)?;
-    ended(offer, Next::Restarts)
+    leave(files, place, word, ports.own)?;
+    Ok(Next::Restarts)
 }
