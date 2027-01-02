@@ -8,7 +8,7 @@ use core::{
     cell::RefCell,
     convert::Infallible,
     future::{Future, pending, poll_fn},
-    mem::{replace, swap, take},
+    mem::{replace, swap},
     ops::DerefMut,
     task::Poll,
 };
@@ -105,6 +105,13 @@ pub enum Errand<'e> {
     Crash(&'e Record, Stamp),
 }
 
+impl<P: Places> Thing<P> {
+    #[inline(never)] // What was there has to be dropped, and many leave something.
+    fn becomes(&mut self, other: Self) {
+        *self = other;
+    }
+}
+
 impl<P: Places> Table<P> {
     pub const fn new(places: P) -> Self {
         Self { places, thing: RefCell::new(Thing::Nothing), keeper: WakerSlot::new() }
@@ -188,7 +195,7 @@ impl<P: Places> Table<P> {
 
     /// For the screens.
     fn leave(&self, thing: Thing<P>) {
-        *self.thing.borrow_mut() = thing;
+        self.thing.borrow_mut().becomes(thing);
     }
 
     /// The screens took what was there, and leave the table alone from now on.
@@ -267,26 +274,25 @@ impl Home {
             self.dolphin = Owed::New;
         }
         let thing = &mut *table.thing.borrow_mut();
-        let trouble = match take(thing) {
-            other @ (Thing::Taken | Thing::ToDo(_)) => {
-                *thing = other;
-                return None;
-            }
+        let trouble = match thing {
+            Thing::Taken | Thing::ToDo(_) => return None,
             Thing::Nothing => None,
-            other => {
+            _ => {
                 table.keeper.wake();
-                self.hear(other, favorites, home)
+                let trouble = self.hear(thing, favorites, home);
+                thing.becomes(Thing::Nothing);
+                trouble
             }
         };
         if let Some(work) = self.ask(&table.places, favorites, home) {
-            *thing = Thing::ToDo(work);
+            thing.becomes(Thing::ToDo(work));
             table.keeper.wake();
         }
         // That there is no card is said where the card is shown.
         trouble.filter(|error| !matches!(error, Error::Gone | Error::Changed))
     }
 
-    fn hear<P: Places>(&mut self, thing: Thing<P>, favorites: &mut Favorites, home: &mut AtHome) -> Option<Error> {
+    fn hear<P: Places>(&mut self, thing: &mut Thing<P>, favorites: &mut Favorites, home: &mut AtHome) -> Option<Error> {
         match thing {
             Thing::Nothing | Thing::Taken | Thing::ToDo(_) => None,
             Thing::Gone => {
@@ -295,30 +301,30 @@ impl Home {
                 home.menu.forget();
                 None
             }
-            Thing::Came { card, mut arrows, dolphin } => {
-                let is_same = self.card.replace(card) == Some(card);
+            Thing::Came { card, arrows, dolphin } => {
+                let is_same = self.card.replace(*card) == Some(*card);
                 match dolphin {
                     Ok(dolphin) => {
-                        self.came(&mut arrows, dolphin, is_same, home);
+                        self.came(arrows, dolphin.take(), is_same, home);
                         None
                     }
                     Err(error) => {
                         for owed in [&mut self.arrows, &mut self.dolphin] {
                             *owed = if *owed == Owed::Nothing { Owed::Nothing } else { Owed::Failed };
                         }
-                        Some(error)
+                        Some(*error)
                     }
                 }
             }
-            Thing::List { list, mut rows, trouble } => {
+            Thing::List { list, rows, trouble } => {
                 // The menu is the last.
-                self.is_ready |= list == List::Menu;
+                self.is_ready |= *list == List::Menu;
                 let place = match list {
                     List::Favorites => favorites,
                     List::Menu => &mut home.menu,
                 };
-                swap(place, &mut rows);
-                trouble
+                swap(place, &mut **rows);
+                *trouble
             }
             Thing::Done(task) => {
                 match task {
@@ -336,7 +342,7 @@ impl Home {
                     Task::Arrows => _ = self.arrows.turns(Owed::Asked, Owed::Failed),
                     Task::Dolphin => _ = self.dolphin.turns(Owed::Asked, Owed::Failed),
                 }
-                Some(error)
+                Some(*error)
             }
         }
     }

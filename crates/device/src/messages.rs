@@ -79,9 +79,10 @@ pub struct Messages<const SESSIONS: usize> {
 /// What a step has only until it is over. None needs both.
 #[allow(clippy::large_enum_variant, reason = "they share the place, and nothing of either is moved")]
 enum Spare {
+    // The first, so an empty one is all zeros and takes no room in the flash.
+    Room([u8; NAMES]),
     /// The second path that was asked for: where the first one goes.
     Target(Path),
-    Room([u8; NAMES]),
 }
 
 impl Spare {

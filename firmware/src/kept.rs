@@ -24,20 +24,25 @@ impl<T> Kept<T> {
     }
 
     pub fn new(arena: &'static Arena, make: impl FnOnce() -> T) -> Option<Self> {
-        Self::inside(arena.block(Layout::new::<T>())?, make)
+        let block = arena.block(Layout::new::<T>())?;
+        // SAFETY: the arena made it for one.
+        Some(unsafe { Self::made_in(block, make) })
     }
 
-    /// None when the block is not made for one. It is a call of its own, so what it takes of the stack meanwhile is free
-    /// again after it.
-    #[inline(never)]
+    /// None when the block is not made for one.
+    #[allow(dead_code, reason = "only the commands get their memory from elsewhere")]
     pub fn inside(block: Block<'static>, make: impl FnOnce() -> T) -> Option<Self> {
-        if !block.fits(Layout::new::<T>()) {
-            return None;
-        }
+        // SAFETY: it has the size of one, and begins where one can.
+        block.fits(Layout::new::<T>()).then(|| unsafe { Self::made_in(block, make) })
+    }
+
+    /// # Safety
+    /// The block [fits](Block::fits) one.
+    unsafe fn made_in(block: Block<'static>, make: impl FnOnce() -> T) -> Self {
         let mut place = block.start().cast::<MaybeUninit<T>>();
-        // SAFETY: the block has the size of one, begins where one can, and is only ours.
-        unsafe { place.as_mut() }.write(make());
-        Some(Self { place: place.cast(), _block: block })
+        // SAFETY: there is room for one, as whoever called says, and the block is only ours.
+        fill(unsafe { place.as_mut() }, make);
+        Self { place: place.cast(), _block: block }
     }
 
     #[allow(dead_code, reason = "only the apps are futures")]
@@ -45,6 +50,12 @@ impl<T> Kept<T> {
         // SAFETY: it stays where it is until the drop, and nobody else gets it: `DerefMut` is for what may be moved.
         unsafe { Pin::new_unchecked(self.place.as_mut()) }
     }
+}
+
+/// It is a call of its own, so what it takes of the stack meanwhile is free again after it.
+#[inline(never)]
+fn fill<T>(place: &mut MaybeUninit<T>, make: impl FnOnce() -> T) {
+    place.write(make());
 }
 
 impl<T> Deref for Kept<T> {

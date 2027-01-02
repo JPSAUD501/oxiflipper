@@ -67,8 +67,12 @@ pub(super) const fn wired(pin: Pin) -> Wired {
     }
 }
 
-fn every() -> impl Iterator<Item = Pin> + Clone {
+fn every() -> impl Iterator<Item = Pin> {
     Pin::ALL.into_iter().chain(Pin::RESERVED)
+}
+
+fn those(pins: PinSet) -> impl Iterator<Item = Pin> {
+    every().filter(move |pin| pins & pin.bit() != 0)
 }
 
 /// The pins that one job has, until it lets go of them. `&Kept` is the port for that job. Beside it runs
@@ -410,6 +414,7 @@ impl<'b> Now<[Option<Taking<'b>>]> {
     }
 }
 
+#[inline(never)] // Many look for one.
 fn find<'p, 'b>(pins: &'p mut [Option<Taking<'b>>], pin: Pin) -> Option<&'p mut Taking<'b>> {
     pins.iter_mut().flatten().find(|taking| taking.pin == pin)
 }
@@ -479,14 +484,10 @@ impl Pins for &Kept<'_> {
 
     fn take(&mut self, pins: PinSet, takes_over: bool) -> Result<(), Taken> {
         self.rest();
-        let taken = every().filter(|pin| pins & pin.bit() != 0);
-        let of = taken.clone().map(wired);
-        let mut parts = of.clone().fold(Parts::NOTHING, |all, pin| all.and(Parts::pin(pin)));
-        let brings = self.brings.get().map_or(Parts::NOTHING, Brings::parts);
-        if !brings.has(parts.both(Parts::BROUGHT)) || of.clone().count() > self.now.borrow().pins.len() {
-            return Err(Taken::default());
-        }
-        for pin in of {
+        let mut parts = Parts::NOTHING;
+        for pin in those(pins) {
+            let pin = wired(pin);
+            parts = parts.and(Parts::pin(pin));
             // A7 has the line of RX, and asks for it only when somebody listens.
             if let Some(line) = pin.line().filter(|_| pin != Wired::A7) {
                 parts = parts.and(Parts::line(line).without(Parts::BROUGHT));
@@ -495,12 +496,16 @@ impl Pins for &Kept<'_> {
                 parts = parts.and(Parts::LOW_POWER_TIMER_2);
             }
         }
+        let brings = self.brings.get().map_or(Parts::NOTHING, Brings::parts);
+        if !brings.has(parts.both(Parts::BROUGHT)) || pins.count_ones() as usize > self.now.borrow().pins.len() {
+            return Err(Taken::default());
+        }
         let ask = Ask::new(self.by.as_str(), parts).taking_over(takes_over).asleep();
         let wish = ask.lend()?;
         let keeper = {
             let mut now = self.now.borrow_mut();
             (now.lent, now.parts) = (Lent::Comes(wish), parts);
-            for (place, pin) in now.pins.iter_mut().zip(taken) {
+            for (place, pin) in now.pins.iter_mut().zip(those(pins)) {
                 *place = Some(Taking { pin, told: Told::Nothing, does: Does::Nothing });
             }
             now.keeper.clone()
