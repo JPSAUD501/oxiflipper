@@ -69,7 +69,7 @@ pub enum Like {
 }
 
 impl Like {
-    pub(crate) fn of<W: Work>(before: &W, now: &W) -> Self {
+    pub fn of<W: Work>(before: &W, now: &W) -> Self {
         match before {
             before if before == now => Self::Same,
             before if before.becomes(now) => Self::Becomes,
@@ -505,7 +505,7 @@ impl<A: Area, W: Which<A>, C: Cases> Gate<C> for Gated<A, W> {
 
     fn like(&self, before: C::Seen<'_>, now: C::Seen<'_>) -> Like {
         match (C::look::<A, sort::Work>(before), C::look::<A, sort::Work>(now)) {
-            (Some(before), Some(now)) => Like::of(before, now),
+            (Some(before), Some(now)) => self.which.door().like(before, now),
             _ => Like::Other,
         }
     }
