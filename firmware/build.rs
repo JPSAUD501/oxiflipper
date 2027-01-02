@@ -122,22 +122,52 @@ fn git(words: &[&str]) -> Option<String> {
     Some(String::from_utf8(said.stdout).ok()?.trim().to_owned())
 }
 
+/// What the chip has in one piece, by its name in `memory.x`.
+#[derive(Clone, Copy)]
+struct Region {
+    origin: u32,
+    length: u32,
+}
+
+impl Region {
+    /// The text before its numbers, those, and what comes after them.
+    fn split<'m>(memory: &'m str, name: &str) -> Result<(&'m str, Self, &'m str), Box<dyn Error>> {
+        const ORIGIN: &str = "ORIGIN = ";
+        let missing = || format!("memory.x does not say where {name} is");
+        let is_it = |line: &&str| line.split_whitespace().next() == Some(name) && line.contains(ORIGIN);
+        let line = memory.lines().find(is_it).ok_or_else(missing)?;
+        let (_, numbers) = line.split_once(ORIGIN).ok_or_else(missing)?;
+        let (origin, length) = numbers.split_once(", LENGTH = ").ok_or_else(missing)?;
+        let (before, after) = memory.split_once(numbers).ok_or_else(missing)?;
+        let origin = u32::from_str_radix(origin.strip_prefix("0x").ok_or_else(missing)?, 16)?;
+        let length = length.strip_suffix('K').ok_or_else(missing)?.parse::<u32>()? * 1024;
+        Ok((before, Self { origin, length }, after))
+    }
+
+    fn of(memory: &str, name: &str) -> Result<Self, Box<dyn Error>> {
+        Ok(Self::split(memory, name)?.1)
+    }
+
+    /// The same text with this in the place of the one that had the name.
+    fn put(self, memory: &str, name: &str) -> Result<String, Box<dyn Error>> {
+        let (before, _, after) = Self::split(memory, name)?;
+        Ok(format!("{before}{:#010x}, LENGTH = {}K{after}", self.origin, self.length / 1024))
+    }
+
+    const fn end(self) -> u32 {
+        self.origin + self.length
+    }
+}
+
 /// On its own, a firmware starts where the chip does. That is what the emulator and a probe need.
 ///
 /// A trial of a whole area with its jobs, which come from the SD card on a device, can be too large. One that keeps nothing
 /// may have the pages of what is kept too, which makes it one for the emulator only.
 fn memory() -> Result<String, Box<dyn Error>> {
     println!("cargo::rerun-if-env-changed={OVERSIZED}");
-    const FIRST: &str = "FLASH : ORIGIN = 0x08000000,";
-    const BEHIND_RESIDENT: &str = "FLASH : ORIGIN = 0x08008000,";
-    const WITH_STORE: &str = "0x08000000, LENGTH = 784K";
-    const WITHOUT_STORE: &str = "0x08000000, LENGTH = 860K";
     const ENDS_BEFORE: &str = "LENGTH(FLASH) <= _theme_start";
     const ENDS_WITH_IT: &str = "LENGTH(FLASH) <= _store_end";
     let memory = fs::read_to_string("memory.x")?;
-    if ![FIRST, WITH_STORE, ENDS_BEFORE].iter().all(|words| memory.contains(words)) {
-        return Err("memory.x has the flash in other places than build.rs".into());
-    }
     let is_given = |name| env::var_os(name).is_some();
     let is_behind = is_given("OXIFLIPPER_BEHIND_RESIDENT");
     if is_given(OVERSIZED) {
@@ -146,10 +176,19 @@ fn memory() -> Result<String, Box<dyn Error>> {
         }
         return oversized(&memory);
     }
+    // It can be as long as it is on a device, and no longer.
+    let origin = Region::of(&memory, "RESIDENT")?.origin;
+    let alone = Region { origin, ..Region::of(&memory, "FLASH")? };
     let memory = match (is_behind, is_given("OXIFLIPPER_NO_STORE")) {
-        (true, _) => memory.replace(FIRST, BEHIND_RESIDENT),
-        (false, true) => memory.replace(WITH_STORE, WITHOUT_STORE).replace(ENDS_BEFORE, ENDS_WITH_IT),
-        (false, false) => memory,
+        (true, _) => memory,
+        (false, true) => {
+            if !memory.contains(ENDS_BEFORE) {
+                return Err("memory.x does not say that the firmware ends before the theme".into());
+            }
+            let length = Region::of(&memory, "STORE")?.end() - origin;
+            Region { origin, length }.put(&memory, "FLASH")?.replace(ENDS_BEFORE, ENDS_WITH_IT)
+        }
+        (false, false) => alone.put(&memory, "FLASH")?,
     };
     // An example that has the whole platform in it is larger than the flash, has more that is always there, and its work with
     // files takes more of the stack than the chip has. So it only runs in the emulator, which has more of all: see its patch
@@ -179,18 +218,13 @@ fn memory() -> Result<String, Box<dyn Error>> {
 /// Room for anything, where the chip has nothing: a probe refuses to write it, and it could not run. The stack still ends
 /// where the arena starts. From 0, where `tools/cut` links a piece first, the flash is as out of reach as it is from memory.
 fn oversized(memory: &str) -> Result<String, Box<dyn Error>> {
-    const PLACES: [(&str, &str); 4] = [
-        ("FLASH : ORIGIN = 0x08000000, LENGTH = 784K", "FLASH : ORIGIN = 0x04000000, LENGTH = 48M"),
-        ("RAM   : ORIGIN = 0x20000000, LENGTH = 56K", "RAM   : ORIGIN = 0x1F00E000, LENGTH = 16M"),
-        ("SHARED : ORIGIN = 0x20030000, LENGTH = 18K", "SHARED : ORIGIN = 0x21000000, LENGTH = 16M"),
-        ("BEYOND : ORIGIN = 0x20038000, LENGTH = 11K", "BEYOND : ORIGIN = 0x22000000, LENGTH = 16M"),
+    const PLACES: [(&str, Region); 4] = [
+        ("FLASH", Region { origin: 0x0400_0000, length: 48 << 20 }),
+        ("RAM", Region { origin: 0x1F00_E000, length: 16 << 20 }),
+        ("SHARED", Region { origin: 0x2100_0000, length: 16 << 20 }),
+        ("BEYOND", Region { origin: 0x2200_0000, length: 16 << 20 }),
     ];
-    PLACES.iter().try_fold(memory.to_owned(), |memory, (from, to)| {
-        if !memory.contains(from) {
-            return Err(format!("memory.x has no {from}").into());
-        }
-        Ok(memory.replace(from, to))
-    })
+    PLACES.iter().try_fold(memory.to_owned(), |memory, (name, region)| region.put(&memory, name))
 }
 
 fn modules(folder: &Path) -> Result<String, Box<dyn Error>> {

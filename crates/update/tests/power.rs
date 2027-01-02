@@ -5,7 +5,7 @@
 mod common;
 
 use common::{Boot, Cut, Flipper, ours, package, package_of_another, theirs};
-use oxiflipper_rescue::{Journal, Notes, PAGE, State};
+use oxiflipper_rescue::{Journal, Notes, PAGE, Page, State};
 use oxiflipper_update::{End, Reason, Step};
 
 const SETTING: (&str, &[u8]) = (".int/.desktop.settings", b"the settings of the person");
@@ -92,7 +92,7 @@ fn a_cut_while_it_goes_on_is_as_good_as_the_first_one() {
 #[test]
 fn only_the_first_pages_of_a_change_of_firmware_need_a_computer() {
     let (other, new) = (theirs(4, 10 * PAGE + 90), ours(3, 2 * PAGE));
-    let resident = 6 * 513 + 65;
+    let resident = usize::from(Page::RESIDENT) * 513 + 65;
     let files = package(Some(&new), &[]).files();
     let prepare = || {
         let mut flipper = Flipper::new(&other);
@@ -125,8 +125,8 @@ fn the_way_to_another_firmware_goes_on_until_the_last_pages() {
     };
     let mut whole = prepare();
     assert_eq!(whole.update(), Ok(End::Other));
-    // Each of the eight has 512 pieces and is erased once, and the first is erased before all of them, too.
-    let last_pages = whole.chip.power.writes - (8 * 513 + 1);
+    // Each of them has 512 pieces and is erased once, and the first is erased before all of them, too.
+    let last_pages = whole.chip.power.writes - (usize::from(Page::FIRMWARE) * 513 + 1);
     cut_everywhere(prepare, |flipper, at, cut| match flipper.boot() {
         Boot::Firmware => assert!(flipper.chip.has_firmware(&old), "{cut:?} at {at}"),
         Boot::Updater => {

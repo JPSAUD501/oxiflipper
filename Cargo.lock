@@ -4475,6 +4475,7 @@ dependencies = [
  "oxiflipper-nfc",
  "oxiflipper-ports",
  "oxiflipper-protocol",
+ "oxiflipper-rescue",
  "oxiflipper-rfid",
  "oxiflipper-second-core",
  "oxiflipper-signal",

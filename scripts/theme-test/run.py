@@ -29,13 +29,16 @@ from pathlib import Path
 from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "emulator"))
+from places import pages
 from trial import PATIENCE, NoEmulator, Trial
 
 MARK = b"oxi theme test1\0"
-THEME, THEME_SIZE = 0xCC000, 5 * 4096
+THEME = pages("THEME")
 """Where the pages of the theme are in the flash."""
 PIECE = 8
 BLANK = b"\xff"
+FONTS = ("Primary", 6), ("Secondary", 5), ("BigNumbers", 10), ("Keyboard", 11)
+"""How wide the letters of the large theme are. It takes nearly all of these pages."""
 CODE = "oxiflipper/parts/theme.piece"
 OTHER = 12_000
 """What is open beside the code at two of four choices, in bytes."""
@@ -101,7 +104,7 @@ def make_card(path: Path, code: bytes | None) -> None:
         "Small": prepared(1, {"Secondary": font(range(32, 127), 4), "Primary": font(range(32, 127), 5)}, {}),
         "Large": prepared(
             2,
-            {name: font(range(32, 256), width) for name, width in (("Primary", 6), ("Secondary", 5), ("BigNumbers", 10))},
+            {name: font(range(32, 256), width) for name, width in FONTS},
             {"Archive/dir_10px": folder},
         ),
     }
@@ -289,7 +292,7 @@ def try_all(given: argparse.Namespace, device: Device) -> tuple[dict[int, int], 
         want = looks[dry.kept % 2]
         if dry.first not in (ours, want):
             raise Wrong(f"cut {cut + 1}: the first picture is neither ours nor of the chosen theme: {dry}")
-        inside = flash[THEME : THEME + THEME_SIZE]
+        inside = flash[THEME]
         halves += inside.startswith(BLANK * PIECE) and inside.strip(BLANK) != b""
         report, flash = device.run(flash, True, lambda report: report.now == want)
         words = "ours until the card was read" if dry.first == ours else "there at once"
@@ -304,13 +307,13 @@ def try_all(given: argparse.Namespace, device: Device) -> tuple[dict[int, int], 
     if whole.first != looks[whole.kept % 2]:
         raise Wrong(f"it is not there without a card: {whole}")
     print(f"ok  it is there without a card, and was looked through in {whole.looking_us} us")
-    for what, place in (("the first piece", (THEME, PIECE)), ("a page", (THEME + 4096, 4096))):
+    for what, place in (("the first piece", (THEME.start, PIECE)), ("a page", (THEME.start + 4096, 4096))):
         dry, _ = device.run(flash, False, lambda _: True, torn=place)
         if dry.first != ours:
             raise Wrong(f"torn, {what}: {dry}")
         print(f"ok  torn: with {what} that cannot be read, everything is ours")
     other = bytearray(flash)
-    other[THEME + THEME_SIZE // 2] ^= 4
+    other[(THEME.start + THEME.stop) // 2] ^= 4
     dry, _ = device.run(bytes(other), False, lambda _: True)
     if dry.first != ours:
         raise Wrong(f"one bit is another one: {dry}")

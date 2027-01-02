@@ -14,11 +14,12 @@ use embassy_futures::{
 };
 use oxiflipper_kept::{NotWritten, PAGE, Pages, Piece, Torn, Writer};
 use oxiflipper_ports::{Desk, Files};
+use oxiflipper_rescue::Page;
 use oxiflipper_theme::{Shelf, Unused, Wanted, Wardrobe, Workshop};
 
 const PIECES: usize = PAGE / size_of::<Piece>();
 
-/// The five pages of the flash that are for a theme. Its power can go, and then it writes nothing until it starts again.
+/// The pages of the flash that are for a theme. Its power can go, and then it writes nothing until it starts again.
 #[derive(Clone)]
 pub struct ThemePages(Rc<RefCell<Inside>>);
 
@@ -84,7 +85,7 @@ impl Inside {
 }
 
 impl Pages for ThemePages {
-    const COUNT: usize = 5;
+    const COUNT: usize = (Page::THEME.end - Page::THEME.start) as usize;
 
     fn read(&self, from: usize, into: &mut [u8]) -> Result<(), Torn> {
         let inside = self.0.borrow();

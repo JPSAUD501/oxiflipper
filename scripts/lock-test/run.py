@@ -18,7 +18,6 @@ It ends with 0 when all is right, 1 when something is not, and 4 when the emulat
 
 import argparse
 import random
-import re
 import shutil
 import struct
 import subprocess
@@ -31,24 +30,16 @@ from pathlib import Path
 from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "emulator"))
+from places import pages
 from trial import PATIENCE, NoEmulator, Trial
 
 MARK = b"oxi lock test 01"
 REPORT = struct.Struct("<8I32s")
-MEMORY = (Path(__file__).resolve().parents[2] / "firmware/memory.x").read_text()
-
-
-def pages(name: str) -> tuple[int, int]:
-    """Where they start in the flash, and how many bytes they have."""
-    found = re.search(rf"^ *{name} *: *ORIGIN = 0x08(\w+), LENGTH = (\d+)K$", MEMORY, re.MULTILINE)
-    assert found, name
-    return int(found[1], 16), int(found[2]) * 1024
-
-
 PAGE = 4096
-STEP = pages("THEME")[0]
+STEP = pages("THEME").start
 """Where the program reads what to do."""
-STORE, HALF = pages("STORE")[0], pages("STORE")[1] // 2
+STORE = pages("STORE").start
+HALF = (pages("STORE").stop - STORE) // 2
 """Where the store is. It has two halves."""
 LOOKS, SETS, UNWRITTEN, UNTOLD, GIVES, GIVES_ALL, OPENS, THIRTEEN, TEN, TRIES_ALL, DELETES, READS, RESETS = range(13)
 """As in the program."""

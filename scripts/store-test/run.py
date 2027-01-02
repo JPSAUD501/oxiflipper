@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "emulator"))
+from places import pages
 from trial import PATIENCE, NoEmulator, Trial
 
 MARK = b"oxi store test 1"
@@ -32,8 +33,9 @@ NAMES = (
     *(b"bluetooth.beacon.keys", b"logins", b"app-secret", b"mods"),
 )
 """As in firmware/src/ports/store/table.rs, in its order."""
-PAGE, HALF, STORE = 4096, 3 * 4096, 0xD1000
-"""Where the store is in the flash. It has two halves of three pages."""
+PAGE, STORE = 4096, pages("STORE").start
+HALF = (pages("STORE").stop - STORE) // 2
+"""Where the store is in the flash. It has two halves."""
 BROKEN = 0xFFFF_FFFF
 BLANK = b"\xff" * 8
 

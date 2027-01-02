@@ -23,11 +23,12 @@ from hashlib import sha256
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "emulator"))
+from places import pages
 from trial import NoEmulator, Trial, follow, tell
 
 NAME, SECRET = b"app-secret", 32
 """As in firmware/src/ports/store/table.rs. The value comes right after its name."""
-STORE = slice(0xD1000, 0xD7000)
+STORE = pages("STORE")
 HEAD, HASHED = 68, 36
 """Of a package, and how much of its head its hash is of, as in crates/sandbox/src/package.rs."""
 OLD_KEY = bytes([12, *range(1, 32)])

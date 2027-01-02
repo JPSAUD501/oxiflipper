@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Takes the pages that outlive an update from where the linker has them, so that nobody has to write them down twice.
+//! Takes the pages of each thing from where the linker has them, so that nobody has to write them down twice.
 
 use std::{env, error::Error, fmt::Write as _, fs, ops::Range, path::Path};
 
@@ -12,7 +12,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo::rerun-if-changed={MAP}");
     let map = fs::read_to_string(MAP)?;
     let mut pages = String::new();
-    for name in ["THEME", "STORE"] {
+    for name in ["RESIDENT", "JOURNAL", "FLASH", "THEME", "STORE"] {
         let region = region(&map, name).ok_or_else(|| format!("{MAP} does not say which pages {name} has"))?;
         writeln!(pages, "pub const {name}: core::ops::Range<u8> = {region:?};")?;
     }
@@ -20,7 +20,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// The numbers of the pages in a line such as `THEME : ORIGIN = 0x080CC000, LENGTH = 20K`.
+/// The numbers of the pages in a line such as `THEME : ORIGIN = 0x080CF000, LENGTH = 8K`.
 fn region(map: &str, name: &str) -> Option<Range<usize>> {
     let start = format!("{name} : ORIGIN = 0x");
     let (origin, length) = map.lines().find_map(|line| line.trim().strip_prefix(&start))?.split_once(", LENGTH = ")?;

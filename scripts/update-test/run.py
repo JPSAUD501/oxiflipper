@@ -71,9 +71,10 @@ from boot import (
     write_png,
 )
 from fe_cov import Elf
+from places import pages
 
 START, PAGE, SIZE = 0x0800_0000, 4096, 1 << 20
-RESIDENT, FIRMWARE = 6 * PAGE, 8 * PAGE
+RESIDENT, FIRMWARE = pages("RESIDENT").stop, pages("FLASH").start
 """Where the part that always stays ends, and where the firmware starts. The journal is between them."""
 WRITING, TRYING = 1, 3
 """What the journal says while the firmware is not whole, and until it said that it works."""
@@ -106,7 +107,7 @@ BEFORE = {f"{LOADED}/{name}.piece": f"{name} of the firmware before".encode() fo
 SHORTEST = 100
 """In ns. Neither data sheet asks for more between two edges, or between two times that a chip is selected."""
 
-STORE = 209 * PAGE
+STORE = pages("STORE").start
 """The first page with what outlives an update."""
 
 TAIL = 200 << 10
