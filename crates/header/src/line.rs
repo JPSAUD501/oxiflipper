@@ -55,7 +55,7 @@ pub struct Registers {
 }
 
 /// By what the clock can be divided on its way to the port.
-const PRESCALERS: [u32; 12] = [1, 2, 4, 6, 8, 10, 12, 16, 32, 64, 128, 256];
+const PRESCALERS: [u16; 12] = [1, 2, 4, 6, 8, 10, 12, 16, 32, 64, 128, 256];
 
 impl Line {
     pub const SPEEDS: RangeInclusive<u32> = 100..=4_000_000;

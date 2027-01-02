@@ -9,7 +9,7 @@ pub struct Md5 {
     count: u64,
 }
 
-const TURNS: [[u32; 4]; 4] = [[7, 12, 17, 22], [5, 9, 14, 20], [4, 11, 16, 23], [6, 10, 15, 21]];
+const TURNS: [[u8; 4]; 4] = [[7, 12, 17, 22], [5, 9, 14, 20], [4, 11, 16, 23], [6, 10, 15, 21]];
 
 /// The whole part of 2³² times the sine of 1, 2, 3 and so on, as RFC 1321 has them.
 #[rustfmt::skip]
@@ -98,7 +98,7 @@ impl Md5 {
                 _ => (c ^ (b | !d), 7 * at),
             };
             let turned = a.wrapping_add(mixed).wrapping_add(*sine).wrapping_add(words[word % 16]);
-            (a, d, c, b) = (d, c, b, b.wrapping_add(turned.rotate_left(TURNS[at / 16][at % 4])));
+            (a, d, c, b) = (d, c, b, b.wrapping_add(turned.rotate_left(TURNS[at / 16][at % 4].into())));
         }
         for (state, add) in self.state.iter_mut().zip([a, b, c, d]) {
             *state = state.wrapping_add(add);
