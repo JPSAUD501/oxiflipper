@@ -87,12 +87,12 @@ class Console(Trial):
 
     PLUGGED = ("--i2c", "lp5562@0x30", "--i2c", "bq27220@0x55", "--spi", "cc1101@PA4")
 
-    def __init__(self, firmware: Path, emulator: Path, counts: bool = False):
+    def __init__(self, firmware: Path, emulator: Path, counts: bool = False, card: Path | None = None):
         self.held, self.count = True, 0
         self.ports = free_port(), free_port()
         ports = [f"tcp:{port}" for port in self.ports]
         given = ("--unplugged", "--serial", ports[0], "--lpuart", ports[1], *self.PLUGGED)
-        super().__init__(firmware, emulator, *given, counts=counts)
+        super().__init__(firmware, emulator, *given, counts=counts, card=card)
 
     def plug_in(self) -> None:
         self.usart, self.lpuart = (self.connect(port) for port in self.ports)

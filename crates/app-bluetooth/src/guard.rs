@@ -60,7 +60,7 @@ const ROLE: usize = 0;
 const BEACON: usize = 1;
 
 /// Something that the app hears. The bytes are in [`AppBluetooth::written`].
-enum Told {
+pub(crate) enum Told {
     News(News<'static>),
     Bytes(u8),
 }
@@ -131,13 +131,17 @@ impl<'a, R: Radio> AppBluetooth<'a, R> {
 
     /// What the app hears next. While this is polled, what it sends goes out.
     pub fn poll_news(&mut self, cx: &mut Context<'_>) -> Poll<News<'_>> {
-        self.next(cx).map(|told| match told {
-            Told::News(news) => news,
-            Told::Bytes(channel) => News::Bytes(Part::Bluetooth, channel, self.written.whole()),
-        })
+        self.next(cx).map(|told| self.news(told))
     }
 
-    fn next(&mut self, cx: &mut Context<'_>) -> Poll<Told> {
+    pub(crate) fn news(&self, told: Told) -> News<'_> {
+        match told {
+            Told::News(news) => news,
+            Told::Bytes(channel) => News::Bytes(Part::Bluetooth, channel, self.written.whole()),
+        }
+    }
+
+    pub(crate) fn next(&mut self, cx: &mut Context<'_>) -> Poll<Told> {
         if let Some(news) = self.what_ended() {
             return Poll::Ready(Told::News(news));
         }

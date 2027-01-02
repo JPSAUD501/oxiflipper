@@ -61,12 +61,12 @@ impl<A: App> Shell<A> {
     }
 
     pub(super) fn before_key(&self) -> Before {
-        let shown = self.shown.as_ref();
+        let shown = &self.shown;
         Before {
-            feel: shown.map(|shown| shown.feel()).unwrap_or_default(),
+            feel: shown.feel(),
             is_locked: self.is_locked(),
             has_panel: self.panel.is_some(),
-            takes_held: shown.is_some_and(|shown| shown.takes() == Some(Takes::Hold) || shown.held().is_some()),
+            takes_held: shown.takes() == Some(Takes::Hold) || shown.held().is_some(),
         }
     }
 
@@ -96,7 +96,7 @@ impl<A: App> Shell<A> {
             Change::Returned => return Some(Cue::Back),
             _ => {}
         }
-        let (was, is) = (before.feel, self.shown.as_ref()?.feel());
+        let (was, is) = (before.feel, self.shown.feel());
         if let Some((was, is)) = was.at.zip(is.at).filter(|(was, is)| was != is) {
             return Some(if is.is_end_from(was) { Cue::End } else { Cue::Choice });
         }

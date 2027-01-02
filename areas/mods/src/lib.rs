@@ -185,6 +185,7 @@ enum Reason {
     IsOpen,
     NotHere,
     TooManyOpen,
+    PartMissing,
     NotRead,
 }
 
@@ -750,6 +751,8 @@ impl Mods {
             ProblemCode::Busy if is_deleting => Reason::IsOpen,
             ProblemCode::Busy => Reason::Busy,
             ProblemCode::Invalid => Reason::Damaged,
+            ProblemCode::TooManyOpen => Reason::TooManyOpen,
+            ProblemCode::PartMissing => Reason::PartMissing,
             _ if is_deleting => Reason::NotDeleted,
             _ => Reason::Failed,
         };

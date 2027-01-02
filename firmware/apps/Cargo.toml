@@ -37,7 +37,12 @@ name = "contacts"
 crate-type = ["staticlib"]
 test = false
 
-# The same for the pins: one that uses all of them, and one that asks for what no app may.
+# The same for the pins: two that use all of them, and one that asks for what no app may.
+[[example]]
+name = "rows"
+crate-type = ["staticlib"]
+test = false
+
 [[example]]
 name = "wires"
 crate-type = ["staticlib"]

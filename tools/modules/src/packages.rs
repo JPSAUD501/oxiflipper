@@ -63,7 +63,7 @@ const TRIALS: [Trial; 7] = [
     // Of each kind of app one.
     Trial { example: "app_test", own: &[HOSTILE], others: &["barcode_app", "counter", "qrcode", "tetris"] },
     Trial { example: "mods_test", own: &[HOSTILE], others: &[] },
-    Trial { example: "wires_test", own: &["greedy", "wires"], others: &[] },
+    Trial { example: "wires_test", own: &["greedy", "rows", "wires"], others: &[] },
 ];
 /// How many functions that are only called through a pointer can be on the stack at a time. A screen goes through two: the
 /// one that it is given to, and the drawing or the row that is in it. Whichever is the deepest one counts this often.
@@ -155,11 +155,8 @@ impl Workspace {
     fn packages_of(&self, library: &Library<'_>, folder: &Path) -> Result<Vec<Package>, Box<dyn Error>> {
         let Library { package, profile, example, part, only } = library;
         let build = if self.is_ours { self.packages_folder() } else { folder.to_owned() }.join("build");
-        let mut cargo = self.cargo();
-        cargo.args(["rustc", "--profile", profile, "--target", TARGET, "--package", package]);
-        if self.is_ours {
-            cargo.arg("--locked");
-        }
+        let mut cargo = self.for_chip("rustc");
+        cargo.args(["--profile", profile, "--package", package]);
         match example {
             Some(name) => cargo.args(["--example", name]),
             None => cargo.args(["--lib", "--crate-type", "staticlib"]),

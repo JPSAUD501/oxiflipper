@@ -59,7 +59,9 @@ impl<A: App, D: Door> Beside<A, D> {
 
 /// Takes to the shell what the app did since the last time. Whoever has the shell calls it when the app woke them.
 pub fn catch_up<A: App, D: Door>(shell: &mut Shell<Beside<A, D>>) {
+    let is_locked = shell.is_locked();
     let beside = shell.app();
+    beside.door.with(|visit| visit.window().lock(is_locked));
     let Some(News { change, is_answer, is_first, said }) = beside.door.with(|visit| visit.take_news()) else {
         if beside.at.take().is_some() {
             shell.went_on(|_| Change::Returned);

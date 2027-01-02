@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Apps from their packages with the pins on top: `firmware/apps/examples/wires.rs`, which uses all of them, and
-//! `greedy.rs`, which asks for what no app may. TX and RX say what the app is to do, one line for each thing, and
-//! what came of it. `cargo apps --example wires_test` builds it, and scripts/wires-test/run.py puts it on trial in the
-//! emulator, with chips on the pins.
+//! Apps from their packages with the pins on top: `wires.rs` and `rows.rs` in `firmware/apps/examples`, which use all of
+//! them, and `greedy.rs`, which asks for what no app may. What drives the pins for them comes from the card when they first
+//! ask for one, as in the finished firmware. TX and RX say what the app is to do, one line for each thing, and what came of
+//! it. `cargo apps --example wires_test` builds it, and scripts/wires-test/run.py puts it on trial in the emulator, with
+//! chips on the pins.
 
 #![no_std]
 #![no_main]
 
 use core::{
+    alloc::Layout,
     convert::Infallible,
     fmt::Write,
     future::{Future, pending},
@@ -17,7 +19,7 @@ use core::{
 };
 
 use defmt_rtt as _;
-use embassy_executor::InterruptExecutor;
+use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_futures::{
     join::join,
     select::{Either, select},
@@ -32,7 +34,7 @@ use oxiflipper_kit::{
     Over, Rgb, Rights, Sound, Space, Trouble, Units, bluetooth::Name,
 };
 use oxiflipper_modules::Bytes;
-use oxiflipper_sandbox::{Checked, End, Files, Guest, Now, Pieces, Screen, Slots, load};
+use oxiflipper_sandbox::{Can, Checked, End, Files, Guest, Now, Pieces, Screen, Slots, Window, load};
 
 #[path = "../src/arena.rs"]
 mod arena;
@@ -51,6 +53,9 @@ mod cage;
 #[path = "../src/calendar.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod calendar;
+#[path = "../src/card.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod card;
 #[path = "../src/clock.rs"]
 mod clock;
 #[path = "../src/crash.rs"]
@@ -59,12 +64,16 @@ mod crash;
 #[path = "../src/display.rs"]
 #[allow(dead_code, reason = "the board has its wires")]
 mod display;
+#[path = "whole/drivers.rs"]
+mod drivers;
 #[path = "../src/feedback.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod feedback;
 #[path = "../src/flash.rs"]
 #[allow(dead_code, reason = "the board has it")]
 mod flash;
+#[path = "../src/from_card.rs"]
+mod from_card;
 #[path = "../src/gauge.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod gauge;
@@ -75,15 +84,22 @@ mod header;
 mod held;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
+#[path = "../src/kept.rs"]
+mod kept;
 #[path = "../src/keys.rs"]
 #[allow(dead_code, reason = "the board has its wires")]
 mod keys;
 #[path = "../src/light.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod light;
+#[path = "../src/loader.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod loader;
 #[path = "../src/log.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod log;
+#[path = "../src/piece.rs"]
+mod piece;
 #[path = "../src/ports"]
 mod ports {
     pub mod app_wires;
@@ -138,12 +154,14 @@ mod watch;
 
 use arena::Arena;
 use cage::{Cage, Seat};
+use card::Keeper;
 use header::{
     modules,
     owner::{Ask, Loan, Parts},
     serial::{Came, Hears, Port, Which},
+    spy,
 };
-use ports::app_wires::{AppWires, Hand, Room};
+use piece::{Piece, piece};
 use shared::Shared;
 
 mod made {
@@ -180,9 +198,35 @@ fn start() -> cortex_m::peripheral::SCB {
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(modules::run(Which::Lpuart, shared)));
     modules::listen(Some(Which::Lpuart));
+    // What the driver leaves behind is with these.
+    spy::stays();
+    ports::pins::stays();
     tasks.spawn(defmt::unwrap!(others()));
-    tasks.spawn(defmt::unwrap!(front(shared, seat)));
+    tasks.spawn(defmt::unwrap!(front(shared, board.card, seat)));
     core
+}
+
+/// The app that is open, as its driver knows it.
+#[derive(Clone, Copy)]
+struct Open<'a> {
+    window: &'a Window,
+    shared: &'static Shared,
+    arena: &'static Arena,
+}
+
+struct Wires;
+piece!(Wires, "app-wires.piece", owns "firmware/src/ports/app_wires.rs");
+
+// SAFETY: what stays is in the window and with what the firmware has of the hardware, which both are numbers, bytes and
+// wakers of the executor.
+unsafe impl Piece for Wires {
+    type Job<'j> = Open<'j>;
+    type Done = ();
+
+    async fn perform(Open { window, shared, arena }: Self::Job<'_>) {
+        let Err(why) = drivers::wires("Wires", window, shared, arena).await;
+        window.cannot(why);
+    }
 }
 
 /// How late somebody else was at most who wanted a turn each millisecond, in microseconds.
@@ -200,7 +244,7 @@ async fn others() {
 
 type Text = heapless::String<256>;
 type Said = heapless::String<2048>;
-type App<'a, 'w> = Guest<'a, Cage<'a>, Nothing, Nothing, Nothing, Hand<'w>>;
+type App<'a> = Guest<'a, Cage<'a>, Nothing, Nothing, Nothing>;
 
 struct Console<'a> {
     port: Port<'a>,
@@ -231,9 +275,18 @@ async fn next(hears: &mut Hears, line: &mut Text) -> Text {
     }
 }
 
+/// Made in the first task, because only what shares its executor may share this.
+#[inline(never)]
+fn keeper(card: board::Card, shared: &'static Shared) -> &'static Keeper {
+    defmt::unwrap!(cortex_m::singleton!(: Keeper = card::keeper(card.detect, shared)))
+}
+
 #[embassy_executor::task]
-async fn front(shared: &'static Shared, mut seat: Seat) {
-    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+async fn front(shared: &'static Shared, card: board::Card, mut seat: Seat) {
+    let keeper = keeper(card, shared);
+    // SAFETY: this is a task, so who asks is its executor.
+    unsafe { Spawner::for_current_executor() }.await.spawn(defmt::unwrap!(card::run(keeper)));
+    let arena: &'static Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
     // A serial port takes the room for what it hears from it.
     arena.share();
     let screen: &Screen = defmt::unwrap!(cortex_m::singleton!(: Screen = Screen::new()));
@@ -248,16 +301,17 @@ async fn front(shared: &'static Shared, mut seat: Seat) {
         match line.as_str() {
             "late" => _ = write!(said, "{}", LATE.swap(0, Relaxed)),
             "free" => _ = write!(said, "{}", arena.free()),
-            "wires" | "wires without" | "greedy" => {
+            "wires" | "wires without" | "rows" | "greedy" => {
                 let name = line.split(' ').next().unwrap_or("");
-                let wires = AppWires::new("Wires", shared, arena);
+                let (cage, rights) = open(arena, &mut seat, name, line.ends_with("without")).await;
+                let window = Window::new(rights, rights);
                 {
-                    let mut guest = open(arena, &mut seat, name, line.ends_with("without"), screen, &wires).await;
+                    let mut guest = Guest::new(cage, Nothing, Nothing, Nothing, screen, &window);
+                    let open = Open { window: &window, shared, arena };
                     // Each of these is some kilobytes, so it stays where it was made.
-                    let work = pin!(work(&wires, &mut guest, screen, &mut console, &mut said));
-                    match select(wires.keep(), work).await {
-                        Either::First(()) | Either::Second(()) => {}
-                    }
+                    let brings = pin!(drivers::bring::<Wires, _>(&window, Can::WIRED, (arena, keeper), open));
+                    let work = pin!(work(&mut guest, screen, arena, &mut console, &mut said));
+                    select(brings, work).await;
                 }
                 said.clear();
                 _ = write!(said, "left");
@@ -268,14 +322,7 @@ async fn front(shared: &'static Shared, mut seat: Seat) {
     }
 }
 
-async fn open<'a, 'w>(
-    arena: &'a Arena,
-    seat: &'a mut Seat,
-    name: &str,
-    has_no_rights: bool,
-    screen: &'a Screen,
-    wires: &'w AppWires,
-) -> App<'a, 'w> {
+async fn open<'a>(arena: &'a Arena, seat: &'a mut Seat, name: &str, has_no_rights: bool) -> (Cage<'a>, Rights) {
     let mut room = [0; LONGEST_CARD];
     let checked = defmt::unwrap!(Checked::new(&mut Stored::new(name), &mut room).await.ok());
     let mut block = defmt::unwrap!(arena.block(checked.package().memory()));
@@ -283,8 +330,7 @@ async fn open<'a, 'w>(
     let rights = if has_no_rights { Rights::NONE } else { checked.package().card.rights };
     let allowed = checked.allow(rights, None);
     let placed = defmt::unwrap!(load(&mut Stored::new(name), &allowed, block.bytes(), base).await.ok());
-    let cage = defmt::unwrap!(Cage::new(seat, block, &placed));
-    Guest::new(cage, Nothing, Nothing, Nothing, screen).with_drivers(wires.hand(), rights, rights)
+    (defmt::unwrap!(Cage::new(seat, block, &placed)), rights)
 }
 
 /// What one line has the app hear. All of them go the same way, because each place that tells an app something takes room on
@@ -298,12 +344,13 @@ struct Job<'l> {
 }
 
 /// All that is done with one app, until it is dropped.
-async fn work(wires: &AppWires, guest: &mut App<'_, '_>, screen: &Screen, console: &mut Console<'_>, said: &mut Said) {
+async fn work(guest: &mut App<'_>, screen: &Screen, arena: &Arena, console: &mut Console<'_>, said: &mut Said) {
     const OK: Event<'static> = Event::Touch { touch: Touch::Release(Key::Ok), is_ok: true };
     /// The app does the same with it, and nothing on the screen says that it sends.
     const UP: Event<'static> = Event::Touch { touch: Touch::Press(Key::Up), is_ok: false };
-    let mut room = Room::Empty;
+    let window = guest.window();
     let mut other: Option<Loan> = None;
+    let mut taken = None;
     let mut line = Text::new();
     let mut is_open = false;
     loop {
@@ -376,13 +423,22 @@ async fn work(wires: &AppWires, guest: &mut App<'_, '_>, screen: &Screen, consol
                     other = None;
                     _ = write!(said, "ok");
                 }
+                // Somebody has all of the memory but for so much, or nobody has it any more.
+                "leaves" => {
+                    let rest = arena.widest().saturating_sub(number(Some(rest)) as usize);
+                    taken = Layout::from_size_align(rest, 32).ok().and_then(|layout| arena.block(layout));
+                    _ = write!(said, "{}", if taken.is_some() { "ok" } else { "no" });
+                }
+                "frees" => {
+                    drop(taken.take());
+                    _ = write!(said, "ok");
+                }
                 "lock" | "unlock" => {
-                    wires.lock(what == "lock");
-                    guest.lock(what == "lock");
+                    window.lock(what == "lock");
                     _ = write!(said, "ok");
                 }
                 "up" => {
-                    wires.key_up();
+                    window.key_up();
                     _ = write!(said, "ok");
                 }
                 "late" => _ = write!(said, "{}", LATE.swap(0, Relaxed)),
@@ -392,11 +448,10 @@ async fn work(wires: &AppWires, guest: &mut App<'_, '_>, screen: &Screen, consol
         }
         console.say(said).await;
         line = loop {
-            match select(console.next(), wires.next(&mut room)).await {
-                Either::First(line) => break line,
-                Either::Second(told) => {
-                    let hear: Pin<&mut dyn Future<Output = Result<Option<()>, End>>> =
-                        pin!(guest.news(&told, now(), |_| ()));
+            match select(window.comes(), console.next()).await {
+                Either::Second(line) => break line,
+                Either::First(()) => {
+                    let hear: Pin<&mut dyn Future<Output = Result<Option<()>, End>>> = pin!(guest.come(now(), |_| ()));
                     _ = hear.await;
                 }
             }

@@ -333,6 +333,7 @@ fn each_news() -> Vec<Vec<u8>> {
         Refusal::InUse(By::Module),
         Refusal::InUse(By::Other),
         Refusal::Missing(Missing::Chip),
+        Refusal::Missing(Missing::Driver),
         Refusal::NotAllowed(Ban::Right(Right::Keyboard)),
         Refusal::NotAllowed(Ban::Key),
         Refusal::NotAllowed(Ban::Locked),
@@ -537,7 +538,7 @@ fn what_version_1_says_stays_as_it_is() {
         [each_event(), each_news(), each_request(), each_did(), screens, vec![card], nfc::each_answer()].map(hash);
     assert_eq!(
         found,
-        ["6ed22093", "7098ac97", "463997e9", "e5f3ff60", "1cb1ad31", "99e49ba7", "8e319559"],
+        ["6ed22093", "a99b27b0", "463997e9", "e5f3ff60", "1cb1ad31", "99e49ba7", "8e319559"],
         "what it hears, is told, asks for, did and shows, its card, and what it is answered"
     );
 }

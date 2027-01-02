@@ -284,7 +284,7 @@ impl<A: App> Shell<A> {
         if self.is_locked() {
             return Err(ProblemCode::Locked);
         }
-        if self.scene.is_some() || self.nature().says == Says::Critical {
+        if self.scene.is_some() || self.screen_says() == Says::Critical {
             return Err(ProblemCode::Busy);
         }
         let side = &mut self.sides[beside as usize];
@@ -339,7 +339,7 @@ impl<A: App> Shell<A> {
     }
 
     fn begin_beside(&mut self, number: u32, work: A::Work, most: Effect) -> Result<Order<A::Work>, ProblemCode> {
-        let is_critical = self.nature().says == Says::Critical;
+        let is_critical = self.screen_says() == Says::Critical;
         if self.scene.is_some() || is_critical || self.sides[Beside::Asked as usize].runs.is_some() {
             return Err(ProblemCode::Busy);
         }
@@ -393,7 +393,7 @@ impl<A: App> Shell<A> {
     }
 
     pub(super) fn tell_of_card(&mut self) {
-        let is_free = self.nature().says != Says::Critical && !self.is_stopping();
+        let is_free = self.screen_says() != Says::Critical && !self.is_stopping();
         let Some(card) = self.card_news.take_if(|_| is_free) else { return };
         let mut change = Change::Stay;
         self.go_on_with(&mut |app, device| {
@@ -419,7 +419,7 @@ impl<A: App> Shell<A> {
     /// Whether the person hears without this that the card is out: from the screen that is on, or from a work that has
     /// something to do with the card, which fails now or let go of it.
     fn says_of_card(&self) -> bool {
-        let is_news = matches!(self.nature().says, Says::Signal(signal) if !signal.pattern().lasts() || signal == Signal::Attention);
+        let is_news = matches!(self.screen_says(), Says::Signal(signal) if !signal.pattern().lasts() || signal == Signal::Attention);
         let is_at_work = |work: &A::Work| matches!(work.effect(), Effect::Changes | Effect::Replaces);
         is_news || self.given.as_ref().is_some_and(|given| given.is_wanted && is_at_work(&given.work))
     }

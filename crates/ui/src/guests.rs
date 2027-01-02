@@ -7,16 +7,14 @@
 
 use core::fmt::Write as _;
 
-use oxiflipper_design::{
-    Action, Content, Cue, Icon, Key, Message, Name, Picture, Scroll, Signal, Text, Touch, View, step,
-};
+use oxiflipper_design::{Action, Cue, Icon, Key, Name, Picture, Scroll, Signal, Text, Touch, step};
 use oxiflipper_protocol::oxi::{Operation, ProblemCode};
 
 use crate::{
     app::{Nature, Says},
     area::Spot,
     options::Setting,
-    shown::Shown,
+    shown::{Notice, Shown},
     words::{Both, Language, common},
 };
 
@@ -432,19 +430,30 @@ impl Guests {
         self.slots.iter().flatten().filter(move |slot| slot.waits() && Some(slot.number) != on)
     }
 
+    /// Of those that wait, the one that matters most, and of several the one that came first.
+    #[inline(never)]
+    fn first(&self, cannot_wait: bool) -> Option<(u32, &'static dyn Guest)> {
+        let mut first: Option<(u32, &'static dyn Guest)> = None;
+        for slot in self.waiting() {
+            let (number, guest) = (slot.number, slot.arrival.guest);
+            let goes_first = first.is_none_or(|(other, there)| {
+                guest.rank() > there.rank() || (guest.rank() == there.rank() && number < other)
+            });
+            if goes_first && (!cannot_wait || guest.cannot_wait()) {
+                first = Some((number, guest));
+            }
+        }
+        first
+    }
+
     /// The one that comes next, if it may take the place of the one that is on.
     pub fn next(&self) -> Option<(u32, &'static dyn Guest)> {
-        let of = |slot: &Slot| (slot.number, slot.arrival.guest);
-        // The numbers go up, and `max_by_key` gives the last of several.
-        let next = self.waiting().map(of).max_by_key(|(number, guest)| (guest.rank(), core::cmp::Reverse(*number)))?;
-        self.rank().is_none_or(|on| next.1.rank() > on).then_some(next)
+        self.first(false).filter(|(_, guest)| self.rank().is_none_or(|on| guest.rank() > on))
     }
 
     /// The same, of those that come over a program that has the display.
     pub fn next_over_lent(&self) -> Option<(u32, &'static dyn Guest)> {
-        let cannot_wait = self.waiting().filter(|slot| slot.arrival.guest.cannot_wait());
-        let of = |slot: &Slot| (slot.number, slot.arrival.guest);
-        cannot_wait.map(of).max_by_key(|(number, guest)| (guest.rank(), core::cmp::Reverse(*number)))
+        self.first(true)
     }
 
     /// The lock says so, without what it is.
@@ -481,13 +490,8 @@ impl Guests {
             Stage::NotDone { is_full: false } => ("failed", Icon::Warning, common::FAILED, CAN_ASK_AGAIN, close),
         };
         let title = if arrival.who.as_str().is_empty() { arrival.thing.as_str() } else { arrival.who.as_str() };
-        let message = Message {
-            picture: Picture::Icon(icon),
-            heading: words.of(language),
-            body: body.of(language),
-            progress: None,
-        };
-        to.view(name, &View { action, ..View::new(Name(title), Content::Message(message)) });
+        let (heading, body) = (words.of(language), body.of(language));
+        to.notice(name, &Notice { action, ..Notice::new(Name(title), Picture::Icon(icon), heading, body) });
     }
 
     /// A held Back is a no as well, and goes on to do what it always does.

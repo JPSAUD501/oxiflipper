@@ -3,7 +3,7 @@
 use oxiflipper_nfc::{Ask, Dialog, Frame, Told, Trouble, a};
 
 use crate::link::{Find, Link, Said};
-use crate::{Card, Counters, Limit, Login, Place, Secret, command};
+use crate::{Card, Counters, Limit, Login, Model, Place, Secret, command};
 
 /// Most tags leave the maker with this one.
 const FACTORY: [u8; 4] = [0xFF; 4];
@@ -192,6 +192,16 @@ impl<'a> Reading<'a> {
     }
 }
 
+/// How much of a model the tag said itself. The silence of bad air makes an older one of any tag, so what was found with more
+/// of an answer goes before it, whichever reading that was.
+fn proof(model: Model, version: [u8; 8]) -> u8 {
+    match model {
+        Model::Ultralight if version == [0; 8] => 0,
+        Model::Ntag203 => 1,
+        _ => 2,
+    }
+}
+
 impl Dialog<a::Identity> for Reading<'_> {
     fn chosen(&mut self, card: &a::Identity) {
         self.link.woke();
@@ -248,10 +258,11 @@ impl Dialog<a::Identity> for Reading<'_> {
             Stage::Find(find) => match find.told(&said, &mut self.link) {
                 Err(next) => Stage::Find(next),
                 Ok((model, version)) => {
-                    if self.card.is_empty() {
+                    let (found, known) = (proof(model, version), proof(self.card.model(), self.card.version));
+                    if self.card.is_empty() || model != self.card.model() && found > known {
                         self.card.become_a(model);
                         self.card.version = version;
-                    } else if self.card.model() != model {
+                    } else if model != self.card.model() && found == known {
                         self.trouble = Some(Trouble::OtherKind);
                     }
                     Stage::Signature

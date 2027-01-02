@@ -101,6 +101,12 @@ impl<'a> Writing<'a> {
             self.outcome.failed += 1;
             self.outcome.first = self.outcome.first.or(Some(now.block));
         }
+        self.after(now)
+    }
+
+    /// To wake the card undoes what was done for this block, so it only gets another chance for the next one.
+    fn after(&mut self, now: Now) -> Stage {
+        self.has_woken = false;
         self.block(now.at + 1)
     }
 
@@ -115,7 +121,7 @@ impl<'a> Writing<'a> {
             },
             (Stage::Compare(now), Some(Ok([theirs]))) if *theirs == now.data => {
                 self.outcome.same += 1;
-                self.block(now.at + 1)
+                self.after(now)
             }
             // It can still take what it does not show.
             (Stage::Compare(now), Some(Ok([_]) | Err(_))) => self.write(now),
@@ -186,7 +192,7 @@ impl Dialog<Identity> for Writing<'_> {
             self.entering.told(&self.card, told)
         };
         if is_taken {
-            (self.tries, self.has_woken) = (0, false);
+            self.tries = 0;
         } else {
             self.tries += 1;
         }

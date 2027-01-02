@@ -135,7 +135,7 @@ fn with_app(
     let desks = [&desk, &person];
     let (shell, end, is_lent) = (Bell::new(), Cell::new(None), Cell::new(false));
     let memory = Memory::default();
-    let visit = Visit::new(&shell, &memory, kit::Language::English, Turn::Landscape);
+    let visit = Visit::new(&shell, &memory, kit::Language::English, Turn::Landscape, Rights::NONE);
     let storage = RefCell::new(Storage::new(device.card.clone()));
     let puppet = Puppet::new(device.clock.clone(), act);
     let world = Outside { clock: &device.clock, is_lent: &is_lent };
@@ -145,7 +145,7 @@ fn with_app(
     let (visit, ends, opens) = (&visit, &end, &RefCell::new(None));
     tasks.add(async move {
         Slot::new(desks[1]).mount().await.expect("a card");
-        let mut guest = Guest::new(puppet, home, Mute, Mute, visit.screen());
+        let mut guest = Guest::new(puppet, home, Mute, Mute, visit.screen(), visit.window());
         let end = run(&mut guest, visit, &world, None, 0).await;
         ends.set(Some(end.map(|end| *opens.borrow_mut() = end)));
     });

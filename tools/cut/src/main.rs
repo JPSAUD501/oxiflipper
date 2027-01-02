@@ -28,7 +28,8 @@ use std::path::{Path, PathBuf};
 use std::process::{ExitCode, Stdio};
 
 use object::Object;
-use oxiflipper_pack::{Linker, Pieces, TARGET, Workspace, hex};
+use oxiflipper_compiler::for_chip;
+use oxiflipper_pack::{Linker, Pieces, Workspace, hex};
 use serde_json::Value;
 
 const PACKAGE: &str = "oxiflipper-firmware";
@@ -65,8 +66,9 @@ fn build(workspace: &Workspace, args: Vec<std::ffi::OsString>) -> Result<ExitCod
     }
 
     let mut cargo = workspace.cargo();
+    for_chip(&mut cargo, root, "rustc");
     cargo.env(LINKER, Linker::program(workspace)?);
-    cargo.args(["rustc", "--release", "--target", TARGET, "--package", PACKAGE]).args(args);
+    cargo.args(["--release", "--package", PACKAGE]).args(args);
     cargo.args(["--message-format", "json-render-diagnostics", "--", "-C", &format!("linker={STAND_IN}")]);
     let mut cargo = cargo.stdout(Stdio::piped()).spawn()?;
     let mut program = None;

@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::cell::RefCell;
-use core::future::poll_fn;
-use core::mem;
-use core::task::Poll;
+use core::{cell::RefCell, convert::Infallible, future::poll_fn, mem, task::Poll};
 
+use embassy_futures::select::{Either3, select3};
 use oxiflipper_design::Text;
 use oxiflipper_infrared::{Message, Raw, Signal};
 use oxiflipper_kit::{Buttons, Ending, Lasts, MADE, News, Part, Radio, Refusal, Sent, Tuning};
 use oxiflipper_ports::codes::{Code, Key, Quality, Settings, Step, Strength};
 use oxiflipper_ports::{Antenna, Clock, Path, WakerSlot};
+use oxiflipper_sandbox::{Act, Window, serve};
 use oxiflipper_signal::{Carrier, Pulse};
 
 use crate::{Hand, Rules, hand::stretched, parts::antenna};
@@ -487,16 +486,43 @@ impl<'a> AppAir<'a> {
         }
     }
 
-    /// For [`Guest::with_drivers`](oxiflipper_sandbox::Guest::with_drivers). There is one.
+    /// Does what the app behind this window asks for, and tells it what comes of it. It goes on beside [`run`](Self::run),
+    /// for as long as the app is open.
+    pub async fn serve(&self, window: &Window, room: &mut Room) -> Infallible {
+        let mut person = |act| match act {
+            Act::Locks(is_locked) => self.lock(is_locked),
+            Act::Leaves(_) => _ = self.leave(),
+            Act::Key(true) => self.key_down(),
+            Act::Key(false) => self.key_up(),
+        };
+        let news = async {
+            loop {
+                match window.idle(self.next(room)).await {
+                    Some(Next::Heard(news)) => _ = window.tell(&news),
+                    Some(Next::Pulses { part, count }) => {
+                        let mut pulses = [Pulse::low(0); MADE];
+                        if let Some(pulses) = window.pulses(part, &mut pulses[..count.min(MADE)]).await {
+                            self.gave(part, pulses);
+                        }
+                    }
+                    None => {}
+                }
+            }
+        };
+        let mut hand = self.hand();
+        match select3(window.watch(&mut person), serve(window, &mut hand), news).await {
+            Either3::First(never) | Either3::Second(never) | Either3::Third(never) => never,
+        }
+    }
+
+    /// There is one.
     pub const fn hand(&self) -> Hand<'_, 'a> {
         Hand(self)
     }
 
     /// Waits for what the app hears next, while it is idle. Nothing is lost when this is dropped before.
     ///
-    /// What it gives is for [`Guest::news`](oxiflipper_sandbox::Guest::news) and
-    /// [`Guest::pulses`](oxiflipper_sandbox::Guest::pulses). An app that is asked for pulses has 40 ms, so the host does
-    /// that before anything else.
+    /// An app that is asked for pulses has 40 ms, so that comes before anything else.
     pub async fn next<'r>(&self, room: &'r mut Room) -> Next<'r> {
         let found = poll_fn(|cx| {
             self.host.register(cx.waker());

@@ -1885,9 +1885,12 @@ dependencies = [
 name = "oxiflipper-app-bluetooth"
 version = "0.1.0"
 dependencies = [
+ "embassy-futures",
+ "oxiflipper-calls",
  "oxiflipper-hid",
  "oxiflipper-kit",
  "oxiflipper-ports",
+ "oxiflipper-sandbox",
  "oxiflipper-second-core",
 ]
 
@@ -2805,6 +2808,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-compiler"
+version = "0.1.0"
+
+[[package]]
 name = "oxiflipper-console"
 version = "0.1.0"
 dependencies = [
@@ -2838,6 +2845,7 @@ name = "oxiflipper-cut"
 version = "0.1.0"
 dependencies = [
  "object",
+ "oxiflipper-compiler",
  "oxiflipper-hash",
  "oxiflipper-modules",
  "oxiflipper-pack",
@@ -4280,6 +4288,7 @@ dependencies = [
  "gimli",
  "object",
  "oxiflipper-calls",
+ "oxiflipper-compiler",
  "oxiflipper-hash",
  "oxiflipper-modules",
  "oxiflipper-sandbox",
@@ -4671,6 +4680,7 @@ dependencies = [
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-protocol",
+ "oxiflipper-stays",
  "oxiflipper-storage",
  "oxiflipper-trash",
  "oxiflipper-ui",

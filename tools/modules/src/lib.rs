@@ -32,13 +32,13 @@ use object::read::elf::ElfFile32;
 use object::{
     Object, ObjectSection, ObjectSymbol, RelocationFlags, RelocationTarget, SectionFlags, SectionKind, SymbolSection,
 };
+use oxiflipper_compiler::for_chip;
 use oxiflipper_modules::{ALIGN, Mover, Moves};
 
 pub use linker::{Linker, names};
+pub use oxiflipper_compiler::TARGET;
 pub use parts::{ELSEWHERE, Linked, Origin, Part, Parts, START, list, numbers};
 pub use pieces::{NOWHERE, PIECE, PIECES_BUILD, Pieces};
-
-pub const TARGET: &str = "thumbv7em-none-eabihf";
 
 /// How crates/modules/src/lent.rs marks what the firmware has.
 const LENT: &str = "lent.";
@@ -353,11 +353,15 @@ impl Workspace {
         rustc
     }
 
-    pub fn build(&self, package: &str) -> Command {
+    /// To compile something for the chip with this command of cargo.
+    pub fn for_chip(&self, command: &str) -> Command {
         let mut cargo = self.cargo();
-        cargo.args(["build", "--release", "--target", TARGET, "--package", package]);
         if self.is_ours {
+            for_chip(&mut cargo, &self.root, command);
             cargo.arg("--locked");
+        } else {
+            // It fits all the same. So nobody needs the source of Rust to make an app.
+            cargo.args([command, "--target", TARGET]);
         }
         cargo
     }
@@ -367,6 +371,12 @@ impl Workspace {
     pub fn firmware(&self) -> Command {
         let mut cargo = self.cargo();
         cargo.args(["run", "--quiet", "--locked", "--package", "oxiflipper-cut", "--", "--locked"]);
+        cargo
+    }
+
+    pub fn build(&self, package: &str) -> Command {
+        let mut cargo = self.for_chip("build");
+        cargo.args(["--release", "--package", package]);
         cargo
     }
 
@@ -394,7 +404,10 @@ impl Workspace {
 
 /// The smaller one of the two ways in which these libraries are written. For SHA-2 the firmware has it too, from
 /// .cargo/config.toml. AES is only small here: an app has to fit, and nothing in one waits for it in the middle of a frame.
-const SMALL: [&str; 3] = ["sha2_backend=\"soft\"", "sha2_backend_soft=\"compact\"", "aes_backend_soft=\"compact\""];
+/// The last one says that numbers are counted in 32 bits, as the chip does. With the unstable part of rustc these libraries
+/// are told that it is an ARMv7, and take it for one that is quick with 64: that makes FlipBIP 41 KB larger.
+const SMALL: [&str; 4] =
+    ["sha2_backend=\"soft\"", "sha2_backend_soft=\"compact\"", "aes_backend_soft=\"compact\"", "cpubits=\"32\""];
 
 pub fn run(command: &mut Command) -> Result<(), Box<dyn Error>> {
     let status = command.status()?;

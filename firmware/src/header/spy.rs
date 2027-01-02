@@ -4,6 +4,7 @@
 
 use core::{
     cell::{Cell, RefCell},
+    hint::black_box,
     task::Waker,
 };
 
@@ -35,6 +36,12 @@ static WAKER: AtomicWaker = AtomicWaker::new();
 static SPY: CriticalSectionMutex<RefCell<Spy>> = CriticalSectionMutex::new(RefCell::new(Spy::new()));
 /// How many edges there still may be, and none after something was missed.
 static LEFT: CriticalSectionMutex<Cell<u16>> = CriticalSectionMutex::new(Cell::new(0));
+
+/// For whoever starts an app. An interrupt writes to these, so they are in the firmware even where all that hears is in a
+/// [piece](crate::piece).
+pub fn stays() {
+    black_box((&SAID, &WAKER, &SPY, &LEFT));
+}
 
 fn on_edge(hear: impl FnOnce(&mut Spy) -> Option<Said>, was_missed: bool) {
     let left = LEFT.lock(|left| {

@@ -5,7 +5,7 @@ use oxiflipper_infrared::Raw;
 use oxiflipper_kit::{Ban, Band, By, Frequency, Part, Radio, Refusal, Region, Sent};
 use oxiflipper_ports::codes::{Key, Name as PresetName, Step};
 use oxiflipper_ports::{self as ports, Limits};
-use oxiflipper_sandbox::Drivers;
+use oxiflipper_sandbox::{Can, Drivers};
 use oxiflipper_signal::{Level, Pulse};
 
 use crate::{
@@ -29,6 +29,8 @@ const _: () = assert!(ports::Region::BANDS == Region::BANDS);
 pub struct Hand<'h, 'a>(pub(crate) &'h AppAir<'a>);
 
 impl Drivers for Hand<'_, '_> {
+    const CAN: Can = Can::AIR;
+
     async fn air(&mut self, ask: OnAir<'_>, to: &mut Writer<'_>) -> Result<(), Refusal> {
         let Self(air) = self;
         match ask {

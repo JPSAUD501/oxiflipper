@@ -306,17 +306,24 @@ macro_rules! dma {
 }
 pub(crate) use dma;
 
-type Both<const PLACES: usize> = [[AtomicU32; PLACES]; 2];
+pub type Both<const PLACES: usize> = [[AtomicU32; PLACES]; 2];
 
 pub struct Space<const PLACES: usize>(Block<'static>);
 
 impl<const PLACES: usize> Space<PLACES> {
     pub fn rings(&mut self) -> Rings<'_> {
-        // SAFETY: the block has the size and the alignment of them, nobody else has it, and every bit in it is one that they
-        // can have.
-        let both = unsafe { self.0.start().cast::<Both<PLACES>>().as_mut() };
         // SAFETY: whoever has them here is dropped with its future, and the turn with the bench, which stops the DMA, ends
         // before the block goes back.
-        unsafe { Rings::lent(both) }
+        unsafe { Rings::lent(self.lend()) }
+    }
+
+    /// For who gives them out anew for each turn with the bench.
+    ///
+    /// # Safety
+    /// Whoever gets this is dropped before this is, with each turn that it gave them to.
+    pub unsafe fn lend(&mut self) -> &'static mut Both<PLACES> {
+        // SAFETY: the block has the size and the alignment of them, every bit in it is one that they can have, and nobody else
+        // has it. The caller sees to the rest.
+        unsafe { self.0.start().cast().as_mut() }
     }
 }

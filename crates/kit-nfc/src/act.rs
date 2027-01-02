@@ -277,16 +277,20 @@ fn get_ready<const FAMILIES: u16>(nfc: &mut dyn Nfc, dump: &mut Dump) -> Result<
             Asked::Blocks { mut number, total, size } => {
                 number.reverse();
                 // To all of them, and to this one by its number.
-                let to_one = |command| {
-                    let mut start = [0x22, command, 0, 0, 0, 0, 0, 0, 0, 0];
+                let to_one = |flags, command| {
+                    let mut start = [flags, command, 0, 0, 0, 0, 0, 0, 0, 0];
                     start[2..].copy_from_slice(&number);
                     start
                 };
                 ready(&[0x26, 0x01, 0x00])?;
                 ready(&[0x02, 0x2B])?;
-                ready(&to_one(0x2B))?;
+                ready(&to_one(0x22, 0x2B))?;
                 let Some(last) = total.min(256).checked_sub(1) else { return Ok(()) };
-                prepare_blocks(nfc, &front, card, &to_one(0x20), 0..=last as u8, size)?;
+                prepare_blocks(nfc, &front, card, &to_one(0x22, 0x20), 0..=last as u8, size)?;
+                // Who wants to know whether a block is locked gets that as a byte before it.
+                prepare_blocks(nfc, &front, card, &to_one(0x62, 0x20), 0..=last as u8, size + 1)?;
+                // This one is last, because there is no room for all three of a tag with many blocks, and then half of it waits for
+                // the app.
                 prepare_blocks(nfc, &front, card, &[0x02, 0x20], 0..=last as u8, size)?;
             }
             Asked::Lite(number) => {

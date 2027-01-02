@@ -80,9 +80,11 @@ fn the_program_that_leads_an_app_presses_for_the_person() {
     };
     let room = Room::new();
     let steps = [opens(no(Ban::Key)), opens(Ok(()))].into_iter().flatten().collect();
-    let mut guest = Guest::new(script(steps), room.home(), Mute, Mute, &screen).with_drivers(Driver(&done), all, all);
+    let window = &Window::new(all, all);
+    let mut guest = Guest::new(script(steps), room.home(), Mute, Mute, &screen, window);
     for led in [Led::Bytes(b"oi"), Led::Press(Button::Named("Power"))] {
-        assert_eq!(room.run(guest.news(&News::Led(led), NOW, |_| ())), Ok(Some(())));
+        let tells = comes(&mut guest, async { window.tell(&News::Led(led)) });
+        assert_eq!(room.run(with(window, Driver(&done), tells)), (Ok(Some(())), true));
     }
     assert_eq!(done.take(), ["OpenSession"]);
 }

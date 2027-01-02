@@ -13,7 +13,7 @@ use oxiflipper_kit::{
     rfid::Waves,
     signal::{Level, Pulse},
 };
-use oxiflipper_sandbox::Drivers;
+use oxiflipper_sandbox::{Can, Drivers};
 
 use crate::{
     AppCards, Hold, Host,
@@ -275,6 +275,8 @@ impl<H: Host> Hand<'_, '_, H> {
 }
 
 impl<H: Host> Drivers for Hand<'_, '_, H> {
+    const CAN: Can = Can::RFID.or(Can::CONTACT_KEY).or(Can::ONE_WIRE);
+
     async fn stop(&mut self, part: Part) {
         self.give_up();
         self.cards.with(|state| state.drop_part(part));

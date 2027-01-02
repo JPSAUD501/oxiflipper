@@ -1,66 +1,59 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! In the place of `src/platform/drivers.rs`: everything is possible, so the host reads every call of an app. What the
-//! drivers do then is in `apps.rs`, because nothing says yet which of them gets which call.
+//! How the code that drives the hardware for an app comes from the card, and the one for the pins, which `wires_test` brings
+//! from there too.
 
-use core::future::{Future, ready};
+use core::{convert::Infallible, future::Future};
 
-use oxiflipper_calls::{Computer, KeyUse, NfcRequest, OnAir, OnBluetooth, RfidUse, WireUse, Wired, Writer};
-use oxiflipper_kit::{
-    Came, Part, Refusal,
-    nfc::{Frame, Step},
+use embassy_futures::join::join;
+use oxiflipper_kit::{Missing, Refusal};
+use oxiflipper_modules::Refusal as Unused;
+use oxiflipper_sandbox::{Can, Window, trouble};
+use oxiflipper_storage::Error;
+
+use crate::{
+    arena::Arena,
+    card::Keeper,
+    piece::{Piece, load},
+    ports::app_wires::{AppWires, Room},
+    shared::Shared,
 };
-use oxiflipper_sandbox::Drivers;
 
-use crate::handed;
+/// What comes of a driver, which is only why there is none.
+pub type Driven = Result<Infallible, Refusal>;
 
-#[derive(Clone, Copy)]
-pub struct AppDrivers;
+pub const NO_ROOM: Refusal = Refusal::Missing(Missing::Memory);
 
-type Done = Result<(), Refusal>;
-
-impl Drivers for AppDrivers {
-    fn stop(&mut self, _: Part) -> impl Future<Output = ()> {
-        ready(handed())
+/// Brings a driver when the app asks for the first of what it can, and it is there until the app is gone. Whoever drives
+/// says in the window why it cannot, and after that the app may ask again.
+pub async fn bring<'j, P, J>(
+    window: &Window,
+    can: Can,
+    (arena, keeper): (&'static Arena, &'static Keeper),
+    job: J,
+) -> Infallible
+where
+    P: Piece<Job<'j> = J, Done = ()>,
+    J: Copy,
+{
+    loop {
+        window.lacks(can).await;
+        match load::<P>(arena, keeper).await {
+            Ok(code) => code.perform(job).await,
+            Err(Unused::NoRoom) => window.cannot(NO_ROOM),
+            Err(Unused::Unread(error)) if error != Error::NotFound => window.cannot(Refusal::File(trouble(error))),
+            Err(_) => window.cannot(Refusal::Missing(Missing::Driver)),
+        }
     }
+}
 
-    fn keep_sending(&mut self, _: Part) -> impl Future<Output = Done> {
-        ready(handed())
-    }
+/// The drivers of one kind never end while the app is open.
+pub async fn both(one: impl Future<Output = Infallible>, other: impl Future<Output = Infallible>) -> Driven {
+    match join(one, other).await.0 {}
+}
 
-    fn air(&mut self, _: OnAir<'_>, _: &mut Writer<'_>) -> impl Future<Output = Done> {
-        ready(handed())
-    }
-
-    fn nfc(&mut self, _: NfcRequest<'_>) -> impl Future<Output = Done> {
-        ready(handed())
-    }
-
-    fn nfc_step(&mut self, _: Step<'_>, _: &mut Frame) -> impl Future<Output = Result<Came, Refusal>> {
-        ready(handed())
-    }
-
-    fn rfid(&mut self, _: RfidUse<'_>) -> impl Future<Output = Done> {
-        ready(handed())
-    }
-
-    fn contact_key(&mut self, _: KeyUse<'_>, _: &mut Writer<'_>) -> impl Future<Output = Done> {
-        ready(handed())
-    }
-
-    fn wired(&mut self, _: Wired<'_>, _: &mut Writer<'_>) -> impl Future<Output = Done> {
-        ready(handed())
-    }
-
-    fn one_wire(&mut self, _: WireUse<'_>, _: &mut Writer<'_>) -> impl Future<Output = Done> {
-        ready(handed())
-    }
-
-    fn computer(&mut self, _: Computer<'_>, _: &mut Writer<'_>) -> impl Future<Output = Done> {
-        ready(handed())
-    }
-
-    fn bluetooth(&mut self, _: OnBluetooth<'_>, _: &mut Writer<'_>) -> impl Future<Output = Done> {
-        ready(handed())
-    }
+pub async fn wires(name: &str, window: &Window, shared: &'static Shared, arena: &'static Arena) -> Driven {
+    let wires = AppWires::new(name, shared, arena);
+    let mut room = Room::Empty;
+    both(wires.serve(window, &mut room), wires.keep()).await
 }

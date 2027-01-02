@@ -104,12 +104,14 @@ fn an_app_gives_pulses_and_nothing_else_for_them() {
     let room = Room::new();
     let screen = Screen::new();
     let play = |step| {
-        let mut guest = Guest::new(script(vec![step]), room.home(), Mute, Mute, &screen);
+        let window = &Window::shut();
+        let mut guest = Guest::new(script(vec![step]), room.home(), Mute, Mute, &screen, window);
         let mut into = [Pulse::low(0); 8];
-        room.run(async { guest.pulses(NOW, Part::SubGhz, &mut into).await.map(<[Pulse]>::to_vec) })
+        let (end, pulses) = room.run(comes(&mut guest, window.pulses(Part::SubGhz, &mut into)));
+        end.map(|_| pulses.map(<[Pulse]>::to_vec))
     };
-    assert_eq!(play(given(8, &[])), Ok(vec![Pulse::high(350); 8]));
-    assert_eq!(play(given(0, &[])), Ok(vec![]));
+    assert_eq!(play(given(8, &[])), Ok(Some(vec![Pulse::high(350); 8])));
+    assert_eq!(play(given(0, &[])), Ok(Some(vec![])));
     assert_eq!(play(given(9, &[])), Err(End::Nonsense));
     assert_eq!(play(given(3, &[1])), Err(End::Nonsense));
 }

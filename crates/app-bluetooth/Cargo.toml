@@ -8,9 +8,12 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+embassy-futures.workspace = true
+oxiflipper-calls.workspace = true
 oxiflipper-hid = { path = "../../protocols/hid" }
 oxiflipper-kit.workspace = true
 oxiflipper-ports.workspace = true
+oxiflipper-sandbox.workspace = true
 oxiflipper-second-core.workspace = true
 
 [lints]
