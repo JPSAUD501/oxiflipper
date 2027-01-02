@@ -114,7 +114,7 @@ enum Mode {
     In(Pull, Option<Edge>),
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 struct Place {
     mode: Mode,
     /// What was written last, which can be before it is an output.
@@ -128,13 +128,21 @@ struct Place {
     news: (u32, bool),
 }
 
-#[derive(Default)]
 pub struct Gpio {
     places: [Place; Pin::ALL.len()],
     /// The pins that this job has.
     taken: PinSet,
     /// It asked for those that the script had before a pause.
     has_asked: bool,
+}
+
+impl Default for Gpio {
+    fn default() -> Self {
+        /// The script did nothing with it.
+        const LEFT: Place =
+            Place { mode: Mode::None, is_high: false, wave: None, is_watched: false, seen: 0, news: (0, false) };
+        Self { places: [LEFT; _], taken: 0, has_asked: false }
+    }
 }
 
 /// How often it looks at the pins that a script listens to, in milliseconds. The driver counts what happens in between.

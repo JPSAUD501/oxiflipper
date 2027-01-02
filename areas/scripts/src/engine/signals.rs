@@ -12,6 +12,7 @@ use oxiflipper_script::{Choice, Fault, OneOf, Text, Value, Values};
 use super::Ports;
 use super::devices::{Called, Device, Job, State, Which};
 use super::life::{Reply, Wait};
+use super::table::Table;
 use super::things::things;
 
 /// What a script can ask for.
@@ -108,7 +109,7 @@ impl Saying {
 #[derive(Default)]
 pub struct Signals {
     /// The oldest first, each with the time when it begins.
-    waiting: [Option<(u64, Saying)>; Self::MOST + 1],
+    waiting: Table<(u64, Saying), { Self::MOST + 1 }>,
     count: usize,
     /// When the last one is over.
     ends: u64,
