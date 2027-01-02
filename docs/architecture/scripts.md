@@ -41,18 +41,18 @@ One that was asked for to do a call stays until that call is over, or two that d
 
 **A script gives way too.** It has all the memory that no piece has. When a piece comes, its block gets smaller, and when one goes it gets that back. A script that runs out of memory asks once more after the next piece that can go went, and ends with an error only when none is left.
 
-Beside the runner there are 27.8 KB for a script and its pieces with the room of Home and of the area taken, and 11.0 KB while a program is connected. What has to be there at the same time decides what runs:
+Beside the runner there are 28.7 KB for a script and its pieces with the room of Home and of the area taken, and 11.9 KB while a program is connected. What has to be there at the same time decides what runs:
 
 | A script with | Its largest pieces | with a program connected |
 | --- | --- | --- |
-| screens | 7.2 KB to make them, 5.8 to show them, 5.6 for the event loop, one after the other | runs, if it takes less than 3.7 KB itself |
-| a widget or a button panel | 7.8 KB in the place of the 5.8 | runs, if it takes less than 3 KB |
+| screens | 7.2 KB to make them, 5.8 to show them, 5.6 for the event loop, one after the other | runs, if it takes less than 4.6 KB itself |
+| a widget or a button panel | 7.8 KB in the place of the 5.8 | runs, if it takes less than 3.9 KB |
 | pins | 6.3 KB, and the event loop beside it once it listens to one | runs without the event loop |
 | a serial port | 7.1 KB | runs |
 | Sub-GHz | 5.6 KB | runs |
-| files | 16.8 KB, or 9.3 for folders and paths | no room |
+| files | 16.9 KB, or 9.3 for folders and paths | no room |
 
-Of the code that the engine itself brings, regular expressions (18.7 KB), `script_seldom` (20.7 KB) and `script_curves` (17.6 KB) fit one at a time. Every script that Momentum brings runs in the larger of the two, also the one with all screens.
+Of the code that the engine itself brings, regular expressions (18.6 KB), `script_seldom` (20.5 KB) and `script_curves` (17.6 KB) fit one at a time. Every script that Momentum brings runs in the larger of the two, also the one with all screens.
 
 ## What a module of the hardware brings
 

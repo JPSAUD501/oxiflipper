@@ -12,13 +12,16 @@ use super::texts::{apart, cut, parts};
 use crate::names::plain;
 use crate::work::{Fits, Refusal, Short, Use};
 
+/// Does a call, and gives what the script gets for it.
+type Does = fn(&mut Life, &mut dyn Values, Call, CallId, &mut Reach<'_, '_, '_>) -> Result<Reply, Fault>;
+
 /// The code for what is asked here.
 #[derive(Clone, Copy)]
 pub struct Asks {
     /// Puts what every script finds in its memory, before its first line runs.
     pub furnishes: fn(&mut Life, &mut dyn ScriptDoor) -> Result<(), Fault>,
     /// Does this call, which is one of these.
-    pub does: fn(&mut Life, &mut dyn Values, Call, CallId, &mut Reach<'_, '_, '_>) -> Result<Reply, Fault>,
+    pub does: Does,
 }
 
 pub const ASKS: Asks = Asks { furnishes, does };

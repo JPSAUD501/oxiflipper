@@ -286,32 +286,36 @@ pub fn resize(block: &mut [u8], old: usize, new: usize) -> bool {
 }
 
 /// Every place in here is counted in words, but for what says that it is in bytes.
+///
+/// What is small comes first: see [`Machine`](crate::machine::Machine).
+#[repr(C)]
 pub(crate) struct Memory<'m> {
     words: &'m mut [[u8; WORD]],
+    /// The words on the stack.
+    pub depth: usize,
     /// Where the blocks start, which is the end of the table.
     pub base: usize,
     /// Where the blocks end.
     pub top: usize,
-    /// The first free entry of the table, and how many there are.
-    free: u16,
-    pub spares: usize,
-    /// The words on the stack.
-    pub depth: usize,
-    /// The first block that is [`Shape::Gone`].
-    pub gone: u16,
-    pub collection: Collection,
-    /// Whether nothing was made or let go of since the last collection.
-    pub is_clean: bool,
-    pub task: Task,
-
-    /// The unit that runs or is being made, and the byte where it starts.
-    pub unit: u16,
+    /// The byte where the code of the unit starts.
     code: usize,
+    /// How many entries of the table are free.
+    pub spares: usize,
     /// The words on the stack when something began.
     begun: usize,
     /// The words that were missing, if the last error is for want of them, and 0 for any other error.
     missing: Cell<usize>,
+    /// The unit that runs or is being made.
+    pub unit: u16,
+    /// The first free entry of the table.
+    free: u16,
+    /// The first block that is [`Shape::Gone`].
+    pub gone: u16,
+    /// Whether nothing was made or let go of since the last collection.
+    pub is_clean: bool,
     fault: Cell<Fault>,
+    pub task: Task,
+    pub collection: Collection,
 }
 
 impl<'m> Memory<'m> {

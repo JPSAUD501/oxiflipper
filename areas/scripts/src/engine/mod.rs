@@ -682,10 +682,9 @@ impl Turn<'_, '_, '_> {
             return Ok(false);
         };
         self.life.now.wants = None;
-        self.life.takes_part(script, library, self.says.here, part).map_err(|code| {
-            self.life.now.wants = Some(Wants::Part(part));
-            code
-        })?;
+        self.life
+            .takes_part(script, library, self.says.here, part)
+            .inspect_err(|_| self.life.now.wants = Some(Wants::Part(part)))?;
         Ok(true)
     }
 

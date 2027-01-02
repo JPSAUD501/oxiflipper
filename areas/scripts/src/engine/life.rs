@@ -509,10 +509,11 @@ impl Life {
             return Step::Device(which, false);
         }
         let is_at_rest = script.values().is_some();
-        if let Some((which, needs)) = self.devices.needs(reach.kit, script.values().map(|values| &*values)) {
-            if is_at_rest && self.now.has_room(script, needs.room) {
-                return Step::Device(which, needs.is_long);
-            }
+        if let Some((which, needs)) = self.devices.needs(reach.kit, script.values().map(|values| &*values))
+            && is_at_rest
+            && self.now.has_room(script, needs.room)
+        {
+            return Step::Device(which, needs.is_long);
         }
         if self.now.lacks_room {
             return Step::Wants;
@@ -632,7 +633,7 @@ impl Life {
         if let (Some(thrown), Some(values)) = (script.thrown(), script.values()) {
             about = oxiflipper_design::Text::default();
             // What has no text has only the sentence that something was thrown.
-            _ = values.show(thrown, &mut |bytes| _ = letters(bytes).for_each(|letter| _ = about.push(letter)));
+            _ = values.show(thrown, &mut |bytes| letters(bytes).for_each(|letter| _ = about.push(letter)));
         }
         let room = script.values().map_or(0, |values| values.room() as u32);
         let (line, is_early) = (self.line(script), !self.now.has_begun && is_of_the_file(why));

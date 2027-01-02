@@ -534,6 +534,9 @@ impl Which {
     }
 }
 
+/// Looks at one device, and at the call that waits for it, if one does. Says whether that is enough.
+type Looks<'a> = dyn FnMut(Which, &mut dyn Device, Option<&mut Job>) -> bool + 'a;
+
 /// The devices of one script, as far as it does not matter which one it is.
 #[derive(Default)]
 pub struct Devices {
@@ -588,11 +591,7 @@ impl Devices {
     }
 
     /// Goes over those that the script has, until one says that it is enough. Gives that one.
-    fn each(
-        &mut self,
-        kit: &Kit,
-        with: &mut dyn FnMut(Which, &mut dyn Device, Option<&mut Job>) -> bool,
-    ) -> Option<Which> {
+    fn each(&mut self, kit: &Kit, with: &mut Looks<'_>) -> Option<Which> {
         let owner = self.asked.map(|(which, _)| which);
         Which::ALL.iter().copied().find(|which| {
             let Some(module) = kit.get(*which) else { return false };

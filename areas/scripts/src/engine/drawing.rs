@@ -201,7 +201,7 @@ fn picture(values: &dyn Values, child: List, place: usize) -> Option<Image> {
 }
 
 /// The word at this place of a thing.
-pub(super) fn word<'v>(values: &'v dyn Values, child: List, place: usize) -> &'v [u8] {
+pub(super) fn word(values: &dyn Values, child: List, place: usize) -> &[u8] {
     read::<Text>(values, child, place).map_or(b"", |text| values.text(text))
 }
 

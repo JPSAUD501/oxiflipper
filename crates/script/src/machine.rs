@@ -169,6 +169,9 @@ impl Call {
     }
 }
 
+/// The memory is its first field, and has its own small ones first: nearly everything here reads from it, and the chip
+/// reaches what is near the start with a shorter instruction.
+#[repr(C)]
 pub(crate) struct Machine<'m> {
     pub memory: Memory<'m>,
     pub pc: usize,
