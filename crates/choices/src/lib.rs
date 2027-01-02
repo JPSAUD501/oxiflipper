@@ -40,9 +40,9 @@ use core::{
 use oxiflipper_design::Text;
 use oxiflipper_old_settings::File as OldFile;
 use oxiflipper_ports::{Chosen, Store, Unkept, WakerSlot};
-use oxiflipper_ui::{App, Arrival, Guest, Reply, Shell};
+use oxiflipper_ui::{App, Arrival, Guest, Reply, Shell, options::LONGEST};
 
-use form::{About, Named, Number, Piece, Record, Value};
+use form::{Named, Number, Piece, Record, Search, Value, name_of};
 use kept::{Asks, Kept, Short};
 
 pub use card::Said;
@@ -325,22 +325,33 @@ impl Choices {
             Offer::Begins { .. } => {}
             Offer::Some(piece, takes) => {
                 let mut question = self.question.borrow_mut();
-                piece.each(&mut |record| {
-                    let Some(about) = About::find(shell, &record) else { return };
+                let mut search = Search::new(shell);
+                piece.each(&mut |Record(number, value)| {
+                    let Some(known) = search.find(number) else { return };
                     let mut room = Text::EMPTY;
-                    let Some(value) = record.1.say(about.kind, &mut room) else { return };
+                    let Some(value) = value.say(known.row.kind, &mut room) else { return };
                     if let Takes::AsBegun = takes {
-                        question.named.add(about.at);
+                        question.named.add(known.at);
                     }
-                    self.take(shell, &mut question, takes, about.name.as_str(), value, guests);
+                    self.take(shell, &mut question, takes, name_of(&known).as_str(), value, guests);
                 });
             }
             Offer::OwnEnds => {
                 let mut question = self.question.borrow_mut();
-                let mut from = 0;
-                while let Some((at, name, first)) = question.named.next_other(shell, from) {
-                    self.take(shell, &mut question, Takes::AsBegun, name.as_str(), first.as_str(), guests);
-                    from = at + 1;
+                for known in shell.walk() {
+                    if question.named.has(known.at) {
+                        continue;
+                    }
+                    let (name, mut first) = (name_of(&known), None);
+                    // One that has its first value already is passed over, unless only the person may change it, because
+                    // those are counted.
+                    shell.find_setting(name.as_str(), &mut |setting| {
+                        let counts = setting.now != setting.first || setting.is_only_for_person;
+                        first = counts.then(|| Text::<LONGEST>::of(setting.first));
+                    });
+                    if let Some(first) = first {
+                        self.take(shell, &mut question, Takes::AsBegun, name.as_str(), first.as_str(), guests);
+                    }
                 }
                 drop(question);
                 // The files of Momentum came back too, and are not to be taken over on top of this.

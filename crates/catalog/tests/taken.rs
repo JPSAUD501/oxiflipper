@@ -20,7 +20,7 @@ use oxiflipper_protocol::oxi::{self, ScreenContent};
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{
     App, Arrival, By, Change, Favorites, Groups, Language, Nature, Settings, Shell, Shown, Ticket,
-    options::{Kind, Setting, Unset},
+    options::{Group, Kind, Place, Setting, Unset},
 };
 
 type System = oxiflipper_catalog::System<Heap>;
@@ -59,6 +59,10 @@ const ALL: &str = "all is changed";
 struct Careful(System);
 
 impl Groups for Careful {
+    fn groups(&self) -> &'static [Group] {
+        self.0.options().groups()
+    }
+
     fn each(&self, give: &mut dyn FnMut(&'static str, &Setting<'_>)) {
         self.0.options().each(&mut |group, setting| {
             let asks = System::words_of(&format!("{group}.{}", setting.key));
@@ -71,8 +75,8 @@ impl Groups for Careful {
         self.0.options().find(name, &mut |setting| give(&Setting { is_only_for_person: true, asks, ..*setting }));
     }
 
-    fn set(&mut self, name: &str, to: Option<&str>, by: By) -> Result<(), Unset> {
-        self.0.options_mut().expect("it has some").set(name, to, by)
+    fn put(&mut self, place: Place, to: Option<&str>, by: By) -> Result<(), Unset> {
+        self.0.options_mut().expect("it has some").put(place, to, by)
     }
 }
 
