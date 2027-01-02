@@ -72,13 +72,18 @@ impl Page {
     }
 
     pub const fn address(self) -> u32 {
-        START + self.0 as u32 * PAGE
+        START + self.from()
+    }
+
+    /// Counted from the start of the flash.
+    const fn from(self) -> u32 {
+        self.0 as u32 * PAGE
     }
 
     /// From this byte of the page on. It never waits.
     #[allow(dead_code, reason = "only a trial reads a page of its own")]
     pub fn read(self, from: usize, into: &mut [u8]) -> Result<(), Torn> {
-        read(self.address() - START + from as u32, into)
+        read(self.from() + from as u32, into)
     }
 }
 
@@ -133,6 +138,27 @@ fn one_of(pages: Range<u8>, at: usize) -> Result<Page, NotWritten> {
     if page < pages.end.into() { Ok(Page(page as u8)) } else { Err(NotWritten) }
 }
 
+/// One thing that is done to the flash.
+#[derive(Clone, Copy)]
+pub enum Change<'p> {
+    /// Every byte of the page becomes 0xFF.
+    Erase(Page),
+    /// So many pieces after the start of the page, which was erased before.
+    Write(Page, u32, &'p Piece),
+}
+
+impl<'p> Change<'p> {
+    /// The page is counted from the first one of these.
+    fn erase(pages: Range<u8>, at: usize) -> Result<Self, NotWritten> {
+        Ok(Self::Erase(one_of(pages, at)?))
+    }
+
+    /// The piece is counted from the start of the first of these pages.
+    fn write(pages: Range<u8>, at: usize, bytes: &'p Piece) -> Result<Self, NotWritten> {
+        Ok(Self::Write(one_of(pages, at / PIECES)?, (at % PIECES) as u32, bytes))
+    }
+}
+
 impl KeptPages {
     const ALL: Range<u8> = oxiflipper_rescue::Page::STORE;
 }
@@ -169,12 +195,11 @@ impl oxiflipper_theme::Writer for ThemeWriter<'_> {
     }
 
     async fn erase(&mut self, page: usize) -> Result<(), NotWritten> {
-        self.0.erase([one_of(ThemePages::ALL, page)?]).await.map_err(|_| NotWritten)
+        self.0.make(Change::erase(ThemePages::ALL, page)?).await.map_err(|_| NotWritten)
     }
 
     async fn write(&mut self, piece: usize, bytes: &Piece) -> Result<(), NotWritten> {
-        let page = one_of(ThemePages::ALL, piece / PIECES)?;
-        self.0.write(page, (piece % PIECES) as u32, &[*bytes]).await.map_err(|_| NotWritten)
+        self.0.make(Change::write(ThemePages::ALL, piece, bytes)?).await.map_err(|_| NotWritten)
     }
 }
 
@@ -186,6 +211,12 @@ impl Pages for KeptPages {
     }
 }
 
+impl KeptWriter<'_, '_> {
+    fn make(&mut self, change: Change<'_>) -> Result<(), NotWritten> {
+        self.here.wait(self.writer.make(change)).ok().and_then(Result::ok).ok_or(NotWritten)
+    }
+}
+
 impl oxiflipper_kept::Writer for KeptWriter<'_, '_> {
     type Pages = KeptPages;
 
@@ -194,15 +225,11 @@ impl oxiflipper_kept::Writer for KeptWriter<'_, '_> {
     }
 
     fn erase(&mut self, page: usize) -> Result<(), NotWritten> {
-        let page = one_of(KeptPages::ALL, page)?;
-        self.here.wait(self.writer.erase([page])).ok().and_then(Result::ok).ok_or(NotWritten)
+        self.make(Change::erase(KeptPages::ALL, page)?)
     }
 
     fn write(&mut self, piece: usize, bytes: &Piece) -> Result<(), NotWritten> {
-        let page = one_of(KeptPages::ALL, piece / PIECES)?;
-        let pieces = [*bytes];
-        let written = self.writer.write(page, (piece % PIECES) as u32, &pieces);
-        self.here.wait(written).ok().and_then(Result::ok).ok_or(NotWritten)
+        self.make(Change::write(KeptPages::ALL, piece, bytes)?)
     }
 }
 
@@ -239,53 +266,47 @@ impl Flash {
 }
 
 impl Writer<'_> {
-    /// Every byte of these pages becomes 0xFF.
-    pub async fn erase(&mut self, pages: impl IntoIterator<Item = Page>) -> Result<(), Fault> {
-        let _erasing = self.line.erasing().await.map_err(Fault::SecondCore)?;
-        for page in pages {
-            let start = page.address() - START;
-            one(&mut self.turn, |driver| driver.blocking_erase(start, start + PAGE)).await?;
-        }
-        Ok(())
-    }
-
-    /// From a place in the page on, that is counted in pieces. What does not fit in the page is left out.
-    pub async fn write(&mut self, page: Page, from: u32, pieces: &[Piece]) -> Result<(), Fault> {
-        const PIECE: u32 = size_of::<Piece>() as u32;
-        for (at, piece) in (from..PAGE / PIECE).zip(pieces) {
-            let place = page.address() - START + at * PIECE;
-            one(&mut self.turn, |driver| driver.blocking_write(place, piece)).await?;
-        }
-        Ok(())
-    }
-}
-
-/// Erases or writes one thing, when neither the second core nor its radio needs the flash.
-async fn one(
-    part: &mut Peri<'static, FLASH>,
-    work: impl Fn(&mut Driver<'_, Blocking>) -> Result<(), Error>,
-) -> Result<(), Fault> {
-    let until = Instant::now() + PATIENCE;
-    loop {
-        // It can take a break of its own, and says so here.
-        if !REGISTERS.sr().read().pesd() {
-            // Nothing can come between this look and the start. After that no interrupt would get far anyway until it is
-            // done, because the flash gives nobody a program meanwhile.
-            let result = cortex_m::interrupt::free(|_| {
-                let free = Semaphore::FlashNotForRadio.is_free().then(|| Semaphore::FlashNotForUs.try_take());
-                let _turn = free.flatten()?;
-                Some(work(&mut driver(part.reborrow())))
-            });
-            if let Some(result) = result {
+    /// Does it once neither the second core nor its radio needs the flash.
+    pub async fn make(&mut self, change: Change<'_>) -> Result<(), Fault> {
+        let _erasing = match change {
+            Change::Erase(_) => Some(self.line.erasing().await.map_err(Fault::SecondCore)?),
+            Change::Write(..) => None,
+        };
+        let until = Instant::now() + PATIENCE;
+        loop {
+            if let Some(result) = change.try_now(&mut self.turn) {
                 // The second core gets a microsecond to take it, before the next one (ST's `hsem_map.h`).
                 asm::delay(MICROSECOND);
                 yield_now().await;
                 return result.map_err(|_| Fault::NotWritten);
             }
+            if Instant::now() > until {
+                return Err(Fault::Busy);
+            }
+            Timer::after_ticks(1).await;
         }
-        if Instant::now() > until {
-            return Err(Fault::Busy);
+    }
+}
+
+impl Change<'_> {
+    /// `None` when somebody else needs the flash right now.
+    fn try_now(self, part: &mut Peri<'static, FLASH>) -> Option<Result<(), Error>> {
+        // It can take a break of its own, and says so here.
+        if REGISTERS.sr().read().pesd() {
+            return None;
         }
-        Timer::after_ticks(1).await;
+        // Nothing can come between this look and the start. After that no interrupt would get far anyway until it is done,
+        // because the flash gives nobody a program meanwhile.
+        cortex_m::interrupt::free(|_| {
+            let free = Semaphore::FlashNotForRadio.is_free().then(|| Semaphore::FlashNotForUs.try_take());
+            let _turn = free.flatten()?;
+            let mut driver = driver(part.reborrow());
+            Some(match self {
+                Self::Erase(page) => driver.blocking_erase(page.from(), page.from() + PAGE),
+                Self::Write(page, piece, bytes) => {
+                    driver.blocking_write(page.from() + piece * bytes.len() as u32, bytes)
+                }
+            })
+        })
     }
 }

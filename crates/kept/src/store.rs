@@ -139,7 +139,9 @@ impl Store {
             }
             // Both its numbers were damaged since. A page that was cut before it counted has nothing yet in the second place.
             let one = Self { page: (P::COUNT + at) as u32, back: 0, end: PAGE, doubt: None };
-            if piece(pages, at * PAGE + PIECE) != Some(BLANK) && one.next(pages, &mut one.first()).is_some_and(|part| part.is_whole) {
+            if piece(pages, at * PAGE + PIECE) != Some(BLANK)
+                && one.next(pages, &mut one.first()).is_some_and(|part| part.is_whole)
+            {
                 without_number = without_number.or(Some((one.page, 0)));
             }
         }
@@ -311,13 +313,7 @@ impl Store {
 
     /// Keeps a value in the place of the one before. One that is there already is not written again. The first byte of it is
     /// its version, and counts for its length.
-    pub fn keep(
-        &mut self,
-        pages: &mut impl Writer,
-        key: Key,
-        length: usize,
-        source: Source<'_>,
-    ) -> Result<(), Unkept> {
+    pub fn keep(&mut self, pages: &mut impl Writer, key: Key, length: usize, source: Source<'_>) -> Result<(), Unkept> {
         if length > key.longest() {
             return Err(Unkept::TooLong);
         }
@@ -364,11 +360,7 @@ impl Store {
 
     /// How many bytes nobody uses once `changes` are written too: each has a number and the length of its new value, which is
     /// 0 when it is to be gone. `there` is what [`Store::open`] found.
-    pub fn free<P: Pages>(
-        there: Option<&Self>,
-        pages: &P,
-        changes: impl Iterator<Item = (u8, usize)>,
-    ) -> usize {
+    pub fn free<P: Pages>(there: Option<&Self>, pages: &P, changes: impl Iterator<Item = (u8, usize)>) -> usize {
         let mut rooms = there.map_or([0; MOST + 1], |there| there.rooms(pages));
         for (number, length) in changes {
             rooms[usize::from(number)] = room(length);

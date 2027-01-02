@@ -237,18 +237,20 @@ impl Store {
     /// asks for still counts, so the jobs end first.
     ///
     /// [`hold_still`]: Self::hold_still
-    pub async fn all_written(&self, limit: Duration) -> bool {
+    pub fn all_written(&self, limit: Duration) -> impl Future<Output = bool> {
         self.waiting.borrow_mut().try_again();
-        let _awaited = Counted::new(&self.awaited, self);
-        self.until(limit, || self.next(None).is_none()).await && self.waiting.borrow().each().next().is_none()
+        self.written(None, limit)
     }
 
     /// As [`Store::all_written`], for one value and whatever waits before it.
-    pub async fn is_written(&self, item: &Item, limit: Duration) -> bool {
+    pub fn is_written(&self, item: &Item, limit: Duration) -> impl Future<Output = bool> {
+        self.written(Some(item.key.number), limit)
+    }
+
+    async fn written(&self, number: Option<u8>, limit: Duration) -> bool {
         let _awaited = Counted::new(&self.awaited, self);
-        let number = Some(item.key.number);
-        self.until(limit, || self.next(number).is_none()).await
-            && self.waiting.borrow().show(item.key.number).is_none()
+        // What the flash did not take waits on, and nobody tries it again.
+        self.until(limit, &|| !self.waits(number, |ticket| !ticket.is_refused)).await && !self.waits(number, |_| true)
     }
 
     /// Erases all of it, with every byte that was ever there. A device that is open and says that it was deleted is what
@@ -258,11 +260,10 @@ impl Store {
         self.waiting.borrow_mut().clear();
         self.reset.set(Reset::Asked(erased));
         self.changed.signal(());
-        let is_over = || !matches!(self.reset.get(), Reset::Asked(_));
-        self.until(limit, is_over).await && self.reset.get() == Reset::Done
+        self.until(limit, &|| !matches!(self.reset.get(), Reset::Asked(_))).await && self.reset.get() == Reset::Done
     }
 
-    async fn until(&self, limit: Duration, is_over: impl Fn() -> bool) -> bool {
+    async fn until(&self, limit: Duration, is_over: &dyn Fn() -> bool) -> bool {
         let over = poll_fn(|cx| {
             if is_over() {
                 return Poll::Ready(());
@@ -273,10 +274,12 @@ impl Store {
         with_timeout(limit, over).await.is_ok()
     }
 
-    /// The one that waits for the longest time and was not refused, of this number when there is one.
-    fn next(&self, number: Option<u8>) -> Option<Ticket> {
-        let waiting = self.waiting.borrow();
-        waiting.each().find(|ticket| !ticket.is_refused && number.is_none_or(|number| number == ticket.number))
+    /// Whether one of these waits, of this number when there is one.
+    fn waits(&self, number: Option<u8>, is_one: fn(&Ticket) -> bool) -> bool {
+        self.waiting
+            .borrow()
+            .each()
+            .any(|ticket| is_one(&ticket) && number.is_none_or(|number| number == ticket.number))
     }
 
     /// When a page may be erased, as far as the keys count.
@@ -307,6 +310,44 @@ impl Store {
         let mut work = pin!(work);
         // It has a turn after everything that it writes, so there it sees that.
         poll_fn(|cx| if self.timed.get() > 0 { Poll::Ready(None) } else { work.as_mut().poll(cx).map(Some) }).await
+    }
+
+    /// What to do now, or until when there is nothing, unless something changes.
+    fn next(&self, there: Option<&kept::Store>) -> Result<Work, Instant> {
+        if self.timed.get() > 0 {
+            return Err(Instant::MAX);
+        }
+        if let Reset::Asked(erased) = self.reset.get() {
+            return Ok(Work::BeginAgain(erased));
+        }
+        let (quiet, mut until) = (self.quiet(self.awaited.get() > 0), Instant::MAX);
+        for ticket in self.waiting.borrow().each().filter(|ticket| !ticket.is_refused) {
+            let needs_erase = there.is_none_or(|there| there.needs_erase(ticket.length.into()));
+            if !needs_erase || Instant::now() >= quiet {
+                return Ok(Work::Write(ticket));
+            }
+            until = quiet;
+        }
+        Err(until)
+    }
+
+    /// Without a result it was dropped, and comes again.
+    fn ended(&self, work: Work, done: Option<Result<(), Unkept>>) {
+        let Some(done) = done.filter(|done| *done != Err(Unkept::Changed)) else { return };
+        let number = match work {
+            Work::Tidy => 0,
+            Work::BeginAgain(_) => {
+                self.reset.set(if done.is_ok() { Reset::Done } else { Reset::Failed });
+                0
+            }
+            Work::Write(ticket) => {
+                self.waiting.borrow_mut().written(ticket, done.is_ok());
+                ticket.number
+            }
+        };
+        if let Err(why) = done {
+            log::say!(Level::Error, "store", "{number} is not written: {why:?}");
+        }
     }
 
     async fn work(&self, there: &mut Option<kept::Store>, work: Work) -> Result<(), Unkept> {
@@ -378,7 +419,7 @@ impl ports::Store for Store {
     }
 
     fn is_failing(&self) -> bool {
-        self.waiting.borrow().each().any(|ticket| ticket.is_refused)
+        self.waits(None, |ticket| ticket.is_refused)
     }
 
     fn keep(&self, name: &str, fill: &mut dyn FnMut(&mut [u8]) -> usize) -> Result<(), ports::Unkept> {
@@ -391,46 +432,17 @@ impl ports::Store for Store {
 #[embassy_executor::task(name = "store")]
 pub async fn run(store: &'static Store) -> ! {
     let mut there = kept::Store::open(&KeptPages);
-    let mut next = Some(Work::Tidy);
+    let mut next = Ok(Work::Tidy);
     loop {
-        // Something may have come to its end since the last time.
+        match next {
+            Ok(work) => {
+                let done = store.unless_timed(store.work(&mut there, work)).await;
+                store.ended(work, done);
+            }
+            Err(until) => _ = select(store.changed.wait(), Timer::at(until)).await,
+        }
+        // Something may have come to its end.
         store.onlookers.borrow_mut().wake();
-        let Some(work) = next.take() else {
-            let quiet = store.quiet(store.awaited.get() > 0);
-            let is_quiet = Instant::now() >= quiet;
-            let reset = match store.reset.get() {
-                Reset::Asked(erased) => Some(Work::BeginAgain(erased)),
-                _ => None,
-            };
-            let needs_erase = |ticket: &Ticket| match &there {
-                Some(there) => there.needs_erase(ticket.length.into()),
-                None => true,
-            };
-            let may_go = |ticket: &Ticket| !ticket.is_refused && (is_quiet || !needs_erase(ticket));
-            next = reset.or_else(|| store.waiting.borrow().each().find(may_go).map(Work::Write));
-            if store.timed.get() > 0 || next.is_none() {
-                next = None;
-                // What needs an erase waits for the keys, and everything else for a change.
-                let quiet = if is_quiet || store.next(None).is_none() { Instant::MAX } else { quiet };
-                select(store.changed.wait(), Timer::at(quiet)).await;
-            }
-            continue;
-        };
-        let done = store.unless_timed(store.work(&mut there, work)).await;
-        if let Some(Err(why)) = done
-            && why != Unkept::Changed
-        {
-            let number = if let Work::Write(ticket) = work { ticket.number } else { 0 };
-            log::say!(Level::Error, "store", "{number} is not written: {why:?}");
-        }
-        match (work, done) {
-            (Work::BeginAgain(_), Some(done)) => {
-                store.reset.set(if done.is_ok() { Reset::Done } else { Reset::Failed });
-            }
-            (Work::Write(ticket), Some(done)) if done != Err(Unkept::Changed) => {
-                store.waiting.borrow_mut().written(ticket, done.is_ok());
-            }
-            _ => {}
-        }
+        next = store.next(there.as_ref());
     }
 }
