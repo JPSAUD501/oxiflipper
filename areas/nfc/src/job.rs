@@ -19,7 +19,7 @@ use oxiflipper_ui::{Ending, Language, Permit, Work as _, card_code};
 
 use crate::{
     DRAFT,
-    card::{InHand, New, Numbers, Uid, common_maker},
+    card::{InHand, New, Numbers, Uid, Unnamed, common_maker},
     facts::Style,
     held::{Dump, Held, Log},
     job::line::Line,
@@ -28,8 +28,8 @@ use crate::{
     said,
     screen::Rows,
     work::{
-        As, Data, Edit, Entry, Exchange, Found, Level, Method, Part, Risk, Secret, Source, Unlocked, Wants, Work,
-        Written,
+        As, Data, Edit, Entry, Exchange, Found, Level, Lines, Method, Part, Risk, Secret, Source, Speaks, Unlocked,
+        Wants, Work, Written,
     },
 };
 
@@ -284,15 +284,6 @@ pub async fn converse<N: Near>(
     ending(line::converse(&mut air, line).await.map(|never| match never {}), tell).await
 }
 
-async fn scan<N: Near>(air: &mut Air<'_, N>, seconds: u32, dump: &mut Dump) -> Result<(), Trouble> {
-    let found = match raw::scan(air, seconds, dump).await? {
-        Some((text, lines, scan)) => Found::Speaks(lines, text, scan),
-        None => Found::NoCard,
-    };
-    air.tell.fact(found).await;
-    Ok(())
-}
-
 /// Only the field, for a command, until it is stopped.
 pub async fn typed_field<N: Near>(mut ports: Ports<'_, N>, stop: &Stop, tell: &Tell<'_, Found>) -> Ending {
     let mut air = Air { near: &mut ports.near, clock: ports.clock, ticks: ports.ticks, stop, tell };
@@ -343,7 +334,7 @@ impl<'a, N: Near, C: Cards> Doing<'a, N, C> {
     }
 
     /// Says which card is in hand. What somebody knows of it comes with [`Doing::know`], for which the lists are read.
-    fn show(&self, card: InHand) -> impl Future<Output = ()> {
+    fn show(&self, card: Unnamed) -> impl Future<Output = ()> {
         self.say(Found::Card(InHand { is_unkept: self.held.is_unkept, ..card }))
     }
 
@@ -370,7 +361,8 @@ impl<'a, N: Near, C: Cards> Doing<'a, N, C> {
     async fn know(&mut self, style: Style) -> Result<(), Trouble> {
         let maker = said::sum::<C>(&mut self.held.dump).and_then(|card| card.maker_code());
         let maker = maker.filter(|code| common_maker(*code).is_none());
-        let known = names::known::<C>(&mut self.files, &mut self.held.dump, self.clock, maker, style).await;
+        let known = names::known::<C>(&mut self.files, &mut self.held.dump, self.clock, maker).await;
+        self.say(Found::Title(known.title(style))).await;
         self.say(Found::Known(known)).await;
         Ok(())
     }
@@ -583,8 +575,7 @@ impl<'a, N: Near, C: Cards> Doing<'a, N, C> {
 
     async fn tell(&mut self, about: About, style: Style) -> Result<(), Trouble> {
         let lines = names::lines::<C>(&mut self.files, &mut self.held.dump, self.clock, about, style).await;
-        self.say(Found::Lines(lines)).await;
-        Ok(())
+        self.say_lines(&lines).await
     }
 
     async fn uses(&mut self, level: Level, first: u16, style: Style) -> Result<(), Trouble> {
@@ -596,7 +587,13 @@ impl<'a, N: Near, C: Cards> Doing<'a, N, C> {
     async fn show_part(&mut self, part: Part, style: Style) -> Result<(), Trouble> {
         let signed = if part == Part::Technical { signature::check::<C>(&self.held.dump).await } else { None };
         let lines = said::tell::<C>(self.held, part, signed, style.language);
-        self.say(Found::Lines(lines)).await;
+        self.say_lines(&lines).await
+    }
+
+    async fn say_lines(&self, lines: &Lines) -> Result<(), Trouble> {
+        for some in lines.in_handfuls() {
+            self.say(Found::Lines(some)).await;
+        }
         Ok(())
     }
 
@@ -715,9 +712,11 @@ impl<'a, N: Near, C: Cards> Doing<'a, N, C> {
         Ok(())
     }
 
-    async fn scan(&mut self, seconds: u32) -> Result<(), Trouble> {
+    async fn scan(&mut self, seconds: u32, scanned: Option<&Speaks>) -> Result<(), Trouble> {
         let (mut air, _, held) = self.apart();
-        scan(&mut air, seconds, &mut held.dump).await
+        let found = raw::scan::<C, N>(&mut air, seconds, scanned, &mut held.dump).await?;
+        self.say(found).await;
+        Ok(())
     }
 
     async fn talk(&mut self, exchange: &Exchange) -> Result<(), Trouble> {

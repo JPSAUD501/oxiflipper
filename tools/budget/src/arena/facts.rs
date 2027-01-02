@@ -215,14 +215,6 @@ impl Facts {
         Ok(ask(short(&room.name), Layout::from_size_align(size, ALIGN)?, End::High, true))
     }
 
-    /// The same for one that is as large as the largest future that this function begins.
-    pub fn largest_wait(&self, function: &str) -> Found<Ask> {
-        let all = self.types.given(function, "F");
-        let largest = all.iter().max_by_key(|wait| wait.size).ok_or_else(|| format!("{function} begins nothing"))?;
-        let align = all.iter().map(|wait| wait.align).max().unwrap_or(1);
-        Ok(ask(short(function), Layout::from_size_align(largest.size, align)?, End::High, true))
-    }
-
     /// What an area keeps while it is open.
     pub fn room(&self, area: &str) -> Found<Ask> {
         let front = self.layout_of("oxiflipper_ui::seat::Front")?;

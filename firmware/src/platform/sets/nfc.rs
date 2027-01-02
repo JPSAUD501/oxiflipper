@@ -1,20 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The antenna of 13.56 MHz.
+//! The antenna of 13.56 MHz, for whoever reads cards.
 
 use core::marker::PhantomData;
 
+use oxiflipper_firmware_modules::LentAntenna;
 use oxiflipper_ports::Stop;
 
-use super::{Done, Lacks, Nfc, PLACES, Sets, WithNfc, find_room};
-use crate::ports::{antenna::Antenna, near::Parts};
+use super::{Done, Lacks, Nfc, Sets, WithNfc, find_room};
+use crate::{
+    ports::{antenna::Reader, near::chip},
+    wait_room::WaitRoom,
+};
 
 pub async fn drive(sets: Sets, stop: &Stop, does: WithNfc<'_>) -> Done {
-    let mut space = sets.rings::<PLACES>().ok_or(Lacks::Room)?;
     let mut bench = sets.bench(stop).await?;
-    let parts = Parts::new(&mut bench, space.rings(), sets.random);
-    let place = find_room(sets.shelves, || Antenna::place(sets.arena)).ok_or(Lacks::Room)?;
-    let mut antenna = Antenna::new(parts, place);
-    let does = does(Nfc { antenna: &mut antenna, longer: PhantomData }).ok_or(Lacks::Room)?;
+    let room = find_room(sets.shelves, || WaitRoom::new(sets.arena)).ok_or(Lacks::Room)?;
+    let mut reader = Reader::new(chip(&mut bench), room);
+    let does = does(Nfc { antenna: LentAntenna::Reader(&mut reader), longer: PhantomData }).ok_or(Lacks::Room)?;
     Ok(does.await)
 }

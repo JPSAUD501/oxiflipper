@@ -2,18 +2,18 @@
 
 //! What the screens want done, and what comes of it.
 
-use core::fmt;
+use core::{array, fmt, fmt::Write as _};
 
 use oxiflipper_design::{Line, Text};
-use oxiflipper_nfc::Scan;
+use oxiflipper_nfc::{Protocol, Scan};
 use oxiflipper_ports::NearFault;
 use oxiflipper_protocol::oxi::Effect;
 use oxiflipper_tags::{Free, Hearing, Wanted, Wrong};
-use oxiflipper_ui::{Language, Needs, Stays};
+use oxiflipper_ui::{Language, Needs, Shapes, Stays};
 use oxiflipper_ultralight::{Model, Outcome};
 
 use crate::{
-    card::{InHand, New, Numbers, Uid},
+    card::{Hex, New, Numbers, Uid, Unnamed},
     facts::Style,
     known::About,
     known::{Known, Missing},
@@ -371,6 +371,103 @@ impl Lines {
     pub fn iter(&self) -> impl Iterator<Item = (Name, &str)> {
         self.rows[..self.count].iter().map(|(name, value)| (*name, value.as_str()))
     }
+
+    /// At least one, also when there are no lines.
+    pub(crate) fn in_handfuls(&self) -> impl Iterator<Item = Handful> {
+        (0..self.count.max(1)).step_by(Handful::ROOM).map(|from| Handful {
+            rows: array::from_fn(|at| self.rows[..self.count].get(from + at).cloned()),
+            from,
+            opens: self.opens,
+            is_last: from + Handful::ROOM >= self.count,
+        })
+    }
+
+    pub(crate) fn add(&mut self, some: Handful) {
+        self.count = some.from;
+        for (place, row) in self.rows[some.from..].iter_mut().zip(some.rows.into_iter().flatten()) {
+            *place = row;
+            self.count += 1;
+        }
+        self.opens = some.opens;
+    }
+}
+
+/// Some of the [`Lines`] on their way to the screen. Each thing that a work finds takes as much room as the largest one, and
+/// all of them in one would be that.
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
+pub struct Handful {
+    from: usize,
+    rows: [Option<(Name, Text<56>)>; Self::ROOM],
+    opens: Option<Opens>,
+    pub(crate) is_last: bool,
+}
+
+impl Handful {
+    /// So many that what waits for the screen has room for all lines at once.
+    const ROOM: usize = Lines::MOST.div_ceil(Shapes::FACTS);
+}
+
+/// The five that stand on no other, with the number that the card has there.
+pub(crate) type Roots = [Option<(Protocol, Uid)>; 5];
+
+/// Every way in which a card answers.
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
+pub struct Speaks {
+    pub scan: Scan,
+    pub(crate) roots: Roots,
+}
+
+impl Speaks {
+    fn ways(&self) -> impl Iterator<Item = (Protocol, Uid)> {
+        self.scan.found().filter_map(|protocol| Some((protocol, number(&self.roots, protocol)?)))
+    }
+
+    /// For a person.
+    pub(crate) fn lines(&self) -> Lines {
+        let mut lines = Lines::default();
+        for (protocol, uid) in self.ways() {
+            lines.push(label(protocol), format_args!("{}", Hex(uid.bytes())));
+        }
+        lines
+    }
+
+    /// For a program, one to a line. There is room for all of them.
+    pub(crate) fn text(&self) -> Text<320> {
+        let mut text = Text::default();
+        for (at, (protocol, uid)) in self.ways().enumerate() {
+            let _ = write!(text, "{}{} ", if at > 0 { "\n" } else { "" }, protocol.name());
+            for byte in uid.bytes() {
+                let _ = write!(text, "{byte:02X}");
+            }
+        }
+        text
+    }
+}
+
+/// The number that a card has in this protocol, which is that of the one at the bottom.
+pub(crate) fn number(roots: &Roots, protocol: Protocol) -> Option<Uid> {
+    roots.iter().flatten().find(|(root, _)| *root == protocol || protocol.is_above(*root)).map(|(_, uid)| *uid)
+}
+
+/// As the list of the kinds says it, which fits however the device is held.
+const fn label(protocol: Protocol) -> Term {
+    match protocol {
+        Protocol::Iso14443_3a => Term::IsoA3,
+        Protocol::Iso14443_3b => Term::IsoB3,
+        Protocol::Iso14443_4a => Term::IsoA4,
+        Protocol::Iso14443_4b => Term::IsoB4,
+        Protocol::Iso15693_3 => Term::IsoV,
+        Protocol::Felica => Term::Felica,
+        Protocol::Ultralight => Term::Ntag,
+        Protocol::Classic => Term::Classic,
+        Protocol::Plus => Term::Plus,
+        Protocol::Desfire => Term::Desfire,
+        Protocol::Slix => Term::Slix,
+        Protocol::St25tb => Term::St25tb,
+        Protocol::Ntag4xx => Term::Ntag4xx,
+        Protocol::Type4 => Term::Type4,
+        Protocol::Emv => Term::Emv,
+    }
 }
 
 /// What a program gets of the facts of a card.
@@ -622,6 +719,8 @@ pub enum Work {
     Scan {
         /// As in [`Work::Listen`].
         seconds: u32,
+        /// What another part of the area found until now.
+        scanned: Option<Speaks>,
     },
     Talk(Exchange),
     Page {
@@ -680,9 +779,17 @@ impl Work {
     }
 }
 
-impl oxiflipper_ui::Work for Work {
-    fn needs(&self) -> Needs {
-        match self {
+/// What the device is for whatever is on its back. Each takes a driver of its own.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Role {
+    Reader,
+    Card,
+}
+
+impl Work {
+    /// None while it only looks at a card in hand or in a file, as most do.
+    pub const fn role(&self) -> Option<Role> {
+        Some(match self {
             Self::Read { .. }
             | Self::Look
             | Self::Copy { .. }
@@ -693,8 +800,8 @@ impl oxiflipper_ui::Work for Work {
             | Self::Scan { .. }
             | Self::Talk(_)
             | Self::Page { .. }
-            | Self::Field => Needs::NFC,
-            Self::Use { .. } | Self::Listen { .. } => Needs::NFC_CARD,
+            | Self::Field => Role::Reader,
+            Self::Use { .. } | Self::Listen { .. } => Role::Card,
             Self::Begin
             | Self::Open { .. }
             | Self::Know { .. }
@@ -721,7 +828,17 @@ impl oxiflipper_ui::Work for Work {
             | Self::Room { .. }
             | Self::Maker { .. }
             | Self::Log { .. }
-            | Self::SaveLog { .. } => Needs::NOTHING,
+            | Self::SaveLog { .. } => return None,
+        })
+    }
+}
+
+impl oxiflipper_ui::Work for Work {
+    fn needs(&self) -> Needs {
+        match self.role() {
+            None => Needs::NOTHING,
+            Some(Role::Reader) => Needs::NFC,
+            Some(Role::Card) => Needs::NFC_CARD,
         }
     }
 
@@ -922,11 +1039,13 @@ pub struct Chip {
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the texts in")]
 pub enum Found {
     /// What the memory says of it. The names come with [`Found::Known`].
-    Card(InHand),
+    Card(Unnamed),
     /// A card is there that another part of the area reads.
     Near(Family),
     /// Somebody else had the memory, so the file of the card in hand has to be read again. Nothing was done.
     Gone,
+    /// It is there before [`Found::Known`], because with it that would be much larger than all else.
+    Title(Option<Line>),
     Known(Known),
     Facts(Told),
     /// Nothing is in hand, or nothing came.
@@ -951,7 +1070,7 @@ pub enum Found {
     },
     /// Whether the draft has the card in hand. Without an SD card it has not.
     Drafted(bool),
-    Lines(Lines),
+    Lines(Handful),
     Count(u16),
     Row {
         at: u16,
@@ -981,7 +1100,9 @@ pub enum Found {
     /// A reader is there and says no password.
     SaysNothing,
     /// Every way in which the card answers, for a person, for a program and for a command.
-    Speaks(Lines, Text<320>, Scan),
+    Speaks(Speaks),
+    /// The same until now, and another part goes on with it. None is when the card left meanwhile, so it begins again.
+    Scanned(Option<Speaks>),
     Talked(Uid, Answers, Talked),
     Paged(Uid, Paged),
     Chip(Chip),

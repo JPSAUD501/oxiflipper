@@ -75,12 +75,31 @@ pub fn open(facts: &Facts, file: &str) -> Found<Vec<Open>> {
     let (mut ways, mut is_role) = (Vec::new(), false);
     match area {
         plain if PLAIN.contains(&plain) => ways.push(vec![]),
-        "nfc" => ways.push(vec![
-            future("nfc")?,
-            facts.piece("nfc")?,
-            rings()?,
-            facts.largest_wait("whole::ports::antenna::begin")?,
-        ]),
+        // As `Work::role` in areas/nfc/src/work.rs. The other parts only look at a card in hand or in a file.
+        "nfc" => match file {
+            "nfc.mod"
+            | "nfc-read-blocks.mod"
+            | "nfc-read-other.mod"
+            | "nfc-scan.mod"
+            | "nfc-scan-blocks.mod"
+            | "nfc-talk.mod"
+            | "nfc-copy.mod"
+            | "nfc-unlock.mod"
+            | "nfc-unlock-slix.mod"
+            | "nfc-unlock-felica.mod" => ways.push(vec![
+                future("near")?,
+                facts.piece("nfc")?,
+                facts.wait_room("whole::ports::antenna::Reader", "room")?,
+            ]),
+            "nfc-act.mod" | "nfc-act-felica.mod" | "nfc-act-type4.mod" | "nfc-act-v.mod" | "nfc-act-number.mod" => ways
+                .push(vec![
+                    future("near")?,
+                    facts.piece("nfc-card")?,
+                    rings()?,
+                    facts.wait_room("whole::ports::antenna::Disguise", "room")?,
+                ]),
+            _ => ways.push(vec![]),
+        },
         "rfid" => ways.push(vec![future("rfid")?, facts.piece("coil")?, long_rings()?]),
         "infrared" => ways.push(vec![future("infrared")?, facts.piece("infrared")?, rings()?]),
         "ibutton" => ways.push(vec![

@@ -126,6 +126,8 @@ mod turns;
 mod urgent;
 #[path = "../src/usb.rs"]
 mod usb;
+#[path = "../src/wait_room.rs"]
+mod wait_room;
 #[path = "../src/watch.rs"]
 mod watch;
 
@@ -137,7 +139,6 @@ use header::{
     serial::{Port, Ways, Which, Wiring},
 };
 use keys::Keys;
-use ports::{antenna::Antenna, near};
 use radios::{
     nfc::{self, Clock, Nfc, nfc},
     nfc_card,
@@ -423,9 +424,7 @@ async fn walk(shared: &'static Shared, lent: parts::Lent, wires: keys::Wires, sc
     // It is only for tasks that go on in one executor.
     let random: &Pool = defmt::unwrap!(cortex_m::singleton!(: Pool = Pool::new()));
     tasks.spawn(defmt::unwrap!(ports::random::run(random, &shared.random)));
-    let parts = near::Parts { chip: chip!(bench), wires: wires!(bench, rings), urgent: &mut bench.urgent, random };
-    let antenna = Antenna::new(parts, defmt::unwrap!(Antenna::place(lent.arena), "there is no memory for the antenna"));
-    parts::works(lent, antenna, random, &mut findings, &mut keys).await;
+    parts::works(lent, (bench, rings), random, &mut findings, &mut keys).await;
     findings.end();
 }
 

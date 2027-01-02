@@ -316,14 +316,14 @@ fn door() -> oxiflipper_ibutton::Key {
     oxiflipper_ibutton::Key::Dallas(Dallas::of(Rom([0x01, 0x2F, 0x3A, 0x4B, 0x5C, 0x00, 0x00, 0x22])))
 }
 
-fn card(path: &Line) -> Option<nfc::InHand> {
+fn card(path: &Line) -> Option<nfc::Unnamed> {
     let kind = match path.as_str() {
         BADGE => nfc::Kind::Ultralight { model: Model::Ntag215, is_large: false },
         BANK => nfc::Kind::Bank,
         _ => return None,
     };
     let uid = nfc::Uid::new(&[0x04, 0x3C, 0x11, 0x52, 0x6A, 0x71, 0x80]);
-    Some(nfc::InHand { path: Some(path.clone()), revision: 1, ..nfc::InHand::new(kind, uid) })
+    Some(nfc::Unnamed { path: Some(path.clone()), revision: 1, ..nfc::Unnamed::unnamed(kind, uid) })
 }
 
 fn start(name: &str) -> Content {

@@ -205,24 +205,18 @@ parts! { on:
         Work::Edit { path, edit } => on.edit(path, edit),
         Work::Undo { path } => on.undo(path),
     }
-    /// The device in the place of a card of type A.
+    /// The device in the place of a card of type A without commands.
     acts_as_tag as ActsAsTag {
         Work::Use { of, language, seconds } => on.be_it(of, *language, *seconds),
-        Work::Log { from, language } => on.log(*from, *language),
-        Work::SaveLog { name } => on.save_log(name.as_str()),
         Work::Listen { of, seconds } => on.listen(of, *seconds),
     }
-    /// The device in the place of another card.
-    acts_as_other as ActsAsOther {
+    /// The device in the place of a card of type V.
+    acts_as_v as ActsAsV {
         Work::Use { of, language, seconds } => on.be_it(of, *language, *seconds),
-        Work::Log { from, language } => on.log(*from, *language),
-        Work::SaveLog { name } => on.save_log(name.as_str()),
     }
     /// The device in the place of a card of which it only has the number.
     acts_as_number as ActsAsNumber {
         Work::Use { of, language, seconds } => on.be_it(of, *language, *seconds),
-        Work::Log { from, language } => on.log(*from, *language),
-        Work::SaveLog { name } => on.save_log(name.as_str()),
     }
     /// Another tag gets what is on the card.
     copies as Copies {
@@ -250,12 +244,29 @@ parts! { on:
     }
     /// Every way in which a card answers, for a program.
     scans as Scans {
-        Work::Scan { seconds } => on.scan(*seconds),
+        Work::Scan { seconds, scanned } => on.scan(*seconds, scanned.as_ref()),
     }
     /// What only a program asks of a card.
     talks as Talks {
         Work::Talk(exchange) => on.talk(exchange),
         Work::Page { page, write, seconds } => on.page(*page, *write, *seconds),
+    }
+    /// The device in the place of a FeliCa.
+    acts_as_felica as ActsAsFelica {
+        Work::Use { of, language, seconds } => on.be_it(of, *language, *seconds),
+    }
+    /// The device in the place of a card with a message behind commands.
+    acts_as_type_4 as ActsAsType4 {
+        Work::Use { of, language, seconds } => on.be_it(of, *language, *seconds),
+    }
+    /// What readers and the device said to each other.
+    logs as Logs {
+        Work::Log { from, language } => on.log(*from, *language),
+        Work::SaveLog { name } => on.save_log(name.as_str()),
+    }
+    /// The rest of the ways in which a card answers that takes commands.
+    scans_blocks as ScansBlocks {
+        Work::Scan { seconds, scanned } => on.scan(*seconds, scanned.as_ref()),
     }
 }
 
@@ -359,7 +370,10 @@ pub mod typed {
 
     works! { on:
         scans as Scans {
-            Work::Scan { seconds } => on.scan(*seconds),
+            Work::Scan { seconds, scanned } => on.scan(*seconds, scanned.as_ref()),
+        }
+        scans_blocks as ScansBlocks {
+            Work::Scan { seconds, scanned } => on.scan(*seconds, scanned.as_ref()),
         }
         reads_tags as ReadsTags {
             Work::Read { ways, goes_on, seconds, .. } => on.read(*ways, *goes_on, *seconds),
@@ -394,7 +408,13 @@ pub mod typed {
         acts_as_tag as ActsAsTag {
             Work::Use { of, language, seconds } => on.be_it(of, *language, *seconds),
         }
-        acts_as_other as ActsAsOther {
+        acts_as_type_4 as ActsAsType4 {
+            Work::Use { of, language, seconds } => on.be_it(of, *language, *seconds),
+        }
+        acts_as_v as ActsAsV {
+            Work::Use { of, language, seconds } => on.be_it(of, *language, *seconds),
+        }
+        acts_as_felica as ActsAsFelica {
             Work::Use { of, language, seconds } => on.be_it(of, *language, *seconds),
         }
         acts_as_number as ActsAsNumber {
@@ -438,7 +458,7 @@ async fn all<N: Near>(work: &Work, mut on: Doing<'_, N, Every>) -> Result<(), Tr
         Work::Unlock { secret, risk, of, path } => on.unlock((*secret, *risk, *of), path.as_ref()).await,
         Work::OpenIt { of, method, may_lock } => on.open_it(of, *method, *may_lock).await,
         Work::Listen { of, seconds } => on.listen(of, *seconds).await,
-        Work::Scan { seconds } => on.scan(*seconds).await,
+        Work::Scan { seconds, scanned } => on.scan(*seconds, scanned.as_ref()).await,
         Work::Talk(exchange) => on.talk(exchange).await,
         Work::Page { page, write, seconds } => on.page(*page, *write, *seconds).await,
         Work::Field => on.field().await,

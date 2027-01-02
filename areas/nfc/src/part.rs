@@ -15,7 +15,7 @@ use oxiflipper_ui::{
 };
 
 use crate::{
-    As, Found, Kind, Method, Nfc, Opening, Wants, Work,
+    As, Found, Kind, Method, Nfc, Opening, Speaks, Wants, Work,
     held::{Dump, Held},
     job::does,
     screen::{Place, Purpose, Screen},
@@ -300,6 +300,7 @@ impl Group {
                 | Self::Changes
                 | Self::Acts
                 | Self::Unlocks
+                | Self::Scans
         )
     }
 }
@@ -318,7 +319,8 @@ impl Deed {
             Self::Draft => Group::Drafts,
             Self::Names | Self::Save | Self::Store | Self::Keep => Group::Saves,
             Self::Make | Self::Change | Self::TakeAny | Self::Edit | Self::Undo => Group::Changes,
-            Self::Use | Self::Log | Self::SaveLog | Self::Listen => Group::Acts,
+            Self::Use | Self::Listen => Group::Acts,
+            Self::Log | Self::SaveLog => Group::Log,
             Self::Look | Self::Copy | Self::CopyTo => Group::Copies,
             Self::Prepare | Self::Unlock | Self::OpenIt => Group::Unlocks,
             Self::Scan => Group::Scans,
@@ -348,7 +350,8 @@ impl Work {
             Self::Make { .. } | Self::Change { .. } | Self::TakeAny { .. } | Self::Edit { .. } | Self::Undo { .. } => {
                 Group::Changes
             }
-            Self::Use { .. } | Self::Log { .. } | Self::SaveLog { .. } | Self::Listen { .. } => Group::Acts,
+            Self::Use { .. } | Self::Listen { .. } => Group::Acts,
+            Self::Log { .. } | Self::SaveLog { .. } => Group::Log,
             Self::Look | Self::Copy { .. } | Self::CopyTo { .. } => Group::Copies,
             Self::Prepare { .. } | Self::Unlock { .. } | Self::OpenIt { .. } => Group::Unlocks,
             Self::Scan { .. } => Group::Scans,
@@ -422,6 +425,7 @@ impl Nfc {
         let group = deed.map(Deed::group);
         match (&self.screen, self.wants) {
             _ if group == Some(Group::Reads) => self.reads,
+            (Screen::Read { scanned, .. }, _) if group == Some(Group::Scans) => family_of_scan(scanned.as_ref()),
             (Screen::Unlocking { with: Opening::Asked { method: Method::Toniebox, .. }, .. }, _)
                 if self.hand.card().is_none() =>
             {
@@ -452,7 +456,8 @@ macro_rules! parts {
 
         impl Cards for $Part {
             const CARDS: Families = Families::of(&[$(Family::$family),*]);
-            const LOOKS: Families = if has::<Self>(Group::Reads) { Families::ALL } else { Self::CARDS };
+            const LOOKS: Families =
+                if any::<Self>(&[Group::Reads, Group::Scans]) { Families::ALL } else { Self::CARDS };
         }
 
         impl Cut for $Part {
@@ -497,15 +502,25 @@ parts! {
     SavesOthers 22 [Names Saves] [Bank Desfire Felica]
     ChangesTags 23 [Inside Numbers New Changes] [Plain Ultralight Type4 V]
     ChangesOthers 24 [Numbers Changes] [Bank Blocks Desfire Felica St25tb]
-    ActsAsTag 25 [Use Listen Log Acts] [Plain Ultralight Type4]
-    ActsAsOther 26 [Use Log Acts] [V Felica]
-    ActsAsNumber 27 [Use Log Acts] [Bank Blocks Desfire St25tb]
+    ActsAsTag 25 [Use Listen Acts] [Plain Ultralight]
+    ActsAsV 26 [Use Acts] [V]
+    ActsAsNumber 27 [Use Acts] [Bank Blocks Desfire St25tb]
     Copies 28 [Copy Password Copies] [Ultralight Type4]
     UnlocksTags 29 [Unlock Password Unlocks] [Plain Ultralight]
     UnlocksSlix 30 [Unlock Password Unlocks] [V]
     UnlocksFelica 31 [Unlock Password Unlocks] [Felica]
-    Scans 32 [Read Program Scans] [Plain Ultralight Type4 V Bank Blocks Desfire Felica St25tb]
+    Scans 32 [Read Program Scans] [Plain Ultralight V Felica St25tb]
     Talks 33 [Program Talks] []
+    ActsAsFelica 34 [Use Acts] [Felica]
+    ActsAsType4 35 [Use Acts] [Type4]
+    Logs 36 [Log] []
+    ScansBlocks 37 [Read Program Scans] [Type4 Bank Blocks Desfire]
+}
+
+/// Whose part goes on with a scan. What finds out who is there also knows the cards without commands, and the others need
+/// it no more once one is there.
+const fn family_of_scan(scanned: Option<&Speaks>) -> Family {
+    if scanned.is_some() { Family::Blocks } else { Family::Ultralight }
 }
 
 /// Whether this part does such a work with the card in hand, or with the one that the work says.
@@ -513,6 +528,7 @@ pub(crate) fn does_with<C: Cut>(work: &Work, held: &Held) -> bool {
     let group = work.group();
     let family = match work {
         Work::Read { family, .. } => Some(*family),
+        Work::Scan { scanned, .. } => Some(family_of_scan(scanned.as_ref())),
         _ => held.dump.family(),
     };
     C::HAS.has(group) && (!group.is_by_card() || C::CARDS.has(family.unwrap_or(Family::Plain)))

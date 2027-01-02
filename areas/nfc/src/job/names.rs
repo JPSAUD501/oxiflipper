@@ -112,7 +112,6 @@ pub(super) async fn known<C: Cards>(
     dump: &mut Dump,
     clock: &dyn Clock,
     maker: Option<u8>,
-    style: Style,
 ) -> Known {
     let mut known = Known::of(name::<C>(dump));
     each::<C>(dump, now(clock), &mut |said| match said.about {
@@ -132,7 +131,6 @@ pub(super) async fn known<C: Cards>(
         known.maker = names.find::<C>(Lookup::maker(code)).await;
     }
     known.missing = names.missing;
-    known.write_title(style);
     known
 }
 

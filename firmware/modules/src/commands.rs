@@ -22,7 +22,7 @@ use crate::OwnStack;
 #[cfg(feature = "code")]
 use crate::entry::Head;
 pub use crate::{
-    antenna::{Antenna, LentAntenna},
+    antenna::{Acts, LentAntenna, Talks},
     card_works::{CardJob, file_of},
     key_pins::KeyPins,
     ports::bluetooth::{LentTests, Tests},
@@ -162,6 +162,7 @@ kits! {
     /// These have no line. Each does what the command before left on its [`CardDesk`](oxiflipper_operations::CardDesk).
     CardWorksKit, for<'d> CardJob<'d> {
         CardScans, "nfc-scan-work.mod", typed!(scans);
+        ScansBlocks, "nfc-scan-blocks-work.mod", typed!(scans_blocks);
         ReadsTags, "nfc-read-tag-work.mod", typed!(reads_tags);
         ReadsBlocks, "nfc-read-blocks-work.mod", typed!(reads_blocks);
         ReadsOthers, "nfc-read-other-work.mod", typed!(reads_others);
@@ -172,7 +173,9 @@ kits! {
         SavesOthers, "nfc-save-other-work.mod", typed!(saves_others);
         OpensCards, "nfc-open-work.mod", typed!(opens);
         ActsAsTag, "nfc-act-tag-work.mod", typed!(acts_as_tag);
-        ActsAsOther, "nfc-act-other-work.mod", typed!(acts_as_other);
+        ActsAsType4, "nfc-act-type4-work.mod", typed!(acts_as_type_4);
+        ActsAsV, "nfc-act-v-work.mod", typed!(acts_as_v);
+        ActsAsFelica, "nfc-act-felica-work.mod", typed!(acts_as_felica);
         ActsAsNumber, "nfc-act-number-work.mod", typed!(acts_as_number);
     }
     BluetoothKit, for<'d> LentTests<'d> {

@@ -12,11 +12,12 @@ use core::{
 };
 
 use embassy_futures::{join::join, select::select};
-use embassy_time::Timer;
+use embassy_time::{Instant, Timer};
 use oxiflipper_app::{Job as AppJob, Needs, News, Runner, Why};
-use oxiflipper_area_nfc::{As, Copied, Found, Held, InHand, Nfc, Source, Uid, Where, Work};
-use oxiflipper_firmware_modules::{Errand, Marked, NfcPorts};
+use oxiflipper_area_nfc::{As, Copied, Found, Held, InHand, Nfc, Role, Source, Speaks, Uid, Where, Work};
+use oxiflipper_firmware_modules::{Errand, LentAntenna, Marked, NfcPorts};
 use oxiflipper_modules::{self as modules, Beside, Ground, read};
+use oxiflipper_nfc::Protocol;
 use oxiflipper_ports::{Ask, Card, Files, Pool};
 use oxiflipper_storage::{Error, File};
 use oxiflipper_ui::{Cases as _, Ending, Language, Memory as _, Permit, Settings, Shell, Work as _, oxi::Effect, sort};
@@ -24,14 +25,21 @@ use oxiflipper_ui::{Cases as _, Ending, Language, Memory as _, Permit, Settings,
 use crate::{
     DROPS, LATER,
     arena::Arena,
+    bench::Bench,
     in_flash::{InFlash, in_flash},
     keys::Keys,
     line::Straight,
     loader::Loaded,
     ok,
-    ports::{antenna::Antenna, clock::Ticking},
+    ports::{
+        antenna::{Disguise, Reader},
+        clock::Ticking,
+        near,
+    },
     report::Findings,
     rooms::Room,
+    signals::Rings,
+    wait_room::WaitRoom,
 };
 
 mod made {
@@ -42,9 +50,13 @@ mod made {
 const READS: u8 = 0;
 const ACTS: u8 = 25;
 const COPIES: u8 = 28;
+/// The one that finds out which card is there, and the one that goes on with a card that takes commands.
+const SCANS: u8 = 32;
+const SCANS_BLOCKS: u8 = 37;
 
 /// The flash has no room for all that there are.
-static FILES: [(&str, &[u8]); 3] = [file("nfc"), file("nfc-act"), file("nfc-copy")];
+static FILES: [(&str, &[u8]); 5] =
+    [file("nfc"), file("nfc-act"), file("nfc-copy"), file("nfc-scan"), file("nfc-scan-blocks")];
 
 /// It is empty when `cargo modules` did not build this.
 const fn file(name: &'static str) -> (&'static str, &'static [u8]) {
@@ -130,7 +142,8 @@ const OTHER: [u8; 7] = [0x04, 0xA1, 0xB2, 0xC3, 0xD4, 0xE5, 0xF6];
 /// Whoever does one work after the other.
 struct Desk<'a> {
     arena: &'static Arena,
-    antenna: Antenna<'a>,
+    bench: &'a mut Bench,
+    rings: &'a mut Rings<'static>,
     held: Room<Held>,
     random: &'static Pool,
     permits: [Permit; 2],
@@ -158,12 +171,22 @@ impl Desk<'_> {
         mut hears: impl FnMut(Found),
     ) -> Option<Ending> {
         const NUMBER: u32 = 1;
-        let Self { arena, antenna, held, random, permits, jobs } = self;
+        let Self { arena, bench, rings, held, random, permits, jobs } = self;
         let job = AppJob { number: NUMBER, effect: work.effect(), needs: Needs::NOTHING, work: () };
         defmt::assert!(jobs.start(job).is_ok());
         let (running, ()) = jobs.next().await;
         let done = async {
             let running = running;
+            let (mut reader, mut disguise);
+            let antenna = if work.role() == Some(Role::Card) {
+                let room = defmt::unwrap!(WaitRoom::new(arena), "there is no memory for the antenna");
+                disguise = Disguise::new(near::Parts::new(bench, rings.reborrow(), *random), room);
+                LentAntenna::Card(&mut disguise)
+            } else {
+                let room = defmt::unwrap!(WaitRoom::new(arena), "there is no memory for the antenna");
+                reader = Reader::new(near::chip(bench), room);
+                LentAntenna::Reader(&mut reader)
+            };
             let ports =
                 NfcPorts { files: Files::new(&NoCard), antenna, clock: &Ticking, ticks: &Ticking, random: *random };
             let errand = Errand {
@@ -209,14 +232,41 @@ impl Desk<'_> {
         .await;
         card
     }
+
+    /// Every way in which a card answers, and how many parts it took. This goes on `between` two of them.
+    async fn scan(&mut self, mut between: impl AsyncFnMut(Option<&Speaks>)) -> (Speaks, u32) {
+        let (mut scanned, mut parts) = (None, 0);
+        loop {
+            let (mut next, mut all) = (None, None);
+            let part = self.bring(if scanned.is_some() { SCANS_BLOCKS } else { SCANS }).await;
+            parts += 1;
+            self.does(&part, &Work::Scan { seconds: 0, scanned }, pending(), |found| match found {
+                Found::Scanned(now) => next = now,
+                Found::Speaks(speaks) => all = Some(speaks),
+                _ => {}
+            })
+            .await;
+            if let Some(all) = all {
+                return (all, parts);
+            }
+            between(next.as_ref()).await;
+            scanned = next;
+        }
+    }
 }
 
 /// How many pages an NTAG215 has.
 const PAGES: u32 = 135;
 
-pub async fn works(lent: Lent, antenna: Antenna<'_>, random: &'static Pool, findings: &mut Findings, keys: &mut Keys) {
+pub async fn works(
+    lent: Lent,
+    (bench, rings): (&mut Bench, &mut Rings<'static>),
+    random: &'static Pool,
+    findings: &mut Findings,
+    keys: &mut Keys,
+) {
     let Lent { arena, permits, held } = lent;
-    let mut desk = Desk { arena, antenna, held, random, permits, jobs: Runner::new() };
+    let mut desk = Desk { arena, bench, rings, held, random, permits, jobs: Runner::new() };
     let free = arena.free();
     let is_whole = |card: Option<(Uid, u32)>, number: [u8; 7]| card == Some((Uid::new(&number), PAGES));
 
@@ -260,5 +310,30 @@ pub async fn works(lent: Lent, antenna: Antenna<'_>, random: &'static Pool, find
     let ended = desk.does(&part, &is, ok(keys), |_| {}).await;
     findings.is("a part is that tag until OK", ended == Some(Ending::Done));
     drop(part);
+
+    ok(keys).await;
+    let speaks = |speaks: &Speaks, protocol| speaks.scan.found().eq([protocol]);
+    let (tag, parts) = desk.scan(async |_| {}).await;
+    findings.is("one part finds all that a tag is", parts == 1 && speaks(&tag, Protocol::Ultralight));
+    ok(keys).await;
+    let since = Instant::now();
+    let mut known = since;
+    let (card, parts) = desk.scan(async |_| known = Instant::now()).await;
+    findings.note("milliseconds until a card with commands is known", (known - since).as_millis() as u32);
+    findings.note("and until all is found that it is", known.elapsed().as_millis() as u32);
+    findings.is("two find what one with commands is", parts == 2 && speaks(&card, Protocol::Desfire));
+    let mut stays = false;
+    let (card, parts) = desk
+        .scan(async |scanned| match scanned {
+            Some(_) if stays => {}
+            Some(_) => {
+                stays = true;
+                findings.is("it is pulled away before the second one is there", true);
+                ok(keys).await;
+            }
+            None => findings.is("and the first one looks for it again", true),
+        })
+        .await;
+    findings.is("until it is back", parts == 4 && speaks(&card, Protocol::Desfire));
     findings.check("bytes free after the parts", arena.free() as u32, free as u32);
 }

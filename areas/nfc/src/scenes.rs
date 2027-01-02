@@ -89,7 +89,7 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     clipper.known.push(Fact { what: What::LastUse, value: day(24, 18, 5).into() });
     clipper.known.push(Fact { what: What::Serial, value: 1_205_516_743_u32.into() });
     let style = Style::plain(oxiflipper_ui::Language::English);
-    clipper.known.write_title(style);
+    clipper.title = clipper.known.title(style);
     let saved_clipper = InHand { path: Some(Line::of("/ext/nfc/Viagem.nfc")), ..clipper.clone() };
 
     let nothing = |screen| Nfc::new(Hand::Nothing, screen, style);
@@ -101,7 +101,7 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     give("waits", of(&clipper, Screen::At(Place::Home(Home::Read))));
     give("", of(&tag, Screen::At(Place::Losing(Then::ReadAgain, 0))));
     for (words, hearing) in [("", Hearing::Nothing), ("something", Hearing::Something), ("begins", Hearing::Begins)] {
-        give(words, nothing(Screen::Read { hearing }));
+        give(words, nothing(Screen::Read { hearing, scanned: None }));
     }
     let reading = |place| Screen::Reading { goes_on: false, place, done: 40, total: 135, is_over: false };
     for (words, place) in
@@ -171,7 +171,7 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     give("bank", of(&bank, inside(0)));
     give("known", of(&clipper, inside(0)));
     give("read", of(&transit, inside(0)));
-    let part_of = |part, lines| Screen::Part { part, lines: Some(lines), scroll: Scroll::default() };
+    let part_of = |part, lines| Screen::Part { part, lines, is_asking: false, scroll: Scroll::default() };
     let technical = lines(
         &[
             (Term::Standard, "ISO 14443-3A"),
@@ -186,7 +186,8 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
         ],
         None,
     );
-    let signature = Screen::Part { part: Part::Technical, lines: Some(technical.clone()), scroll: Scroll::down(20) };
+    let signature =
+        Screen::Part { part: Part::Technical, lines: technical.clone(), is_asking: false, scroll: Scroll::down(20) };
     give("", of(&tag, part_of(Part::Technical, technical)));
     give("signature", of(&tag, signature));
     let known = lines(

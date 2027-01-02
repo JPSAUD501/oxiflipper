@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
+
 /// Everything that a card can turn out to be, in Momentum's order.
 ///
 /// A protocol stands on its [parent](Self::parent): a MIFARE DESFire is an ISO14443-4A card, which is an ISO14443-3A one.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Stays)]
 pub enum Protocol {
     Iso14443_3a,
     Iso14443_3b,

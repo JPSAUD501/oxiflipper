@@ -80,8 +80,6 @@ impl Called {
 pub struct Known {
     /// None for a card that is only its kind and its number.
     pub name: Option<Called>,
-    /// What a person looks for, as it is written: "Clipper USD 12.50". None as well when it has no name.
-    title: Option<Line>,
     facts: [Option<Fact>; Self::MOST],
     /// Who made the chip, when that is somebody whom only the list knows.
     pub maker: Option<Text<48>>,
@@ -150,19 +148,16 @@ impl Known {
         self.facts.iter().flatten()
     }
 
-    pub fn title(&self) -> Option<&Line> {
-        self.title.as_ref()
-    }
-
-    /// Writes the title when the facts are there. What writes a fact is then only in the parts that know cards.
-    pub fn write_title(&mut self, style: Style) {
-        self.title = self.name.as_ref().map(|name| {
+    /// What a person looks for, as it is written: "Clipper USD 12.50". None as well when it has no name. It is written once,
+    /// when the facts are there, so what writes a fact is only in the parts that know cards.
+    pub fn title(&self, style: Style) -> Option<Line> {
+        self.name.as_ref().map(|name| {
             let name = name.of(style.language);
             match self.left(style) {
                 Some(left) => Line::from_format(format_args!("{name} {}", left.as_str())),
                 None => Line::of(name),
             }
-        });
+        })
     }
 
     /// The money and the trips that are left: "USD 12.50". Nothing else is ever here, because this is also on the screens

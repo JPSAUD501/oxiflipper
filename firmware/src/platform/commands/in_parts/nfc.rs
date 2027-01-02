@@ -4,10 +4,10 @@
 
 use core::{alloc::Layout, pin::pin};
 
-use oxiflipper_area_nfc::Ports;
+use oxiflipper_area_nfc::{Ports, Role};
 use oxiflipper_firmware_modules::commands::{self as modules, CardJob, LentAntenna, Serves};
 use oxiflipper_operations::{Absent, CardDesk, CardWork, Family, NfcDrivers, NfcFileDrivers};
-use oxiflipper_ports::{Files, Stop};
+use oxiflipper_ports::{Card, Files, Pool, Stop};
 
 use super::{said, until_taken, why_not};
 use crate::{
@@ -37,13 +37,17 @@ pub async fn bring((code, drivers, wanted): Asked<'_>) -> Absent {
     until_taken(wanted, store, serves).await
 }
 
+fn ports<'p>(card: &'p dyn Card, near: LentAntenna<'p>, random: &'p Pool) -> Ports<'p, LentAntenna<'p>> {
+    Ports { files: Files::new(card), near, clock: &Ticking, ticks: &Ticking, random }
+}
+
 async fn serve(ready: Ready, drivers: &mut Drivers) -> Served {
     let sets = drivers.sets(ready.code);
     let (card, random) = (drivers.desk.card(), drivers.random);
     let mut ready = Some(ready);
     let done = sets
-        .nfc(&Stop::new(), &mut |sets::Nfc { antenna, .. }| {
-            let drivers = NfcDrivers { card, near: LentAntenna(antenna), random, clock: &Ticking, ticks: &Ticking };
+        .nfc(Role::Reader, &Stop::new(), &mut |sets::Nfc { antenna, .. }| {
+            let drivers = NfcDrivers { card, near: antenna, random, clock: &Ticking, ticks: &Ticking };
             Some(ready.take()?.begin::<modules::NfcKit>(Some(drivers)))
         })
         .await;
@@ -63,12 +67,14 @@ async fn serve_files(code: Code, drivers: &mut Drivers) -> Served {
         let ready = code.ready(modules::file_of(desk.wants().ok_or(Absent::Unread)?)).await?;
         desk.work(code.calls, &Ticking, async |one: CardWork<'_>| {
             let stop = one.stop;
+            let Some(role) = one.work.role() else {
+                let ports = ports(card, LentAntenna::Nothing, random);
+                return Ok(ready.begin::<modules::CardWorksKit>(CardJob { one, ports }).await);
+            };
             let mut job = Some((ready, one));
-            sets.nfc(stop, &mut |sets::Nfc { antenna, .. }| {
+            sets.nfc(role, stop, &mut |sets::Nfc { antenna, .. }| {
                 let (ready, one) = job.take()?;
-                let (files, near) = (Files::new(card), LentAntenna(antenna));
-                let ports = Ports { files, near, clock: &Ticking, ticks: &Ticking, random };
-                Some(ready.begin::<modules::CardWorksKit>(CardJob { one, ports }))
+                Some(ready.begin::<modules::CardWorksKit>(CardJob { one, ports: ports(card, antenna, random) }))
             })
             .await
             .map_err(why_not)

@@ -2,7 +2,6 @@
 
 //! What a program that knows cards asks of one directly: in which ways it answers, one page of it, or bytes just as they are.
 
-use oxiflipper_design::Text;
 use oxiflipper_nfc::{Cycles, Heard, Protocol, Reader, Scan, Step, Trouble as Loss, a};
 use oxiflipper_ports::Near;
 use oxiflipper_ultralight::{OnePage, Secret, Write};
@@ -14,12 +13,11 @@ use super::{
     read::{End, Root, Way, classic},
 };
 use crate::{
-    card::{Hex, Kind, Uid},
+    card::{Kind, Uid},
     held::Dump,
-    part::Every,
+    part::{Cards, Every, Family, Pages, only, takes},
     said,
-    terms::Term,
-    work::{Answers, As, Exchange, How, Lines, Paged, Talked, Written},
+    work::{Answers, As, Exchange, Found, How, Paged, Roots, Speaks, Talked, Written, number},
 };
 
 /// How long a person has to put the card there, in seconds.
@@ -27,78 +25,56 @@ pub(crate) const PATIENCE: u32 = 30;
 /// It can be the air, but it is not that again and again.
 const TRIES: u8 = 3;
 
-/// The five that stand on no other, with the number that the card has there.
-type Roots = [Option<(Protocol, Uid)>; 5];
+/// Who is there, before anybody asks what stands on that.
+struct There {
+    speaks: Speaks,
+    /// The one of type A.
+    card: Option<a::Identity>,
+    has_blocks_b: bool,
+}
 
 /// Tries every protocol once, in the order that [`Scan`] knows. A card has to come within so many seconds, or whenever it
-/// does with 0. None is when none came.
-pub(super) async fn scan<N: Near>(
+/// does with 0. What some protocols need is in another part, which goes on with what was scanned.
+pub(super) async fn scan<C: Cards, N: Near>(
     air: &mut Air<'_, N>,
     seconds: u32,
+    scanned: Option<&Speaks>,
     dump: &mut Dump,
-) -> Result<Option<(Text<320>, Lines, Scan)>, Trouble> {
-    let until = (seconds > 0).then(|| air.clock.now() + u64::from(seconds) * 1000);
-    let (mut scan, mut roots) = (Scan::new(), Roots::default());
-    let (mut card, mut has_blocks_b) = (None, false);
-    while let Some(protocol) = scan.next() {
-        let way = match protocol {
-            Protocol::Iso14443_3a => Some(Way::A),
-            Protocol::Iso14443_3b => Some(Way::B),
-            Protocol::Iso15693_3 => Some(Way::V),
-            Protocol::Felica => Some(Way::F),
-            Protocol::St25tb => Some(Way::St25tb),
-            _ => None,
-        };
-        let is_there = match way {
-            Some(way) => {
-                let root = air.look::<Every>(way).await?.ok().flatten();
-                let uid = root.as_ref().map(|root| match root {
-                    Root::A(identity) => Uid::new(identity.uid.bytes()),
-                    Root::B(identity) => Uid::new(&identity.uid),
-                    Root::V(uid) | Root::F(uid) | Root::St25tb(uid) => Uid::new(uid),
-                });
-                match root {
-                    Some(Root::A(identity)) => card = Some(identity),
-                    Some(Root::B(identity)) => has_blocks_b = identity.has_blocks(),
-                    _ => {}
-                }
-                if let (Some(uid), Some(place)) = (uid, roots.iter_mut().find(|place| place.is_none())) {
-                    *place = Some((protocol, uid));
-                }
-                uid.is_some()
-            }
-            None => match (protocol, card) {
-                (Protocol::Iso14443_4b, _) => has_blocks_b,
-                (Protocol::Slix, _) => number(&roots, protocol)
-                    .and_then(|uid| uid.bytes().try_into().ok())
-                    .is_some_and(|uid| oxiflipper_slix::Model::of(uid).is_some()),
-                (_, Some(card)) => air.speaks(protocol, card, dump).await?,
-                (_, None) => false,
+) -> Result<Found, Trouble> {
+    let there = match scanned {
+        None => only!(takes::<C>(Family::Ultralight), air.who_is_there::<C>(seconds)),
+        Some(speaks) => only!(takes::<C>(Family::Blocks), air.still_there(speaks)),
+    };
+    let Some(There { mut speaks, card, has_blocks_b }) = there.transpose()?.flatten() else {
+        return Ok(if scanned.is_some() { Found::Scanned(None) } else { Found::NoCard });
+    };
+    while let Some(protocol) = speaks.scan.next() {
+        let is_there = match (protocol, card) {
+            (Protocol::Iso14443_4b, _) => has_blocks_b,
+            (Protocol::Slix, _) => number(&speaks.roots, protocol)
+                .and_then(|uid| uid.bytes().try_into().ok())
+                .is_some_and(|uid| oxiflipper_slix::Model::of(uid).is_some()),
+            (_, Some(card)) => match air.speaks::<C>(protocol, card, dump).await? {
+                Some(is_there) => is_there,
+                None => return Ok(Found::Scanned(Some(speaks))),
             },
+            (_, None) => false,
         };
-        scan.tried(is_there);
-        if roots == Roots::default() {
-            if until.is_some_and(|until| air.clock.now() >= until) {
-                return Ok(None);
-            }
-            air.sleep(20).await?;
-        }
+        speaks.scan.tried(is_there);
     }
-    let (mut text, mut lines) = (Text::default(), Lines::default());
-    for protocol in scan.found() {
-        let Some(uid) = number(&roots, protocol) else { continue };
-        let name = protocol.name();
-        lines.push(label(protocol), format_args!("{}", Hex(uid.bytes())));
-        if !text.as_str().is_empty() {
-            text.push('\n');
-        }
-        // It has room for all of them.
-        let _ = core::fmt::Write::write_fmt(&mut text, format_args!("{name} "));
-        for byte in uid.bytes() {
-            let _ = core::fmt::Write::write_fmt(&mut text, format_args!("{byte:02X}"));
-        }
-    }
-    Ok(Some((text, lines, scan)))
+    Ok(Found::Speaks(speaks))
+}
+
+/// How to ask for one that stands on no other.
+const fn way_of(protocol: Protocol) -> Option<Way> {
+    Some(match protocol {
+        Protocol::Iso14443_3a => Way::A,
+        Protocol::Iso14443_3b => Way::B,
+        Protocol::Iso15693_3 => Way::V,
+        Protocol::Felica => Way::F,
+        Protocol::St25tb => Way::St25tb,
+        _ => return None,
+    })
 }
 
 /// It has nothing to say, and keeps the field on.
@@ -119,38 +95,59 @@ pub(super) async fn field<N: Near>(air: &mut Air<'_, N>) -> Result<(), Trouble> 
     }
 }
 
-/// As the list of the kinds says it, which fits however the device is held.
-const fn label(protocol: Protocol) -> Term {
-    match protocol {
-        Protocol::Iso14443_3a => Term::IsoA3,
-        Protocol::Iso14443_3b => Term::IsoB3,
-        Protocol::Iso14443_4a => Term::IsoA4,
-        Protocol::Iso14443_4b => Term::IsoB4,
-        Protocol::Iso15693_3 => Term::IsoV,
-        Protocol::Felica => Term::Felica,
-        Protocol::Ultralight => Term::Ntag,
-        Protocol::Classic => Term::Classic,
-        Protocol::Plus => Term::Plus,
-        Protocol::Desfire => Term::Desfire,
-        Protocol::Slix => Term::Slix,
-        Protocol::St25tb => Term::St25tb,
-        Protocol::Ntag4xx => Term::Ntag4xx,
-        Protocol::Type4 => Term::Type4,
-        Protocol::Emv => Term::Emv,
-    }
-}
-
-/// The number that a card has in this protocol, which is that of the one at the bottom.
-fn number(roots: &Roots, protocol: Protocol) -> Option<Uid> {
-    roots.iter().flatten().find(|(root, _)| *root == protocol || protocol.is_above(*root)).map(|(_, uid)| *uid)
-}
-
 impl<N: Near> Air<'_, N> {
+    /// Asks for every kind in turn until one is there and all others had theirs. None is when none came.
+    async fn who_is_there<C: Cards>(&mut self, seconds: u32) -> Result<Option<There>, Trouble> {
+        let until = (seconds > 0).then(|| self.clock.now() + u64::from(seconds) * 1000);
+        let (mut scan, mut roots) = (Scan::new(), Roots::default());
+        let (mut card, mut has_blocks_b) = (None, false);
+        while let Some((protocol, way)) = scan.next().and_then(|protocol| Some((protocol, way_of(protocol)?))) {
+            let root = self.look::<C>(way).await?.ok().flatten();
+            let uid = root.as_ref().map(|root| match root {
+                Root::A(identity) => Uid::new(identity.uid.bytes()),
+                Root::B(identity) => Uid::new(&identity.uid),
+                Root::V(uid) | Root::F(uid) | Root::St25tb(uid) => Uid::new(uid),
+            });
+            match root {
+                Some(Root::A(identity)) => card = Some(identity),
+                Some(Root::B(identity)) => has_blocks_b = identity.has_blocks(),
+                _ => {}
+            }
+            if let (Some(uid), Some(place)) = (uid, roots.iter_mut().find(|place| place.is_none())) {
+                *place = Some((protocol, uid));
+            }
+            scan.tried(uid.is_some());
+            if roots == Roots::default() {
+                if until.is_some_and(|until| self.clock.now() >= until) {
+                    return Ok(None);
+                }
+                self.sleep(20).await?;
+            }
+        }
+        Ok(Some(There { speaks: Speaks { scan, roots }, card, has_blocks_b }))
+    }
+
+    /// The card with commands that another part found, or None when it left while this one came. Its number says nothing:
+    /// some have a new one each time.
+    async fn still_there(&mut self, speaks: &Speaks) -> Result<Option<There>, Trouble> {
+        let Ok(Some(Root::A(card))) = self.look::<Pages>(Way::A).await? else { return Ok(None) };
+        let there = There { speaks: speaks.clone(), card: Some(card), has_blocks_b: false };
+        Ok(card.has_blocks().then_some(there))
+    }
+
     /// Whether this card of type A is also one of these. Some only show it by what they give.
-    async fn speaks(&mut self, protocol: Protocol, card: a::Identity, dump: &mut Dump) -> Result<bool, Trouble> {
+    /// None is when another part knows.
+    async fn speaks<C: Cards>(
+        &mut self,
+        protocol: Protocol,
+        card: a::Identity,
+        dump: &mut Dump,
+    ) -> Result<Option<bool>, Trouble> {
         let ways = match protocol {
-            Protocol::Iso14443_4a => return Ok(card.has_blocks()),
-            Protocol::Classic => return Ok(classic(card.sak).is_some()),
+            Protocol::Iso14443_4a => return Ok(Some(card.has_blocks())),
+            Protocol::Classic => return Ok(Some(classic(card.sak).is_some())),
+            // One that takes commands has no pages.
+            Protocol::Ultralight if card.has_blocks() => return Ok(Some(false)),
             Protocol::Ultralight => As::Ultralight,
             Protocol::Plus => As::Plus,
             Protocol::Desfire => As::Desfire,
@@ -163,13 +160,15 @@ impl<N: Near> Air<'_, N> {
             | Protocol::Iso15693_3
             | Protocol::Felica
             | Protocol::Slix
-            | Protocol::St25tb => return Ok(false),
+            | Protocol::St25tb => return Ok(Some(false)),
         };
-        let is_read = matches!(self.read_a::<Every>(card, ways, dump).await?, End::Read(_));
-        let is_it =
-            is_read && (protocol != Protocol::Ntag4xx || matches!(said::kind_of::<Every>(dump), Kind::Ntag4xx(_)));
+        if !C::CARDS.has(ways.family()) {
+            return Ok(None);
+        }
+        let is_read = matches!(self.read_a::<C>(card, ways, dump).await?, End::Read(_));
+        let is_it = is_read && (protocol != Protocol::Ntag4xx || matches!(said::kind_of::<C>(dump), Kind::Ntag4xx(_)));
         *dump = Dump::Nothing;
-        Ok(is_it)
+        Ok(Some(is_it))
     }
 }
 

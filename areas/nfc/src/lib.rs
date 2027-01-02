@@ -39,7 +39,7 @@ mod work;
 
 use asked::{Asked, name_of};
 use card::{Acts, Does, Felica, Find, Lacks, Second, Secrets, folder};
-pub use card::{Classic, InHand, Kind, New, Number, Numbers, Plus, Uid, Unread};
+pub use card::{Classic, InHand, Kind, New, Number, Numbers, Plus, Uid, Unnamed, Unread};
 pub use facts::{Fact, Style, Value, What, Word};
 pub use held::Held;
 pub use job::{Ports, converse, parts, typed_field, typed_pages, typed_room, work, work_whole};
@@ -56,7 +56,7 @@ use screen::{Hand, Place, Purpose, Rows, SaveLog, Screen, Then, Undoing, Way};
 pub use terms::{Name, Term};
 pub use work::{
     Answers, As, Chip, Commands, Copied, Data, Edit, Entry as Row, Exchange, Found, How, Level, Lines, LogWindow,
-    Method, Note, Opening, Opens, Paged, Part, Place as Where, Risk, Room, Secret, Source, Talked, There,
+    Method, Note, Opening, Opens, Paged, Part, Place as Where, Risk, Role, Room, Secret, Source, Speaks, Talked, There,
     Told as Facts, Unlocked, Wants, Window, Work, Written,
 };
 
@@ -224,12 +224,14 @@ impl Nfc {
         self.screen = match place {
             Place::Read => {
                 self.reads = self.ways.family();
-                Screen::Read { hearing: Hearing::Nothing }
+                Screen::Read { hearing: Hearing::Nothing, scanned: None }
             }
             Place::Naming => Screen::Naming { naming: Naming::default(), is_known: false, saving: None },
             Place::Details => Screen::Details { scroll: Scroll::default() },
             Place::Inside(selected) => Screen::Inside { selected, is_saving: false },
-            Place::Part(part) => Screen::Part { part, lines: None, scroll: Scroll::default() },
+            Place::Part(part) => {
+                Screen::Part { part, lines: Lines::default(), is_asking: true, scroll: Scroll::default() }
+            }
             Place::Contents(level, selected) => Screen::Contents(Rows::on_row(level, selected)),
             Place::Data(data) => Screen::Data { data, window: None, scroll: Scroll::default(), is_text: false },
             Place::Log => Screen::Log { window: None, scroll: Scroll::end() },
@@ -484,8 +486,8 @@ impl Nfc {
             Screen::Naming { saving: Some(_), .. } => Deed::Save,
             Screen::Naming { is_known: false, .. } => Deed::Names,
             Screen::Inside { is_saving: true, .. } => Deed::TakeAny,
-            Screen::Part { part, lines: None, .. } if part.about().is_some() => Deed::Tell,
-            Screen::Part { lines: None, .. } => Deed::Show,
+            Screen::Part { part, is_asking: true, .. } if part.about().is_some() => Deed::Tell,
+            Screen::Part { is_asking: true, .. } => Deed::Show,
             Screen::Contents(rows) if rows.is_asking && rows.level.is_known() => Deed::Uses,
             Screen::Contents(rows) if rows.is_asking => Deed::List,
             Screen::Data { window, scroll, .. }
@@ -953,7 +955,7 @@ impl Nfc {
     }
 
     fn touch_part(&mut self) -> Step {
-        let Screen::Part { lines: Some(lines), .. } = &self.screen else { return Change::Stay.into() };
+        let Screen::Part { lines, is_asking: false, .. } = &self.screen else { return Change::Stay.into() };
         match lines.opens {
             Some(opens) => self.go(opens.place()),
             None => Change::Stay.into(),
@@ -1374,7 +1376,8 @@ impl Nfc {
                 self.way.cut(|place| matches!(place, Place::Inside(_) | Place::Edit(_) | Place::Details));
                 self.turn(Place::Details)
             }
-            Screen::Use { .. } | Screen::SaveLog(_) if const { has::<C>(Group::Use) } => self.back(),
+            Screen::Use { .. } if const { has::<C>(Group::Use) } => self.back(),
+            Screen::SaveLog(_) if const { has::<C>(Group::Log) } => self.back(),
             _ => Change::Stay.into(),
         }
     }
@@ -1399,7 +1402,9 @@ impl Nfc {
                 rows.is_asking = false;
                 rows.count = rows.count.or(Some(0));
             }
-            Screen::Part { lines, .. } if const { has::<C>(Group::Inside) } => *lines = Some(Lines::default()),
+            Screen::Part { lines, is_asking, .. } if const { has::<C>(Group::Inside) } => {
+                (*lines, *is_asking) = (Lines::default(), false);
+            }
             // What was read until now is a card too. A program is told that it was stopped.
             Screen::Reading { is_over: is_over @ false, .. }
                 if const { has::<C>(Group::Read) } && self.asked.is_none() =>
@@ -1433,7 +1438,7 @@ impl Nfc {
     fn begins_in(&mut self, work: &Work) {
         self.begins_again &= matches!(work, Work::Open { .. });
         match (work, &mut self.screen) {
-            (Work::Read { .. }, Screen::Read { hearing }) => *hearing = Hearing::Nothing,
+            (Work::Read { .. }, Screen::Read { hearing, .. }) => *hearing = Hearing::Nothing,
             (Work::Read { .. }, Screen::Reading { goes_on: false, done, total, .. }) => (*done, *total) = (0, 0),
             (Work::Look, Screen::CopyReady { there, .. }) => *there = None,
             _ => {}

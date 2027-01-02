@@ -29,23 +29,34 @@ pub struct Parts<'b> {
     pub random: &'b dyn Random,
 }
 
+/// The chip itself, which is all that it takes to read a card.
+macro_rules! chip {
+    ($bench:expr) => {
+        nfc::Parts {
+            wires: spi::Wires {
+                spi: $bench.spi.reborrow(),
+                clock: $bench.spi_clock.reborrow(),
+                input: $bench.spi_in.reborrow(),
+                output: $bench.spi_out.reborrow(),
+            },
+            select: &mut $bench.nfc_select,
+            interrupt: $bench.nfc_or_rfid.reborrow(),
+            line: $bench.line_2.reborrow(),
+            line_interrupt: &mut $bench.line_2_interrupt,
+            rise: &$bench.line_2_rise,
+        }
+    };
+}
+
+pub fn chip(bench: &mut Bench) -> nfc::Parts<'_> {
+    chip!(bench)
+}
+
 impl<'b> Parts<'b> {
     /// For as long as somebody has the bench.
     pub fn new(bench: &'b mut Bench, rings: Rings<'b>, random: &'b dyn Random) -> Self {
         Self {
-            chip: nfc::Parts {
-                wires: spi::Wires {
-                    spi: bench.spi.reborrow(),
-                    clock: bench.spi_clock.reborrow(),
-                    input: bench.spi_in.reborrow(),
-                    output: bench.spi_out.reborrow(),
-                },
-                select: &mut bench.nfc_select,
-                interrupt: bench.nfc_or_rfid.reborrow(),
-                line: bench.line_2.reborrow(),
-                line_interrupt: &mut bench.line_2_interrupt,
-                rise: &bench.line_2_rise,
-            },
+            chip: chip!(bench),
             wires: nfc_card::Parts {
                 timer: bench.timer_2.reborrow(),
                 dma: Dma { first: bench.dma2_channel_1.reborrow(), second: bench.dma2_channel_2.reborrow(), rings },
@@ -73,9 +84,26 @@ impl<'b> Antenna<'b> {
     }
 }
 
+/// The same for whoever only reads cards, which takes no more than the chip.
+pub struct Talker<'b>(Nfc<'b>);
+
+impl<'b> Talker<'b> {
+    pub fn new(chip: nfc::Parts<'b>) -> Self {
+        Self(nfc(chip, Clock::new()))
+    }
+
+    pub async fn talk(&mut self, reader: &mut dyn Reader) -> Result<(), NearFault> {
+        talk(&mut self.0, reader).await
+    }
+}
+
+async fn talk(nfc: &mut Nfc<'_>, reader: &mut dyn Reader) -> Result<(), NearFault> {
+    nfc.reading().talk(reader).await.map_err(why)
+}
+
 impl Near for Antenna<'_> {
     async fn talk(&mut self, reader: &mut dyn Reader) -> Result<(), NearFault> {
-        self.nfc.reading().talk(reader).await.map_err(why)
+        talk(&mut self.nfc, reader).await
     }
 
     async fn act(&mut self, _permit: &impl Permit, guise: &Guise, card: &mut (dyn Card + Send)) -> NearFault {
