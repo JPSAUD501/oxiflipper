@@ -518,6 +518,9 @@ async fn another() {
     }
 }
 
+/// After so long without news of a work, the next one goes on already.
+const SETTLED: embassy_time::Duration = embassy_time::Duration::from_millis(50);
+
 /// The loop of `interface.rs`, with somebody who does the works.
 #[embassy_executor::task]
 async fn interface(
@@ -536,14 +539,20 @@ async fn interface(
     let mut now = Instant::now();
     shell.start_up(millis(now));
     let mut number = 0;
+    let (mut heard, mut is_written) = (now, true);
     loop {
         if shell.is_due()
             && let Some(picture) = shell.picture()
         {
             display::show(picture).await;
             REPORT.pictures.fetch_add(1, Relaxed);
-            // It takes longer than a picture, so nothing else waits for it.
+            is_written = false;
+        }
+        // The device does no such thing, and a long list takes as long as several pictures. So no work that ends, and none
+        // that begins after it, waits for this.
+        if !is_written && heard.elapsed() > SETTLED {
             write_down(shell);
+            is_written = true;
         }
         REPORT.millis.store(millis(Instant::now()), Relaxed);
         REPORT.has_power.store(matches!(five_volts::supply(), State::FromBattery | State::FromCable).into(), Relaxed);
@@ -568,6 +577,7 @@ async fn interface(
                 shell.give_back(place, held);
             }
             hear(shell, number, news);
+            heard = Instant::now();
         }
         now = Instant::now();
         let mut why = Why::LetGo;
