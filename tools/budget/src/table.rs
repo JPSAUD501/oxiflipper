@@ -111,7 +111,7 @@ pub fn hosts(all: &[(&str, Vec<Region>)]) -> String {
     lines.join("\n")
 }
 
-fn list<'t>(cells: impl Iterator<Item = &'t str>) -> String {
+pub fn list<'t>(cells: impl Iterator<Item = &'t str>) -> String {
     format!("| {} |", cells.collect::<Vec<_>>().join(" | "))
 }
 
@@ -179,14 +179,14 @@ fn line_of(name: &str, now: &Part, arena: u64, before: Option<&Part>) -> String 
     ])
 }
 
-fn left(takes: u64, most: u64) -> String {
+pub fn left(takes: u64, most: u64) -> String {
     match most.checked_sub(takes) {
         Some(left) => number(left),
         None => format!("**−{}**", number(takes - most)),
     }
 }
 
-fn row<const COUNT: usize>(cells: [&str; COUNT]) -> String {
+pub fn row<const COUNT: usize>(cells: [&str; COUNT]) -> String {
     format!("| {} |", cells.join(" | "))
 }
 

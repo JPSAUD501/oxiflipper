@@ -80,7 +80,8 @@ impl Label {
     }
 }
 
-const fn mark_of(name: &str) -> u16 {
+/// What a [`Label`] has of the name of its area.
+pub const fn mark_of(name: &str) -> u16 {
     let (name, mut hash, mut at) = (name.as_bytes(), 0x811c_9dc5_u32, 0);
     while at < name.len() {
         hash = (hash ^ name[at] as u32).wrapping_mul(0x0100_0193);

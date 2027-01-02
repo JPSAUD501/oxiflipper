@@ -35,11 +35,6 @@ use crate::{
 
 const RUNNER: &str = "script_runner";
 
-/// What a reader has to work in, for files in the language of the script: enough for one of 98 KB with 1,000 names.
-const SCRATCH: usize = 16 * 1024;
-/// The least that the other one has, which is enough for most files.
-const LEAST_SCRATCH: usize = 4 * 1024;
-
 /// The words of the stack for a chore, which is behind its code.
 const CHORE: usize = 2 * 1024;
 
@@ -150,8 +145,7 @@ impl Memory {
     fn take<F: Shelf>(arena: &'static Arena, files: &Files<F>, language: Language) -> Result<Self, ProblemCode> {
         let mut half = files.find(RUNNER)?.room();
         for other in [Language::JavaScript, Language::TypeScript] {
-            let scratch = if other == language { SCRATCH } else { LEAST_SCRATCH };
-            half = half.max(files.find(reader_for(other))?.room() + scratch);
+            half = half.max(files.find(reader_for(other))?.room() + other.scratch(language));
         }
         let whole = arena.widest() / ALIGN * ALIGN;
         let place =

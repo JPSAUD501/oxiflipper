@@ -337,14 +337,14 @@ impl Sets {
     pub fn rings<const PLACES: usize>(&self) -> Option<Space<PLACES>> {
         let mut block = self.shelves.0.block_now(Layout::new::<Both<PLACES>>())?;
         block.bytes().fill(0);
-        Some(Space(block))
+        Some(Space(block, PhantomData))
     }
 
     /// What the speaker plays from while a radio is heard.
     pub fn samples(&self) -> Option<Samples> {
-        let mut block = self.shelves.0.block_now(Layout::new::<[AtomicU16; PLACES]>())?;
+        let mut block = self.shelves.0.block_now(Layout::new::<Sound>())?;
         block.bytes().fill(0);
-        Some(Samples(block))
+        Some(Samples(block, PhantomData))
     }
 }
 
@@ -360,19 +360,22 @@ macro_rules! dma {
 }
 pub(crate) use dma;
 
-pub struct Samples(Block<'static>);
+type Sound = [AtomicU16; PLACES];
+
+/// It says what is in the block, also to `cargo budget --arena`.
+pub struct Samples(Block<'static>, PhantomData<Sound>);
 
 impl Samples {
     pub fn places(&mut self) -> &[AtomicU16] {
         // SAFETY: the block has the size and the alignment of them, every bit in it is one that they can have, and nobody else
         // has it. Whoever plays from it stops the DMA before this is free again.
-        unsafe { self.0.start().cast::<[AtomicU16; PLACES]>().as_ref() }
+        unsafe { self.0.start().cast::<Sound>().as_ref() }
     }
 }
 
 pub type Both<const PLACES: usize> = [[AtomicU32; PLACES]; 2];
 
-pub struct Space<const PLACES: usize>(Block<'static>);
+pub struct Space<const PLACES: usize>(Block<'static>, PhantomData<Both<PLACES>>);
 
 impl<const PLACES: usize> Space<PLACES> {
     pub fn rings(&mut self) -> Rings<'_> {
