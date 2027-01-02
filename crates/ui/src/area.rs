@@ -626,6 +626,8 @@ pub trait Area: Default + Stays + Sized {
     const IN_HAND: &'static [Operation] = &[];
     /// The operations that [`Area::answer`] has an answer for. Every part has what writes it.
     const ANSWERS: &'static [Operation] = &[];
+    /// The operations that [`Area::does`] has a work for. What reads them is always in the program.
+    const DOES: &'static [Operation] = &[];
     type Options: Options + Default + Stays;
     /// What its screens want done. [`NoWork`] when there is nothing.
     type Work: Work + Stays;
