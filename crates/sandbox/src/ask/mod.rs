@@ -403,15 +403,15 @@ fn show_files(folder: &Folder, title: &str, empty: &str, to: &mut Shown<'_>, lan
         };
         let Item { name, is_folder } = item;
         // With several endings the name alone does not say which file it is.
-        let end = if *is_folder { "" } else { folder.end() };
-        let row = Row::new(Name(name_of(name.as_str(), end)), Action::press(words.open));
-        if *is_folder {
+        let end = if is_folder { "" } else { folder.end() };
+        let row = Row::new(Name(name_of(name, end)), Action::press(words.open));
+        if is_folder {
             return show(row.icon(Icon::Folder));
         }
         if !has_several {
             return show(row);
         }
-        let path = folder.path_of(item);
+        let path = folder.path_of(name);
         let is_picked = picks.place(path.as_str()).is_some();
         let does = Action::press(if is_picked { words.leave_out } else { words.choose });
         let mut row = row.detail(Detail::Chosen(is_picked));
