@@ -9,6 +9,16 @@ publish.workspace = true
 
 # Each program is a module. `cargo modules` links them with module.x, which is not how the firmware is linked.
 [[bin]]
+name = "script_acts"
+test = false
+bench = false
+
+[[bin]]
+name = "script_asks"
+test = false
+bench = false
+
+[[bin]]
 name = "script_badusb"
 test = false
 bench = false
@@ -24,7 +34,27 @@ test = false
 bench = false
 
 [[bin]]
+name = "script_drawing"
+test = false
+bench = false
+
+[[bin]]
+name = "script_screens"
+test = false
+bench = false
+
+[[bin]]
+name = "script_event_loop"
+test = false
+bench = false
+
+[[bin]]
 name = "script_files"
+test = false
+bench = false
+
+[[bin]]
+name = "script_flipper"
 test = false
 bench = false
 
@@ -39,7 +69,27 @@ test = false
 bench = false
 
 [[bin]]
+name = "script_gui"
+test = false
+bench = false
+
+[[bin]]
 name = "script_i2c"
+test = false
+bench = false
+
+[[bin]]
+name = "script_icon"
+test = false
+bench = false
+
+[[bin]]
+name = "script_image"
+test = false
+bench = false
+
+[[bin]]
+name = "script_math"
 test = false
 bench = false
 
@@ -104,6 +154,11 @@ test = false
 bench = false
 
 [[bin]]
+name = "script_views"
+test = false
+bench = false
+
+[[bin]]
 name = "script_usbdisk"
 test = false
 bench = false
@@ -113,8 +168,13 @@ test = false
 bench = false
 doctest = false
 
+[features]
+# They have no letters of their own: what draws them is in the firmware.
+borrows = ["oxiflipper-design/borrows"]
+
 [dependencies]
 oxiflipper-area-scripts = { path = "../../areas/scripts" }
+oxiflipper-design.workspace = true
 oxiflipper-modules.workspace = true
 oxiflipper-script = { path = "../../crates/script" }
 

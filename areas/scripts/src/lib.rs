@@ -22,11 +22,15 @@ use oxiflipper_ui::{
 mod area;
 mod bodies;
 pub mod engine;
+mod looks;
+mod names;
 mod running;
 mod scenes;
 mod view;
 mod words;
 mod work;
+
+pub use looks::{Ports as LooksPorts, look};
 
 use bodies::{Entries, Lines, Tried, Window};
 use view::{Done, View};
@@ -238,7 +242,7 @@ const FAVORITES: &str = "mine.edit.favorites";
 
 /// The name of a file without its folders.
 fn name_of(path: &str) -> &str {
-    path.rsplit_once('/').map_or(path, |(_, name)| name)
+    engine::apart(path).map_or(path, |apart| apart.1)
 }
 
 /// The types of a library are in a file that ends like a script, and nothing in it runs.
@@ -329,7 +333,7 @@ impl Scripts {
         let mut lines = self.take_lines();
         lines.push(self.run.typed.as_str());
         self.body = Body::Lines(lines);
-        self.run.uses = engine::uses_of(self.run.typed.as_str(), self.run.uses);
+        self.run.uses = names::uses_of(self.run.typed.as_str(), self.run.uses);
         if self.run.uses.need_yes() {
             self.screen = Screen::TrySends(Scroll::default());
             return Change::Opened.into();
@@ -345,7 +349,7 @@ impl Scripts {
     }
 
     /// Runs the script from its start, or goes on where it is.
-    fn run(&mut self, is_new: bool) -> Step {
+    fn run(&mut self, is_new: bool) -> Change {
         self.run.turn = self.run.turn.wrapping_add(1);
         self.run.is_new = is_new;
         // What was picked or asked for while it stood is for this turn.
@@ -355,13 +359,13 @@ impl Scripts {
         if is_new || !matches!(self.body, Body::View(_)) {
             self.body = Body::View(View::new(printed()));
         }
-        Change::Opened.into()
+        Change::Opened
     }
 
-    /// The script hears of this.
-    fn say(&mut self, act: Act) -> Step {
+    /// The script hears of this, and what it shows is there again.
+    fn say(&mut self, act: Act) {
+        self.screen = Screen::Running;
         self.run.said.push(act);
-        Change::Moved.into()
     }
 
     /// Back from a script to where it was opened.
@@ -570,23 +574,25 @@ impl Scripts {
         Step::Go(Route::Errand(errand))
     }
 
-    fn touch_running(&mut self, touch: Touch, is_ok: bool, around: &Around<'_, '_, Options>) -> Step {
-        let Body::View(view) = &mut self.body else { return Change::Stay.into() };
+    fn touch_running(&mut self, touch: Touch, is_ok: bool, around: &Around<'_, '_, Options>) -> Change {
+        let Body::View(view) = &mut self.body else { return Change::Stay };
         if is_ok && view.shows.what == work::Screen::Printed {
             self.screen = Screen::Paused { selected: 0, is_ending: true };
-            return Change::Moved.into();
+            return Change::Moved;
         }
         match view.touch(touch, is_ok, around.settings().turn, around.settings().look.menu, around.now) {
-            Done::Nothing => Change::Stay.into(),
-            Done::Moved => Change::Moved.into(),
-            Done::Act(act) => self.say(act),
-            Done::Typed(text) => {
-                self.run.typed = text;
-                self.say(Act::Typed)
+            Done::Nothing => Change::Stay,
+            Done::Moved => Change::Moved,
+            Done::Act(act) => {
+                if act == Act::Typed {
+                    self.run.typed = Line::of(view.typed());
+                }
+                self.say(act);
+                Change::Moved
             }
             Done::Leaves => {
                 self.screen = Screen::Paused { selected: 0, is_ending: false };
-                Change::Opened.into()
+                Change::Opened
             }
         }
     }
@@ -689,26 +695,6 @@ impl Scripts {
     fn show_ending(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let title = Name(name_of(self.run.path.as_str()));
         to.view("ending", &Picturing::new(title, Content::Loading(sight.say(words::ENDING))));
-    }
-
-    fn show_paused(&self, selected: usize, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
-        let title = Name(name_of(self.run.path.as_str()));
-        let go_on = self.runs(sight.say(words::GO_ON));
-        let end = Action::press(sight.say(words::END)).commits();
-        if !self.hears_back {
-            let message = message(Icon::Stop, sight.say(words::PAUSED), sight.say(words::PLACE_KEPT));
-            let view = Picturing::new(title, Content::Message(message));
-            return to.view("paused", &Picturing { action: Some(end), right: Some(go_on), ..view });
-        }
-        let before = self.runs(sight.say(words::CHOOSE));
-        let rows = [
-            Row::new(sight.say(words::BEFORE), before),
-            Row::new(sight.say(words::GO_ON), before),
-            Row::new(sight.say(words::END), end),
-        ];
-        let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| show(rows[within(at, rows.len())]);
-        let list = List { count: rows.len(), selected, row: &row, empty: None };
-        to.view("paused", &Picturing::new(title, Content::Menu(list)));
     }
 
     fn show_ended(&self, line: Option<u32>, has_printed: bool, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {

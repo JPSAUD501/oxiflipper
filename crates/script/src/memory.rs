@@ -255,22 +255,33 @@ pub(crate) fn spare_places(places: usize, used: usize, room: usize, needed: usiz
     (places + 24 + used / 16).min(room.saturating_sub(needed) / 4).max(places).min(room)
 }
 
-/// Takes the end off the block of a script that was put down, so that it has only so many bytes. It says whether it did:
-/// what the script holds has to fit, and it may not be in the middle of a step. What it does not reach any more counts too.
-pub fn shrink(block: &mut [u8], size: usize) -> bool {
-    let old = block.len() / WORD;
-    let size = size / WORD;
-    let Some(mut memory) = Memory::take_up(block) else { return false };
-    let (top, depth) = (memory.top, memory.depth);
-    let fits = size <= old && top + depth + HEADROOM <= size && memory.task.is_at_rest() && memory.collection.is_over();
-    if fits {
-        let end = memory.words.len();
-        memory.words.copy_within(end - depth.min(end)..end, size - depth);
-        // The next collection finds that the table has to be smaller too.
-        memory.is_clean = false;
-        memory.words = core::mem::take(&mut memory.words).split_at_mut(size).0;
-    }
+/// How much a script that was put down holds, in bytes: no less than that fits into a smaller block. What it does not reach any
+/// more counts too.
+pub fn held(block: &mut [u8]) -> usize {
+    let Some(memory) = Memory::take_up(block) else { return block.len() };
+    let held = memory.top + memory.depth + HEADROOM;
     memory.put_down();
+    held * WORD
+}
+
+/// Gives a script that was put down in the first `old` bytes of this the first `new` ones, more or fewer. It says whether it
+/// did: what the script [holds](held) has to fit, and to get fewer it may not be in the middle of a step.
+pub fn resize(block: &mut [u8], old: usize, new: usize) -> bool {
+    let (words, _) = block.as_chunks_mut();
+    let (old, new, all) = (old / WORD, new / WORD, words.len().min(NONE as usize));
+    let Some(mut memory) = words.get_mut(..old).and_then(|words| Memory::take_up(words.as_flattened_mut())) else {
+        return false;
+    };
+    let (held, depth) = (memory.top + memory.depth + HEADROOM, memory.depth);
+    let is_ready = memory.collection.is_over() && (new >= old || memory.task.is_at_rest());
+    let fits = held <= new && new <= all && is_ready;
+    // The next collection finds that the table has to be of another size too.
+    memory.is_clean &= !fits;
+    memory.put_down();
+    if fits {
+        words.copy_within(old - depth..old, new - depth);
+        words[0] = (PUT_DOWN | new as u32).to_le_bytes();
+    }
     fits
 }
 

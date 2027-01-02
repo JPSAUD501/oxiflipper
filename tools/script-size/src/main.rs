@@ -17,8 +17,8 @@ use core::hint::black_box;
 use core::panic::PanicInfo;
 
 use oxiflipper_script::{
-    Choice, Class, ClassId, Classes, Device, Event, Fault, File, Function, List, Loaded, Member, Object, OneOf, Reading, Script, Text,
-    TypeScript, Value, Values,
+    Choice, Class, ClassId, Classes, Device, Event, Fault, File, Function, List, Loaded, Member, Object, OneOf,
+    Reading, Script, Text, TypeScript, Value, Values,
 };
 
 #[derive(Clone, Copy)]
@@ -31,16 +31,12 @@ impl Choice for Parity {
     const CHOICES: &'static [(&'static str, Self)] = &[("even", Self::Even), ("odd", Self::Odd)];
 }
 
-static GLOBAL: &[Class] =
-    &[Class { name: "global", members: &[("print", Member::Function), ("load", Member::Function)], is_owned: false }];
+const GLOBAL: &[Class] = &[Class::new("global print load", &[], false)];
 
 static DEVICE: Device = Device { random: || 4, now: || None, ahead: |_| 0 };
 
-static TIMER: &[Class] = &[Class {
-    name: "timer",
-    members: &[("setup", Member::Function), ("ticks", Member::Number(32.768)), ("name", Member::Text("timer"))],
-    is_owned: true,
-}];
+const TIMER: &[Class] =
+    &[Class::new("timer setup", &[("ticks", Member::Number(32.768)), ("name", Member::Text("timer"))], true)];
 
 fn answer(values: &mut dyn Values, timer: ClassId, class: ClassId, item: u8) -> Result<Value, Fault> {
     if class == timer {
@@ -84,9 +80,9 @@ fn answer(values: &mut dyn Values, timer: ClassId, class: ClassId, item: u8) -> 
 
 #[inline(never)]
 fn run(memory: &mut [u8], scratch: &mut [u8], source: &[u8]) -> Option<()> {
-    let classes = Classes::new(GLOBAL);
+    let classes = Classes::new(&[GLOBAL, TIMER]);
     classes.use_device(&DEVICE);
-    let timer = classes.register(TIMER)?;
+    let timer = Classes::FIRST.plus(GLOBAL.len() as u8);
     let mut script = Script::new(memory, &classes).ok()?;
     let values = script.values()?;
     let global = values.global();
@@ -145,6 +141,7 @@ fn run(memory: &mut [u8], scratch: &mut [u8], source: &[u8]) -> Option<()> {
                 script.room_for_part(black_box(1000)).ok()??.copy_from_slice(black_box(&[0; 1000]));
                 script.start_part(part);
             }
+            Event::NeedsRoom => script.end(Fault::Memory),
             Event::NeedsCode(_) => classes.bring(black_box(Loaded::default())),
             Event::Idle => return Some(()),
         }

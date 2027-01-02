@@ -151,21 +151,25 @@ fn all() -> PinSet {
     Pin::ALL.into_iter().fold(0, |set, pin| set | pin.bit())
 }
 
-impl State for Gpio {}
+impl State for Gpio {
+    fn is_idle(&self) -> bool {
+        self.used() == 0
+    }
+}
 
 impl Device for Gpio {
-    fn module(&mut self, _: &mut dyn Values) -> Result<Value, Fault> {
+    fn module(&mut self, _: &str, _: &mut dyn Values) -> Result<Value, Fault> {
         Ok(Thing::Gpio.id().into())
     }
 
     fn call(
         &mut self,
         values: &mut dyn Values,
-        called: Called,
+        called: &Called<'_>,
         job: &mut Option<Job>,
         ports: &mut Ports<'_>,
     ) -> Result<Reply, Fault> {
-        let does = find(called.class, called.item).ok_or(Refusal::Later.fault())?;
+        let does = called.does(find)?;
         if does == Does::Get {
             let pin = asked(values)?;
             return Ok(values.new_handle(Thing::Pin.id(), pin as u32)?.into());
@@ -204,7 +208,7 @@ impl Device for Gpio {
             }
             Does::Interrupt => {
                 place.is_watched = true;
-                Source::Device(Which::Gpio, at as u8).give(values)?
+                Source { of: Which::Gpio, at: at as u8 }.give(values)?
             }
             Does::HasWave => Value::bool(pin.makes_waves()),
             Does::Wave => {

@@ -116,7 +116,7 @@ pub fn give(give: &mut dyn FnMut(&'static str, Scripts)) {
 
     let mut sends = new(Screen::TrySends(Scroll::default()), Body::Nothing);
     sends.run.typed = Line::of("radio.transmitFile(\"/ext/subghz/gate.sub\")");
-    sends.run.uses = engine::uses_of(sends.run.typed.as_str(), Uses::default());
+    sends.run.uses = names::uses_of(sends.run.typed.as_str(), Uses::default());
     give("", sends);
     let mut lines = Lines::default();
     ["let a = 6", "a * 7", "print(a, \"lamps\")"].into_iter().for_each(|line| lines.push(line));

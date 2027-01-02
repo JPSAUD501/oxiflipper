@@ -22,7 +22,7 @@ static NEW_YORK: Device = Device { random: || 0, now: || Some(SPRING - 1_800_000
 static WITHOUT_A_CLOCK: Device = Device { random: || 0, now: || None, ahead: |_| 0 };
 
 fn classes(device: Option<&'static Device>) -> Classes {
-    let classes = Classes::new(shell::CLASSES);
+    let classes = Classes::new(&[shell::CLASSES]);
     if let Some(device) = device {
         classes.use_device(device);
     }

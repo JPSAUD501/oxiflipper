@@ -2,16 +2,27 @@
 
 //! The two screens of a script that are a picture: the one with things at free places, and the one with buttons at free
 //! places. They are drawn here, because what is on them is in the memory of the script.
+//!
+//! It is code of its own beside that of the other [screens](super::gui), which most scripts do without.
 
-use oxiflipper_design::{
-    Action, Align, Area, Button, CELL, Canvas, Drawing, Frame, Ink, Key, LINE, Moment, NUMERAL_HEIGHT, Panel,
-    Text as Written, Touch, Turn, Weight, drawing, numerals_width, started, wrap,
-};
-use oxiflipper_script::{Text, Value, Values};
+use oxiflipper_design::{Align, Area, CELL, Canvas, Frame, Ink, LINE, NUMERAL_HEIGHT, Text as Written, Turn, Weight};
+use oxiflipper_ports::Stopped;
+use oxiflipper_script::{Class, List, Text, Value, Values};
 
-use super::gui::{Child, Gui, Image, image};
-use super::host::{PICTURES, Sort};
-use super::texts::utf8;
+use super::devices::Device;
+use super::gui::{Image, Screens, image, read};
+use super::kinds::{Sort, thing};
+use super::lends::Lends;
+use super::pictures::Pictured;
+use super::texts::parts;
+use crate::work::{DOTS, Found, Screen, Shows};
+
+/// What a script made with [`Screens`], for who draws it.
+#[derive(Default)]
+pub struct Drawn(pub Pictured);
+
+/// It has nothing that a script finds.
+pub const CLASSES: &[Class] = &[];
 
 /// How tall a capital is.
 const CAPITAL: i32 = 7;
@@ -19,11 +30,8 @@ const CAPITAL: i32 = 7;
 /// How far apart the big numbers of Momentum begin, all of them and the space too. Scripts put other things around them.
 const NUMERAL: i32 = 12;
 
-/// How many buttons of a panel can be reached.
-const BUTTONS: usize = 32;
-
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Font {
+enum Font {
     Primary,
     Secondary,
     /// All of its letters are as wide, as in Momentum, so that columns line up.
@@ -32,14 +40,13 @@ pub enum Font {
 }
 
 impl Font {
-    pub fn of(name: &[u8]) -> Option<Self> {
-        Some(match name {
+    fn of(name: &[u8]) -> Self {
+        match name {
             b"primary" => Self::Primary,
-            b"secondary" => Self::Secondary,
             b"keyboard" => Self::Even,
             b"big_numbers" | b"bit_numbers" => Self::Numbers,
-            _ => return None,
-        })
+            _ => Self::Secondary,
+        }
     }
 
     const fn weight(self) -> Weight {
@@ -48,7 +55,7 @@ impl Font {
 }
 
 /// Where a text is, by one letter for each way: `tl` is under and to the right of its place, and `br` over and to the left.
-pub fn placed(align: &[u8]) -> Option<(Align, i32)> {
+fn placed(align: &[u8]) -> Option<(Align, i32)> {
     let [down, across] = align else { return None };
     // In halves of its height.
     let down = match down {
@@ -66,8 +73,14 @@ pub fn placed(align: &[u8]) -> Option<(Align, i32)> {
     Some((across, down))
 }
 
-/// Draws what is inside of a shape, or only its edge.
-fn shape(canvas: &mut Canvas<'_>, area: Area, is_filled: bool, is_inside: impl Fn(i32, i32) -> bool) {
+/// Draws an area with corners that are as round as this, or only its edge. All of a circle is corners.
+fn shape(canvas: &mut Canvas<'_>, area: Area, radius: i32, is_filled: bool) {
+    let is_inside = |x: i32, y: i32| {
+        let across = (area.x + radius - x).max(x - (area.right() - 1 - radius)).max(0);
+        let down = (area.y + radius - y).max(y - (area.bottom() - 1 - radius)).max(0);
+        let is_in = x >= area.x && x < area.right() && y >= area.y && y < area.bottom();
+        is_in && across * across + down * down <= radius * radius + radius
+    };
     let (right, bottom) = (area.right().min(canvas.width()), area.bottom().min(canvas.height()));
     for (x, y) in (area.y.max(0)..bottom).flat_map(|y| (area.x.max(0)..right).map(move |x| (x, y))) {
         let around = [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)];
@@ -75,6 +88,11 @@ fn shape(canvas: &mut Canvas<'_>, area: Area, is_filled: bool, is_inside: impl F
             canvas.dot(x, y, Ink::Dark);
         }
     }
+}
+
+fn first_line_of(text: &str) -> &str {
+    let line = parts(text, b'\n').next().unwrap_or_default();
+    line.strip_suffix('\r').unwrap_or(line)
 }
 
 fn line(canvas: &mut Canvas<'_>, from: (i32, i32), to: (i32, i32)) {
@@ -99,7 +117,14 @@ fn line(canvas: &mut Canvas<'_>, from: (i32, i32), to: (i32, i32)) {
 }
 
 /// Writes a text around a place, on as many lines as it has.
-fn write(canvas: &mut Canvas<'_>, text: &str, (x, y): (i32, i32), (align, halves): (Align, i32), font: Font) {
+fn write(
+    canvas: &mut Canvas<'_>,
+    lends: &Lends,
+    text: &str,
+    (x, y): (i32, i32),
+    (align, halves): (Align, i32),
+    font: Font,
+) {
     if font == Font::Numbers {
         let width = NUMERAL * text.chars().count() as i32;
         let left = match align {
@@ -110,13 +135,13 @@ fn write(canvas: &mut Canvas<'_>, text: &str, (x, y): (i32, i32), (align, halves
         for (letter, at) in text.chars().zip(0..) {
             let mut bytes = [0; 4];
             let letter = &*letter.encode_utf8(&mut bytes);
-            let left = left + NUMERAL * at + (NUMERAL - numerals_width(letter)) / 2;
+            let left = left + NUMERAL * at + (NUMERAL - (lends.numerals_width)(letter)) / 2;
             canvas.write_numerals(letter, left, y - halves * NUMERAL_HEIGHT / 2);
         }
         return;
     }
-    let height = LINE * (text.split('\n').count() as i32 - 1) + CAPITAL;
-    for (text, row) in text.split('\n').zip(0..) {
+    let height = LINE * (parts(text, b'\n').count() as i32 - 1) + CAPITAL;
+    for (text, row) in parts(text, b'\n').zip(0..) {
         let top = y - halves * height / 2 + LINE * row;
         if font == Font::Even {
             let width = CELL * text.chars().count() as i32 - 1;
@@ -125,258 +150,230 @@ fn write(canvas: &mut Canvas<'_>, text: &str, (x, y): (i32, i32), (align, halves
                 Align::Center => x - width / 2,
                 Align::Right => x - width,
             };
-            canvas.write_even(text, left, top);
+            (lends.even)(canvas, text, left, top);
             continue;
         }
         // These letters are a little wider than the ones the script was made for.
-        let over = if align == Align::Left { x + font.weight().width(text) - canvas.width() } else { 0 };
+        let over = if align == Align::Left { x + (lends.width)(text, font.weight()) - canvas.width() } else { 0 };
         let x = x - over.clamp(0, x.max(0));
         canvas.write(text, x, top, align, font.weight());
     }
 }
 
 /// What a key does, at the bottom of the display where that key is.
-fn button(canvas: &mut Canvas<'_>, key: &str, words: &str) {
-    let width = Weight::Regular.width(words) + 10;
+fn button(canvas: &mut Canvas<'_>, lends: &Lends, key: &[u8], words: &str) {
+    let width = (lends.width)(words, Weight::Regular) + 10;
     let height = LINE + 2;
     let left = match key {
-        "left" => 0,
-        "center" => (canvas.width() - width) / 2,
+        b"left" => 0,
+        b"center" => (canvas.width() - width) / 2,
         _ => canvas.width() - width,
     };
     let place = Area::new(left, canvas.height() - height, width, height);
-    canvas.fill(place, Ink::Clear);
-    let words_at = if key == "right" { left + 3 } else { left + 8 };
+    (lends.fill)(canvas, place, Ink::Clear);
+    let words_at = if key == b"right" { left + 3 } else { left + 8 };
     canvas.write(words, words_at, place.y + 2, Align::Left, Weight::Regular);
     // Which key it is, as a mark beside the words.
-    let (x, y) = (if key == "right" { place.right() - 5 } else { left + 3 }, place.y + height / 2 - 1);
+    let (x, y) = (if key == b"right" { place.right() - 5 } else { left + 3 }, place.y + height / 2 - 1);
     for step in 0..3 {
         let area = match key {
-            "left" => Area::new(x + step, y - step, 1, 2 * step + 1),
-            "right" => Area::new(x + 2 - step, y - step, 1, 2 * step + 1),
+            b"left" => Area::new(x + step, y - step, 1, 2 * step + 1),
+            b"right" => Area::new(x + 2 - step, y - step, 1, 2 * step + 1),
             _ => Area::new(x, y - 1, 3, 3),
         };
-        canvas.fill(area, Ink::Dark);
+        (lends.fill)(canvas, area, Ink::Dark);
     }
-    canvas.select(place);
+    (lends.select)(canvas, place);
 }
 
 /// Every number of a script is somewhere near the display, so that nothing here takes long.
-fn near(number: Option<f64>) -> i32 {
+pub(super) fn near(number: Option<f64>) -> i32 {
     number.map_or(0, |number| number.clamp(-512.0, 512.0) as i32)
 }
 
-fn numbers<const COUNT: usize>(values: &dyn Values, child: Child, names: [&str; COUNT]) -> [i32; COUNT] {
-    names.map(|name| near(child.of(values, name)))
+/// The number at this place of a thing.
+pub(super) fn number(values: &dyn Values, child: List, place: usize) -> i32 {
+    near(read(values, child, place))
 }
 
-fn picture(values: &dyn Values, child: Child, name: &str) -> Option<Image> {
-    child.of::<Value>(values, name).and_then(|value| image(values, value))
+fn picture(values: &dyn Values, child: List, place: usize) -> Option<Image> {
+    read::<Value>(values, child, place).and_then(|value| image(values, value))
 }
 
-/// Whether a word of a thing is this one.
-fn says(values: &dyn Values, child: Child, name: &str, word: &str) -> bool {
-    child.of::<Text>(values, name).is_some_and(|text| values.text(text) == word.as_bytes())
+/// The word at this place of a thing.
+pub(super) fn word<'v>(values: &'v dyn Values, child: List, place: usize) -> &'v [u8] {
+    read::<Text>(values, child, place).map_or(b"", |text| values.text(text))
 }
 
-fn font(values: &dyn Values, child: Child) -> Font {
-    let font = child.of::<Text>(values, "font");
-    font.and_then(|font| Font::of(values.text(font))).unwrap_or(Font::Secondary)
-}
-
-fn aligned(values: &dyn Values, child: Child) -> (Align, i32) {
-    let align = child.of::<Text>(values, "align");
-    align.and_then(|align| placed(values.text(align))).unwrap_or((Align::Left, 0))
-}
-
-impl Gui {
-    fn draw_image(&self, canvas: &mut Canvas<'_>, values: &dyn Values, image: Image, left: i32, top: i32) {
-        self.dots(values, image, &mut |x, y| canvas.dot(left + x, top + y, Ink::Dark));
+impl Screens {
+    fn draw_image(
+        &self,
+        canvas: &mut Canvas<'_>,
+        lends: &Lends,
+        values: &dyn Values,
+        image: Image,
+        (left, top): (i32, i32),
+    ) {
+        self.dots(values, image, lends, &mut |x, y| canvas.dot(left + x, top + y, Ink::Dark));
     }
 
-    pub(super) fn has_button(&self, values: &dyn Values, at: u8, key: &str) -> bool {
-        (0..self.count(values, at)).any(|row| {
-            let child = self.child(values, at, row);
-            child.is_some_and(|child| says(values, child, "element", "button") && says(values, child, "button", key))
-        })
+    /// Draws the picture of the screen that is there.
+    fn draw(&mut self, values: &dyn Values, canvas: &mut Canvas<'_>, lends: &Lends) {
+        match self.seen() {
+            Some((at, view)) if view.sort == Sort::Panel => self.draw_panel(canvas, lends, values, at, view.at),
+            Some((at, view)) => self.draw_widget(canvas, lends, values, at, view.at),
+            None => {}
+        }
     }
 
-    /// Which thing of a panel this button is, by the place among the buttons.
-    pub(super) fn button(&self, values: &dyn Values, at: u8, selected: usize) -> Option<u32> {
-        let mut buttons = (0..self.count(values, at)).filter(|row| {
-            let child = self.child(values, at, *row);
-            child.is_some_and(|child| says(values, child, "type", "button"))
-        });
-        buttons.nth(selected).map(|row| row as u32)
-    }
-
-    /// The button that an arrow goes to from this one.
-    pub(super) fn beside(&self, values: &dyn Values, at: u8, selected: usize, key: Key, is_new: bool) -> usize {
-        const NOTHING: Drawing<'static> = drawing!(".");
-        let nowhere = Button { x: 0, y: 0, column: 0, row: 0, picture: &NOTHING, selected: None };
-        let mut buttons = [nowhere; BUTTONS];
-        let mut count = 0;
+    fn draw_widget(&mut self, canvas: &mut Canvas<'_>, lends: &Lends, values: &dyn Values, at: u8, first_line: usize) {
         for row in 0..self.count(values, at) {
             let Some(child) = self.child(values, at, row) else { continue };
-            if says(values, child, "type", "button")
-                && let Some(button) = buttons.get_mut(count)
-            {
-                [button.column, button.row] = numbers(values, child, ["matrixX", "matrixY"]);
-                count += 1;
-            }
-        }
-        let action = Action::press("");
-        let panel = Panel { fixtures: &[], buttons: &buttons[..count], selected, is_pressed: false, action };
-        // The area already turned the key with the picture.
-        panel.step(if is_new { Touch::Press(key) } else { Touch::Repeat(key) }, Turn::Portrait)
-    }
-
-    /// Draws the picture on the display. It says whether that is upright.
-    #[inline(never)]
-    pub fn draw(&mut self, values: &dyn Values, frame: &mut Frame) -> bool {
-        let Some((at, view)) = self.seen() else { return false };
-        let (sort, selected) = (view.sort, view.at);
-        let is_panel = sort == Sort::Panel;
-        let turn = if is_panel { Turn::Portrait } else { Turn::Landscape };
-        let mut canvas = Canvas::new(frame, turn, Moment::default());
-        if is_panel {
-            self.draw_panel(&mut canvas, values, at, selected);
-        } else {
-            self.draw_widget(&mut canvas, values, at, selected);
-        }
-        is_panel
-    }
-
-    fn draw_widget(&mut self, canvas: &mut Canvas<'_>, values: &dyn Values, at: u8, first_line: usize) {
-        for row in 0..self.count(values, at) {
-            let Some(child) = self.child(values, at, row) else { continue };
-            let Some(element) = child.of::<Text>(values, "element") else { continue };
-            let element: Written<32> = super::texts::cut(values.text(element));
-            let [x, y, width, height] = numbers(values, child, ["x", "y", "w", "h"]);
-            let is_filled = child.of(values, "fill").unwrap_or(false);
-            let radius = near(child.of(values, "radius")).max(0);
-            match element.as_str() {
-                "string" | "string_multiline" => {
-                    let (align, font) = (aligned(values, child), font(values, child));
-                    let Some(text) = child.of::<Text>(values, "text") else { continue };
-                    let text = utf8(values.text(text));
-                    let is_one = element.as_str() == "string";
-                    let text = if is_one { text.lines().next().unwrap_or_default() } else { text };
-                    write(canvas, text, (x, y), align, font);
+            let number = |place| number(values, child, place);
+            let (x, y) = (number(thing!(Widget.x)), number(thing!(Widget.y)));
+            let (width, height) = (number(thing!(Widget.w)), number(thing!(Widget.h)));
+            let text = (lends.text)(word(values, child, thing!(Widget.text)));
+            let (align, halves) = placed(word(values, child, thing!(Widget.align))).unwrap_or((Align::Left, 0));
+            let is_filled = read(values, child, thing!(Widget.fill)).unwrap_or(false);
+            let radius = number(thing!(Widget.radius)).max(0);
+            match word(values, child, thing!(Widget.element)) {
+                b"string" => {
+                    let font = Font::of(word(values, child, thing!(Widget.font)));
+                    write(canvas, lends, first_line_of(text), (x, y), (align, halves), font);
                 }
-                "text_box" => {
-                    let (align, halves) = aligned(values, child);
-                    let Some(text) = child.of::<Text>(values, "text") else { continue };
-                    let (text, width) = (utf8(values.text(text)), width.max(8));
-                    let all = wrap(text, width, Weight::Regular);
+                b"string_multiline" => {
+                    let font = Font::of(word(values, child, thing!(Widget.font)));
+                    write(canvas, lends, text, (x, y), (align, halves), font);
+                }
+                b"text_box" => {
+                    let width = width.max(8);
                     let most = ((height + LINE - CAPITAL) / LINE).max(1) as usize;
-                    // The last line that has room, when there are more after it.
-                    let last = all.clone().nth(most).and_then(|_| all.clone().nth(most - 1));
-                    let last = last.filter(|_| child.of(values, "stripToDots").unwrap_or(false));
-                    let last = last.map(|last| {
-                        let rest = &text[last.as_ptr() as usize - text.as_ptr() as usize..];
-                        started(rest.lines().next().unwrap_or_default(), width, Weight::Regular)
-                    });
-                    let lines = all.take(most);
-                    let tall = LINE * (lines.clone().count() as i32 - 1) + CAPITAL;
+                    let count = (lends.lines)(text, width, &mut |_, _| {});
+                    let strips = count > most && read(values, child, thing!(Widget.stripToDots)).unwrap_or(false);
+                    let tall = LINE * (count.min(most) as i32 - 1) + CAPITAL;
                     let left = match align {
                         Align::Left => x,
                         Align::Center => x + width / 2,
                         Align::Right => x + width,
                     };
                     let top = y + halves * (height - tall).max(0) / 2;
-                    for (line, row) in lines.zip(0..) {
-                        let line =
-                            last.as_ref().filter(|_| row as usize + 1 == most).map_or(line, |last| last.as_str());
-                        canvas.write(line, left, top + LINE * row, align, Weight::Regular);
-                    }
+                    (lends.lines)(text, width, &mut |row, line| {
+                        let place = (left, top + LINE * row as i32);
+                        let mut write = |line: &str| canvas.write(line, place.0, place.1, align, Weight::Regular);
+                        // The last line that has room, when there are more after it.
+                        if strips && row + 1 == most {
+                            let rest = text.get(line.as_ptr() as usize - text.as_ptr() as usize..).unwrap_or_default();
+                            write((lends.started)(first_line_of(rest), width).as_str());
+                        } else if row < most {
+                            write(line);
+                        }
+                    });
                 }
-                "text_scroll" => {
-                    let Some(text) = child.of::<Text>(values, "text") else { continue };
-                    let lines = wrap(utf8(values.text(text)), (width - 3).max(8), Weight::Regular);
-                    let (count, seen) = (lines.clone().count(), (height / LINE).max(1) as usize);
+                b"text_scroll" => {
+                    let across = (width - 3).max(8);
+                    let (count, seen) = ((lends.lines)(text, across, &mut |_, _| {}), (height / LINE).max(1) as usize);
                     let last = count.saturating_sub(seen);
                     let first = first_line.min(last);
-                    for (line, row) in lines.skip(first).take(seen).zip(0..) {
-                        canvas.write(line, x, y + LINE * row, Align::Left, Weight::Regular);
-                    }
+                    (lends.lines)(text, across, &mut |row, line| {
+                        if (first..first + seen).contains(&row) {
+                            canvas.write(line, x, y + LINE * (row - first) as i32, Align::Left, Weight::Regular);
+                        }
+                    });
                     if last > 0 {
                         // Where it is in the whole, at its right.
                         let tall = (height * seen as i32 / count as i32).max(3);
                         let top = (height - tall) * first as i32 / last as i32;
-                        canvas.fill(Area::new(x + width - 2, y + top, 2, tall), Ink::Dark);
+                        (lends.fill)(canvas, Area::new(x + width - 2, y + top, 2, tall), Ink::Dark);
                     }
                     // A key that went past the end does not have to come all the way back.
                     self.stay(at, first);
                 }
-                "button" => {
-                    let Some(text) = child.of::<Text>(values, "text") else { continue };
-                    let key = ["left", "center", "right"].into_iter().find(|key| says(values, child, "button", key));
-                    if let Some(key) = key {
-                        button(canvas, key, utf8(values.text(text)));
+                b"button" => button(canvas, lends, word(values, child, thing!(Widget.button)), text),
+                b"icon" => {
+                    if let Some(image) = picture(values, child, thing!(Widget.iconData)) {
+                        self.draw_image(canvas, lends, values, image, (x, y));
                     }
                 }
-                "icon" => {
-                    if let Some(image) = picture(values, child, "iconData") {
-                        self.draw_image(canvas, values, image, x, y);
-                    }
+                b"rect" => shape(canvas, Area::new(x, y, width, height), radius.min(width.min(height) / 2), is_filled),
+                b"circle" => {
+                    shape(canvas, Area::new(x - radius, y - radius, 2 * radius + 1, 2 * radius + 1), radius, is_filled);
                 }
-                "rect" => {
-                    let radius = radius.min(width.min(height) / 2);
-                    let (right, bottom) = (x + width - 1, y + height - 1);
-                    shape(canvas, Area::new(x, y, width, height), is_filled, |dot_x, dot_y| {
-                        let is_in = (x..=right).contains(&dot_x) && (y..=bottom).contains(&dot_y);
-                        let across = (x + radius - dot_x).max(dot_x - (right - radius)).max(0);
-                        let down = (y + radius - dot_y).max(dot_y - (bottom - radius)).max(0);
-                        is_in && across * across + down * down <= radius * radius + radius
-                    });
-                }
-                "circle" => {
-                    let area = Area::new(x - radius, y - radius, 2 * radius + 1, 2 * radius + 1);
-                    shape(canvas, area, is_filled, |dot_x, dot_y| {
-                        let (across, down) = (dot_x - x, dot_y - y);
-                        across * across + down * down <= radius * radius + radius
-                    });
-                }
-                "line" => {
-                    let [from_x, from_y, to_x, to_y] = numbers(values, child, ["x1", "y1", "x2", "y2"]);
-                    line(canvas, (from_x, from_y), (to_x, to_y));
+                b"line" => {
+                    let (from_x, from_y) = (number(thing!(Widget.x1)), number(thing!(Widget.y1)));
+                    line(canvas, (from_x, from_y), (number(thing!(Widget.x2)), number(thing!(Widget.y2))));
                 }
                 _ => {}
             }
         }
     }
 
-    fn draw_panel(&self, canvas: &mut Canvas<'_>, values: &dyn Values, at: u8, selected: usize) {
+    fn draw_panel(&self, canvas: &mut Canvas<'_>, lends: &Lends, values: &dyn Values, at: u8, selected: usize) {
         let mut button = 0;
         for row in 0..self.count(values, at) {
             let Some(child) = self.child(values, at, row) else { continue };
-            let [x, y] = numbers(values, child, ["x", "y"]);
-            let Some(image) = picture(values, child, "icon") else {
-                let font = font(values, child);
-                if let Some(text) = child.of::<Text>(values, "text") {
-                    // Momentum writes from the foot of the letters.
-                    write(canvas, utf8(values.text(text)), (x, y), (Align::Left, 2), font);
-                }
+            let [x, y] = [thing!(Panel.x), thing!(Panel.y)].map(|place| number(values, child, place));
+            let Some(image) = picture(values, child, thing!(Panel.icon)) else {
+                let text = (lends.text)(word(values, child, thing!(Panel.text)));
+                // Momentum writes from the foot of the letters.
+                write(canvas, lends, text, (x, y), (Align::Left, 2), Font::of(word(values, child, thing!(Panel.font))));
                 continue;
             };
-            let is_selected = says(values, child, "type", "button") && {
+            let is_selected = word(values, child, thing!(Panel.type)) == b"button" && {
                 button += 1;
                 button == selected + 1
             };
-            let other = picture(values, child, "iconSelected").filter(|_| is_selected).unwrap_or(image);
-            self.draw_image(canvas, values, other, x, y);
+            let other = picture(values, child, thing!(Panel.iconSelected)).filter(|_| is_selected).unwrap_or(image);
+            self.draw_image(canvas, lends, values, other, (x, y));
             // Many of Momentum's pairs are one picture here.
             let is_same = match (image, other) {
-                (Image::Ours(one), Image::Ours(other)) => {
-                    PICTURES.get(one).map(|one| one.1) == PICTURES.get(other).map(|other| other.1)
-                }
+                (Image::Ours { icon: one, .. }, Image::Ours { icon: other, .. }) => one == other,
                 (one, other) => one == other,
             };
             if is_selected && is_same {
                 let (width, height) = self.size(values, other);
-                canvas.select(Area::new(x, y, width, height));
+                (lends.select)(canvas, Area::new(x, y, width, height));
             }
         }
     }
+}
+
+impl Device for Drawn {
+    fn shows(&self, _: &dyn Values) -> Option<Shows> {
+        let (_, view) = self.seen()?;
+        let what = if view.sort == Sort::Panel { Screen::Panel } else { Screen::Drawing };
+        Some(Shows { view: view.shown(), title: Written::default(), what })
+    }
+
+    fn tells<'v>(
+        &mut self,
+        values: &'v dyn Values,
+        _: u32,
+        has_changed: bool,
+        lends: &Lends,
+        says: &mut dyn FnMut(Found) -> Result<(), Stopped>,
+    ) -> Result<Option<&'v [u8]>, Stopped> {
+        let Some((_, view)) = self.seen().filter(|_| has_changed) else { return Ok(None) };
+        let is_upright = view.sort == Sort::Panel;
+        let mut frame = Frame::new();
+        let turn = if is_upright { Turn::Portrait } else { Turn::Landscape };
+        self.draw(values, &mut (lends.canvas)(&mut frame, turn), lends);
+        for from in (0..1024).step_by(DOTS) {
+            says(Found::Dots(from as u16, dots(&frame, is_upright, from)))?;
+        }
+        Ok(None)
+    }
+}
+
+/// The dots from this byte on, eight in each, from the picture as it is seen. An upright one is half as wide.
+fn dots(frame: &Frame, is_upright: bool, from: usize) -> [u8; DOTS] {
+    let width = if is_upright { 64 } else { 128 };
+    core::array::from_fn(|place| {
+        (0..8).fold(0, |byte, bit| {
+            let dot = (from + place) * 8 + bit;
+            let (x, y) = (dot % width, dot / width);
+            // The display as it is built.
+            let is_dark = if is_upright { frame.is_dark(y as _, (63 - x) as _) } else { frame.is_dark(x as _, y as _) };
+            byte | u8::from(is_dark) << bit
+        })
+    })
 }
