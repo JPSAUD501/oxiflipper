@@ -27,9 +27,13 @@ pub(crate) fn folder_of(place: &Place) -> &str {
 }
 
 /// A file in the folder of a package. A name that is too long ends where there is no more room, and no file has it then.
+#[inline(never)]
 pub fn beside(place: &Place, name: &str) -> Text<200> {
-    let folder = place.as_str().len() - place.as_str().rsplit('/').next().map_or(0, str::len);
-    joined(&[&place.as_str()[..folder], name])
+    let place = place.as_str();
+    let end = place.bytes().rposition(|letter| letter == b'/').map_or(0, |at| at + 1);
+    let mut path = Text::default();
+    let _ = path.write_str(place.get(..end).unwrap_or_default()).and_then(|()| path.write_str(name));
+    path
 }
 
 /// These after each other, as far as there is room for them.
