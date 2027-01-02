@@ -81,7 +81,7 @@ fn root(square: i64) -> i64 {
     u32::try_from(square).map_or_else(|_| long_root(square), |square| short_root(square).into())
 }
 
-/// The same, two bits at a time. The one of `core` has a table of half a kilobyte.
+/// The same, two bits at a time. The one of `core` takes half a kilobyte with its table.
 fn short_root(square: u32) -> u32 {
     let (mut rest, mut root) = (square, 0);
     let mut step = 1 << (square.max(1).ilog2() / 2 * 2);
