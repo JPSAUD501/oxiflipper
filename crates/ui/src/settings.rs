@@ -9,15 +9,11 @@ use oxiflipper_protocol::oxi::ActorWay;
 use oxiflipper_stays::Stays;
 
 use crate::{
-    by_place, choice,
+    choice, groups,
     lock::{Code, Tries},
     options,
-    options::{
-        Counts, Group, Grouped, Groups, Kind, Listed, Number, Options, Page, Plain, Row, Setting, Table, Unset, Value,
-        Words, table_of, words_of,
-    },
+    options::{Counts, Described, Kind, NOT_HERE, Number, Numbers, Options, Page, Row, Table, Value, Words},
     words::{self, Both, Language, common},
-    work::By,
 };
 
 /// Makes enums whose values are a [`Choice`]: the key and the words of each.
@@ -447,108 +443,64 @@ choice!(Turn {
     Portrait = "upright" words::turn(Turn::Portrait),
 });
 
-/// The group of what every screen is shown with.
-const DEVICE: &str = "device";
+/// What every screen is shown with.
+impl Described for Settings {
+    const TABLE: &'static Table = &Table {
+        page: Page::Each(&["settings.language", "settings.display", "settings.display", "settings.sound"]),
+        rows: &[
+            of_device("language", &Language::KIND),
+            of_device("grip", &Turn::KIND),
+            of_device("left_handed", &Kind::Switch),
+            of_device("sound", &Kind::Switch),
+        ],
+    };
 
-const OF_DEVICE: &Table = &Table {
-    page: Page::Each(&["settings.language", "settings.display", "settings.display", "settings.sound"]),
-    rows: &[
-        of_device("language", &Language::KIND),
-        of_device("grip", &Turn::KIND),
-        of_device("left_handed", &Kind::Switch),
-        of_device("sound", &Kind::Switch),
-    ],
-    first: &NewDevice,
-};
+    const WORDS: &'static [Words] = &[
+        Words { of: words::LANGUAGE, values: <Language as Value>::WORDS },
+        Words { of: words::GRIP, values: <Turn as Value>::WORDS },
+        Words::of(words::turn(Turn::LeftHanded)),
+        Words::of(words::SOUND),
+    ];
+
+    const NEW: &'static NewDevice = &NewDevice;
+    type New = NewDevice;
+}
 
 const fn of_device(key: &'static str, kind: &'static Kind) -> Row {
     Row { key, kind, asks: None, counts: Counts::AtOnce }
 }
 
-const WORDS_OF_DEVICE: &[Words] = &[
-    Words { of: words::LANGUAGE, values: <Language as Value>::WORDS },
-    Words { of: words::GRIP, values: <Turn as Value>::WORDS },
-    Words::of(words::turn(Turn::LeftHanded)),
-    Words::of(words::SOUND),
-];
-
-/// By the places in [`OF_DEVICE`].
+/// By the places in [`Described::TABLE`].
 impl Options for Settings {
-    fn value(&self, at: usize) -> Option<Plain<'_>> {
-        match at {
-            0 => Some(self.language.plain()),
-            1 => Some(self.turn.plain()),
-            2 => Some(self.is_left_handed.plain()),
-            3 => self.sound.as_ref().map(Value::plain),
-            _ => None,
-        }
+    fn numbers(&self, into: &mut Numbers) {
+        let sound = self.sound.map_or(NOT_HERE, i32::from);
+        [into[0], into[1], into[2], into[3]] =
+            [self.language.number(), self.turn.number(), self.is_left_handed.into(), sound];
     }
 
-    fn change(&mut self, at: usize, to: Plain<'_>) -> bool {
-        match (at, &mut self.sound) {
-            (0, _) => Value::from_plain(to).map(|to| self.language = to).is_some(),
-            (1, _) => Value::from_plain(to).map(|to| self.turn = to).is_some(),
-            (2, _) => Value::from_plain(to).map(|to| self.is_left_handed = to).is_some(),
-            (3, Some(sound)) => Value::from_plain(to).map(|to| *sound = to).is_some(),
-            _ => false,
-        }
+    fn take(&mut self, from: &Numbers) {
+        self.language = Value::from_number(from[0]).unwrap_or(self.language);
+        self.turn = Value::from_number(from[1]).unwrap_or(self.turn);
+        self.is_left_handed = from[2] != 0;
+        self.sound = self.sound.map(|_| from[3] != 0);
     }
 }
 
 /// What these are until somebody changes them.
-struct NewDevice;
+pub struct NewDevice;
 
 impl Options for NewDevice {
-    fn value(&self, at: usize) -> Option<Plain<'_>> {
-        [Language::English.plain(), Turn::Landscape.plain(), false.plain(), true.plain()].get(at).copied()
+    fn numbers(&self, into: &mut Numbers) {
+        [into[0], into[1], into[2], into[3]] = [Language::English.number(), Turn::Landscape.number(), 0, 1];
     }
 
-    fn change(&mut self, _: usize, _: Plain<'_>) -> bool {
-        false
-    }
+    fn take(&mut self, _: &Numbers) {}
 }
 
-/// The group of the device first, and then one for each of these fields, with the name of the field. The passcode is in
-/// none.
-macro_rules! settings {
-    ($($field:ident)*) => {
-        impl Listed for Settings {
-            const GROUPS: &'static [Group] = &[
-                Group { name: DEVICE, table: OF_DEVICE },
-                $(Group { name: stringify!($field), table: table_of(|all: &Self| &all.$field) },)*
-            ];
-
-            const WORDS: &'static [&'static [Words]] =
-                &[WORDS_OF_DEVICE, $(words_of(|all: &Self| &all.$field)),*];
-        }
-
-        impl Grouped for Settings {
-            fn group(&self, at: usize) -> Option<&dyn Options> {
-                by_place!(at { of_device => self, $($field => &self.$field,)* })
-            }
-
-            fn group_mut(&mut self, at: usize) -> Option<&mut dyn Options> {
-                by_place!(at { of_device => self, $($field => &mut self.$field,)* })
-            }
-        }
-    };
-}
-
-impl Groups for Settings {
-    fn each(&self, to: &mut dyn FnMut(&'static str, &Setting<'_>)) {
-        options::each(Self::GROUPS, self, to);
+// The passcode is in none.
+groups! {
+    Settings own "device" {
+        display speaker vibration clock alarms power names identity advanced lock lock_shows line dolphin home home_rows
+        mods connection files system log look
     }
-
-    fn find(&self, name: &str, to: &mut dyn FnMut(&Setting<'_>)) {
-        options::find(Self::GROUPS, self, name, to);
-    }
-
-    fn set(&mut self, name: &str, to: Option<&str>, by: By) -> Result<(), Unset> {
-        options::set(Self::GROUPS, self, name, to, by)
-    }
-}
-
-settings! {
-    display speaker vibration clock alarms power names identity advanced lock lock_shows line dolphin home home_rows
-    mods connection files system log look
 }

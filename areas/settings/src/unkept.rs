@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Action, Content, Icon, Message, Picture, View};
-use oxiflipper_ui::{Arrival, Guest, Language, Rank, Shown};
+use oxiflipper_ui::{Arrival, Guest, Language, Posed, Rank, Shown};
 
 use crate::always::*;
 
@@ -32,7 +32,9 @@ impl Guest for Unkept {
         let title = MEMORY.of(language);
         to.view("unkept", &View { action, ..View::new(title, Content::Message(message)) });
     }
+}
 
+impl Posed for Unkept {
     fn scene(&'static self) -> Arrival {
         Arrival::new(self)
     }

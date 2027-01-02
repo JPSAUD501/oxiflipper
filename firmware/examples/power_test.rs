@@ -195,10 +195,6 @@ impl Guest for Made {
         let action = Some(Action::press("Yes").commits());
         to.view(self.0, &View { action, back: Some("No"), ..View::new("Test", Content::Message(content)) });
     }
-
-    fn scene(&'static self) -> Arrival {
-        Arrival::new(self)
-    }
 }
 
 struct Device {

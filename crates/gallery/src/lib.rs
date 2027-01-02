@@ -13,7 +13,7 @@ use oxiflipper_design::{
 };
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_ui::{
-    App, Change, Code, Condition, Date, Device, End, Favorites, Guest as _, Has, Language, Nature, Needs, NoWork, Says,
+    App, Change, Code, Condition, Date, Device, End, Favorites, Has, Language, Nature, Needs, NoWork, Posed as _, Says,
     Settings, Shell, Shown, Spot, Work, settings::LockAfter,
 };
 

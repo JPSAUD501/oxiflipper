@@ -5,7 +5,7 @@ use oxiflipper_ports::codes::{Group, Hidden, Name, Preset, Selection, Settings, 
 use oxiflipper_ports::{Copies, Limits, SerialPins};
 use oxiflipper_ui::{
     Both, Choice, Stays, options,
-    options::{Kind, Number, Plain, Value},
+    options::{Kind, Number, Value},
 };
 
 use crate::{Brand, Serial, words};
@@ -153,13 +153,12 @@ impl Hertz {
 impl Value for Hertz {
     const KIND: Kind = Kind::Number { least: 281_000_000, most: 962_000_000, step: 1_000 };
 
-    fn plain(&self) -> Plain<'_> {
-        Plain::Number(self.0 as i32)
+    fn number(&self) -> i32 {
+        self.0 as i32
     }
 
-    fn from_plain(value: Plain<'_>) -> Option<Self> {
-        let Plain::Number(hertz) = value else { return None };
-        Self::new(hertz as u32)
+    fn from_number(number: i32) -> Option<Self> {
+        Self::new(number as u32)
     }
 }
 
@@ -287,12 +286,11 @@ impl Chosen {
 impl Value for Chosen {
     const KIND: Kind = Kind::Text { least: 1, most: Name::LONGEST };
 
-    fn plain(&self) -> Plain<'_> {
-        Plain::Text(self.as_str())
+    fn text(&self) -> &str {
+        self.as_str()
     }
 
-    fn from_plain(value: Plain<'_>) -> Option<Self> {
-        let Plain::Text(text) = value else { return None };
+    fn from_text(text: &str) -> Option<Self> {
         Modulation::read(text).map(Self::Ours).or_else(|| Name::new(text).map(Self::Own))
     }
 }

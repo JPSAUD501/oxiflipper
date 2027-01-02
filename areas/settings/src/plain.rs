@@ -74,6 +74,27 @@ const ROWS: [Row; 13] = [
     Row::All,
 ];
 
+impl Row {
+    /// Its name, the same where that has no room, and what OK does.
+    const fn says(self) -> (Always, Always, Option<Always>) {
+        match self {
+            Self::Light => (DISPLAY_LIGHT, LIGHT, None),
+            Self::Sound => (SOUND, SOUND, Some(CHANGE)),
+            Self::Volume => (VOLUME, VOLUME, None),
+            Self::Vibration => (VIBRATION, VIBRATION, Some(CHANGE)),
+            Self::LockAfter => (LOCK_AFTER, AFTER, Some(CHANGE)),
+            Self::Passcode => (PASSCODE, PASSCODE, Some(OPEN)),
+            Self::RemovePasscode => (REMOVE_PASSCODE, REMOVE_SHORT, Some(OPEN)),
+            Self::TurnOff => (TURN_OFF, TURN_OFF, None),
+            Self::Bluetooth => (BLUETOOTH, BLUETOOTH, Some(CHANGE)),
+            Self::Card => (CARD, CARD_SHORT, Some(OPEN)),
+            Self::Language => (LANGUAGE, LANGUAGE, Some(CHANGE)),
+            Self::Recovery => (RECOVERY, RECOVERY_SHORT, Some(OPEN)),
+            Self::All => (ALL_SETTINGS, ALL_SHORT, Some(OPEN)),
+        }
+    }
+}
+
 /// Where a name of the large pages leads on this one. What is not here needs the card, and that is said in its place.
 const ENTRIES: [(&str, Row); 8] = [
     ("", Row::Light),
@@ -211,38 +232,36 @@ impl Small {
         let (selected, _) = seen.find(row);
         let list = |at: usize, show: &mut dyn FnMut(Shows<'_>)| {
             let Some(row) = seen.rows().nth(at) else { return };
+            let (whole, short, mut does) = row.says();
             // Held upright, only the selected one has room for all of its name.
             let is_short = at != selected && settings.turn == Turn::Portrait;
-            let short = |whole: Always, short: Always| if is_short { short } else { whole };
             let say = |words: Always| sight.say(words);
-            let off = say(short(OFF, OFF_SHORT));
-            let percent = |number: i32| if number == 0 { short!("{off}") } else { short!("{number}%") };
+            let (words, none) = if is_short { (short, NO) } else { (whole, NONE) };
             let text;
-            let (words, does, detail) = match row {
+            let detail = match row {
                 Row::Light | Row::Volume => {
-                    let is_light = row == Row::Light;
-                    text = percent(if is_light { settings.display.light.get() } else { settings.speaker.volume.get() });
-                    let words = if is_light { short(DISPLAY_LIGHT, LIGHT) } else { VOLUME };
-                    (words, None, Detail::Choice(text.as_str().into()))
+                    let number = if row == Row::Light { &settings.display.light } else { &settings.speaker.volume };
+                    text = match number.get() {
+                        0 => short!("{}", say(if is_short { OFF_SHORT } else { OFF })),
+                        number => short!("{number}%"),
+                    };
+                    Detail::Choice(text.as_str().into())
                 }
-                Row::Sound => (SOUND, Some(CHANGE), Detail::Switch(settings.sound == Some(true))),
-                Row::Vibration if settings.look.has_color => {
-                    return show(Shows::fact(say(VIBRATION), say(PIN_IN_USE)));
+                Row::Sound => Detail::Switch(settings.sound == Some(true)),
+                Row::Vibration if settings.look.has_color => return show(Shows::fact(say(words), say(PIN_IN_USE))),
+                Row::Vibration => Detail::Switch(settings.vibration.on),
+                Row::Bluetooth => Detail::Switch(settings.connection.bluetooth),
+                Row::LockAfter => Detail::Choice(sight.say(settings.lock.after.words()).into()),
+                Row::Language => Detail::Choice(settings.language.name().into()),
+                Row::Passcode if !seen.has_code => Detail::Text(say(none).into()),
+                Row::Card => Detail::Text(say(none).into()),
+                Row::Passcode => {
+                    does = Some(CHANGE);
+                    Detail::More
                 }
-                Row::Vibration => (VIBRATION, Some(CHANGE), Detail::Switch(settings.vibration.on)),
-                Row::Bluetooth => (BLUETOOTH, Some(CHANGE), Detail::Switch(settings.connection.bluetooth)),
-                Row::LockAfter => {
-                    let after = sight.say(settings.lock.after.words());
-                    (short(LOCK_AFTER, AFTER), Some(CHANGE), Detail::Choice(after.into()))
-                }
-                Row::Language => (LANGUAGE, Some(CHANGE), Detail::Choice(settings.language.name().into())),
-                Row::Passcode if seen.has_code => (PASSCODE, Some(CHANGE), Detail::More),
-                Row::Passcode => (PASSCODE, Some(OPEN), Detail::Text(say(short(NONE, NO)).into())),
-                Row::RemovePasscode => (short(REMOVE_PASSCODE, REMOVE_SHORT), Some(OPEN), Detail::None),
-                Row::Recovery => (short(RECOVERY, RECOVERY_SHORT), Some(OPEN), Detail::None),
-                Row::Card => (short(CARD, CARD_SHORT), Some(OPEN), Detail::Text(say(short(NONE, NO)).into())),
-                Row::All => (short(ALL_SETTINGS, ALL_SHORT), Some(OPEN), Detail::More),
-                Row::TurnOff => return show(Shows::of(Action::hold(say(TURN_OFF)))),
+                Row::All => Detail::More,
+                Row::RemovePasscode | Row::Recovery => Detail::None,
+                Row::TurnOff => return show(Shows::of(Action::hold(say(words)))),
             };
             let row = match does {
                 Some(does) => Shows::new(say(words), Action::press(say(does))),

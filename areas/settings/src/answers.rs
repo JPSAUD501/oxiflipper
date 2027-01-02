@@ -16,7 +16,7 @@ use oxiflipper_protocol::{
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{
     App, Both, Options as _, Shell, Unchanged, Wrong,
-    options::{Counts, Described as _, Kind, LONGEST, Plain, Setting, Unset},
+    options::{Counts, Described as _, Kind, LONGEST, MOST, Plain, Setting, Unset},
     settings::{Alarm, Alarms, Days},
 };
 
@@ -203,13 +203,13 @@ fn set<A: App>(shell: &mut Shell<A>, key: &str, to: Option<&str>) -> Result<(), 
 
 /// Changes the alarms as a program changes any setting, so the display shows that one did.
 fn keep<A: App>(shell: &mut Shell<A>, alarms: &Alarms) -> Result<(), ProblemCode> {
-    let mut is_changed = false;
-    for (at, row) in Alarms::TABLE.rows.iter().enumerate() {
-        let is_new = |after: &Plain<'_>| shell.settings.alarms.value(at) != Some(*after);
-        let Some(after) = alarms.value(at).filter(is_new) else { continue };
-        let mut text = Text::<12>::default();
-        row.kind.say(after, &mut |after| text = Text::of(after));
-        set(shell, Key::from_format(format_args!("{ALARMS}.{}", row.key)).as_str(), Some(text.as_str()))?;
+    let (mut before, mut after, mut is_changed) = ([0; MOST], [0; MOST], false);
+    shell.settings.alarms.numbers(&mut before);
+    alarms.numbers(&mut after);
+    for (at, row) in Alarms::TABLE.rows.iter().enumerate().filter(|(at, _)| before[*at] != after[*at]) {
+        let mut room = Text::EMPTY;
+        let after = row.kind.say(Plain::Number(after[at]), &mut room);
+        set(shell, Key::from_format(format_args!("{ALARMS}.{}", row.key)).as_str(), Some(after))?;
         is_changed = true;
     }
     if is_changed {

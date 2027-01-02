@@ -23,7 +23,7 @@ use oxiflipper_ports::mods::{Delete, Installed, Key, Listed, ModName, Next, Refu
 use oxiflipper_protocol::oxi::{AppDeleteResult, AppInstallResult, JobFound, Operation, ProblemCode, Request};
 use oxiflipper_ui::{
     Answer, Area, Around, At, Card, CardTrouble, Change, Deed, End, Ending, Entry, Errand, ErrandKind, Favorites,
-    Kinds, Lead, Nature, NoOptions, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, To, Told, Window, Wrong,
+    Kinds, Lead, Nature, NoOptions, Posed, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, To, Told, Window, Wrong,
 };
 
 pub use groups::Among;
@@ -770,8 +770,9 @@ impl Area for Mods {
         // The second kind is for another firmware. It is known here to say so. A mod opens files of any kind.
         files: &[".oxi", ".fap", Kinds::ANY],
         operations: &[Operation::AppGet, Operation::AppInstall, Operation::AppDelete],
-        guests: questions::GUESTS,
+        guests: &[],
     };
+    const GUESTS: &'static [&'static dyn Posed] = questions::GUESTS;
     const LEADS: &'static [(Lead, u8)] =
         &[(Lead::Errand(ErrandKind::PickMod), 0), (Lead::Errand(ErrandKind::DeleteMod), 0)];
     type Options = NoOptions;

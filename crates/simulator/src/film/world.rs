@@ -752,7 +752,7 @@ fn has_mounted(mounted: Result<Mounted, Error>, shell: &mut Shell) {
 }
 
 fn arrival(name: &str) -> Option<Arrival> {
-    use oxiflipper_ui::Guest as _;
+    use oxiflipper_ui::Posed as _;
     Some(match name {
         "alarm" => home::ALARM.scene(),
         "battery-low" => home::BATTERY_LOW.scene(),

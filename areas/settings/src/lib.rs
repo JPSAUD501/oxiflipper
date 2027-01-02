@@ -13,7 +13,7 @@ use oxiflipper_ports::machine::{CardIs, Facts, Power, Speeds, Start, Trouble};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{
-    Area, At, Card, CardProblem, Change, Code, Door, End, Ending, Entry, Language, Lead, Nature, NoOptions, Returned,
+    Area, At, Card, CardProblem, Change, Code, Door, End, Ending, Entry, Language, Lead, Nature, NoOptions, Posed, Returned,
     Route, Says, SdCard, Settings as Device, Shown, Sight, Spot, Stays, Step, To, Told, Whole, Wish, Words,
     settings::{Alarm, Alarms, DateOrder, Days, OwnName},
 };
@@ -960,19 +960,20 @@ impl Area for Settings {
             Operation::DeviceReset,
             Operation::DeviceWipe,
         ],
-        guests: &[
-            &guests::CARD_FORMAT,
-            &guests::RESET,
-            &guests::WIPE,
-            &guests::WIPED,
-            &guests::NOT_THE_CARD,
-            &guests::HALF_WIPED,
-            &guests::ASKS,
-            &guests::UNREADABLE,
-            &guests::NOT_SAVED,
-            &UNKEPT,
-        ],
+        guests: &[&guests::CARD_FORMAT, &guests::RESET, &guests::WIPE],
     };
+    const GUESTS: &'static [&'static dyn Posed] = &[
+        &guests::CARD_FORMAT,
+        &guests::RESET,
+        &guests::WIPE,
+        &guests::WIPED,
+        &guests::NOT_THE_CARD,
+        &guests::HALF_WIPED,
+        &guests::ASKS,
+        &guests::UNREADABLE,
+        &guests::NOT_SAVED,
+        &UNKEPT,
+    ];
     const PARTS: u8 = 3;
     const RESIDENT: Option<u8> = Some(PLAIN);
     const LEADS: &'static [(Lead, u8)] = &[

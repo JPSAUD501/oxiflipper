@@ -10,7 +10,7 @@ pub use oxiflipper_ports::{
 use oxiflipper_protocol::oxi::Effect;
 use oxiflipper_ui::{
     Needs, NewNames, Stays,
-    options::{Rgb, Value},
+    options::{Plain, Rgb, Value},
 };
 
 use crate::{door::Code, options::TvColor, sfp::Module};
@@ -475,9 +475,7 @@ pub enum NoModule {
 
 /// `#RRGGBB`.
 pub(crate) fn hex(color: Rgb) -> Text<8> {
-    let mut text = Text::default();
-    color.say(&mut |color| text = Text::of(color));
-    text
+    Text::of(Rgb::KIND.say(Plain::Number(color.number()), &mut Text::default()))
 }
 
 /// The color that a choice stands for, where it is one.

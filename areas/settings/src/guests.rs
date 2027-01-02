@@ -8,7 +8,7 @@ use oxiflipper_ports::machine::Trouble;
 use oxiflipper_protocol::oxi::{Operation, ProblemCode};
 use oxiflipper_storage::Error;
 use oxiflipper_ui::{
-    Arrival, Both, Everything, Guest, Language, Now, Rank, Shown, Sign, Spot, card_code,
+    Arrival, Both, Everything, Guest, Language, Now, Posed, Rank, Shown, Sign, Spot, card_code,
     options::{Kind, Setting},
 };
 use oxiflipper_whole::Wiped;
@@ -76,7 +76,9 @@ impl Guest for Erases {
             Self::Everything => Operation::DeviceWipe,
         })
     }
+}
 
+impl Posed for Erases {
     fn scene(&'static self) -> Arrival {
         let (thing, number) = match self {
             Self::Card => ("CARTAO", 19_500_000),
@@ -166,7 +168,9 @@ impl Guest for Erased {
             Self::Halfway => Some(Spot::new("settings.wipe")),
         }
     }
+}
 
+impl Posed for Erased {
     fn scene(&'static self) -> Arrival {
         wiped(match self {
             Self::Whole => Wiped::Whole,
@@ -242,7 +246,9 @@ impl Guest for Asks {
         let details = Details { facts: &facts[..count], scroll };
         to.view("card.asks.details", &View::new(DETAILS.of(language), Content::Details(details)));
     }
+}
 
+impl Posed for Asks {
     fn scene(&'static self) -> Arrival {
         let mut arrival = Arrival::new(self);
         for (name, value) in [("lock.usb", "on"), ("lock.at_start", "off"), ("look.theme", "Cyberpunk")] {
@@ -336,7 +342,9 @@ impl Guest for Told {
         let details = Details { facts: &facts, scroll };
         to.view("card.unreadable.where", &View::new(SETTINGS_NOT_READ.of(language), Content::Details(details)));
     }
+}
 
+impl Posed for Told {
     fn scene(&'static self) -> Arrival {
         match self {
             Self::Unreadable => {

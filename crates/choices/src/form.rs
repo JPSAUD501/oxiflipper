@@ -10,7 +10,7 @@ use oxiflipper_design::Text;
 use oxiflipper_ports::Store;
 use oxiflipper_ui::{
     App, Arrival, Settings, Shell,
-    options::{Kind, LONGEST, Listed, Row, Setting},
+    options::{Kind, LONGEST, Listed, Plain, Row, Setting},
 };
 
 use crate::kept::Short;
@@ -65,18 +65,17 @@ pub enum Value<'a> {
 }
 
 impl<'a> Value<'a> {
-    /// There is none for what a setting cannot be.
-    fn of(setting: &Setting<'a>) -> Option<Self> {
-        Some(match setting.kind {
-            Kind::Switch => Self::Switch(setting.now == "on"),
-            Kind::Choice(_) => Self::Choice(Number::of(setting.now)),
-            Kind::Number { .. } => Self::Number(setting.now.parse().ok()?),
-            Kind::Text { .. } => Self::Text(setting.now),
-            Kind::Color => {
-                let [_, red, green, blue] = u32::from_str_radix(setting.now.strip_prefix('#')?, 16).ok()?.to_be_bytes();
+    fn of(setting: &Setting<'a>) -> Self {
+        match (setting.plain, setting.kind) {
+            (Plain::Text(text), _) => Self::Text(text),
+            (Plain::Number(number), Kind::Switch) => Self::Switch(number != 0),
+            (Plain::Number(_), Kind::Choice(_)) => Self::Choice(Number::of(setting.now)),
+            (Plain::Number(number), Kind::Color) => {
+                let [_, red, green, blue] = number.to_be_bytes();
                 Self::Color([red, green, blue])
             }
-        })
+            (Plain::Number(number), _) => Self::Number(number),
+        }
     }
 
     pub fn write(self, name: Number, to: &mut Part<'_>) {
@@ -121,22 +120,19 @@ impl<'a> Value<'a> {
         })
     }
 
-    /// As a setting of this kind says it.
-    pub fn say(self, kind: Kind, give: &mut dyn FnMut(&str)) {
-        match self {
-            Self::Switch(is_on) => give(if is_on { "on" } else { "off" }),
-            Self::Number(value) => give(Text::<12>::from_format(format_args!("{value}")).as_str()),
+    /// As a setting of this kind says it. There is none for a choice that it does not have.
+    pub fn say(self, kind: Kind, room: &'a mut Text<12>) -> Option<&'a str> {
+        let (kind, number) = match self {
+            Self::Text(text) => return Some(text),
             Self::Choice(number) => {
-                let Kind::Choice(choice) = kind else { return };
-                if let Some(key) = choice.iter().find(|key| Number::of(key) == number) {
-                    give(key);
-                }
+                let Kind::Choice(keys) = kind else { return None };
+                return keys.iter().copied().find(|key| Number::of(key) == number);
             }
-            Self::Color([red, green, blue]) => {
-                give(Text::<7>::from_format(format_args!("#{red:02X}{green:02X}{blue:02X}")).as_str());
-            }
-            Self::Text(text) => give(text),
-        }
+            Self::Switch(is_on) => (Kind::Switch, is_on.into()),
+            Self::Number(number) => (Kind::Number { least: i32::MIN, most: i32::MAX, step: 1 }, number),
+            Self::Color([red, green, blue]) => (Kind::Color, i32::from_be_bytes([0, red, green, blue])),
+        };
+        Some(kind.say(Plain::Number(number), room))
     }
 }
 
@@ -263,18 +259,18 @@ impl Records {
 /// touched it.
 pub fn write<A: App>(shell: &Shell<A>, to: &mut Part<'_>) {
     shell.each_setting(&mut |group, setting| {
-        if setting.now != setting.first
-            && let Some(value) = Value::of(setting)
-        {
-            value.write(Number::of_setting(group, setting.key), to);
+        if setting.now != setting.first {
+            Value::of(setting).write(Number::of_setting(group, setting.key), to);
         }
     });
 }
 
 /// Gives the shell what a record has for it.
 pub fn bring_back<A: App>(shell: &mut Shell<A>, record: Record<'_>) {
-    if let Some(about) = About::find(shell, &record) {
-        record.1.say(about.kind, &mut |value| shell.bring_back(about.name.as_str(), value));
+    if let Some(about) = About::find(shell, &record)
+        && let Some(value) = record.1.say(about.kind, &mut Text::default())
+    {
+        shell.bring_back(about.name.as_str(), value);
     }
 }
 
@@ -297,8 +293,14 @@ impl About {
             at += 1;
         });
         let (at, group, key, kind) = found?;
-        Some(Self { at, name: Text::from_format(format_args!("{group}.{key}")), kind })
+        Some(Self { at, name: name_of(group, key), kind })
     }
+}
+
+fn name_of(group: &str, key: &str) -> Text<NAME> {
+    let mut name = Text::EMPTY;
+    _ = name.push_all(group) && name.push('.') && name.push_all(key);
+    name
 }
 
 /// Some settings, by their place among all of them.
@@ -319,8 +321,7 @@ impl Named {
             let is_named = self.0[at / 32] >> (at % 32) & 1 == 1;
             let counts = setting.now != setting.first || setting.is_only_for_person;
             if found.is_none() && at >= from && !is_named && counts {
-                let name = Text::from_format(format_args!("{group}.{}", setting.key));
-                found = Some((at, name, Text::of(setting.first)));
+                found = Some((at, name_of(group, setting.key), Text::of(setting.first)));
             }
             at += 1;
         });

@@ -78,7 +78,7 @@ impl Choices {
     /// Takes what a copy had of the settings of this firmware, once it came back, and goes on with it for as long as it has
     /// something to ask. It says whether it is this file that counts.
     async fn read_own(&self, files: &mut Files<'_>, why: Why, says: Says<'_>) -> Result<bool, Error> {
-        let rest = self.kept.borrow().asks.filter(|asks| matches!(asks.of, Whose::Own(_)) && why != Why::Restored);
+        let rest = self.kept.borrow().asks().filter(|asks| matches!(asks.of, Whose::Own(_)) && why != Why::Restored);
         if why != Why::Restored && rest.is_none() {
             return Ok(false);
         }
@@ -118,8 +118,8 @@ impl Choices {
 
     /// Goes through the files of old settings when that was never done, and again for as long as they have something to ask.
     async fn read_old(&self, files: &mut Files<'_>, why: Why, says: Says<'_>) -> Result<(), Error> {
-        let taken = self.kept.borrow().old;
-        let asks = self.kept.borrow().asks.filter(|asks| matches!(asks.of, Whose::Old { .. }));
+        let taken = self.kept.borrow().old();
+        let asks = self.kept.borrow().asks().filter(|asks| matches!(asks.of, Whose::Old { .. }));
         let is_restored = why == Why::Restored;
         if taken.is_some() && asks.is_none() && !is_restored {
             return Ok(());

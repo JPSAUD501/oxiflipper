@@ -19,7 +19,7 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_ui::{
     Area, Around, At, Card, CardProblem, CardTrouble, Change, Door, Ending, Entry, Errand, Kinds, Language, Lead,
-    Nature, NoOptions, Of, Returned, Route, Says, SdCard, Shown, Sight, Spot, Stays, Step, Thing, To, Told, Wrong,
+    Nature, NoOptions, Of, Posed, Returned, Route, Says, SdCard, Shown, Sight, Spot, Stays, Step, Thing, To, Told, Wrong,
 };
 use oxiflipper_update::{Part, Problem, Reason, Repaired, Restored, Step as Stage};
 use oxiflipper_updating::{Reader, Rest, Speed};
@@ -937,6 +937,7 @@ impl Area for Update {
         ],
         guests: &[&INSTALLS],
     };
+    const GUESTS: &'static [&'static dyn Posed] = &[&INSTALLS];
     const PARTS: u8 = part::COUNT;
     const LEADS: &'static [(Lead, u8)] = part::LEADS;
     const ENDS_ELSEWHERE: &'static [Operation] = Self::CARD.operations;

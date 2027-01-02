@@ -10,7 +10,7 @@ use oxiflipper_design::{
 };
 use oxiflipper_ports::LinkWay;
 use oxiflipper_protocol::oxi::Operation;
-use oxiflipper_ui::{Arrival, Both, Guest, Language, Note, Now, REFUSED_FOR, Rank, Shown, Sign, Spot};
+use oxiflipper_ui::{Arrival, Both, Guest, Language, Note, Now, REFUSED_FOR, Posed, Rank, Shown, Sign, Spot};
 
 use crate::always::*;
 
@@ -132,7 +132,7 @@ pub(crate) enum Visit {
     Forget,
 }
 
-pub(crate) const VISITS: &[&dyn Guest] = &[
+pub(crate) const VISITS: &[&dyn Posed] = &[
     &Visit::Code,
     &Visit::Compare,
     &Visit::Pair,
@@ -302,7 +302,9 @@ impl Guest for Visit {
     fn operation(&self) -> Option<Operation> {
         matches!(self, Self::Forget).then_some(Operation::ConnectionForget)
     }
+}
 
+impl Posed for Visit {
     fn scene(&'static self) -> Arrival {
         const PHONE: &str = "Pixel da Ana";
         const PROGRAM: &str = "claude-pc";
@@ -374,7 +376,9 @@ impl Guest for Acting {
         };
         to.view(self.name, &View { back: Some(STOP.of(language)), ..View::new(title, content) });
     }
+}
 
+impl Posed for Acting {
     fn scene(&'static self) -> Arrival {
         self.arrival("Pixel da Ana", LinkWay::Bluetooth).unwrap_or_else(|| Arrival::new(self))
     }

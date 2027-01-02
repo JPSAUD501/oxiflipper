@@ -20,7 +20,7 @@ use oxiflipper_storage::Info;
 use oxiflipper_trash::{Kept, Measured, archive_end, is_in, join, split};
 use oxiflipper_ui::{
     Answer, Area, Around, Arrival, At, Beside, Both, Card, CardTrouble, Change, Choice, Door, End, Ending, Entry,
-    Errand, ErrandKind, Kinds, Lasted, Lasting, Lead, Nature, Pick, Returned, Route, Says, Shown, Sight, Spot, Stays,
+    Errand, ErrandKind, Kinds, Lasted, Lasting, Lead, Nature, Pick, Posed, Returned, Route, Says, Shown, Sight, Spot, Stays,
     Step, Target, Thing, Title, To, Told, Whole, Wrong,
     settings::{Order, PathShown},
     words::{card, common},
@@ -877,8 +877,9 @@ impl Area for Files {
             Operation::DiskLend,
             Operation::DiskMake,
         ],
-        guests: &[&lent::NOTICE],
+        guests: &[],
     };
+    const GUESTS: &'static [&'static dyn Posed] = &[&lent::NOTICE];
     const PARTS: u8 = 7;
     const LEADS: &'static [(Lead, u8)] = &[
         (Lead::Errand(ErrandKind::Details), BROWSER),
