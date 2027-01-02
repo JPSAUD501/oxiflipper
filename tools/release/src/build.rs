@@ -72,7 +72,8 @@ impl Place {
     pub fn here(source: &Source) -> Result<Self> {
         let own = env::var_os("CARGO_HOME").map(PathBuf::from);
         let cargo = own.or_else(|| env::home_dir().map(|home| home.join(".cargo"))).ok_or("nobody has a home here")?;
-        Self::new(source, "one", "oxiflipper", Some(cargo))
+        // The compiler follows a link to there, and what it writes only has the folder behind it.
+        Self::new(source, "one", "oxiflipper", Some(cargo.canonicalize()?))
     }
 
     /// Everything that the build of a release could notice is another one here, but the computer itself. The crates of

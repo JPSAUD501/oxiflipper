@@ -7,8 +7,10 @@ use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{Job, Needs, News, Runner, Running, Why};
-use oxiflipper_area_scripts::engine::{AtHand, Console, Drivers, Engine, PATHS, Ports};
-use oxiflipper_area_scripts::{Act, END, Found, ListRow, Made as Screen, Run, Said, Uses, Work, Wrong};
+use oxiflipper_area_scripts::engine::{AtHand, Console, Drivers, Engine, PATHS, Ports, Standing};
+use oxiflipper_area_scripts::{
+    Act, END, Found, ListRow, LooksPorts, Made as Screen, Run, Said, Uses, Work, Wrong, look,
+};
 use oxiflipper_design::Line;
 use oxiflipper_ports::codes::Cipher;
 use oxiflipper_ports::{Desk, Files, Here, ImageSlot, Limits, Permit, Slot, Stand, serve};
@@ -57,9 +59,9 @@ impl Cipher for NoKeys {
 
 /// The task of the device that has the scripts.
 async fn works(room: &'static Room) {
-    let machine = AtHand::<{ 48 * 1024 }, { 16 * 1024 }>::new(|part| code(part.file()));
+    let machine = AtHand::<{ 48 * 1024 }, { 16 * 1024 }>::new(|part| code(part.file()), |_| 10 * 1024);
     let engine = Engine::new(machine, &CHIP, vec![0; 8 * 1024].leak());
-    let kept = Rc::new(RefCell::new((engine, oxiflipper_subghz::Engine::default())));
+    let kept = Rc::new(RefCell::new((engine, oxiflipper_subghz::Engine::default(), Standing::default())));
     loop {
         let (running, work) = room.jobs.next().await;
         let (running, kept) = (Rc::new(running), kept.clone());
@@ -69,10 +71,10 @@ async fn works(room: &'static Room) {
     }
 }
 
-type Kept = (Engine<'static, AtHand<{ 48 * 1024 }, { 16 * 1024 }>>, oxiflipper_subghz::Engine);
+type Kept = (Engine<'static, AtHand<{ 48 * 1024 }, { 16 * 1024 }>>, oxiflipper_subghz::Engine, Standing);
 
 fn does(room: &Room, kept: &mut Kept, job: &Running<'_, Work, Found, 2>, work: Work, here: &dyn Here) -> Ending {
-    let (engine, codes) = kept;
+    let (engine, codes, standing) = kept;
     let Device { clock, battery, random, person, header, .. } = &room.device;
     let (mut pins, mut serial, mut wires) = (header.pins.clone(), header.ear.clone(), header.wires.clone());
     let (mut keyboard, mut disk) = (room.device.keyboard.clone(), room.device.disk.clone());
@@ -88,6 +90,7 @@ fn does(room: &Room, kept: &mut Kept, job: &Running<'_, Work, Found, 2>, work: W
         name: "Oxi",
         language: room.language.get(),
         console: &room.console,
+        standing,
         here,
         drivers: Drivers {
             permit: room.has_yes.get().then_some(&Yes as &dyn Permit),
@@ -106,6 +109,13 @@ fn does(room: &Room, kept: &mut Kept, job: &Running<'_, Work, Found, 2>, work: W
     if room.wants_memory.take() {
         room.put_away.set(Some(engine.put_away(ports.files.at(here))));
         assert!(room.put_away.get() != Some(Ok(())) || !engine.holds());
+    }
+    if work.looks() {
+        let ports = LooksPorts { files: Files::new(&room.desks[0]), here, standing: ports.standing };
+        let ending = look(&work, ports, &job.tell());
+        if !work.runs() || ending != Ending::Done {
+            return ending;
+        }
     }
     let changes = job.changes();
     engine.work(&work, &mut ports, &|| changes.take(), &job.tell())

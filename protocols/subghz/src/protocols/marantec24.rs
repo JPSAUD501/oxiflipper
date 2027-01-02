@@ -2,8 +2,8 @@
 
 use oxiflipper_signal::{Level, Pulse};
 
-use super::Kind;
 use super::fixed::{Ears, End, Paired, Sent, Shape, Window};
+use super::{Kind, tell_remote};
 use crate::{Code, Fact, Protocol, Refused, Remote, Secret};
 
 /// A remote from China that says it is one of Marantec, and is not.
@@ -37,12 +37,10 @@ impl Paired for Marantec24 {
 
 impl Kind for Marantec24 {
     type Listener = Ears<Self>;
-    type Frame = Code;
 
-    fn facts(code: &Code, secret: &Secret, tell: &mut dyn FnMut(Fact)) {
-        if let Some(remote) = Self::remote(code, secret) {
-            tell(Fact::serial(remote.serial));
-            tell(Fact::Button(remote.button, None));
+    fn facts(_code: &Code, _secret: &Secret, remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
+        if let Some(remote) = remote {
+            tell_remote(remote, None, tell);
         }
     }
 
@@ -50,16 +48,13 @@ impl Kind for Marantec24 {
         Some(Remote { serial: code.key() >> 4 & 0xF_FFFF, button: code.key() as u8 & 0xF, counter: None })
     }
 
-    fn make(code: &Code, remote: &Remote, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(code.with_key((remote.serial & 0xF_FFFF) << 4 | u64::from(remote.button & 0xF)))
+    fn make(code: &mut Code, remote: &Remote, _secret: &Secret) -> Result<(), Refused> {
+        code.set_key((remote.serial & 0xF_FFFF) << 4 | u64::from(remote.button & 0xF));
+        Ok(())
     }
 
-    fn blank(bits: u16) -> Option<Code> {
-        Code::new(Protocol::Marantec24, bits, 0)
-    }
-
-    fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(*code)
+    fn blank(_code: &mut Code) -> Result<(), Refused> {
+        Ok(())
     }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {

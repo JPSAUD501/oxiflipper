@@ -4,7 +4,7 @@ use oxiflipper_signal::{Level, Pulse, bits};
 
 use super::Kind;
 use super::fixed::{Ears, End, Paired, Sent, Shape, Window};
-use crate::{Code, Fact, Protocol, Refused, Secret, Switches};
+use crate::{Code, Fact, Protocol, Remote, Secret, Switches};
 
 /// A remote with ten switches, on FM.
 #[derive(Clone, Copy, Default, Debug)]
@@ -34,19 +34,14 @@ impl Paired for Ansonic {
 
 impl Kind for Ansonic {
     type Listener = Ears<Self>;
-    type Frame = Code;
 
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, _remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         let key = code.key() as u32;
         tell(Fact::Button((key >> 1 & 3) as u8, None));
         // The button sits between the eighth switch and the last two, which come the other way around.
         let switches =
             bits::reversed((key >> 4 & 0xFF).into(), 8) as u16 | (key as u16 & 1) << 8 | (key as u16 & 8) << 6;
         tell(Fact::Switches(Switches::two(10, switches)));
-    }
-
-    fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(*code)
     }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {

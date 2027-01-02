@@ -111,6 +111,8 @@ mod sleep;
 mod slips;
 #[path = "../src/speaker.rs"]
 mod speaker;
+#[path = "../src/stand.rs"]
+mod stand;
 #[path = "../src/strip.rs"]
 mod strip;
 #[path = "../src/time.rs"]
@@ -192,10 +194,6 @@ impl Guest for Made {
         let content = Message { picture: Picture::Icon(Icon::Warning), heading: self.0, body: "", progress: None };
         let action = Some(Action::press("Yes").commits());
         to.view(self.0, &View { action, back: Some("No"), ..View::new("Test", Content::Message(content)) });
-    }
-
-    fn scene(&'static self) -> Arrival {
-        Arrival::new(self)
     }
 }
 

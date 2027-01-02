@@ -21,7 +21,7 @@ use super::{
     emitter::{InfraredLight, Lamp, ModulePin},
     radio::{
         SubGhz,
-        half::{Half, Side},
+        half::Half,
         wire::{DataWire, Outlets},
     },
 };
@@ -97,7 +97,7 @@ impl<'a> ForApps<'a> {
         Self { name, shared, rings, law, choices }
     }
 
-    async fn borrow(&self, ask: Ask) -> Result<Loan, Refusal> {
+    async fn borrow(&self, ask: Ask<'_>) -> Result<Loan, Refusal> {
         let wish = ask.lend().map_err(|_| OTHER)?;
         match select(wish, Timer::after(PATIENCE)).await {
             Either::First(Ok(loan)) => Ok(loan),
@@ -160,7 +160,7 @@ impl<'a> ForApps<'a> {
 
         let Some((loan, supply)) = header else {
             let wire = DataWire::new(timer, data, &lane, &outlets);
-            let mut inside = Half::new("inside", inside(wires.for_subghz(), chip, antenna), wire, law);
+            let mut inside = Half::inside(inside(wires.for_subghz(), chip, antenna), wire, law);
             work(&mut SubGhz::new(&mut inside, None, law)).await;
             return Ok(());
         };
@@ -171,9 +171,9 @@ impl<'a> ForApps<'a> {
         let module = answer.is_ok().then_some(module);
         let comparator = Comparator::on_header(bench.rfid_comparator.reborrow()).await;
         let (wire, other_wire) = DataWire::both(timer, data, (pins.data.pin(), &comparator), &lane, &outlets);
-        let mut inside = Half::new("inside", inside(bus, chip, antenna), wire, law);
-        let mut outside = module.map(|module| Half::new("outside", module, other_wire, law));
-        let outside = outside.as_mut().map(|half| half as &mut dyn Side);
+        let mut inside = Half::inside(inside(bus, chip, antenna), wire, law);
+        let mut outside = module.map(|module| Half::outside(module, other_wire, law));
+        let outside = outside.as_mut();
         work(&mut SubGhz::new(&mut inside, outside, law)).await;
         Ok(())
     }

@@ -327,12 +327,12 @@ impl Choices {
                 let mut question = self.question.borrow_mut();
                 piece.each(&mut |record| {
                     let Some(about) = About::find(shell, &record) else { return };
-                    record.1.say(about.kind, &mut |value| {
-                        if let Takes::AsBegun = takes {
-                            question.named.add(about.at);
-                        }
-                        self.take(shell, &mut question, takes, about.name.as_str(), value, guests);
-                    });
+                    let mut room = Text::EMPTY;
+                    let Some(value) = record.1.say(about.kind, &mut room) else { return };
+                    if let Takes::AsBegun = takes {
+                        question.named.add(about.at);
+                    }
+                    self.take(shell, &mut question, takes, about.name.as_str(), value, guests);
                 });
             }
             Offer::OwnEnds => {
@@ -344,13 +344,13 @@ impl Choices {
                 }
                 drop(question);
                 // The files of Momentum came back too, and are not to be taken over on top of this.
-                let old = self.kept.borrow().old.unwrap_or(0);
+                let old = self.kept.borrow().old().unwrap_or(0);
                 self.end_question(old);
             }
             Offer::Taken(what) => self.end_question(what),
             Offer::Show(number) => shell.each_setting(&mut |group, setting| {
                 if Number::of_setting(group, setting.key) == number {
-                    answer.put(Record(number, Value::Text(setting.now)));
+                    answer.put(Record(number, Value::text(setting.now)));
                 }
             }),
             Offer::Same { which, sum } => {
@@ -400,8 +400,9 @@ impl Choices {
     /// The files of old settings were gone through until here.
     fn went_through(&self, old: Option<u32>, asks: Option<Asks>) {
         let mut kept = self.kept.borrow_mut();
-        if (kept.old, kept.asks) != (old, asks) {
-            (kept.old, kept.asks) = (old, asks);
+        if (kept.old(), kept.asks()) != (old, asks) {
+            kept.set_old(old);
+            kept.set_asks(asks);
             self.is_stale.set(true);
         }
     }
@@ -485,7 +486,7 @@ impl Choices {
             settings.for_each(|(name, value)| shell.bring_back(name, value));
             self.is_stale.set(true);
         }
-        let old = self.kept.borrow().old;
+        let old = self.kept.borrow().old();
         self.went_through(old, has_more.then_some(Asks { answered: until, ..asks }));
         if has_more {
             self.read_again(Why::Card);

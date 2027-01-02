@@ -4,7 +4,7 @@ use oxiflipper_signal::{Level, Pulse, bits};
 
 use super::Kind;
 use super::fixed::{EarsForTwo, End, Paired, Repeated, Sent, Shape, Window};
-use crate::{Code, Fact, Protocol, Refused, Secret, Switches};
+use crate::{Code, Fact, Protocol, Remote, Secret, Switches};
 
 /// The Delta-3 remotes of Linear, with eight switches.
 #[derive(Clone, Copy, Default, Debug)]
@@ -37,15 +37,10 @@ impl Repeated for LinearDelta3 {}
 
 impl Kind for LinearDelta3 {
     type Listener = EarsForTwo<Self>;
-    type Frame = Code;
 
     /// A switch that is on is a 0.
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, _remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         tell(Fact::Switches(Switches::two(BITS as u8, bits::reversed(!code.key() & 0xFF, BITS.into()) as u16)));
-    }
-
-    fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(*code)
     }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {

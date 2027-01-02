@@ -13,16 +13,17 @@
 #![expect(dead_code, reason = "no service sends or hears yet")]
 #![allow(unused_imports, reason = "an example takes only the drivers that it tries")]
 
-use core::{cell::Cell, mem, sync::atomic::AtomicU32, task::Context};
+use core::{cell::Cell, mem, ptr::slice_from_raw_parts, sync::atomic::AtomicU32, task::Context};
 
 use embassy_stm32::{
     Peri,
-    dma::{Channel, Request, Transfer, TransferOptions, word::Word},
+    dma::{Channel, Request, Transfer, TransferOptions},
     gpio::{Flex, Level, Pin, Speed},
     pac::common::{RW, Reg},
     peripherals::{DMA2_CH1, DMA2_CH2, PA2},
 };
 use embassy_time::{Duration, Instant};
+use oxiflipper_edges::Width;
 use oxiflipper_ports::WakerSlot;
 
 use crate::turns::{Clocked, hold};
@@ -168,21 +169,32 @@ pub(crate) fn wake_after(cx: &Context<'_>, time: Duration) {
     embassy_time_driver::schedule_wake((Instant::now() + time).as_ticks(), cx.waker());
 }
 
+/// Brings what is in a ring to a register, in numbers of this width.
+///
 /// # Safety
 ///
 /// Only for whoever has the memory, which has to be there for as long as DMA goes on, and for a register that is written
-/// in this way. An `A` is an atomic `W`.
-unsafe fn write<'b, A, W: Word>(
+/// in this way.
+unsafe fn write<'b>(
     mut channel: Channel<'b>,
     request: Request,
-    from: &'b [A],
+    from: &'b [AtomicU32],
+    width: Width,
     to: Reg<u32, RW>,
     options: TransferOptions,
 ) -> Transfer<'b> {
-    let from: *const [W] = core::ptr::slice_from_raw_parts(from.as_ptr().cast(), from.len());
-    // SAFETY: the caller sees to it. The transfer has the channel itself and no reference to the variable, which ends here.
+    let (from, length, to) = (from.as_ptr(), from.len(), to.as_ptr());
+    // SAFETY: the caller sees to it, and two halves are as large as a whole and need no more alignment. The transfer has the
+    // channel itself and no reference to the variable, which ends here.
     unsafe {
-        let transfer = channel.write_raw(request, from, to.as_ptr(), options);
+        let transfer = match width {
+            Width::ThirtyTwo => {
+                channel.write_raw(request, slice_from_raw_parts(from.cast::<u32>(), length), to, options)
+            }
+            Width::Sixteen => {
+                channel.write_raw(request, slice_from_raw_parts(from.cast::<u16>(), 2 * length), to, options)
+            }
+        };
         mem::transmute::<Transfer<'_>, Transfer<'b>>(transfer)
     }
 }

@@ -8,8 +8,10 @@ use oxiflipper_design::{
 };
 use oxiflipper_ports::machine::Start;
 use oxiflipper_ui::{
-    At, Change, Choice as _, Code, Door, End, Ending, Nature, Note, Now, Returned, Says, SdCard, Shown, Sight, Sign,
-    Spot, Stays, Step, To, Told, Wish, options::NoOptions,
+    At, Both, Change, Choice, Code, Door, End, Ending, Language, Nature, Note, Now, Returned, Says, SdCard,
+    Settings as Device, Shown, Sight, Sign, Spot, Stays, Step, To, Told, Wish,
+    options::{Kind, NoOptions, Place},
+    settings::LockAfter,
 };
 
 use crate::{
@@ -18,7 +20,7 @@ use crate::{
     passcode::{After, Asking, Given, IS_REMOVED, IS_SAVED},
     restart,
     rows::Item,
-    say::short,
+    say::{Short, percent, short},
     work::Work,
 };
 
@@ -74,6 +76,62 @@ const ROWS: [Row; 13] = [
     Row::All,
 ];
 
+/// What a [`Row`] is, whatever the device is like.
+struct Line {
+    name: Always,
+    /// The same where that has no room.
+    short: Always,
+    has: Has,
+}
+
+enum Has {
+    Setting(Place),
+    /// One of a few, by their words.
+    Choice(Place, &'static [Both]),
+    Opens,
+    /// As long as it is held.
+    TurnsOff,
+}
+
+/// In the order of [`Row`].
+static LINES: [Line; ROWS.len()] = {
+    const fn setting(name: Always, short: Always, of: &str) -> Line {
+        Line { name, short, has: Has::Setting(Place::of::<Device>(of)) }
+    }
+    const fn choice<C: Choice>(name: Always, short: Always, of: &str) -> Line {
+        Line { name, short, has: Has::Choice(Place::of::<Device>(of), C::WORDS) }
+    }
+    const fn opens(name: Always, short: Always) -> Line {
+        Line { name, short, has: Has::Opens }
+    }
+    [
+        setting(DISPLAY_LIGHT, LIGHT, "display.light"),
+        setting(SOUND, SOUND, "device.sound"),
+        setting(VOLUME, VOLUME, "speaker.volume"),
+        setting(VIBRATION, VIBRATION, "vibration.on"),
+        choice::<LockAfter>(LOCK_AFTER, AFTER, "lock.after"),
+        opens(PASSCODE, PASSCODE),
+        opens(REMOVE_PASSCODE, REMOVE_SHORT),
+        Line { name: TURN_OFF, short: TURN_OFF, has: Has::TurnsOff },
+        setting(BLUETOOTH, BLUETOOTH, "connection.bluetooth"),
+        opens(CARD, CARD_SHORT),
+        choice::<Language>(LANGUAGE, LANGUAGE, "device.language"),
+        opens(RECOVERY, RECOVERY_SHORT),
+        opens(ALL_SETTINGS, ALL_SHORT),
+    ]
+};
+
+impl Row {
+    const fn line(self) -> &'static Line {
+        &LINES[self as usize]
+    }
+
+    /// The pin of the motor has other work here, so the setting does nothing.
+    fn is_idle(self, settings: &Device) -> bool {
+        self == Self::Vibration && settings.look.has_color
+    }
+}
+
 /// Where a name of the large pages leads on this one. What is not here needs the card, and that is said in its place.
 const ENTRIES: [(&str, Row); 8] = [
     ("", Row::Light),
@@ -98,7 +156,7 @@ struct Seen {
 }
 
 impl Seen {
-    fn new(settings: &oxiflipper_ui::Settings, has_bluetooth: bool, card: Option<SdCard>) -> Self {
+    fn new(settings: &Device, has_bluetooth: bool, card: Option<SdCard>) -> Self {
         Self {
             has_sound: settings.sound.is_some(),
             has_code: settings.code.is_some(),
@@ -162,22 +220,20 @@ impl Small {
             Some(Key::Right) if matches!(touch, Touch::Press(_) | Touch::Repeat(_)) => 1,
             _ => 0,
         };
-        let settings = around.change_device();
         if steps != 0 {
+            let (Has::Setting(place) | Has::Choice(place, _)) = &row.line().has else {
+                return if is_ok { Self::use_row(area, row, around) } else { Change::Moved.into() };
+            };
             // A key that stays down goes on with a number, and turns all else only once.
-            let is_once = is_ok || is_press;
-            match row {
-                Row::Light if !is_ok => settings.display.light = settings.display.light.step(steps),
-                Row::Volume if !is_ok => settings.speaker.volume = settings.speaker.volume.step(steps),
-                Row::Sound if is_once => settings.sound = settings.sound.map(|is_on| !is_on),
-                Row::Vibration if is_once && !settings.look.has_color => settings.vibration.on ^= true,
-                Row::Bluetooth if is_once => settings.connection.bluetooth ^= true,
-                Row::LockAfter if is_once => settings.lock.after = other(settings.lock.after, steps),
-                Row::Language if is_once => settings.language = other(settings.language, steps),
-                _ if is_ok => return Self::use_row(area, row, around),
-                _ => {}
+            let goes = match place.kind::<Device>() {
+                Kind::Number { .. } => !is_ok,
+                _ => is_ok || is_press,
+            };
+            let goes = goes && !row.is_idle(around.settings());
+            if goes {
+                place.step(around.change_device(), steps);
             }
-            return Change::Moved.into();
+            return if is_ok && !goes { Change::Stay.into() } else { Change::Moved.into() };
         }
         if matches!(touch, Touch::Press(_) | Touch::Repeat(_)) {
             let next = step(at, seen.rows().count(), touch);
@@ -211,54 +267,43 @@ impl Small {
         let (selected, _) = seen.find(row);
         let list = |at: usize, show: &mut dyn FnMut(Shows<'_>)| {
             let Some(row) = seen.rows().nth(at) else { return };
+            let line = row.line();
             // Held upright, only the selected one has room for all of its name.
             let is_short = at != selected && settings.turn == Turn::Portrait;
-            let short = |whole: Always, short: Always| if is_short { short } else { whole };
             let say = |words: Always| sight.say(words);
-            let off = say(short(OFF, OFF_SHORT));
-            let percent = |number: i32| if number == 0 { short!("{off}") } else { short!("{number}%") };
+            let (words, none, off) = if is_short { (line.short, NO, OFF_SHORT) } else { (line.name, NONE, OFF) };
+            let words = say(words);
             let text;
-            let (words, does, detail) = match row {
-                Row::Light | Row::Volume => {
-                    let is_light = row == Row::Light;
-                    text = percent(if is_light { settings.display.light.get() } else { settings.speaker.volume.get() });
-                    let words = if is_light { short(DISPLAY_LIGHT, LIGHT) } else { VOLUME };
-                    (words, None, Detail::Choice(text.as_str().into()))
+            let (does, detail) = match &line.has {
+                _ if row.is_idle(settings) => return show(Shows::fact(words, say(PIN_IN_USE))),
+                Has::TurnsOff => return show(Shows::of(Action::hold(words))),
+                Has::Choice(place, all) => {
+                    let now = all.get(place.number(settings) as usize).copied().unwrap_or(Both("", ""));
+                    (Some(CHANGE), Detail::Choice(sight.say(now).into()))
                 }
-                Row::Sound => (SOUND, Some(CHANGE), Detail::Switch(settings.sound == Some(true))),
-                Row::Vibration if settings.look.has_color => {
-                    return show(Shows::fact(say(VIBRATION), say(PIN_IN_USE)));
-                }
-                Row::Vibration => (VIBRATION, Some(CHANGE), Detail::Switch(settings.vibration.on)),
-                Row::Bluetooth => (BLUETOOTH, Some(CHANGE), Detail::Switch(settings.connection.bluetooth)),
-                Row::LockAfter => {
-                    let after = sight.say(settings.lock.after.words());
-                    (short(LOCK_AFTER, AFTER), Some(CHANGE), Detail::Choice(after.into()))
-                }
-                Row::Language => (LANGUAGE, Some(CHANGE), Detail::Choice(settings.language.name().into())),
-                Row::Passcode if seen.has_code => (PASSCODE, Some(CHANGE), Detail::More),
-                Row::Passcode => (PASSCODE, Some(OPEN), Detail::Text(say(short(NONE, NO)).into())),
-                Row::RemovePasscode => (short(REMOVE_PASSCODE, REMOVE_SHORT), Some(OPEN), Detail::None),
-                Row::Recovery => (short(RECOVERY, RECOVERY_SHORT), Some(OPEN), Detail::None),
-                Row::Card => (short(CARD, CARD_SHORT), Some(OPEN), Detail::Text(say(short(NONE, NO)).into())),
-                Row::All => (short(ALL_SETTINGS, ALL_SHORT), Some(OPEN), Detail::More),
-                Row::TurnOff => return show(Shows::of(Action::hold(say(TURN_OFF)))),
+                Has::Setting(place) => match (place.kind::<Device>(), place.number(settings)) {
+                    (Kind::Switch, number) => (Some(CHANGE), Detail::Switch(number != 0)),
+                    (_, number) => {
+                        text = if number == 0 { Short::of(say(off)) } else { percent(number) };
+                        (None, Detail::Choice(text.as_str().into()))
+                    }
+                },
+                Has::Opens => match row {
+                    Row::Passcode if seen.has_code => (Some(CHANGE), Detail::More),
+                    Row::Passcode | Row::Card => (Some(OPEN), Detail::Text(say(none).into())),
+                    Row::All => (Some(OPEN), Detail::More),
+                    _ => (Some(OPEN), Detail::None),
+                },
             };
             let row = match does {
-                Some(does) => Shows::new(say(words), Action::press(say(does))),
-                None => Shows::fact(say(words), ""),
+                Some(does) => Shows::new(words, Action::press(say(does))),
+                None => Shows::fact(words, ""),
             };
             show(row.detail(detail));
         };
         let list = List { count: seen.rows().count(), selected, row: &list, empty: None };
         to.view("plain", &View::new(sight.say(SETTINGS), Content::List(list)));
     }
-}
-
-/// The one that comes so many after this one. It goes round.
-fn other<C: oxiflipper_ui::Choice>(now: C, steps: i32) -> C {
-    let count = C::ALL.len() as i32;
-    C::ALL.get((now.place() as i32 + steps).rem_euclid(count) as usize).copied().unwrap_or(now)
 }
 
 const LENGTHS: usize = Code::LONGEST - Code::SHORTEST + 1;

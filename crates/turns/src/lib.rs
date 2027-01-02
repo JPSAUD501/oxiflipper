@@ -29,11 +29,19 @@ const PLACES: usize = 8;
 
 /// A part that one has at a time, in the order in which they asked.
 pub struct Turns<M: RawMutex, T: Rest> {
+    line: Line<M>,
+    /// Whoever is first in the line finds it free.
+    part: Mutex<M, T>,
+}
+
+/// Those who wait, whatever they wait for. It knows nothing of the part, so its code is there once for all of them.
+struct Line<M: RawMutex> {
     /// Embassy's mutex remembers only one that waits, and two would wake each other without end.
     queue: FairSemaphore<M, PLACES>,
-    part: Mutex<M, T>,
     wishes: Shared<M, RefCell<Wishes>>,
 }
+
+type First<'t, M> = SemaphoreReleaser<'t, FairSemaphore<M, PLACES>>;
 
 /// Who waits, for the one that has the part.
 struct Wishes {
@@ -66,12 +74,30 @@ impl<M: RawMutex, T: Rest> Turns<M, T> {
     pub fn new(mut part: T) -> Self {
         part.rest();
         let wishes = Wishes { count: 0, owner: WakerRegistration::new() };
-        Self { queue: FairSemaphore::new(1), part: Mutex::new(part), wishes: Shared::new(RefCell::new(wishes)) }
+        let line = Line { queue: FairSemaphore::new(1), wishes: Shared::new(RefCell::new(wishes)) };
+        Self { line, part: Mutex::new(part) }
     }
 
     /// Ready once somebody waits for the part. Only the one that has it asks, when it can do without: it drops its turn
     /// then.
     pub async fn wanted(&self) {
+        self.line.wanted().await;
+    }
+
+    pub async fn take(&self) -> Turn<'_, M, T> {
+        let place = self.line.first().await;
+        Turn { part: self.part.lock().await, _place: place }
+    }
+
+    /// There is none while somebody has it or waits for it.
+    pub fn try_take(&self) -> Option<Turn<'_, M, T>> {
+        let place = self.line.queue.try_acquire(1)?;
+        Some(Turn { part: self.part.try_lock().ok()?, _place: place })
+    }
+}
+
+impl<M: RawMutex> Line<M> {
+    async fn wanted(&self) {
         let look = |cx: &mut Context<'_>| {
             self.wishes.lock(|wishes| {
                 let mut wishes = wishes.borrow_mut();
@@ -85,22 +111,15 @@ impl<M: RawMutex, T: Rest> Turns<M, T> {
         poll_fn(look).await;
     }
 
-    pub async fn take(&self) -> Turn<'_, M, T> {
+    /// Waits until nobody is before this one.
+    async fn first(&self) -> First<'_, M> {
         let _wish = Wish::new(&self.wishes);
         loop {
-            if let Ok(place) = self.queue.acquire(1).await
-                && let Ok(part) = self.part.try_lock()
-            {
-                return Turn { part, _place: place };
+            if let Ok(place) = self.queue.acquire(1).await {
+                return place;
             }
             yield_now().await;
         }
-    }
-
-    /// There is none while somebody has it or waits for it.
-    pub fn try_take(&self) -> Option<Turn<'_, M, T>> {
-        let place = self.queue.try_acquire(1)?;
-        Some(Turn { part: self.part.try_lock().ok()?, _place: place })
     }
 }
 
@@ -108,7 +127,7 @@ impl<M: RawMutex, T: Rest> Turns<M, T> {
 pub struct Turn<'t, M: RawMutex, T: Rest> {
     part: MutexGuard<'t, M, T>,
     /// Dropped after the part, so that whoever comes next finds it free.
-    _place: SemaphoreReleaser<'t, FairSemaphore<M, PLACES>>,
+    _place: First<'t, M>,
 }
 
 impl<M: RawMutex, T: Rest> Deref for Turn<'_, M, T> {

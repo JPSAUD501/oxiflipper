@@ -364,7 +364,7 @@ pub struct Loading {
     head: Head,
     placed: Placed,
     /// The firmware lends an app nothing of its own.
-    mover: Mover<fn(u32) -> Option<u32>>,
+    mover: Mover<'static>,
     is_right: bool,
     /// Which of the [parts](Self::parts) comes next, and how much of it is there.
     part: usize,
@@ -383,7 +383,7 @@ impl Loading {
         let into = into.get_mut(..layout.size()).ok_or(Refusal::NoRoom)?;
         // Nothing of whoever had the memory before is there for the app to find.
         into.fill(0);
-        let mover = Mover::new(base, (|_| None) as fn(u32) -> Option<u32>);
+        let mover = Mover::new(base, &[]);
         Ok(Self { hash, head, placed, mover, is_right: true, part: 0, at: 0 })
     }
 

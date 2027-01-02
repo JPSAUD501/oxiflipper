@@ -41,7 +41,11 @@ impl Temperature {
 
     /// From tenths of a degree.
     pub const fn from_fahrenheit(tenths: i16) -> Self {
-        Self { celsius: rounded((tenths as i64 - 320) * (ONE / 2), 9) as i32 }
+        // Five ninths of the millionths, in 32 bits: 500,000 is 55,555 times 9, and 5 more.
+        let over = tenths as i32 - 320;
+        let rest = over * 5;
+        let half = if rest < 0 { -4 } else { 4 };
+        Self { celsius: over * 55_555 + (rest + half) / 9 }
     }
 
     /// In tenths of a degree, rounded.

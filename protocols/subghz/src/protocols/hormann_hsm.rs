@@ -2,10 +2,10 @@
 
 use oxiflipper_signal::{Level, Pulse};
 
-use super::fixed::{Ears, End, Paired, Sent, Shape, Window};
+use super::fixed::{Check, Ears, End, Paired, Sent, Shape, Window};
 use super::{Bits, Kind};
 use crate::sender::Find;
-use crate::{Code, Fact, Protocol, Refused, Secret};
+use crate::{Code, Fact, Protocol, Remote, Secret};
 
 /// The garage remotes of Hörmann that always send the same.
 #[derive(Clone, Copy, Default, Debug)]
@@ -36,23 +36,19 @@ impl Paired for HormannHsm {
         one: [Window::near(LONG, TOLERANCE), Window::near(SHORT, TOLERANCE)],
         end: End::First(Window::from(SHORT * 5)),
     };
+    const CHECK: Option<Check> = Some(check);
+}
 
-    fn code(bits: Bits) -> Option<Code> {
-        let is_whole = u16::from(bits.count()) == BITS && bits.number() & FIXED == FIXED;
-        is_whole.then(|| Code::heard(Protocol::HormannHsm, BITS, bits.number()))
-    }
+fn check(bits: Bits) -> Option<(u8, u64)> {
+    let is_whole = u16::from(bits.count()) == BITS && bits.number() & FIXED == FIXED;
+    is_whole.then_some((BITS as u8, bits.number()))
 }
 
 impl Kind for HormannHsm {
     type Listener = Ears<Self>;
-    type Frame = Code;
 
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, _remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         tell(Fact::Button((code.key() >> 8) as u8 & 0xF, None));
-    }
-
-    fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(*code)
     }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {

@@ -2,9 +2,9 @@
 
 use oxiflipper_signal::{Level, Manchester, Pulse, Width};
 
-use super::{Bits, Kind, Listener};
+use super::{Bits, Found, Kind, Listener};
 use crate::sender::Find;
-use crate::{Action, Channel, Code, Fact, Protocol, Refused, Secret};
+use crate::{Action, Channel, Code, Fact, Remote, Secret};
 
 /// A motor for blinds.
 ///
@@ -41,18 +41,17 @@ impl Default for Ears {
 }
 
 impl Listener for Ears {
-    fn hear(&mut self, pulse: Pulse) -> Option<Code> {
+    fn hear(&mut self, pulse: Pulse, found: &mut Found) {
         let width = if pulse.is_near(HALF, TOLERANCE) {
             Width::Half
         } else if pulse.is_near(WHOLE, TOLERANCE * 2) {
             Width::Whole
         } else {
-            self.reset();
-            return None;
+            return self.reset();
         };
         // The first bit is a 1, so what is high before anything else is the first half of it.
         if self.is_waiting && pulse.level() == Level::High {
-            return None;
+            return;
         }
         self.is_waiting = false;
         match self.halves.feed(pulse.level(), width) {
@@ -62,19 +61,17 @@ impl Listener for Ears {
             Err(_) => *self = Self { is_waiting: false, ..Self::default() },
         }
         let key = self.bits.number();
-        if !is_code(key) {
-            return None;
+        if is_code(key) {
+            self.reset();
+            found.code(BITS, key);
         }
-        self.reset();
-        Some(Code::heard(Protocol::PowerSmart, BITS.into(), key))
     }
 }
 
 impl Kind for PowerSmart {
     type Listener = Ears;
-    type Frame = Code;
 
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, _remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         let key = code.key();
         tell(Fact::serial(key >> 33 & 0x3F_FF00 | key >> 32 & 0xFF));
         let button = (key >> 54) as u8 & 2 | (key >> 40) as u8 & 1;
@@ -83,10 +80,6 @@ impl Kind for PowerSmart {
         // One bit for each, and more than one can move at once.
         let channels = (1..=6).filter(|channel| key >> (48 + channel) & 1 == 1);
         channels.for_each(|channel| tell(Fact::Channel(Channel::Number(channel))));
-    }
-
-    fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(*code)
     }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {

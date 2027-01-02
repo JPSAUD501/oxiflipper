@@ -5,16 +5,21 @@
 //!
 //! Waiting costs nothing. The port is off, and only the falling edge of a module that calls wakes the chip.
 
-use core::{cell::Cell, future::pending, mem};
+use core::{
+    cell::Cell,
+    future::{Future, poll_fn},
+    ops::Range,
+    pin::pin,
+    task::{Context, Poll, ready},
+};
 
-use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_stm32::gpio::Pull;
 use embassy_sync::{
     blocking_mutex::{CriticalSectionMutex, raw::CriticalSectionRawMutex},
     signal::Signal,
 };
-use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_expansion::{End, Host, Order, Port as ModulePort, PortUse, Power};
+use embassy_time::{Duration, Instant};
+use oxiflipper_expansion::{End, Host, NoSession, Order, Port as ModulePort, PortUse, Power};
 use oxiflipper_header::{Line, Unfit};
 use oxiflipper_ports::{Connected, Holder, ModuleEnd, Taken};
 use oxiflipper_services::{
@@ -27,12 +32,11 @@ use super::{
     edges::{self, Edges},
     five_volts::{Feed, fault},
     owner::{self, Ask, Loan, Parts, Wish},
-    serial::{Came, Closed, Port, Which},
+    serial::{Came, Closed, Port, Ways, Which, Wiring},
 };
 use crate::{
-    arena::Arena,
     log,
-    placed::Placed,
+    placed::Boxed,
     shared::{Shared, Supply},
     turns::{Turn, Turns},
 };
@@ -81,10 +85,10 @@ pub fn log_to(place: Option<(Which, Line)>) -> Result<(), Unfit> {
 /// How a module goes by in the table of who has what. It says no name of its own.
 const MODULE: &str = "";
 
-impl Ask {
+impl<'n> Ask<'n> {
     /// For who had these parts before, or wants them beside what the person sees: a module lets go of them, and another job
     /// does not.
-    pub fn again(by: &str, parts: Parts) -> Result<Wish, Taken> {
+    pub fn again(by: &'n str, parts: Parts) -> Result<Wish, Taken> {
         match Self::new(by, parts).lend() {
             Err(taken) if taken.by.as_str() == MODULE => Self::new(by, parts).taking_over(true).lend(),
             answer => answer,
@@ -137,116 +141,199 @@ const fn seen(end: End) -> ModuleEnd {
 
 #[embassy_executor::task(name = "modules", pool_size = 2)]
 pub async fn run(port: Which, shared: &'static Shared) {
-    let news = &NEWS[port as usize];
-    let parts = port.parts().and(Parts::line(if port == Which::Usart { 7 } else { 0 }));
     // From the oldest line on, for who chooses a port only now.
-    let mut reader = log::reader_of_this_run();
-    loop {
+    let reader = log::reader_of_this_run();
+    let mut watch = Watch { port, supply: &shared.supply, reader, listens: false, log: None, stage: Stage::Rests };
+    watch.choose();
+    poll_fn(|context| {
+        watch.look(context);
+        Poll::Pending
+    })
+    .await
+}
+
+/// One port. It is asked each time that something happened, and never waits itself.
+struct Watch {
+    port: Which,
+    supply: &'static Turns<Supply>,
+    reader: Reader,
+    /// What the person chose, as of the last time that it changed.
+    listens: bool,
+    log: Option<Line>,
+    stage: Stage,
+}
+
+enum Stage {
+    /// Until there are other settings: nobody wants anything here, or the port does not open.
+    Rests,
+    Comes(Wish),
+    Has(Has),
+}
+
+/// What it has while nobody else wants the pins. What takes more than to wait is in the arena, and only while it goes on.
+/// All of it goes before the loan, and a module finds out because nobody answers.
+struct Has {
+    serves: Option<Boxed<Served>>,
+    says: Option<Boxed<Says>>,
+    line: Option<Listens>,
+    /// When there may be memory again for the lines of the log, which wait there.
+    later: Option<Instant>,
+    /// Somebody was told that there is no memory for a module. It calls again and again, and nobody has to read that each
+    /// time.
+    was_told: bool,
+    loan: Loan,
+}
+
+impl Watch {
+    /// Begins anew with what the person chose.
+    fn choose(&mut self) {
+        self.stage = Stage::Rests;
         let now = SETTINGS.lock(|cell| cell.get());
-        let listens = now.modules == Some(port);
-        let log = now.log.filter(|(other, _)| *other == port).map(|(_, line)| line);
-        if !listens && log.is_none() {
-            news.wait().await;
-            continue;
+        self.listens = now.modules == Some(self.port);
+        self.log = now.log.filter(|(port, _)| *port == self.port).map(|(_, line)| line);
+        if self.listens || self.log.is_some() {
+            let parts = self.port.parts().and(Parts::line(if self.port == Which::Usart { 7 } else { 0 }));
+            let wish = Ask::new(MODULE, parts).behind().asleep().lend();
+            self.stage = wish.map_or(Stage::Rests, Stage::Comes);
         }
-        let Ok(wish) = Ask::new(MODULE, parts).behind().asleep().lend() else {
-            news.wait().await;
-            continue;
-        };
-        let Either::Second(Ok(loan)) = select(news.wait(), wish).await else { continue };
-        // Dropped halfway, all of it lets go: a module finds out because nobody answers.
-        let ended =
-            select3(news.wait(), loan.lost(), work(&loan, &shared.supply, port, listens, log, &mut reader)).await;
-        if let Either3::Third(Err(why)) = ended {
-            drop(loan);
-            defmt::warn!("a serial port does not open: {}", defmt::Debug2Format(&why));
-            news.wait().await;
+    }
+
+    fn look(&mut self, context: &mut Context<'_>) {
+        while pin!(NEWS[self.port as usize].wait()).poll(context).is_ready() {
+            self.choose();
         }
+        loop {
+            let waker = Some(context.waker());
+            match &mut self.stage {
+                Stage::Rests => return,
+                Stage::Comes(wish) => match wish.look(waker) {
+                    Poll::Pending => return,
+                    Poll::Ready(Err(_)) => self.choose(),
+                    Poll::Ready(Ok(loan)) => {
+                        let (serves, says, line, later) = (None, None, None, None);
+                        self.stage = Stage::Has(Has { serves, says, line, later, was_told: false, loan });
+                    }
+                },
+                Stage::Has(has) if has.loan.look(waker).is_ready() => self.choose(),
+                Stage::Has(_) => match self.work(context) {
+                    Poll::Pending => return,
+                    Poll::Ready(Ok(())) => {}
+                    Poll::Ready(Err(why)) => {
+                        self.stage = Stage::Rests;
+                        defmt::warn!("a serial port does not open: {}", defmt::Debug2Format(&why));
+                    }
+                },
+            }
+        }
+    }
+
+    /// Ready after each thing that came to its end.
+    fn work(&mut self, context: &mut Context<'_>) -> Poll<Result<(), Closed>> {
+        /// Until there is memory again.
+        const LATER: Duration = Duration::from_secs(1);
+
+        let port = self.port;
+        let Stage::Has(has) = &mut self.stage else { return Poll::Pending };
+        if let Some(served) = &mut has.serves {
+            ready!(served.look(&has.loan, context))?;
+            has.serves = None;
+        }
+        if let Some(says) = &mut has.says {
+            ready!(says.look(&has.loan, port, &mut self.reader, context))?;
+            has.says = None;
+        }
+        if self.listens {
+            ready!(listen_on(&mut has.line, &has.loan, port, context))?;
+        }
+        if let Some(line) = self.log
+            && !pin!(log::more(&self.reader)).poll(context).is_pending()
+        {
+            ready!(until(has.later, context));
+            has.says = Boxed::new(|| Says { line, port: None });
+            has.later = has.says.is_none().then(|| Instant::now() + LATER);
+            return Poll::Ready(Ok(()));
+        }
+        if self.listens {
+            ready!(pin!(CALLED.wait()).poll(context));
+            let line = has.line.take();
+            has.serves = Boxed::new(|| Served::new(port, self.supply, line));
+            if has.serves.is_none() && !core::mem::replace(&mut has.was_told, true) {
+                log::say!(Level::Warning, "modules", "no memory is left for the module that calls");
+            }
+            return Poll::Ready(Ok(()));
+        }
+        Poll::Pending
     }
 }
 
-/// What the port is for now.
-enum Now<'h> {
-    /// It is off. A module may call, unless it only changes to something else.
-    Waits(Option<Listens<'h>>),
-    Speaks(Port<'h>),
-}
-
 /// The line that a module pulls down when it calls.
-struct Listens<'h> {
-    _edge: edges::Line<'h>,
+struct Listens {
+    /// None until the pull had a moment for what is plugged in, because that is no call.
+    edge: Option<edges::Line<'static>>,
+    since: Instant,
     /// Its pull holds the line up.
-    _wire: Loose<'h>,
+    _wire: Loose<'static>,
 }
 
 /// The line fell while the port waited for a module.
 static CALLED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
-impl Served {
-    /// The 5 V that the module asked for are off.
-    async fn starves(&self) -> ModuleEnd {
-        match &self.feed {
-            Some(feed) => ModuleEnd::NoPower(fault(feed.lost().await)),
-            None => pending().await,
+/// Ready once a module that calls is heard.
+fn listen_on(
+    line: &mut Option<Listens>,
+    header: &Header<'static>,
+    port: Which,
+    context: &Context<'_>,
+) -> Poll<Result<(), Closed>> {
+    const SETTLES: Duration = Duration::from_millis(1);
+    let line = match line {
+        Some(line) => line,
+        none => {
+            let mut wire = header.pin(port.hears_on())?;
+            wire.hear(Pull::Up);
+            none.insert(Listens { edge: None, since: Instant::now(), _wire: wire })
         }
+    };
+    if line.edge.is_none() {
+        ready!(until(Some(line.since + SETTLES), context));
+        CALLED.reset();
+        line.edge = Some(edges::Line::new(header, port.hears_on(), Edges::Falling, |_, _| CALLED.signal(()))?);
     }
+    Poll::Ready(Ok(()))
 }
 
-/// What a module had is not there any more when nobody talks to it.
-struct Served {
-    port: Which,
-    feed: Option<Feed>,
-    /// A card that hangs would turn off the 3.3 V, which the module may live from.
-    supply: Option<Turn<'static, Supply>>,
+/// The lines of the log that are new. The port is on only meanwhile, so the chip can sleep between them.
+struct Says {
+    line: Line,
+    /// There once something is on its way out.
+    port: Option<Port<'static>>,
 }
 
-impl Drop for Served {
-    fn drop(&mut self) {
-        gone(self.port, ModuleEnd::LetGo);
-    }
-}
-
-/// What takes more than to wait is in the arena, and only while it goes on.
-async fn work(
-    header: &Loan,
-    supply: &'static Turns<Supply>,
-    port: Which,
-    listens: bool,
-    log: Option<Line>,
-    reader: &mut Reader,
-) -> Result<(), Closed> {
-    let mut was_told = false;
-    loop {
-        let line = if listens { Some(listen_on(header, port).await?) } else { None };
+impl Says {
+    /// Ready when all of them are out.
+    fn look(
+        &mut self,
+        header: &Header<'static>,
+        port: Which,
+        reader: &mut Reader,
+        context: &mut Context<'_>,
+    ) -> Poll<Result<(), Closed>> {
         loop {
-            if let Some(line) = log {
-                send_log(header, port, line, reader).await?;
+            if let Some(open) = &mut self.port {
+                ready!(open.poll_out(context));
             }
-            let called = async {
-                match &line {
-                    Some(_) => CALLED.wait().await,
-                    None => pending().await,
-                }
+            let mut room = [0; LONGEST];
+            let Some(read) = log::read(reader, &mut room) else { return Poll::Ready(Ok(())) };
+            // The line, and what upstream puts around it.
+            let text = match read {
+                Read::Line(line) => Text::<{ LONGEST + 48 }>::from_format(format_args!("{line}")),
+                Read::Lost(count) => Text::from_format(format_args!("{count} lines were lost\r\n")),
             };
-            let more = async {
-                match log {
-                    Some(_) => log::more(reader).await,
-                    None => pending().await,
-                }
+            let open = match &mut self.port {
+                Some(open) => open,
+                none => none.insert(Port::new(header, port, self.line, Wiring::plain(Ways::Speaks))?),
             };
-            if let Either::First(()) = select(called, more).await {
-                break;
-            }
-        }
-        let session = Arena::shared().and_then(|arena| Placed::new(arena, || serve_module(header, supply, port, line)));
-        match session {
-            Some(session) => session.await?,
-            // It calls again and again, and nobody has to read that each time.
-            None if was_told => {}
-            None => {
-                log::say!(Level::Warning, "modules", "no memory is left for the module that calls");
-                was_told = true;
-            }
+            open.say(text.as_str().as_bytes());
         }
     }
 }
@@ -255,155 +342,141 @@ async fn work(
 ///
 /// Nobody answers the messages that a module can send in a session yet, so it hears that none opens. Who does answer them
 /// begins with a [`Host`] that has sessions.
-async fn serve_module(
-    header: &Loan,
-    supply: &'static Turns<Supply>,
+struct Served {
     port: Which,
-    line: Option<Listens<'_>>,
-) -> Result<(), Closed> {
-    let mut served = Served { port, feed: None, supply: None };
-    let mut speed = 0;
-    let place = match port {
-        Which::Usart => ModulePort::Usart,
-        Which::Lpuart => ModulePort::Lpuart,
-    };
-    let mut host = Host::without_sessions(Some(place));
-    // It says to listen, which the port did until now.
-    host.next(millis());
-    host.called(millis());
-    let mut now = Now::Waits(line);
-    let mut bytes = [0; 64];
-    // The ones that came and that the host did not take yet: it says when it has to do something first.
-    let mut waiting = 0..0;
-    loop {
-        while let Some(order) = host.next(millis()) {
-            match order {
-                // All that was sent is out, because `say` waits for that.
-                Order::Port(wanted) => {
-                    if let (Now::Speaks(open), PortUse::Speak { speed, .. }) = (&mut now, wanted) {
-                        open.change(Line::at(speed)).map_err(Closed::Unfit)?;
-                    } else {
-                        // What had the pins goes before others have them.
-                        drop(mem::replace(&mut now, Now::Waits(None)));
-                        now = match wanted {
-                            PortUse::Free => Now::Waits(None),
-                            PortUse::Listen(_) => Now::Waits(Some(listen_on(header, port).await?)),
-                            PortUse::Speak { speed, .. } => Now::Speaks(Port::new(header, port, Line::at(speed))?),
-                        };
-                    }
-                    if let PortUse::Speak { speed: wanted, .. } = wanted {
-                        speed = wanted;
-                        PLUGGED.lock(|now| {
-                            if let Some((_, module)) = &mut now.module {
-                                module.speed = speed;
-                            }
-                        });
-                    }
-                }
-                Order::Send(packet) => {
-                    if let Now::Speaks(open) = &mut now {
-                        open.speaks.say(&packet).await;
-                    }
-                }
-                Order::Power(power) => served.feed = (power == Power::On).then(Feed::new),
-                Order::Connected => {
-                    defmt::info!("a module is there");
-                    // Another speed comes with the next order.
-                    let module = Connected { speed, since: millis() };
-                    PLUGGED.lock(|now| now.module = Some((port, module)));
-                    header.stay_behind(false);
-                    // The card may have them off right now, and the module does not wait for it.
-                    served.supply = supply.try_take();
-                }
-                Order::OpenSession | Order::CloseSession => {}
-                Order::Gone(why) => {
-                    gone(port, seen(why));
-                    header.stay_behind(true);
-                    served.supply = None;
-                }
-            }
-        }
-        if !waiting.is_empty() {
-            waiting.start += host.feed(&bytes[waiting.clone()], millis());
-            continue;
-        }
+    all: &'static Turns<Supply>,
+    host: Host<NoSession>,
+    /// What the port is for now. It is off while it has neither: a module may call, unless it only changes to something
+    /// else.
+    open: Option<Port<'static>>,
+    line: Option<Listens>,
+    /// It has to listen, also while `line` is not there yet.
+    listens: bool,
+    /// Something is on its way out. All of it is out before anything else is done.
+    says: bool,
+    speed: u32,
+    feed: Option<Feed>,
+    /// A card that hangs would turn off the 3.3 V, which the module may live from.
+    supply: Option<Turn<'static, Supply>>,
+    /// The ones that came and that the host did not take yet: it says when it has to do something first.
+    waiting: Range<u8>,
+    bytes: [u8; 64],
+}
 
-        let wakes_at = host.wakes_at();
-        if wakes_at.is_none() && matches!(now, Now::Waits(_)) {
-            return Ok(());
-        }
-        // Bytes that came are not late, so the time is the last to look at.
-        match select3(served.starves(), hear(&mut now, &mut bytes), until(wakes_at)).await {
+/// What a module had is not there any more when nobody talks to it.
+impl Drop for Served {
+    fn drop(&mut self) {
+        gone(self.port, ModuleEnd::LetGo);
+    }
+}
+
+impl Served {
+    fn new(port: Which, all: &'static Turns<Supply>, line: Option<Listens>) -> Self {
+        let place = match port {
+            Which::Usart => ModulePort::Usart,
+            Which::Lpuart => ModulePort::Lpuart,
+        };
+        let mut host = Host::without_sessions(Some(place));
+        // It says to listen, which the port did until now.
+        host.next(millis());
+        host.called(millis());
+        let (open, feed, supply) = (None, None, None);
+        let (listens, says, speed, waiting, bytes) = (true, false, 0, 0..0, [0; 64]);
+        Self { port, all, host, open, line, listens, says, speed, feed, supply, waiting, bytes }
+    }
+
+    /// Ready once it is gone.
+    fn look(&mut self, loan: &Loan, context: &mut Context<'_>) -> Poll<Result<(), Closed>> {
+        loop {
+            if self.says
+                && let Some(open) = &mut self.open
+            {
+                ready!(open.poll_out(context));
+            }
+            self.says = false;
+            if self.listens {
+                ready!(listen_on(&mut self.line, loan, self.port, context))?;
+            }
+            if let Some(order) = self.host.next(millis()) {
+                self.obey(order, loan)?;
+                continue;
+            }
+            let new = usize::from(self.waiting.start)..usize::from(self.waiting.end);
+            if let Some(bytes) = self.bytes.get(new).filter(|bytes| !bytes.is_empty()) {
+                self.waiting.start += self.host.feed(bytes, millis()) as u8;
+                continue;
+            }
+
+            let wakes_at = self.host.wakes_at();
+            if wakes_at.is_none() && self.open.is_none() {
+                return Poll::Ready(Ok(()));
+            }
             // It lives from them, so whatever it says after this is of a new start. It calls again when it has some.
-            Either3::First(why) => {
-                gone(port, why);
-                return Ok(());
+            if let Some(why) = self.feed.as_ref().and_then(|feed| feed.look(Some(context.waker()))) {
+                gone(self.port, ModuleEnd::NoPower(fault(why)));
+                return Poll::Ready(Ok(()));
             }
-            Either3::Second(None) => host.called(millis()),
-            Either3::Second(Some(Came::Bytes(count))) => waiting = 0..count,
-            Either3::Second(Some(Came::Quiet)) => {}
-            Either3::Second(Some(Came::Late(_) | Came::Wrong(_))) => host.line_error(millis()),
-            Either3::Third(()) => host.tick(millis()),
+            let came = match &mut self.open {
+                Some(open) => open.poll_hear(context, &mut self.bytes).map(Some),
+                None => pin!(CALLED.wait()).poll(context).map(|()| None),
+            };
+            match came {
+                Poll::Ready(None) => self.host.called(millis()),
+                Poll::Ready(Some(Came::Bytes(count))) => self.waiting = 0..count as u8,
+                Poll::Ready(Some(Came::Quiet)) => {}
+                Poll::Ready(Some(Came::Late(_) | Came::Wrong(_))) => self.host.line_error(millis()),
+                // Bytes that came are not late, so the time is the last to look at.
+                Poll::Pending => {
+                    // One tick more, because a millisecond is no whole number of them and this may not be too early.
+                    let wakes_at = wakes_at.map(|at| Instant::from_millis(at) + Duration::from_ticks(1));
+                    ready!(until(wakes_at.or(Some(Instant::MAX)), context));
+                    self.host.tick(millis());
+                }
+            }
         }
     }
-}
 
-/// What comes from the module. None is that it calls.
-async fn hear(now: &mut Now<'_>, bytes: &mut [u8]) -> Option<Came> {
-    match now {
-        Now::Speaks(open) => Some(open.hears.hear(bytes).await),
-        Now::Waits(_) => {
-            CALLED.wait().await;
-            None
+    fn obey(&mut self, order: Order, loan: &Loan) -> Result<(), Closed> {
+        match order {
+            Order::Port(PortUse::Speak { speed, .. }) => {
+                let line = Line::at(speed);
+                match &mut self.open {
+                    Some(open) => open.change(line).map_err(Closed::Unfit)?,
+                    none => {
+                        // What had the pins goes before others have them.
+                        (self.line, self.listens) = (None, false);
+                        *none = Some(Port::new(loan, self.port, line, Wiring::plain(Ways::Both))?);
+                    }
+                }
+                self.speed = speed;
+                PLUGGED.lock(|now| now.module.iter_mut().for_each(|(_, module)| module.speed = speed));
+            }
+            Order::Port(wanted) => {
+                (self.open, self.line) = (None, None);
+                self.listens = wanted != PortUse::Free;
+            }
+            Order::Send(packet) => {
+                self.says = self.open.as_mut().is_some_and(|open| open.say(&packet).is_some());
+            }
+            Order::Power(power) => self.feed = (power == Power::On).then(Feed::new),
+            Order::Connected => {
+                defmt::info!("a module is there");
+                // Another speed comes with the next order.
+                let module = Connected { speed: self.speed, since: millis() };
+                PLUGGED.lock(|now| now.module = Some((self.port, module)));
+                loan.stay_behind(false);
+                // The card may have them off right now, and the module does not wait for it.
+                self.supply = self.all.try_take();
+            }
+            Order::OpenSession | Order::CloseSession => {}
+            Order::Gone(why) => {
+                gone(self.port, seen(why));
+                loan.stay_behind(true);
+                self.supply = None;
+            }
         }
+        Ok(())
     }
-}
-
-/// Sends the lines that are new. The port is on only meanwhile, so the chip can sleep between them.
-async fn send_log(header: &Header<'_>, port: Which, line: Line, reader: &mut Reader) -> Result<(), Closed> {
-    /// Until there is memory again. The lines wait in the log.
-    const LATER: Duration = Duration::from_secs(1);
-
-    if !log::has_more(reader) {
-        return Ok(());
-    }
-    loop {
-        let sends =
-            Arena::shared().and_then(|arena| Placed::new(arena, || send_lines(header, port, line, &mut *reader)));
-        match sends {
-            Some(sends) => return sends.await,
-            None => Timer::after(LATER).await,
-        }
-    }
-}
-
-async fn send_lines(header: &Header<'_>, port: Which, line: Line, reader: &mut Reader) -> Result<(), Closed> {
-    let mut room = [0; LONGEST];
-    let mut open = None;
-    while let Some(read) = log::read(reader, &mut room) {
-        // The line, and what upstream puts around it.
-        let text = match read {
-            Read::Line(line) => Text::<{ LONGEST + 48 }>::from_format(format_args!("{line}")),
-            Read::Lost(count) => Text::from_format(format_args!("{count} lines were lost\r\n")),
-        };
-        let open = match &mut open {
-            Some(open) => open,
-            None => open.insert(Port::that_speaks(header, port, line)?),
-        };
-        open.speaks.say(text.as_str().as_bytes()).await;
-    }
-    Ok(())
-}
-
-async fn listen_on<'h>(header: &'h Header<'_>, port: Which) -> Result<Listens<'h>, Closed> {
-    let pin = port.hears_on();
-    let mut wire = header.pin(pin)?;
-    wire.hear(Pull::Up);
-    // The pull needs a moment for what is plugged in, and that is no call.
-    Timer::after_millis(1).await;
-    CALLED.reset();
-    let edge = edges::Line::new(header, pin, Edges::Falling, |_, _| CALLED.signal(()))?;
-    Ok(Listens { _edge: edge, _wire: wire })
 }
 
 /// Since the start, in milliseconds.
@@ -411,10 +484,13 @@ fn millis() -> u64 {
     Instant::now().as_millis()
 }
 
-async fn until(time: Option<u64>) {
+/// Ready at this time, or at once without one.
+fn until(time: Option<Instant>, context: &Context<'_>) -> Poll<()> {
     match time {
-        // One tick more, because a millisecond is no whole number of them and this may not be too early.
-        Some(time) => Timer::at(Instant::from_millis(time) + Duration::from_ticks(1)).await,
-        None => pending().await,
+        Some(time) if Instant::now() < time => {
+            embassy_time_driver::schedule_wake(time.as_ticks(), context.waker());
+            Poll::Pending
+        }
+        _ => Poll::Ready(()),
     }
 }

@@ -4,10 +4,11 @@
 
 use oxiflipper_cc1101::{
     Airtime, Direct, Frequency, LONGEST_PACKET, Packets, Payload, Place, Preset, Radio, Range, Refusal, Region, Rules,
+    Station,
 };
 use oxiflipper_golden::{Case, Golden, open};
 
-use crate::pretend::{Bench, Seen, run};
+use crate::pretend::{Bench, Seen, Wired, run, station};
 
 const ANYWHERE: Rules<'static> = Rules { range: Range::Extended, place: Place::Ignored };
 
@@ -93,42 +94,38 @@ fn tuned_to(case: &Case) -> Frequency {
 }
 
 /// A chip that somebody used before for something else, of which nothing may stay.
-fn used(place: &str) -> (Bench, Radio<Bench>) {
+fn used<'a>(place: &str) -> (Bench, Radio<'a, Wired>) {
     let bench = Bench::new(None);
-    let tuned = bench.radio(place).tune(&Preset::MSK, Frequency::new(315_000_000).expect("the chip has it"));
-    let radio = tuned.expect("it tunes").off();
+    let mut radio = bench.tuned(place, &Preset::MSK, 315_000_000);
+    radio.rest();
     (bench, radio)
 }
 
-/// Ours does the same job, up to the same point.
-fn listen<M>(case: &Case, preset: &Preset<M>, end: End) -> Seen {
-    let (bench, radio) = used(case.get("place"));
-    let receiving = radio.tune(preset, tuned_to(case)).expect("it tunes").receive().expect("it listens");
-    if end == End::Receiving {
-        return bench.chip().seen();
+/// How ours leaves the chip at this point.
+fn ending(bench: &Bench, mut radio: Radio<'_, Wired>, end: End) -> Seen {
+    if matches!(end, End::Idle | End::Asleep) {
+        radio.stop().expect("it stops");
     }
-    let tuned = receiving.stop().expect("it stops");
-    if end == End::Idle {
-        return bench.chip().seen();
+    if end == End::Asleep {
+        radio.rest();
     }
-    drop(tuned);
     bench.chip().seen()
 }
 
-fn send(case: &Case, preset: &Preset<Direct>, end: End) -> Seen {
-    let (bench, radio) = used(case.get("place"));
+/// Ours does the same job, up to the same point.
+fn listen<M>(case: &Case, preset: Preset<M>, end: End) -> Seen {
+    let (bench, mut radio) = used(case.get("place"));
+    radio.tune(&Station::new(preset, tuned_to(case))).expect("it tunes");
+    radio.listen().expect("it listens");
+    ending(&bench, radio, end)
+}
+
+fn send(case: &Case, preset: Preset<Direct>, end: End) -> Seen {
     let airtime = Airtime::new(|| 0);
-    let tuned = radio.tune(preset, tuned_to(case)).expect("it tunes");
-    let sending = tuned.send(&ANYWHERE, &airtime).expect("it sends");
-    if end == End::Sending {
-        return bench.chip().seen();
-    }
-    let tuned = sending.stop().expect("it stops");
-    if end == End::Idle {
-        return bench.chip().seen();
-    }
-    drop(tuned);
-    bench.chip().seen()
+    let (bench, mut radio) = used(case.get("place"));
+    radio.tune(&Station::new(preset, tuned_to(case))).expect("it tunes");
+    radio.send(&ANYWHERE, &airtime).expect("it sends");
+    ending(&bench, radio, end)
 }
 
 /// Upstream leaves the way to the antenna open after a signal. Ours closes it as soon as the signal ends, so a chip that
@@ -184,7 +181,7 @@ fn a_signal_leaves_the_chip_as_momentum_does() {
         let Some(preset) = preset else { continue };
         let end = End::of(case);
         let sends = case.get("steps").contains(" tx");
-        let ours = if sends { send(case, &preset, end) } else { listen(case, &preset, end) };
+        let ours = if sends { send(case, preset, end) } else { listen(case, preset, end) };
         assert_eq!(ours, cut_off(momentum(case).chip().seen(), case, end), "{}", case.name());
         count += 1;
     }
@@ -201,7 +198,7 @@ fn a_chip_that_waits_for_packets_is_as_momentum_leaves_it() {
         let Some(name @ ("GFSK" | "MSK")) = after(case, "preset") else { continue };
         let end = End::of(case);
         let theirs = with_a_length(cut_off(momentum(case).chip().seen(), case, end));
-        assert_eq!(listen(case, &preset_of_packets(name), end), theirs, "{}", case.name());
+        assert_eq!(listen(case, preset_of_packets(name), end), theirs, "{}", case.name());
     }
 }
 
@@ -213,11 +210,12 @@ fn a_packet_goes_out_as_momentum_sends_it() {
         let payload = bytes(payload);
         let bench = Bench::new(None);
         let airtime = Airtime::new(|| 0);
-        let tuned = bench.radio(case.get("place")).tune(&Preset::GFSK, tuned_to(case)).expect("it tunes");
+        let mut radio = bench.radio(case.get("place"));
+        radio.tune(&Station::new(Preset::GFSK, tuned_to(case))).expect("it tunes");
         let payload = Payload::new(&payload).expect("it fits");
-        let mut sending = tuned.send(&ANYWHERE, &airtime, payload).expect("it goes out");
-        run(sending.gone()).expect("it is gone");
-        let _tuned = sending.stop().expect("it stops");
+        radio.send_packet(&ANYWHERE, &airtime, payload).expect("it goes out");
+        run(bench.gone(&mut radio)).expect("it is gone");
+        radio.stop().expect("it stops");
         let ours = bench.chip().seen();
         let momentum = momentum(case);
         let theirs = momentum.chip();
@@ -239,11 +237,11 @@ fn a_packet_comes_in_as_momentum_reads_it() {
         let theirs = case.all("event").find_map(|event| event.strip_prefix("< ")).expect("it read a packet");
         let (payload, strength, quality) = heard(case);
         let bench = Bench::new(None);
-        let tuned = bench.radio(case.get("place")).tune(&Preset::GFSK, tuned_to(case)).expect("it tunes");
-        let mut receiving = tuned.receive().expect("it listens");
+        let mut radio = bench.radio(case.get("place"));
+        radio.wait_at(&Station::new(Preset::GFSK, tuned_to(case))).expect("it listens");
         bench.chip().hear(&payload, strength, quality);
         let mut buffer = [0; LONGEST_PACKET];
-        let received = run(receiving.next(&mut buffer)).expect("it came");
+        let received = run(bench.next(&mut radio, &mut buffer)).expect("it came");
         assert_eq!(buffer[..received.length], bytes(theirs), "{}", case.name());
         // And it listens again.
         bench.chip().settle();
@@ -272,8 +270,9 @@ fn the_analyzer_listens_as_momentum_does() {
         [("wide", Preset::SCAN_WIDE, 433_920_000), ("narrow", Preset::SCAN_NARROW, found.real() - 300_000)]
     {
         let bench = Bench::new(None);
-        let tuned = bench.radio("inside").tune(&preset, Frequency::new(hertz).expect("the chip has it"));
-        let _receiving = tuned.expect("it tunes").isolate().receive().expect("it listens");
+        let mut radio = bench.radio("inside");
+        radio.tune(&Station { isolated: true, ..station(&preset, hertz) }).expect("it tunes");
+        radio.listen().expect("it listens");
         let ours = bench.chip().seen();
         let name = format!("inside, analyzer, {width}");
         let case = golden.cases().iter().find(|case| case.name() == name).expect("it was recorded");
@@ -331,12 +330,11 @@ fn the_numbers_are_momentums() {
     }
 
     let bench = Bench::new(None);
-    let frequency = Frequency::new(433_920_000).expect("the chip has it");
-    let tuned = bench.radio("inside").tune(&Preset::AM650, frequency).expect("it tunes");
-    let mut receiving = tuned.receive().expect("it listens");
+    let mut radio = bench.tuned("inside", &Preset::AM650, 433_920_000);
+    radio.listen().expect("it listens");
     for (byte, dbm) in (0..=255).zip(strengths[0].get("dbm").split(' ')) {
         bench.chip().strength = byte;
-        let ours = f32::from(receiving.strength().expect("it answers").half_dbm()) / 2.0;
+        let ours = f32::from(radio.strength().expect("it answers").half_dbm()) / 2.0;
         assert_eq!(ours, dbm.parse::<f32>().expect("a number"), "{byte:#x}");
     }
 }

@@ -59,7 +59,7 @@ pub use door::{Door, Whole};
 pub use facts::{MenuFacts, say_level};
 pub use favorites::{Edit, Favorites, Target};
 pub use gate::{Gate, Gated, NoScreens, Of, Part};
-pub use guests::{Arrival, Everything, Guest, Rank, Reply, Yes};
+pub use guests::{Arrival, Everything, Guest, Posed, Rank, Reply, Yes};
 pub use leads::{ErrandKind, Lead};
 pub use loading::Loading;
 pub use lock::{Answer as PasscodeAnswer, Code, Erase, Erased, LockRecord, Tries, Unreadable};

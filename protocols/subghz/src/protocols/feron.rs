@@ -4,7 +4,7 @@ use oxiflipper_signal::{Level, Pulse};
 
 use super::Kind;
 use super::fixed::{Ears, End, Paired, Sent, Shape, Window};
-use crate::{Code, Fact, Protocol, Refused, Secret};
+use crate::{Code, Fact, Protocol, Remote, Secret};
 
 /// A lamp with a remote.
 #[derive(Clone, Copy, Default, Debug)]
@@ -37,15 +37,10 @@ impl Paired for Feron {
 
 impl Kind for Feron {
     type Listener = Ears<Self>;
-    type Frame = Code;
 
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, _remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         tell(Fact::serial(code.key() >> 16));
         tell(Fact::Command(code.key() as u16));
-    }
-
-    fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(*code)
     }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {

@@ -2,9 +2,9 @@
 
 use oxiflipper_signal::{Crc, Level, Manchester, OutOfStep, Pulse, Width, bits};
 
-use super::{Kind, Listener};
+use super::{Found, Kind, Listener};
 use crate::sender::Find;
-use crate::{Code, Extra, Fact, Protocol, Refused, Secret};
+use crate::{Code, Extra, Fact, Refused, Remote, Secret};
 
 /// The BiSecur remotes of Hörmann. Their codes are encrypted, and nobody has a key for them, so a code can only be looked
 /// at and said again.
@@ -44,7 +44,7 @@ impl Default for Ears {
 }
 
 impl Listener for Ears {
-    fn hear(&mut self, pulse: Pulse) -> Option<Code> {
+    fn hear(&mut self, pulse: Pulse, found: &mut Found) {
         let is_short = pulse.is_near(SHORT, TOLERANCE);
         let is_long = pulse.is_near(LONG, TOLERANCE);
         let is_high = pulse.level() == Level::High;
@@ -56,28 +56,35 @@ impl Listener for Ears {
                 Step::Reading
             }
             Step::Start(left) if is_long => Step::Start(left - 1),
-            Step::Reading => match self.read(pulse.level(), pulse.length(), is_short, is_long) {
-                Ok(code) => return code,
+            Step::Reading => match self.read(pulse.level(), pulse.length(), is_short, is_long, found) {
+                Ok(()) => return,
                 Err(OutOfStep) => {
                     self.reset();
-                    return self.hear(pulse);
+                    return self.hear(pulse, found);
                 }
             },
             // Also after a code that broke off, so that it does not cost the one behind it.
             _ if !is_high && pulse.is_near(EDGE, TOLERANCE) => Step::Header,
             _ => Step::Waiting,
         };
-        None
     }
 }
 
 impl Ears {
-    fn read(&mut self, level: Level, length: u32, is_short: bool, is_long: bool) -> Result<Option<Code>, OutOfStep> {
+    fn read(
+        &mut self,
+        level: Level,
+        length: u32,
+        is_short: bool,
+        is_long: bool,
+        found: &mut Found,
+    ) -> Result<(), OutOfStep> {
         // The last half joins the silence, so it is the only one that may last for as long as it wants.
         if self.count == BITS && (is_short || length > SHORT) {
-            let code = self.code();
+            let [k0, k1, k2, k3, k4, k5, k6, k7, rest @ ..] = self.bytes;
+            found.code_with(BITS, u64::from_be_bytes([k0, k1, k2, k3, k4, k5, k6, k7]), Extra::Long(rest));
             self.reset();
-            return Ok(code);
+            return Ok(());
         }
         let width = match (is_short, is_long) {
             (true, _) => Width::Half,
@@ -91,13 +98,7 @@ impl Ears {
             bits::write(&mut self.bytes, self.count.into(), 1, (first == Level::High).into());
             self.count += 1;
         }
-        Ok(None)
-    }
-
-    fn code(&self) -> Option<Code> {
-        let (first, rest) = self.bytes.split_first_chunk()?;
-        let extra = Extra::Long(rest.try_into().ok()?);
-        Some(Code::heard(Protocol::HormannBiSecur, BITS.into(), u64::from_be_bytes(*first)).with(extra))
+        Ok(())
     }
 }
 
@@ -124,9 +125,8 @@ fn is_right(bytes: &[u8; BYTES]) -> Option<bool> {
 
 impl Kind for HormannBiSecur {
     type Listener = Ears;
-    type Frame = [u8; BYTES];
 
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, _remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         let Some(bytes) = bytes(code) else { return };
         let [kind, a, b, c, d, .., sum] = bytes;
         tell(Fact::Kind(kind));
@@ -134,12 +134,12 @@ impl Kind for HormannBiSecur {
         tell(Fact::Checksum(sum, is_right(&bytes)));
     }
 
-    fn frame(code: &Code, _secret: &Secret) -> Result<[u8; BYTES], Refused> {
-        bytes(code).ok_or(Refused::CannotBeSent)
+    fn ready(code: &mut Code, _secret: &Secret) -> Result<(), Refused> {
+        if matches!(code.extra(), Extra::Long(_)) { Ok(()) } else { Err(Refused::CannotBeSent) }
     }
 
-    fn pulse(bytes: &[u8; BYTES], at: u32) -> Option<Pulse> {
-        let mut find = Find(at);
+    fn pulse(code: &Code, at: u32) -> Option<Pulse> {
+        let (bytes, mut find) = (bytes(code)?, Find(at));
         find.pulses(&[Pulse::low(EDGE), Pulse::high(SHORT)])
             .or_else(|| find.times(19, &[Pulse::low(SHORT), Pulse::high(SHORT)]))
             .or_else(|| find.pulses(&[Pulse::low(SHORT), Pulse::high(HEADER_END)]))

@@ -49,7 +49,7 @@ impl OwnDesk {
     }
 }
 
-/// There is one set of them, and only the first call gets it. They take 2.6 KB, so each is made where it stays.
+/// There is one set of them, and only the first call gets it. They take 1.5 KB, so each is made where it stays.
 #[inline(never)]
 pub fn desks() -> (Desks, All) {
     let places = defmt::unwrap!(cortex_m::singleton!(

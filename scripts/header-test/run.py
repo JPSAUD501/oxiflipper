@@ -437,7 +437,7 @@ def ports(trial: Console) -> None:
     """The same drivers through what a job asks, on C1 and C0 while the console has the other two."""
     print("The ports of a job")
     wire = trial.lpuart
-    trial.expect("port sizes", r"ear \d+, gps \d+, desk \d+, wires \d+")
+    trial.expect("port sizes", r"ear \d+, gps \d+, wires \d+")
 
     trial.expect("port ear 115200", "listens")
     trial.judge("C1 is still nobody's", trial.pin("PC1"), ".* PC1 analog floating")

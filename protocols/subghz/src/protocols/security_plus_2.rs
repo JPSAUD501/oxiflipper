@@ -3,8 +3,8 @@
 use oxiflipper_signal::{Level, Manchester, Pulse, bits};
 
 use super::rolling::{Halves, Lengths, LongBits, Sent, other_button};
-use super::{Kind, Listener};
-use crate::{Code, Extra, Fact, Key, Press, Protocol, Refused, Remote, Secret, Step};
+use super::{Found, Kind, Listener, tell_remote};
+use crate::{Code, Extra, Fact, Key, Press, Refused, Remote, Secret, Step};
 
 /// Chamberlain's Security+ 2.0.
 ///
@@ -49,30 +49,28 @@ pub(crate) struct Ears {
 }
 
 impl Listener for Ears {
-    fn hear(&mut self, pulse: Pulse) -> Option<Code> {
+    fn hear(&mut self, pulse: Pulse, found: &mut Found) {
         let start = Self { halves: Halves::from(Manchester::BETWEEN_BITS), ..Self::default() };
         if !self.halves.is_reading() {
             if pulse.level() == Level::Low && pulse.is_near(SILENCE, SILENCE_TOLERANCE) {
                 *self = start;
             }
-            return None;
+            return;
         }
-        let bits = self.halves.hear(pulse, &LENGTHS)?;
+        let Some(bits) = self.halves.hear(pulse, &LENGTHS) else { return };
         // Whatever ended here, the half before it belongs to nothing that comes later.
         let first = core::mem::replace(self, start).first;
         let half = bits.number();
         if bits.count() != BITS || half & HEADER_MASK != HEADER {
-            return None;
+            return;
         }
         match half & WHICH_MASK {
             0 if pulse.length() < SILENCE + SILENCE_TOLERANCE => self.first = bits,
             SECOND if first.count() == BITS => {
-                let first = Extra::FirstHalf(first.number());
-                return Some(Code::heard(Protocol::SecurityPlus2, BITS.into(), half).with(first));
+                found.code_with(BITS, half, Extra::FirstHalf(first.number()));
             }
             _ => {}
         }
-        None
     }
 
     /// Another protocol may find something in the silence between the halves, and that does not end this code.
@@ -129,13 +127,10 @@ fn make_half(counter: u32, fixed: u32, weights: [u32; 3]) -> u64 {
 
 impl Kind for SecurityPlus2 {
     type Listener = Ears;
-    type Frame = [u64; 2];
 
-    fn facts(code: &Code, secret: &Secret, tell: &mut dyn FnMut(Fact)) {
-        if let Some(Remote { serial, button, counter }) = Self::remote(code, secret) {
-            tell(Fact::serial(serial));
-            tell(Fact::Button(button, None));
-            counter.map(Fact::Counter).into_iter().for_each(tell);
+    fn facts(_code: &Code, _secret: &Secret, remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
+        if let Some(remote) = remote {
+            tell_remote(remote, None, tell);
         }
     }
 
@@ -151,12 +146,14 @@ impl Kind for SecurityPlus2 {
         })
     }
 
-    fn make(code: &Code, remote: &Remote, _secret: &Secret) -> Result<Code, Refused> {
+    fn make(code: &mut Code, remote: &Remote, _secret: &Secret) -> Result<(), Refused> {
         let counter = bits::reversed((remote.counter.unwrap_or(0) & LAST_COUNTER).into(), COUNTER_BITS) as u32;
         let serial = remote.serial as u32;
         let first = make_half(counter, u32::from(remote.button) << 12 | serial >> 20, WEIGHTS[0]);
         let second = SECOND | make_half(counter, serial, WEIGHTS[1]);
-        Ok(code.with_key(second).with(Extra::FirstHalf(first)))
+        code.set_key(second);
+        code.set_extra(Extra::FirstHalf(first));
+        Ok(())
     }
 
     fn button(button: u8, key: Key, _secret: &Secret) -> Option<u8> {
@@ -174,18 +171,22 @@ impl Kind for SecurityPlus2 {
         if next > LAST_COUNTER { FIRST_COUNTER } else { next }
     }
 
-    fn blank(bits: u16) -> Option<Code> {
-        Some(Code::new(Protocol::SecurityPlus2, bits, 0)?.with(Extra::FirstHalf(0)))
+    fn blank(code: &mut Code) -> Result<(), Refused> {
+        code.set_extra(Extra::FirstHalf(0));
+        Ok(())
     }
 
-    fn frame(code: &Code, _secret: &Secret) -> Result<[u64; 2], Refused> {
-        match code.extra() {
-            Extra::FirstHalf(first) => Ok([*first, code.key()]),
-            _ => Err(Refused::CannotBeSent),
-        }
+    fn ready(code: &mut Code, _secret: &Secret) -> Result<(), Refused> {
+        if matches!(code.extra(), Extra::FirstHalf(_)) { Ok(()) } else { Err(Refused::CannotBeSent) }
     }
 
-    fn pulse(halves: &[u64; 2], at: u32) -> Option<Pulse> {
-        SENT.pulse(*halves.get((at / SENT.pulses()) as usize)?, at % SENT.pulses())
+    fn pulse(code: &Code, at: u32) -> Option<Pulse> {
+        let Extra::FirstHalf(first) = code.extra() else { return None };
+        let half = match at / SENT.pulses() {
+            0 => *first,
+            1 => code.key(),
+            _ => return None,
+        };
+        SENT.pulse(half, at % SENT.pulses())
     }
 }

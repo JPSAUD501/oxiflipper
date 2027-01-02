@@ -20,7 +20,7 @@ use embassy_stm32::gpio::Level;
 use embassy_time::{Duration, Instant, with_timeout};
 use oxiflipper_calls::{REQUEST, Wired, Writer, put_pin_news};
 use oxiflipper_header::{Hearing, Moment, Pin as Wire, State as Supply, Why};
-use oxiflipper_kit::{By, Ending, News, OnBus, Part, Pin as KitPin, Refusal, SerialPort, signal};
+use oxiflipper_kit::{By, Ending, Missing, News, OnBus, Part, Pin as KitPin, Refusal, SerialPort, signal};
 use oxiflipper_ports::{Holder, Taken};
 use oxiflipper_sandbox::{Act, Can, Drivers, Window, serve};
 use oxiflipper_signal::Pulse;
@@ -322,6 +322,7 @@ const fn refused(why: header::Refusal) -> Refusal {
         header::Refusal::InUse => OTHER,
         header::Refusal::Unable => Refusal::NotPossible,
         header::Refusal::Broken => Refusal::Damaged,
+        header::Refusal::NoRoom => Refusal::Missing(Missing::Memory),
     }
 }
 

@@ -3,7 +3,9 @@
 use core::fmt;
 use oxiflipper_stays::Stays;
 
-use oxiflipper_files::Fault;
+use oxiflipper_files::{Error, Fault, Part, Value};
+
+use crate::file::collect;
 
 /// How the radio listens and sends: the modulation, how wide it hears and how loud it is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
@@ -76,7 +78,47 @@ const fn fm(deviation: u8) -> Registers {
 }
 
 /// The name that a file has for whatever is not one of the others.
-pub(crate) const CUSTOM: &str = "FuriHalSubGhzPresetCustom";
+const CUSTOM: &str = "FuriHalSubGhzPresetCustom";
+/// The field of a file that has them.
+pub(crate) const REGISTERS: &str = "Custom_preset_data";
+
+/// What the name of a preset alone says.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Named {
+    Am270,
+    Am650,
+    Fm238,
+    Fm476,
+    Custom,
+}
+
+impl Named {
+    pub fn of(name: &str) -> Option<Self> {
+        let all = [Self::Am270, Self::Am650, Self::Fm238, Self::Fm476, Self::Custom];
+        all.into_iter().find(|named| named.name() == name)
+    }
+
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Am270 => "FuriHalSubGhzPresetOok270Async",
+            Self::Am650 => "FuriHalSubGhzPresetOok650Async",
+            Self::Fm238 => "FuriHalSubGhzPreset2FSKDev238Async",
+            Self::Fm476 => "FuriHalSubGhzPreset2FSKDev476Async",
+            Self::Custom => CUSTOM,
+        }
+    }
+
+    /// The preset, which has these when it is none of the others.
+    pub const fn with(self, registers: &Registers) -> Preset {
+        match self {
+            Self::Am270 => Preset::Am270,
+            Self::Am650 => Preset::Am650,
+            Self::Fm238 => Preset::Fm238,
+            Self::Fm476 => Preset::Fm476,
+            Self::Custom => Preset::Custom(*registers),
+        }
+    }
+}
 
 impl Preset {
     /// For packets, at 99.97 kBaud, with a phase that turns by a quarter for each bit. The registers of this one and the
@@ -89,17 +131,19 @@ impl Preset {
     /// The name in a file.
     pub const fn name(&self) -> &'static str {
         match self {
-            Self::Am270 => "FuriHalSubGhzPresetOok270Async",
-            Self::Am650 => "FuriHalSubGhzPresetOok650Async",
-            Self::Fm238 => "FuriHalSubGhzPreset2FSKDev238Async",
-            Self::Fm476 => "FuriHalSubGhzPreset2FSKDev476Async",
-            Self::Custom(_) => CUSTOM,
+            Self::Am270 => Named::Am270,
+            Self::Am650 => Named::Am650,
+            Self::Fm238 => Named::Fm238,
+            Self::Fm476 => Named::Fm476,
+            Self::Custom(_) => Named::Custom,
         }
+        .name()
     }
 
     /// None for the custom one, which has no meaning without its registers.
     pub fn named(name: &str) -> Option<Self> {
-        [Self::Am270, Self::Am650, Self::Fm238, Self::Fm476].into_iter().find(|preset| preset.name() == name)
+        let named = Named::of(name).filter(|named| *named != Named::Custom)?;
+        Some(named.with(&Registers::NONE))
     }
 
     pub const fn registers(&self) -> &Registers {
@@ -127,6 +171,9 @@ impl Registers {
     /// TEST0. The addresses after it are orders to the chip, and one of them makes it transmit (datasheet of the CC1101).
     const LAST: u8 = 0x2E;
 
+    /// Before any of them came.
+    pub(crate) const NONE: Self = Self::literal(&[]);
+
     const fn literal(bytes: &[u8]) -> Self {
         let mut all = [0; Self::LONGEST];
         all.split_at_mut(bytes.len()).0.copy_from_slice(bytes);
@@ -138,13 +185,26 @@ impl Registers {
             return Err(Fault::TooMany);
         }
         let registers = Self::literal(bytes);
-        let end = registers.pairs().count() * 2;
-        if bytes.len() < end + 2 + 8 || !bytes.len().is_multiple_of(2) {
+        registers.check().map(|()| registers)
+    }
+
+    /// Takes the bytes that this part of a line has, behind those of the parts before it. Only [`check`](Self::check)
+    /// says whether all of them make sense.
+    pub(crate) fn collect(&mut self, part: &Part<'_>, value: Value<'_>) -> Result<(), Error> {
+        self.length = collect(part, value, &mut self.bytes, self.length.into())? as u8;
+        Ok(())
+    }
+
+    pub(crate) fn check(&self) -> Result<(), Fault> {
+        let (length, end) = (self.bytes().len(), self.pairs().count() * 2);
+        if length == 0 {
+            Err(Fault::Missing(REGISTERS))
+        } else if length < end + 2 + 8 || !length.is_multiple_of(2) {
             Err(Fault::TooFew)
-        } else if registers.pairs().any(|(address, _)| address > Self::LAST) {
+        } else if self.pairs().any(|(address, _)| address > Self::LAST) {
             Err(Fault::OutOfRange)
         } else {
-            Ok(registers)
+            Ok(())
         }
     }
 

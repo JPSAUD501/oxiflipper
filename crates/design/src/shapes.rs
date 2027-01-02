@@ -3,7 +3,7 @@
 //! Lines, circles, triangles and boxes, for the drawings of apps. A shape can be anywhere and of any size: only what is
 //! in sight costs time. Each dot is drawn once, so all of them can be turned over with [`Ink::Flip`].
 
-use core::{array, ops::Range};
+use core::{array, mem::swap, ops::Range};
 
 use crate::{
     canvas::{Area, Canvas, Way},
@@ -55,34 +55,39 @@ impl Slope {
     }
 }
 
-/// The first by the second. The chip has no division for 64 bits, and the numbers of a shape in sight are small. So large
-/// ones go bit by bit here, and no app brings half a kilobyte for them. `by` is less than 2^63.
+/// The first by the second, which is not 0. The chip has no division for 64 bits, and the numbers of a shape in sight are
+/// small.
 fn quotient(all: u64, by: u64) -> u64 {
-    if let (Ok(all), Ok(by)) = (u32::try_from(all), u32::try_from(by)) {
-        return (all / by).into();
+    match (u32::try_from(all), u32::try_from(by)) {
+        (Ok(all), Ok(by)) => (all / by).into(),
+        _ => long_quotient(all, by),
     }
-    let (mut rest, mut quotient) = (0, 0);
-    for bit in (0..64).rev() {
-        rest = rest << 1 | all >> bit & 1;
-        quotient = quotient << 1 | u64::from(rest >= by);
-        if rest >= by {
-            rest -= by;
-        }
-    }
-    quotient
 }
 
-/// The same for a square root.
-fn root(square: i64) -> i64 {
-    if let Ok(square) = u32::try_from(square) {
-        return square.isqrt().into();
+/// Bit by bit, which is short and slow.
+#[inline(never)]
+fn long_quotient(all: u64, by: u64) -> u64 {
+    let (mut steps, mut left) = (0, all);
+    for bit in (0..by.leading_zeros()).rev() {
+        if by << bit <= left {
+            (steps, left) = (steps | 1 << bit, left - (by << bit));
+        }
     }
-    let (mut rest, mut root) = (square, 0);
-    for step in (0..32).rev().map(|bit| 1 << (2 * bit)).filter(|step| *step <= square) {
-        let next = root + step;
-        root >>= 1;
-        if rest >= next {
-            (rest, root) = (rest - next, root + step);
+    steps
+}
+
+/// The largest number whose square is no more than this one.
+fn root(square: i64) -> i64 {
+    u32::try_from(square).map_or_else(|_| long_root(square), |square| square.isqrt().into())
+}
+
+#[inline(never)]
+fn long_root(square: i64) -> i64 {
+    let mut root = 0;
+    for bit in (0..=(63 - (square | 1).leading_zeros()) / 2).rev() {
+        let more = root | 1 << bit;
+        if more * more <= square {
+            root = more;
         }
     }
     root
@@ -318,9 +323,18 @@ impl Canvas<'_> {
 /// The dots that the sides of a triangle have in this row, from left to right. Some of them may be of two sides.
 fn sides([first, second, third]: [(i32, i32); 3], y: i32) -> impl Iterator<Item = Run> {
     let sides = [(first, second), (first, third), (second, third)];
-    let mut runs = sides.map(|(from, to)| Slope::new(from, to).run(y.into()));
-    runs.sort_unstable();
-    runs.into_iter().flatten()
+    let [mut left, mut middle, mut right] = sides.map(|(from, to)| Slope::new(from, to).run(y.into()));
+    // By hand, as every row of every triangle comes here, and the sort of `core` is either large or slow.
+    order(&mut left, &mut middle);
+    order(&mut middle, &mut right);
+    order(&mut left, &mut middle);
+    [left, middle, right].into_iter().flatten()
+}
+
+fn order(first: &mut Option<Run>, last: &mut Option<Run>) {
+    if first > last {
+        swap(first, last);
+    }
 }
 
 #[cfg(test)]

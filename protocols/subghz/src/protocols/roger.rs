@@ -35,10 +35,9 @@ impl Paired for Roger {
 
 impl Kind for Roger {
     type Listener = Ears<Self>;
-    type Frame = Code;
 
-    fn facts(code: &Code, secret: &Secret, tell: &mut dyn FnMut(Fact)) {
-        let Some(remote) = Self::remote(code, secret) else { return };
+    fn facts(code: &Code, _secret: &Secret, remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
+        let Some(remote) = remote else { return };
         tell(Fact::serial(remote.serial));
         tell(Fact::Command((code.key() & 0xFF) as u16));
         tell(Fact::Button(remote.button, None));
@@ -49,7 +48,7 @@ impl Kind for Roger {
         Some(Remote { serial: key >> 12 & 0xFFFF, button: (key >> 8) as u8 & 0xF, counter: None })
     }
 
-    fn make(code: &Code, remote: &Remote, secret: &Secret) -> Result<Code, Refused> {
+    fn make(code: &mut Code, remote: &Remote, secret: &Secret) -> Result<(), Refused> {
         let last = code.key() as u8;
         let old = Self::remote(code, secret).map(|remote| remote.button);
         let last = match (last, remote.button) {
@@ -61,19 +60,17 @@ impl Kind for Roger {
             _ => return Err(Refused::NoSuchButton),
         };
         let button = u64::from(remote.button & 0xF);
-        Ok(code.with_key((remote.serial & 0xFFFF) << 12 | button << 8 | u64::from(last)))
+        code.set_key((remote.serial & 0xFFFF) << 12 | button << 8 | u64::from(last));
+        Ok(())
     }
 
     fn button(button: u8, key: Key, _secret: &Secret) -> Option<u8> {
         self::button(button, key)
     }
 
-    fn blank(bits: u16) -> Option<Code> {
-        Code::new(Protocol::Roger, bits, 0x101)
-    }
-
-    fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(*code)
+    fn blank(code: &mut Code) -> Result<(), Refused> {
+        code.set_key(0x101);
+        Ok(())
     }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {

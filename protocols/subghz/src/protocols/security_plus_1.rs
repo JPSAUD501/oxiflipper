@@ -2,10 +2,10 @@
 
 use oxiflipper_signal::{Level, Pulse};
 
-use super::{Kind, Listener};
+use super::{Found, Kind, Listener};
 use crate::count::around;
 use crate::sender::Find;
-use crate::{Action, Code, Fact, PinKey, Press, Protocol, Refused, Remote, Secret, Step as CounterStep};
+use crate::{Action, Code, Extra, Fact, PinKey, Press, Refused, Remote, Secret, Step as CounterStep};
 
 /// Chamberlain's Security+ 1.0, for the remotes and the keypads of LiftMaster, Craftsman and others.
 ///
@@ -72,7 +72,7 @@ impl Half {
 }
 
 impl Listener for Ears {
-    fn hear(&mut self, pulse: Pulse) -> Option<Code> {
+    fn hear(&mut self, pulse: Pulse, found: &mut Found) {
         let is_silence = pulse.is_near(SHORT * 120, TOLERANCE * 120);
         match (self.step, pulse.level()) {
             (Step::Waiting, Level::Low) if is_silence => *self = Self { step: Step::Start, ..Self::default() },
@@ -90,7 +90,7 @@ impl Listener for Ears {
                     && half.is_second != other.is_second
                 {
                     self.other = None;
-                    return Some(if half.is_second { join(other, half) } else { join(half, other) });
+                    found.code(BITS as u8, if half.is_second { join(other, half) } else { join(half, other) });
                 }
             }
             (Step::Low, Level::Low) if self.half.count < DIGITS => self.step = Step::High(pulse.length()),
@@ -104,22 +104,21 @@ impl Listener for Ears {
             }
             _ => self.step = Step::Waiting,
         }
-        None
     }
 
     /// Another protocol may find something in the silence between the halves, and that does not end this code.
     fn reset(&mut self) {}
 }
 
-fn join(first: Half, second: Half) -> Code {
+fn join(first: Half, second: Half) -> u64 {
     // Ten digits fit in 16 bits, and twenty in 32.
     let whole = |first: u16, second: u16| u32::from(first) * 3_u32.pow(10) + u32::from(second);
     let counter = whole(first.counter, second.counter).reverse_bits();
-    code(whole(first.fixed, second.fixed), counter)
+    key(whole(first.fixed, second.fixed), counter)
 }
 
-fn code(fixed: u32, counter: u32) -> Code {
-    Code::heard(Protocol::SecurityPlus1, BITS, u64::from(fixed) << 32 | u64::from(counter))
+fn key(fixed: u32, counter: u32) -> u64 {
+    u64::from(fixed) << 32 | u64::from(counter)
 }
 
 /// The number that stays: which button it is, what kind of remote, and then its serial.
@@ -134,10 +133,8 @@ fn digits(counter: u32) -> Option<u32> {
 
 impl Kind for SecurityPlus1 {
     type Listener = Ears;
-    /// The digits as they are sent, in two bits each, the first one the highest.
-    type Frame = [u64; 2];
 
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, _remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         let fixed = fixed(code);
         let part = |from: u32, count: u32| fixed / 3_u32.pow(from) % 3_u32.pow(count);
         let button = part(0, 1) as u8;
@@ -169,14 +166,16 @@ impl Kind for SecurityPlus1 {
         Some(Remote { serial: (fixed / 27).into(), button: (fixed % 3) as u8, counter: Some(code.key() as u32) })
     }
 
-    fn make(saved: &Code, remote: &Remote, _secret: &Secret) -> Result<Code, Refused> {
+    fn make(code: &mut Code, remote: &Remote, _secret: &Secret) -> Result<(), Refused> {
         if remote.button > 2 {
             return Err(Refused::NoSuchButton);
         }
-        let kind = fixed(saved) % 27 / 3 * 3;
+        let kind = fixed(code) % 27 / 3 * 3;
         let fixed = remote.serial.saturating_mul(27).saturating_add((kind + u32::from(remote.button)).into());
         let fixed = u32::try_from(fixed).ok().filter(|fixed| *fixed <= MOST).ok_or(Refused::CannotBeSent)?;
-        Ok(code(fixed, remote.counter.unwrap_or(0)))
+        code.set_key(key(fixed, remote.counter.unwrap_or(0)));
+        code.set_extra(Extra::None);
+        Ok(())
     }
 
     fn count(counter: u32, press: &Press) -> u32 {
@@ -198,11 +197,14 @@ impl Kind for SecurityPlus1 {
     }
 
     /// A remote and not a keypad.
-    fn blank(bits: u16) -> Option<Code> {
-        (bits == BITS).then(|| code(9 + 3, 0))
+    fn blank(code: &mut Code) -> Result<(), Refused> {
+        code.set_key(key(9 + 3, 0));
+        Ok(())
     }
 
-    fn frame(code: &Code, _secret: &Secret) -> Result<[u64; 2], Refused> {
+    /// Its pulses come from the digits of both halves, which take too long to work out for each. So these are in the key
+    /// and beside it then, as they are sent, in two bits each, the first one the highest.
+    fn ready(code: &mut Code, _secret: &Secret) -> Result<(), Refused> {
         let fixed = Some(fixed(code)).filter(|fixed| *fixed <= MOST).ok_or(Refused::CannotBeSent)?;
         let counter = digits(code.key() as u32).ok_or(Refused::CannotBeSent)?;
         let digit = |number: u32, at: u32| u64::from(number / 3_u32.pow(at) % 3);
@@ -214,12 +216,16 @@ impl Kind for SecurityPlus1 {
             });
             digits.0
         };
-        Ok([half(10), half(0)])
+        let halves = [half(10), half(0)];
+        code.set_key(halves[0]);
+        code.set_extra(Extra::Rest(halves[1]));
+        Ok(())
     }
 
-    fn pulse(halves: &[u64; 2], at: u32) -> Option<Pulse> {
+    fn pulse(code: &Code, at: u32) -> Option<Pulse> {
+        let Extra::Rest(rest) = *code.extra() else { return None };
         let mut find = Find(at);
-        halves.iter().zip(SILENCES).zip([SHORT, SHORT * 3]).find_map(|((digits, silence), start)| {
+        [code.key(), rest].iter().zip(SILENCES).zip([SHORT, SHORT * 3]).find_map(|((digits, silence), start)| {
             find.pulses(&[Pulse::low(silence), Pulse::high(start)]).or_else(|| {
                 let digit = (digits >> 38_u32.saturating_sub(find.0 / 2 * 2) & 3) as u32;
                 find.times(20, &[Pulse::low(SHORT * (3 - digit)), Pulse::high(SHORT * (1 + digit))])

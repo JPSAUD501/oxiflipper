@@ -28,7 +28,8 @@ impl Does for Opener {
     }
 
     fn key(&mut self, _key: Key, with: &mut With<'_>) {
-        let (mut archive, mut sum, mut last) = (Archive::new(PACKED), Md5::new(), String::new());
+        let (mut archive, mut sum, mut last) = (Archive::new(), Md5::new(), String::new());
+        archive.begin(PACKED);
         let (mut from, mut piece) = (0, [0; 512]);
         loop {
             let count = with.files.read(PACKED, from, &mut piece).expect("it is there");

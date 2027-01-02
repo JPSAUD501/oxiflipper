@@ -9,7 +9,6 @@ use embassy_stm32::{
 use oxiflipper_ports::{Copies, Ear, Heard, Late};
 use oxiflipper_signal::Pulse;
 
-use super::half::Wire;
 use crate::signals::{
     Comparator, Dma, Lane, Pin17, Taken,
     subghz::{Air, Pin, Quiet, Sender},
@@ -24,7 +23,11 @@ pub struct Outlets<'b> {
     pub pin_17: Option<Pin17<'b>>,
 }
 
-/// The data pin of a chip, with TIM2 and the channels of the bench.
+/// The processor's end of the data pin of a chip, and what hears and drives it: TIM2 and the channels of the bench. As an
+/// ear it only reads the pin.
+///
+/// To send goes `ready`, the order to the chip, `drive`, pulses, `leave`, the end of the order, and `Ear::rest`. So the pin
+/// always has one who holds it low when the chip is on the air, and never two who drive it.
 pub struct DataWire<'b> {
     timer: Peri<'b, TIM2>,
     pin: Pin<'b>,
@@ -52,7 +55,14 @@ impl<'b> DataWire<'b> {
         Self::of(timer, Pin::Inside(pin), lane, outlets)
     }
 
-    /// Of the chip inside, and of a module on the header. Only one of the two listens or sends at a time.
+    /// The one of a module on the header, beside this one. Only one of the two listens or sends at a time.
+    pub fn beside(&self, pin: Peri<'b, PB2>, comparator: &'b Comparator<'b>) -> Self {
+        // SAFETY: each uses the timer only while it has the lane, which one of them has at a time.
+        let timer = unsafe { self.timer.clone_unchecked() };
+        Self::of(timer, Pin::Header(pin, comparator), self.lane, self.outlets)
+    }
+
+    /// Of the chip inside, and of a module on the header.
     pub fn both(
         timer: Peri<'b, TIM2>,
         inside: Peri<'b, PA1>,
@@ -60,10 +70,9 @@ impl<'b> DataWire<'b> {
         lane: &'b Lane<'b>,
         outlets: &'b Outlets<'b>,
     ) -> (Self, Self) {
-        // SAFETY: each uses the timer only while it has the lane, which one of them has at a time.
-        let same = unsafe { timer.clone_unchecked() };
-        let outside = Pin::Header(outside, comparator);
-        (Self::new(same, inside, lane, outlets), Self::of(timer, outside, lane, outlets))
+        let inside = Self::new(timer, inside, lane, outlets);
+        let outside = inside.beside(outside, comparator);
+        (inside, outside)
     }
 
     fn of(timer: Peri<'b, TIM2>, pin: Pin<'b>, lane: &'b Lane<'b>, outlets: &'b Outlets<'b>) -> Self {
@@ -126,12 +135,15 @@ impl Ear for DataWire<'_> {
     }
 }
 
-impl Wire for DataWire<'_> {
-    fn copy_to(&mut self, copies: Copies) {
+impl DataWire<'_> {
+    /// Where the signal goes as well from the next time on that it listens or sends.
+    pub fn copy_to(&mut self, copies: Copies) {
         self.copies = copies;
     }
 
-    fn ready(&mut self) -> bool {
+    /// Stops to listen, and holds the pin low, but so weakly that the chip can still drive it. False when somebody else has
+    /// what it takes to send.
+    pub fn ready(&mut self) -> bool {
         self.rest();
         // SAFETY: as in `begin`.
         unsafe {
@@ -142,7 +154,8 @@ impl Wire for DataWire<'_> {
         matches!(self.doing, Doing::Ready(..))
     }
 
-    fn drive(&mut self) {
+    /// The chip is on the air, and has let go of the pin.
+    pub fn drive(&mut self) {
         self.doing = match self.take() {
             // SAFETY: as in `begin`, and one that is ready has no timer.
             Doing::Ready(quiet, dma, taken) => unsafe {
@@ -153,21 +166,24 @@ impl Wire for DataWire<'_> {
         };
     }
 
-    fn poll_play(&mut self, cx: &mut Context<'_>, pulses: &[Pulse]) -> Poll<Result<usize, Late>> {
+    /// As [`Emitter::poll_play`](oxiflipper_ports::Emitter::poll_play).
+    pub fn poll_play(&mut self, cx: &mut Context<'_>, pulses: &[Pulse]) -> Poll<Result<usize, Late>> {
         match &mut self.doing {
             Doing::Sending(sender, _) => sender.poll_play(cx, pulses),
             _ => Poll::Ready(Err(Late)),
         }
     }
 
-    fn poll_left(&mut self, cx: &mut Context<'_>, micros: u32) -> Poll<Result<(), Late>> {
+    /// As [`Emitter::poll_left`](oxiflipper_ports::Emitter::poll_left).
+    pub fn poll_left(&mut self, cx: &mut Context<'_>, micros: u32) -> Poll<Result<(), Late>> {
         match &mut self.doing {
             Doing::Sending(sender, _) => sender.poll_left(cx, micros),
             _ => Poll::Ready(Err(Late)),
         }
     }
 
-    fn leave(&mut self) {
+    /// Ends the signal, also in the middle of a pulse, and holds the pin as `ready` does.
+    pub fn leave(&mut self) {
         self.doing = match self.take() {
             Doing::Sending(sender, taken) => Doing::Leaving(sender.stop(), taken),
             other => other,

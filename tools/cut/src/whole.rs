@@ -23,6 +23,9 @@ pub struct Section {
     pub leads_to: BTreeSet<usize>,
     /// What a person calls it.
     pub label: String,
+    /// Many have the same, and the compiler wrote it once: some steps, or a function that only returns, such as a closure for
+    /// who does not want to hear of something. The line that it notes is that of one of them.
+    pub is_anyones: bool,
 }
 
 struct Symbol {
@@ -49,6 +52,7 @@ pub struct Place {
     pub kind: u8,
 }
 
+const BX_LR: &[u8] = &[0x70, 0x47];
 const SYMBOL: usize = 16;
 /// What the file says of a section, and where its flags are in that.
 const HEADER: usize = 40;
@@ -98,12 +102,14 @@ impl Whole {
                 from: section.file_range().map(|(from, _)| from),
                 leads_to,
                 label: name.to_owned(),
+                is_anyones: section.data()? == BX_LR,
             };
             sections.insert(section.index().0, new);
         }
         for symbol in symbols.iter().filter(|symbol| !symbol.name.is_empty() && !symbol.name.starts_with('$')) {
             if let Some(section) = symbol.section.and_then(|section| sections.get_mut(&section)) {
                 section.label = format!("{:#}", demangle(&symbol.name));
+                section.is_anyones |= symbol.name.starts_with("OUTLINED_FUNCTION");
             }
         }
         // What a probe reads is only in the file of the program, and takes nothing of the flash. Without this the linker would
@@ -201,6 +207,17 @@ impl Whole {
             place[14..].copy_from_slice(&SHN_ABS.0.to_le_bytes());
         }
         bytes
+    }
+
+    /// These sections and all that they lead to, and nothing that is left out or that only that leads to.
+    pub fn led_to(&self, from: impl IntoIterator<Item = usize>, is_in: impl Fn(usize) -> bool) -> BTreeSet<usize> {
+        let (mut all, mut next) = (BTreeSet::new(), from.into_iter().collect::<Vec<_>>());
+        while let Some(index) = next.pop() {
+            if let Some(section) = self.sections.get(&index).filter(|_| is_in(index) && all.insert(index)) {
+                next.extend(&section.leads_to);
+            }
+        }
+        all
     }
 
     /// The sections among these that lead to this one.

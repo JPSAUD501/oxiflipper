@@ -9,10 +9,7 @@ use oxiflipper_ports::{Answering, Contact, Ear, Fault, Late, Permit, contact::Pu
 use oxiflipper_signal::Pulse;
 
 use super::contact::IButton;
-use crate::{
-    arena::Arena,
-    wait_room::{WaitRoom, larger, size},
-};
+use crate::wait_room::{WaitRoom, larger, size};
 
 pub struct KeyPins<'b> {
     contact: IButton<'b>,
@@ -23,9 +20,8 @@ pub struct KeyPins<'b> {
 const LARGEST: usize = larger(size(pull), larger(size(be), size(talk)));
 
 impl<'b> KeyPins<'b> {
-    /// None when there is no memory for a wait.
-    pub fn new(contact: IButton<'b>, arena: &'b Arena) -> Option<Self> {
-        Some(Self { contact, room: WaitRoom::new(arena)? })
+    pub fn new(contact: IButton<'b>, room: WaitRoom<'b, LARGEST>) -> Self {
+        Self { contact, room }
     }
 }
 

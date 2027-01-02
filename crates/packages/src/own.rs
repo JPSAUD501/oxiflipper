@@ -2,11 +2,11 @@
 
 use core::future::poll_fn;
 
-use oxiflipper_ports::{CHOSEN, Chosen, Store};
+use oxiflipper_ports::{CHOSEN, Chosen, Missed, PlainFiles, Store, but};
 use oxiflipper_storage::Error;
-use oxiflipper_update::write_own;
+use oxiflipper_update::{OWN, SETTINGS, give_own};
 
-use crate::OnCard;
+use crate::path;
 
 /// What the person set in this firmware, for a copy of the settings.
 ///
@@ -21,9 +21,20 @@ pub struct Own<'p> {
 impl Own<'_> {
     /// Puts it beside the settings of Momentum, as it is now. It comes before each copy of those, also before the one that
     /// the updater makes.
-    pub async fn write(&self, card: &mut OnCard<'_, '_>) -> Result<(), Error> {
+    pub fn leave(self, files: PlainFiles<'_>) -> Result<(), Missed> {
         self.chosen.keep_now();
-        poll_fn(|cx| self.chosen.poll_kept(cx)).await;
-        write_own(card, &|give| self.store.show(CHOSEN, give), &mut [0; 128]).await
+        files.here().wait(poll_fn(|cx| self.chosen.poll_kept(cx)))?;
+        files.make_folder(path(SETTINGS)?).or_else(but(Error::Exists))?;
+        loop {
+            let show = |give: &mut dyn FnMut(&[u8])| self.store.show(CHOSEN, give);
+            let mut is_right = false;
+            files.save(path(OWN)?, &mut |to| {
+                is_right = give_own(&show, &mut |bytes| to.write(bytes))?;
+                Ok(())
+            })?;
+            if is_right {
+                return Ok(());
+            }
+        }
     }
 }

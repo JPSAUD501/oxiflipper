@@ -3,7 +3,12 @@
 //! The time of every task, which LPTIM1 counts from the slow crystal. Embassy has a driver for this timer that can lose an
 //! alarm on this chip. The reasons, and how to test this one, are in docs/architecture/hardware.md.
 
-use core::{cell::RefCell, task::Waker};
+use core::{
+    cell::RefCell,
+    future::Future,
+    pin::{Pin, pin},
+    task::{Context, Poll, Waker},
+};
 
 use embassy_stm32::{
     Peri, interrupt,
@@ -11,7 +16,11 @@ use embassy_stm32::{
     pac::{self, lptim::Lptim},
     peripherals, rcc,
 };
-use embassy_sync::blocking_mutex::CriticalSectionMutex;
+use embassy_sync::{
+    blocking_mutex::{CriticalSectionMutex, raw::CriticalSectionRawMutex},
+    signal::Signal,
+};
+use embassy_time::Instant;
 use embassy_time_driver::{Driver, TICK_HZ, time_driver_impl};
 use embassy_time_queue_utils::Queue;
 
@@ -20,6 +29,36 @@ const _: () = assert!(TICK_HZ == 32_768, "a tick is a beat of the slow crystal")
 
 /// The counter goes round in 2^16 ticks, two seconds. An alarm comes at least this often, so that no round is missed.
 const HALF_A_ROUND: u64 = 1 << 15;
+
+/// Waits for this to be signalled, and no longer than until that moment. It says whether it was. Most tasks rest like this,
+/// so it is one function for all of them and not a part of each.
+#[allow(dead_code, reason = "a trial can have no task that rests")]
+pub const fn rest(signal: &Signal<CriticalSectionRawMutex, ()>, until: Instant) -> Rest<'_> {
+    Rest { signal, until, was_asked: false }
+}
+
+#[allow(dead_code, reason = "as above")]
+pub struct Rest<'s> {
+    signal: &'s Signal<CriticalSectionRawMutex, ()>,
+    until: Instant,
+    was_asked: bool,
+}
+
+impl Future for Rest<'_> {
+    type Output = bool;
+
+    fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<bool> {
+        if pin!(self.signal.wait()).poll(context).is_ready() {
+            return Poll::Ready(true);
+        }
+        // As with any timer, the others have a turn also when the moment is over by now.
+        if core::mem::replace(&mut self.was_asked, true) && Instant::now() >= self.until {
+            return Poll::Ready(false);
+        }
+        embassy_time_driver::schedule_wake(self.until.as_ticks(), context.waker());
+        Poll::Pending
+    }
+}
 
 struct Time(CriticalSectionMutex<RefCell<State>>);
 

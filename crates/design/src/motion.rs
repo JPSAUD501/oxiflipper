@@ -20,7 +20,7 @@ pub const STEP: u32 = 80;
 
 /// Notes that this moves, and gives its age: in large steps where the person wants less motion.
 pub(crate) fn moving(canvas: &mut Canvas<'_>, age: u32) -> u32 {
-    let (every, age) = match canvas.moment().motion {
+    let (every, age) = match canvas.frame.moment.motion {
         Motion::Full => (FRAME, age),
         Motion::Less => (STEP, age / STEP * STEP),
     };

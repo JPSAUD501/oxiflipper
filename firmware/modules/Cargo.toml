@@ -29,6 +29,7 @@ oxiflipper-area-login = { path = "../../areas/login" }
 oxiflipper-area-look = { path = "../../areas/look" }
 oxiflipper-area-mods = { path = "../../areas/mods" }
 oxiflipper-area-nfc = { path = "../../areas/nfc" }
+oxiflipper-area-parts = { path = "../../areas/parts" }
 oxiflipper-area-pins = { path = "../../areas/pins" }
 oxiflipper-area-rfid = { path = "../../areas/rfid" }
 oxiflipper-area-scripts = { path = "../../areas/scripts" }

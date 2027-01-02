@@ -94,7 +94,6 @@ pub(crate) enum Strobe {
 pub(crate) enum Status {
     Part = 0x30,
     Version = 0x31,
-    Quality = 0x33,
     Strength = 0x34,
     State = 0x35,
     ToSend = 0x3A,
@@ -107,31 +106,26 @@ pub(crate) enum Status {
 /// Asleep is not here: to ask is to wake it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum State {
+    /// On the way to one of the others, or a number that the data sheet does not have.
+    Passing,
     Idle,
-    Calibrating,
-    Settling,
     Receiving,
     /// More came than fits, and nothing else comes until it is flushed.
     Overflow,
-    ReadyToSend,
     Sending,
     /// It had nothing more to send in the middle of a packet.
     Underflow,
 }
 
 impl State {
-    /// `None` for a number that the data sheet does not have.
-    pub(crate) const fn read(byte: u8) -> Option<Self> {
+    pub(crate) const fn read(byte: u8) -> Self {
         match byte & 0x1F {
-            1 => Some(Self::Idle),
-            3..=8 | 12 => Some(Self::Calibrating),
-            9..=11 | 16 | 21 => Some(Self::Settling),
-            13..=15 => Some(Self::Receiving),
-            17 => Some(Self::Overflow),
-            18 => Some(Self::ReadyToSend),
-            19 | 20 => Some(Self::Sending),
-            22 => Some(Self::Underflow),
-            _ => None,
+            1 => Self::Idle,
+            13..=15 => Self::Receiving,
+            17 => Self::Overflow,
+            19 | 20 => Self::Sending,
+            22 => Self::Underflow,
+            _ => Self::Passing,
         }
     }
 }

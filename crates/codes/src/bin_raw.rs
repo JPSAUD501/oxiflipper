@@ -2,6 +2,8 @@
 
 //! The bits of a signal that no protocol knows. This follows Momentum's `bin_raw.c`, which is by Skorpionm.
 
+use core::mem;
+
 use oxiflipper_files::{Data, Fault, Line};
 use oxiflipper_signal::{Encoder, Level, Pulse};
 use oxiflipper_stays::Stays;
@@ -204,13 +206,10 @@ impl BinRaw {
     fn choose(&mut self) -> bool {
         let (blocks, count) = (self.blocks, self.count);
         let blocks = &blocks[..count];
-        let times = |bits: u16| blocks.iter().filter(|block| block.bits == bits).count();
-        let mut common = None;
-        for block in blocks {
-            if times(block.bits) > common.map_or(1, times) {
-                common = Some(block.bits);
-            }
-        }
+        let times = |one: &&Block| blocks.iter().filter(|block| block.bits == one.bits).count();
+        // The last of those that are as frequent, so from the other end the first.
+        let most = blocks.iter().rev().max_by_key(times);
+        let common = most.filter(|most| times(most) > 1).map(|most| most.bits);
 
         let is_common = |block: &Block| Some(block.bits) == common;
         let again = blocks.windows(2).find(|two| two.iter().all(is_common) && self.is_same(two[0], two[1]));
@@ -228,16 +227,9 @@ impl BinRaw {
             }
         }
         let Some(common) = common else { return false };
-        self.keep(blocks);
         let size = usize::from(common).div_ceil(8);
-        let mut kept = 0;
-        for at in 0..self.count {
-            if self.blocks[at].size() == size {
-                self.blocks[kept] = self.blocks[at];
-                kept += 1;
-            }
-        }
-        self.count = kept;
+        self.count = 0;
+        blocks.iter().rev().filter(|block| block.size() == size).for_each(|block| _ = self.push(*block));
         true
     }
 
@@ -263,6 +255,11 @@ struct Class {
     count: u16,
 }
 
+/// Takes out the most frequent, which is the first of those that are as frequent.
+fn most(classes: &mut [Class]) -> Class {
+    classes.iter_mut().rev().max_by_key(|class| class.count).map(mem::take).unwrap_or_default()
+}
+
 /// The shorter of the two most frequent pulses, in how many parts it has to be cut so that both are made of them, and the
 /// longest silence that comes again, or 0.
 fn shortest(pulses: &[Pulse]) -> Option<(u32, u32, u32)> {
@@ -285,16 +282,7 @@ fn shortest(pulses: &[Pulse]) -> Option<(u32, u32, u32)> {
             None => {}
         }
     }
-    // The most frequent first, and those that are as frequent stay in their order.
-    for from in 1..classes.len() {
-        let mut at = from;
-        while at > 0 && classes[at].count > classes[at - 1].count {
-            classes.swap(at, at - 1);
-            at -= 1;
-        }
-    }
-
-    let [first, second, rest @ ..] = classes;
+    let [first, second] = [most(&mut classes), most(&mut classes)];
     if first.count > ENOUGH && second.count == 0 {
         return Some((first.length as u32, 1, 0));
     }
@@ -308,7 +296,7 @@ fn shortest(pulses: &[Pulse]) -> Option<(u32, u32, u32)> {
         let rest = ratio - ratio as u32 as f32;
         !(0.2..=0.8).contains(&rest)
     });
-    let gap = rest.iter().filter(|class| class.count > 2).map(|class| class.length as u32).max();
+    let gap = classes.iter().filter(|class| class.count > 2).map(|class| class.length as u32).max();
     Some((short as u32, part.unwrap_or(1).into(), gap.unwrap_or(0)))
 }
 

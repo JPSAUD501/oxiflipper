@@ -11,11 +11,11 @@ use oxiflipper_app::Needs;
 use oxiflipper_console::Effect;
 use oxiflipper_device::Path;
 use oxiflipper_device::updates::{Run, UpdateCommands, Updates, Work};
-use oxiflipper_packages::{Against, Agreed, OnCard, Place, Ports, Weighed, Yes, hand_over, weigh};
-use oxiflipper_ports::{Clock, Permit, WakerSlot};
+use oxiflipper_packages::{Against, Agreed, OnCard, Place, Ports, Weighed, Yes, hand_over, path, weigh};
+use oxiflipper_ports::{Clock, Errands, Missed, Permit, PlainFiles, Stand, Stop, WakerSlot};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::card_code;
-use oxiflipper_update::{Files as _, Reason, Workspace, restore_settings, save_settings};
+use oxiflipper_update::{Reason, Workspace, restore_settings, save_settings};
 use oxiflipper_updating::Reader;
 
 use crate::station::{self, Came, Does};
@@ -70,10 +70,11 @@ struct Goes {
     waker: WakerSlot,
 }
 
-/// The command that installs a package, for as long as this is there. Without drivers it only reads a line.
-pub async fn serve_updates(calls: &Calls, drivers: Option<UpdateDrivers<'_>>) -> ! {
+/// The command that installs a package, for as long as this is there. Without drivers it only reads a line. All that goes
+/// step after step is plain code, and `stack` is where that stands.
+pub async fn serve_updates(calls: &Calls, drivers: Option<UpdateDrivers<'_>>, stack: &impl Errands) -> ! {
     serve(calls, drivers, async |drivers, doing, place, goes| match doing.work.work {
-        Work::Check => drivers.install(doing, place, goes).await,
+        Work::Check => drivers.install(doing, place, goes, stack).await,
         Work::Backup | Work::Restore => says(doing, drivers, Err(ELSEWHERE)).await,
     })
     .await
@@ -81,12 +82,12 @@ pub async fn serve_updates(calls: &Calls, drivers: Option<UpdateDrivers<'_>>) ->
 
 /// The same for those that copy the settings. They are apart because they fit in memory as a part, beside what an archive
 /// takes, and with the other they do not.
-pub async fn serve_copies(calls: &Calls, drivers: Option<UpdateDrivers<'_>>) -> ! {
+pub async fn serve_copies(calls: &Calls, drivers: Option<UpdateDrivers<'_>>, stack: &impl Errands) -> ! {
     serve(calls, drivers, async |drivers, doing, place, _| match doing.work.work {
-        Work::Backup => drivers.save(doing, place).await,
+        Work::Backup => drivers.save(doing, place, stack).await,
         // Half of it would leave some settings of each, so it goes on to its end, also when nobody waits for that.
         Work::Restore => {
-            let restored = drivers.restore(place).await;
+            let restored = on(stack, |here| drivers.restore(here, place)).await;
             says(doing, drivers, restored).await;
         }
         Work::Check => says(doing, drivers, Err(ELSEWHERE)).await,
@@ -111,15 +112,20 @@ async fn serve(
     station.serve(calls, UpdateCommands::new(UpdatesDoor { station: &station, goes: &goes }), does).await
 }
 
+/// Runs this until it is over. What it waits for stops when this is dropped.
+async fn on<T>(stack: &impl Errands, work: impl FnOnce(Stand<'_>) -> T) -> T {
+    stack.run(&Stop::new(), work).await
+}
+
 async fn says(doing: &Doing<'_>, drivers: &UpdateDrivers<'_>, ended: End) {
     let tell = &doing.tell();
     doing.unless_stopped(drivers.device.clock, || tell.fact(ended)).await;
 }
 
 impl UpdateDrivers<'_> {
-    async fn install(&mut self, doing: &Doing<'_>, place: &Place, goes: &Goes) {
+    async fn install(&mut self, doing: &Doing<'_>, place: &Place, goes: &Goes, stack: &impl Errands) {
         let clock = self.device.clock;
-        let (weighed, agreed, agreement) = match doing.unless_stopped(clock, || self.check(place)).await {
+        let (weighed, agreed, agreement) = match doing.unless_stopped(clock, || self.check(place, stack)).await {
             None => return,
             Some(Err(why)) => return says(doing, self, Err(why)).await,
             Some(Ok(checked)) => checked,
@@ -130,15 +136,19 @@ impl UpdateDrivers<'_> {
         if goes.is_told.get() {
             let yes = Yes { permit: &agreement, agreed, by_program: true, reader: agreement.0 };
             // It only comes back when the device did not start again.
-            hand_over(self.device, &weighed, yes).await;
+            on(stack, |here| hand_over(here, self.device, &weighed, yes)).await;
         }
     }
 
-    async fn save(&self, doing: &Doing<'_>, place: &Place) {
-        let saved = doing.unless_stopped(self.device.clock, || self.back_up(place)).await;
+    async fn save(&self, doing: &Doing<'_>, place: &Place, stack: &impl Errands) {
+        let saved = doing.unless_stopped(self.device.clock, || on(stack, |here| self.back_up(here, place))).await;
         if saved != Some(Ok(())) {
             // There is no half of it when it did not get that far.
-            _ = OnCard::new(self.device.card, None).delete(half_of(place.as_str()).as_str()).await;
+            on(stack, |here| {
+                let half = half_of(place.as_str());
+                _ = path(half.as_str()).map(|half| PlainFiles::new(self.device.card, here).delete(half));
+            })
+            .await;
         }
         if let Some(saved) = saved {
             says(doing, self, saved).await;
@@ -146,10 +156,18 @@ impl UpdateDrivers<'_> {
     }
 
     /// Reads a package to its end and asks the person.
-    async fn check(&mut self, place: &Place) -> Result<(Weighed, Agreed, Agreement), &'static str> {
+    async fn check(
+        &mut self,
+        place: &Place,
+        stack: &impl Errands,
+    ) -> Result<(Weighed, Agreed, Agreement), &'static str> {
         let Self { device, offers, space } = self;
-        let weighed = weigh(&mut OnCard::new(device.card, None), *device, place, space).await;
-        let weighed = weighed.map_err(|error| unread(card_code(error)))?;
+        let weighed =
+            on(stack, |here| weigh(&mut OnCard::new(PlainFiles::new(device.card, here), None), *device, place, space));
+        let weighed = weighed.await.map_err(|missed| match missed {
+            Missed::Stopped => sentence(Reason::CardRead),
+            Missed::Card(error) => unread(card_code(error)),
+        })?;
         let Against { has_other_options, is_unsigned, .. } = weighed.against;
         let agreed = Agreed { other_options: has_other_options, unsigned: is_unsigned };
         if weighed.against.stops(agreed) {
@@ -159,17 +177,17 @@ impl UpdateDrivers<'_> {
         Ok((weighed, agreed, agreement))
     }
 
-    async fn back_up(&self, place: &Place) -> End {
-        let card = &mut OnCard::new(self.device.card, None);
+    fn back_up(&self, here: Stand<'_>, place: &Place) -> End {
+        let files = PlainFiles::new(self.device.card, here);
         // Those of this firmware are not among the files of Momentum until this writes them there.
-        self.device.own.write(card).await.map_err(|_| sentence(Reason::CardWrite))?;
-        let saved = save_settings(card, place.as_str(), |_| false, &mut [0; 512]).await;
+        self.device.own.leave(files).map_err(|_| sentence(Reason::CardWrite))?;
+        let saved = save_settings(&mut OnCard::new(files, None), place.as_str(), &|_| false, &mut [0; 512]);
         saved.map(|_| ()).map_err(sentence)
     }
 
-    async fn restore(&mut self, place: &Place) -> End {
-        let card = &mut OnCard::new(self.device.card, None);
-        restore_settings(card, place.as_str(), self.space).await.map_err(sentence)?;
+    fn restore(&mut self, here: Stand<'_>, place: &Place) -> End {
+        let card = &mut OnCard::new(PlainFiles::new(self.device.card, here), None);
+        restore_settings(card, place.as_str(), self.space).map_err(sentence)?;
         self.device.own.chosen.restored();
         Ok(())
     }

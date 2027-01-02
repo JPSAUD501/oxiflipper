@@ -57,6 +57,8 @@ pub(crate) enum Stop {
     Needs(Part),
     /// It waits for code that is a file of its own.
     NeedsCode(Code),
+    /// There is no memory for it.
+    NeedsRoom,
     /// There is nothing to do until the host does something.
     Idle,
 }
@@ -167,6 +169,9 @@ impl Call {
     }
 }
 
+/// The memory is its first field, and has its own small ones first: nearly everything here reads from it, and the chip
+/// reaches what is near the start with a shorter instruction.
+#[repr(C)]
 pub(crate) struct Machine<'m> {
     pub memory: Memory<'m>,
     pub pc: usize,
@@ -1644,8 +1649,8 @@ impl<'m> Machine<'m> {
         while left > 0 {
             self.memory.begin();
             if !self.memory.collection.is_over() {
-                if self.collect()? {
-                    return Ok(Stop::Paused);
+                if let Some(stop) = self.collect() {
+                    return Ok(stop);
                 }
             } else if self.is_over {
                 return Ok(Stop::Idle);
@@ -1702,21 +1707,19 @@ impl<'m> Machine<'m> {
         Ok(Stop::Paused)
     }
 
-    /// Goes on with the collection. It says whether that was one for the host, and is over: then the host does what it
-    /// wanted the room for before the script takes it.
-    fn collect(&mut self) -> Result<bool, Fault> {
+    /// Goes on with the collection. It stops when that was one for the host, and is over: then the host does what it wanted
+    /// the room for before the script takes it.
+    fn collect(&mut self) -> Option<Stop> {
         self.memory.collect_some();
         if !self.memory.collection.is_over() {
-            return Ok(false);
+            return None;
         }
         self.met = [NOT_MET; 8];
         self.mark.set(Mark::NONE);
-        if self.memory.collection.is_asked || self.memory.has_room() {
-            Ok(self.memory.collection.is_asked)
-        } else {
-            self.forget_error();
-            Err(Fault::Memory)
+        if self.memory.collection.is_asked {
+            return Some(Stop::Paused);
         }
+        (!self.memory.has_room()).then_some(Stop::NeedsRoom)
     }
 
     /// No code runs: goes on with what the host did, and with what waits, the jobs first.

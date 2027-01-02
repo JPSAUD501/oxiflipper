@@ -63,6 +63,26 @@ impl<'s> Stand<'s> {
         done.ok_or(Stopped)
     }
 
+    /// Waits for something, and does something else meanwhile: that is called until it has no more to do, and the others get
+    /// a turn after each time.
+    pub fn wait_beside<F: Future>(self, future: F, beside: &mut dyn FnMut() -> bool) -> Result<F::Output, Stopped> {
+        let (mut future, mut done, mut has_more) = (pin!(future), None, true);
+        self.stands(&mut |cx| {
+            if done.is_none()
+                && let Poll::Ready(one) = future.as_mut().poll(cx)
+            {
+                done = Some(one);
+            }
+            if has_more {
+                has_more = beside();
+                cx.waker().wake_by_ref();
+                return Poll::Pending;
+            }
+            if done.is_some() { Poll::Ready(()) } else { Poll::Pending }
+        })?;
+        done.ok_or(Stopped)
+    }
+
     /// The same for what has to be done also when it is time to stop, such as to close what was open.
     pub fn end<F: Future>(self, future: F) -> Result<F::Output, Stopped> {
         let (mut future, mut done) = (pin!(future), None);

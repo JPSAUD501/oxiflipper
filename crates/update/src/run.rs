@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::{ops::ControlFlow, pin::pin, str};
+use core::{ops::ControlFlow, str};
 
 use oxiflipper_rescue::{
     DESCRIPTION, Digits, Flash, Journal, PACKAGES, POINTER, Page, Path, Program, SPARE, State, Text, finish, on_card,
@@ -86,7 +86,7 @@ pub fn run<B: Blocks, F: Flash>(
         _ = remember(files, name, folder, &end, thrown);
     }
     if let Some(path) = without_files {
-        _ = finish(remove(files, POINTER));
+        _ = remove(files, POINTER);
         _ = journal.note(flash, State::Trying(path));
     }
     _ = finish(files.unmount());
@@ -139,7 +139,7 @@ fn install<B: Blocks, F: Flash>(
             }
         }
         leave_a_copy(files, myself, work.desk().input).map_err(saving)?;
-        save(files, &checked.path(BACKUP).map_err(saving)?, work.desk().input).map_err(saving)?;
+        save_settings(files, &checked.path(BACKUP).map_err(saving)?, &|_| false, work.desk().input).map_err(saving)?;
         if !checked.is_ours {
             let pointer = Path::of(&["/ext/", &path]).ok_or(saving(Reason::CardWrite))?;
             store(files, POINTER, pointer.as_bytes()).map_err(saving)?;
@@ -160,14 +160,14 @@ fn install<B: Blocks, F: Flash>(
             note(journal, flash, State::Files(path))?;
         }
         let archive = checked.path(&checked.package.resources).map_err(|reason| Step::Files.problem(reason))?;
-        *thrown = put(files, &archive, checked.room, work, &mut |step, percent| tell.say(step, percent))?;
+        *thrown = put_files(files, &archive, checked.room, work, &mut |step, percent| tell.say(step, percent))?;
     }
     // Nobody is without the update because it has no pictures to show.
     _ = bring_pictures(files, checked, way, work.desk().input);
     // All that is written on the card comes before the last note. After that the new firmware starts, also when the power
     // goes now, and it has to find how it came.
     _ = remember(files, &checked.package.info, &checked.folder, &Ok(End::Ours(None)), *thrown);
-    _ = finish(remove(files, POINTER));
+    _ = remove(files, POINTER);
     // A package with files alone leaves the firmware as it was, which said long ago that it works.
     note(journal, flash, if checked.image.is_some() { State::Trying(path) } else { State::Settled })?;
     Ok(End::Ours(None))
@@ -187,8 +187,8 @@ fn is_start_gone(flash: &mut impl Flash) -> bool {
     clippy::too_many_arguments,
     reason = "it is one function of `install`, apart so that its stack is free after it"
 )]
-fn choose<B: Blocks>(
-    files: &mut Storage<B>,
+fn choose(
+    files: &mut dyn Files,
     state: &State,
     is_gone: bool,
     device: &Device,
@@ -198,7 +198,7 @@ fn choose<B: Blocks>(
     tell: &mut Teller<'_>,
 ) -> Result<Path, Problem> {
     let nothing = Step::Package.problem(Reason::NotWhole).with(Part::Description);
-    let mut look = |files: &mut Storage<B>, path: &str| {
+    let mut look = |files: &mut dyn Files, path: &str| {
         let is_ours = look(files, path, device, work, package, tell)?;
         // Files alone do not make a firmware whole that was half written.
         if is_gone && package.as_ref().is_some_and(|checked| checked.image.is_none()) {
@@ -229,16 +229,15 @@ fn choose<B: Blocks>(
     let mut next = Some(Place::START);
     while let Some(place) = next {
         let mut entry = None;
-        let mut each = |found: oxiflipper_storage::Entry<'_>| {
+        let mut each = |name: &str, info: Info| {
             if entry.is_some() {
                 return ControlFlow::Break(());
             }
-            let mut text = [0; 255];
-            let name = found.name.text(&mut text).filter(|_| found.info.is_folder);
-            entry = Some(name.and_then(|name| Path::of(&[PACKAGES, "/", name, "/", DESCRIPTION])));
+            let is_one = info.is_folder && !name.is_empty();
+            entry = Some(Path::of(&[PACKAGES, "/", name, "/", DESCRIPTION]).filter(|_| is_one));
             ControlFlow::Continue(())
         };
-        next = match finish(files.list(PACKAGES, place, &mut each)) {
+        next = match files.list(PACKAGES, place, &mut each) {
             Ok(next) => next,
             Err(Error::NotFound | Error::NotAFolder) => None,
             Err(error) => return Err(Step::Package.problem(Reason::reading(error))),
@@ -256,28 +255,10 @@ fn choose<B: Blocks>(
     }
 }
 
-// These three are apart so that what each needs is only on the stack while it runs, and once: `finish` would move it.
-
-#[inline(never)]
-fn put<B: Blocks>(
-    files: &mut Storage<B>,
-    archive: &str,
-    room: u64,
-    work: &mut Workspace,
-    tell: &mut dyn FnMut(Step, u8),
-) -> Result<u32, Problem> {
-    finish(pin!(put_files(files, archive, room, work, tell)))
-}
-
-#[inline(never)]
-fn save<B: Blocks>(files: &mut Storage<B>, to: &str, room: &mut [u8]) -> Result<u64, Reason> {
-    finish(pin!(save_settings(files, to, |_| false, room)))
-}
-
 /// Whether the package has a firmware of ours.
 #[inline(never)]
-fn look<B: Blocks>(
-    files: &mut Storage<B>,
+fn look(
+    files: &mut dyn Files,
     path: &str,
     device: &Device,
     work: &mut Workspace,
@@ -287,97 +268,97 @@ fn look<B: Blocks>(
     *package = None;
     let total = size(files, path);
     let mut files = Counted { files, read: 0, total, tell };
-    let checked = package.insert(finish(pin!(check(&mut files, path, device, &mut work.desk())))?);
-    finish(pin!(check_files(&mut files, checked, work)))?;
+    let checked = package.insert(check(&mut files, path, device, &mut work.desk())?);
+    check_files(&mut files, checked, work)?;
     Ok(checked.is_ours && checked.image.is_some())
 }
 
 /// About how much is read to check a package: all that is in its folder, and the largest file once more, because the
 /// firmware is read for its sum and then for what each page gets.
 #[inline(never)]
-fn size<B: Blocks>(files: &mut Storage<B>, path: &str) -> u64 {
+fn size(files: &mut dyn Files, path: &str) -> u64 {
     let (folder, _) = split_path(path).unwrap_or_default();
     let (mut all, mut largest, mut next) = (0, 0, Some(Place::START));
     while let Some(place) = next {
-        let mut each = |found: oxiflipper_storage::Entry<'_>| {
-            all += found.info.size;
-            largest = found.info.size.max(largest);
+        let mut each = |_: &str, info: Info| {
+            all += info.size;
+            largest = info.size.max(largest);
             ControlFlow::Continue(())
         };
-        next = finish(files.list(folder, place, &mut each)).unwrap_or(None);
+        next = files.list(folder, place, &mut each).unwrap_or(None);
     }
     all + largest
 }
 
 /// The card, while a package is checked. It tells how much of it was read.
-struct Counted<'c, 't, B> {
-    files: &'c mut Storage<B>,
+struct Counted<'c, 't> {
+    files: &'c mut dyn Files,
     read: u64,
     total: u64,
     tell: &'c mut Teller<'t>,
 }
 
-impl<B: Blocks> Files for Counted<'_, '_, B> {
-    async fn open(&mut self, path: &str) -> Result<File, Error> {
-        self.files.open(path).await
+impl Files for Counted<'_, '_> {
+    fn open(&mut self, path: &str) -> Result<File, Error> {
+        self.files.open(path)
     }
 
-    async fn create(&mut self, path: &str) -> Result<File, Error> {
-        self.files.create(path).await
+    fn create(&mut self, path: &str) -> Result<File, Error> {
+        self.files.create(path)
     }
 
-    async fn stat(&mut self, path: &str) -> Result<Info, Error> {
-        self.files.stat(path).await
+    fn stat(&mut self, path: &str) -> Result<Info, Error> {
+        self.files.stat(path)
     }
 
-    async fn read(&mut self, file: &mut File, at: u64, into: &mut [u8]) -> Result<usize, Error> {
-        let count = self.files.read(file, at, into).await?;
+    fn read(&mut self, file: &mut File, at: u64, into: &mut [u8]) -> Result<usize, Error> {
+        let count = self.files.read(file, at, into)?;
         self.read += count as u64;
         self.tell.say(Step::Check, percent(self.read, self.total));
         Ok(count)
     }
 
-    async fn write(&mut self, file: &mut File, at: u64, bytes: &[u8]) -> Result<usize, Error> {
-        self.files.write(file, at, bytes).await
+    fn write(&mut self, file: &mut File, at: u64, bytes: &[u8]) -> Result<usize, Error> {
+        self.files.write(file, at, bytes)
     }
 
-    async fn list(
+    fn list(
         &mut self,
         folder: &str,
         from: Place,
         each: &mut dyn FnMut(&str, Info) -> ControlFlow<()>,
     ) -> Result<Option<Place>, Error> {
-        Files::list(self.files, folder, from, each).await
+        self.files.list(folder, from, each)
     }
 
-    async fn make_folder(&mut self, path: &str) -> Result<(), Error> {
-        self.files.make_folder(path).await
+    fn make_folder(&mut self, path: &str) -> Result<(), Error> {
+        self.files.make_folder(path)
     }
 
-    async fn delete(&mut self, path: &str) -> Result<(), Error> {
-        self.files.delete(path).await
+    fn delete(&mut self, path: &str) -> Result<(), Error> {
+        self.files.delete(path)
     }
 
-    async fn rename(&mut self, from: &str, to: &str) -> Result<(), Error> {
-        self.files.rename(from, to).await
+    fn rename(&mut self, from: &str, to: &str) -> Result<(), Error> {
+        self.files.rename(from, to)
     }
 
-    async fn replace(&mut self, from: &str, to: &str) -> Result<(), Error> {
-        self.files.replace(from, to).await
+    fn replace(&mut self, from: &str, to: &str) -> Result<(), Error> {
+        self.files.replace(from, to)
     }
 }
 
 /// The package that a firmware asked for, or none when nothing on the card says that there is one. A file that is there
 /// and does not name any is a problem.
-fn named<B: Blocks>(files: &mut Storage<B>, folder: Option<u32>) -> Result<Option<Path>, Problem> {
+fn named(files: &mut dyn Files, folder: Option<u32>) -> Result<Option<Path>, Problem> {
     let failed = |reason| Step::Package.problem(reason).with(Part::Pointer);
     let mut text = [0; 256];
-    let mut file = match finish(files.open(POINTER)) {
+    let mut file = match files.open(POINTER) {
         Ok(file) => file,
         Err(Error::NotFound) => return folder.map(|number| numbered(files, number)).transpose(),
         Err(error) => return Err(failed(Reason::reading(error))),
     };
-    let count = finish(files.read(&mut file, 0, &mut text)).map_err(|error| failed(Reason::reading(error)))?;
+    let count = files.read(&mut file, 0, &mut text).map_err(|error| failed(Reason::reading(error)))?;
     // One that fills all of the room can be longer than it.
     let name = str::from_utf8(&text[..count]).ok().filter(|_| count < text.len());
     let path = name.and_then(|name| Path::of(&[on_card(name.trim_ascii_end())?]));
@@ -386,7 +367,7 @@ fn named<B: Blocks>(files: &mut Storage<B>, folder: Option<u32>) -> Result<Optio
 
 /// The package with this number, as old firmwares count: the first thing in the folder is 1, whatever it is, and 0 is the
 /// folder itself (**Read** in `lib/update_util/update_operation.c`).
-fn numbered<B: Blocks>(files: &mut Storage<B>, number: u32) -> Result<Path, Problem> {
+fn numbered(files: &mut dyn Files, number: u32) -> Result<Path, Problem> {
     let failed = |reason| Step::Package.problem(reason).with(Part::Description);
     let (mut path, mut left) = (None, number);
     if number == 0 {
@@ -394,35 +375,34 @@ fn numbered<B: Blocks>(files: &mut Storage<B>, number: u32) -> Result<Path, Prob
     }
     let mut next = Some(Place::START);
     while let Some(place) = next.filter(|_| left > 0) {
-        let mut each = |found: oxiflipper_storage::Entry<'_>| {
+        let mut each = |name: &str, _: Info| {
             left -= 1;
             if left > 0 {
                 return ControlFlow::Continue(());
             }
-            let mut text = [0; 255];
-            path = found.name.text(&mut text).and_then(|name| Path::of(&[PACKAGES, "/", name, "/", DESCRIPTION]));
+            path = Path::of(&[PACKAGES, "/", name, "/", DESCRIPTION]).filter(|_| !name.is_empty());
             ControlFlow::Break(())
         };
-        next = finish(files.list(PACKAGES, place, &mut each)).map_err(|error| failed(Reason::reading(error)))?;
+        next = files.list(PACKAGES, place, &mut each).map_err(|error| failed(Reason::reading(error)))?;
     }
     path.ok_or(failed(Reason::NotWhole))
 }
 
-fn leave_a_copy<B: Blocks>(files: &mut Storage<B>, myself: &[u8], room: &mut [u8]) -> Result<(), Reason> {
-    if let Ok(mut file) = finish(files.open(SPARE))
+fn leave_a_copy(files: &mut dyn Files, myself: &[u8], room: &mut [u8]) -> Result<(), Reason> {
+    if let Ok(mut file) = files.open(SPARE)
         && file.size() == myself.len() as u64
     {
         let mut is_same = true;
         for (at, part) in myself.chunks(room.len()).enumerate() {
             let from = (at * room.len()) as u64;
-            let count = finish(files.read(&mut file, from, room)).map_err(Reason::reading)?;
+            let count = files.read(&mut file, from, room).map_err(Reason::reading)?;
             is_same &= room[..count] == *part;
         }
         if is_same {
             return Ok(());
         }
     }
-    match finish(files.make_folder(PACKAGES)) {
+    match files.make_folder(PACKAGES) {
         Ok(()) | Err(Error::Exists) => {}
         Err(error) => return Err(Reason::writing(error)),
     }
@@ -430,49 +410,44 @@ fn leave_a_copy<B: Blocks>(files: &mut Storage<B>, myself: &[u8], room: &mut [u8
 }
 
 /// Writes a file, which is the old one or the new one if this is cut.
-fn store<B: Blocks>(files: &mut Storage<B>, path: &str, bytes: &[u8]) -> Result<(), Reason> {
+fn store(files: &mut dyn Files, path: &str, bytes: &[u8]) -> Result<(), Reason> {
     let new = Path::of(&[path, ".new"]).ok_or(Reason::CardWrite)?;
-    finish(remove(files, &new))?;
-    let mut file = finish(files.create(&new)).map_err(Reason::writing)?;
-    finish(append(files, &mut file, &mut 0, bytes))?;
-    finish(files.replace(&new, path)).map_err(Reason::writing)
+    remove(files, &new)?;
+    let mut file = files.create(&new).map_err(Reason::writing)?;
+    append(files, &mut file, &mut 0, bytes)?;
+    files.replace(&new, path).map_err(Reason::writing)
 }
 
 /// Puts the pictures of the package where the first start looks for them. Those that are there are of another version.
 #[inline(never)]
-fn bring_pictures<B: Blocks>(
-    files: &mut Storage<B>,
-    package: &Checked,
-    way: Way,
-    room: &mut [u8],
-) -> Result<(), Reason> {
-    finish(remove(files, PICTURES))?;
+fn bring_pictures(files: &mut dyn Files, package: &Checked, way: Way, room: &mut [u8]) -> Result<(), Reason> {
+    remove(files, PICTURES)?;
     let first = if way == Way::Arrive { FIRST_PICTURES } else { "" };
     let mut names = [first, &*package.package.pictures].into_iter().filter(|name| !name.is_empty());
-    let Some(mut from) = names.find_map(|name| finish(files.open(&package.path(name).ok()?)).ok()) else {
+    let Some(mut from) = names.find_map(|name| files.open(&package.path(name).ok()?).ok()) else {
         return Ok(());
     };
-    match finish(files.make_folder(SETTINGS)) {
+    match files.make_folder(SETTINGS) {
         Ok(()) | Err(Error::Exists) => {}
         Err(error) => return Err(Reason::writing(error)),
     }
     let new = Path::of(&[PICTURES, ".new"]).ok_or(Reason::CardWrite)?;
-    finish(remove(files, &new))?;
-    let mut to = finish(files.create(&new)).map_err(Reason::writing)?;
+    remove(files, &new)?;
+    let mut to = files.create(&new).map_err(Reason::writing)?;
     let mut at = 0;
     loop {
-        let count = finish(files.read(&mut from, at, room)).map_err(Reason::reading)?;
+        let count = files.read(&mut from, at, room).map_err(Reason::reading)?;
         if count == 0 {
             break;
         }
-        finish(append(files, &mut to, &mut at, &room[..count]))?;
+        append(files, &mut to, &mut at, &room[..count])?;
     }
-    finish(files.replace(&new, PICTURES)).map_err(Reason::writing)
+    files.replace(&new, PICTURES).map_err(Reason::writing)
 }
 
 #[inline(never)]
-fn remember<B: Blocks>(
-    files: &mut Storage<B>,
+fn remember(
+    files: &mut dyn Files,
     name: &str,
     folder: &str,
     end: &Result<End, Problem>,

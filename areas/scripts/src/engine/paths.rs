@@ -7,6 +7,7 @@ use oxiflipper_ports::Path;
 use oxiflipper_storage::Error;
 
 use super::store::Why;
+use super::texts::parts;
 
 /// Whose files.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -58,14 +59,9 @@ fn is_ours(name: &str) -> bool {
     name.get(..5).is_some_and(|start| start.eq_ignore_ascii_case(".oxi."))
 }
 
-/// What is asked of a path. The firmware has the code for it, and lends it to the modules of a script.
+/// What is asked of two paths. That takes all the letters there are, large and small, so the firmware has the code for it and
+/// lends it to the modules of a script.
 pub trait Paths {
-    /// As [`Where::set`].
-    fn set(&self, place: &mut Where, given: &[u8]) -> Result<(), Why>;
-
-    /// As [`Where::is_secret`].
-    fn is_secret(&self, place: &Where) -> bool;
-
     /// Whether both are the same place, or that the first one is in the other.
     fn is(&self, one: &Where, other: &Where) -> bool;
     fn is_inside(&self, one: &Where, folder: &Where) -> bool;
@@ -76,33 +72,12 @@ struct Known;
 pub const PATHS: &dyn Paths = &Known;
 
 impl Paths for Known {
-    fn set(&self, place: &mut Where, given: &[u8]) -> Result<(), Why> {
-        place.set(given)
-    }
-
-    fn is_secret(&self, place: &Where) -> bool {
-        place.is_secret()
-    }
-
     fn is(&self, one: &Where, other: &Where) -> bool {
         one.is(other)
     }
 
     fn is_inside(&self, one: &Where, folder: &Where) -> bool {
         one.is_inside(folder)
-    }
-}
-
-impl dyn Paths + '_ {
-    /// Goes to a file of the card that a module may send or lend to others. It says whether the script means one.
-    pub fn is_file(&self, place: &mut Where, given: &[u8]) -> bool {
-        self.set(place, given).is_ok() && place.on == On::Card && !self.is_secret(place) && !place.is_root()
-    }
-
-    /// Whether what scripts stay out of is in it, so that it stays where it is with all that it has.
-    pub fn has_secrets(&self, place: &Where) -> bool {
-        let is_around = |around: &&str| place.as_str().eq_ignore_ascii_case(around);
-        self.is_secret(place) || place.on == On::Card && AROUND.iter().any(is_around)
     }
 }
 
@@ -119,7 +94,7 @@ impl Where {
     /// Goes to the place that a script means. A path begins with the name of what it is on, as in Momentum.
     pub fn set(&mut self, given: &[u8]) -> Result<(), Why> {
         let given = str::from_utf8(given).map_err(|_| Error::BadName)?;
-        let mut names = given.strip_prefix('/').ok_or(Why::NotWhole)?.split('/').filter(|name| !name.is_empty());
+        let mut names = parts(given.strip_prefix('/').ok_or(Why::NotWhole)?, b'/').filter(|name| !name.is_empty());
         let (on, root) = match names.next().unwrap_or_default() {
             "ext" | "any" => (On::Card, CARD),
             "mnt" => (On::Image, CARD),
@@ -135,6 +110,11 @@ impl Where {
         }
         self.path()?;
         Ok(())
+    }
+
+    /// Goes to a file of the card that a module may send or lend to others. It says whether the script means one.
+    pub fn is_file(&mut self, given: &[u8]) -> bool {
+        self.set(given).is_ok() && self.on == On::Card && !self.is_secret() && !self.is_root()
     }
 
     /// Goes to what has this name here. The name comes in pieces.
@@ -182,8 +162,8 @@ impl Where {
     /// Whether it is somewhere in that folder.
     pub fn is_inside(&self, folder: &Self) -> bool {
         // A letter can have another length in its other form, so this goes by the names.
-        let mut own = self.as_str().split('/');
-        let is_way = folder.as_str().split('/').all(|name| own.next().is_some_and(|own| is_same_name(own, name)));
+        let mut own = parts(self.as_str(), b'/');
+        let is_way = parts(folder.as_str(), b'/').all(|name| own.next().is_some_and(|own| is_same_name(own, name)));
         self.on == folder.on && is_way && own.next().is_some()
     }
 
@@ -192,14 +172,20 @@ impl Where {
         let path = self.as_str();
         self.on == On::Card
             && (SECRET.iter().any(|place| is_in(path, place))
-                || path.split('/').any(is_pairing)
-                || is_in(path, INTERNAL) && path.split('/').any(is_ours))
+                || parts(path, b'/').any(is_pairing)
+                || is_in(path, INTERNAL) && parts(path, b'/').any(is_ours))
+    }
+
+    /// Whether what scripts stay out of is in it, so that it stays where it is with all that it has.
+    pub fn has_secrets(&self) -> bool {
+        let is_around = |around: &&str| self.as_str().eq_ignore_ascii_case(around);
+        self.is_secret() || self.on == On::Card && AROUND.iter().any(is_around)
     }
 
     /// The folders that it is in, from the nearest on.
     pub fn around(&self) -> impl Iterator<Item = Self> {
         let path = self.as_str();
-        let ends = path.rmatch_indices('/').map(|(at, _)| at).filter(|at| *at >= CARD.len());
+        let ends = (CARD.len()..path.len()).rev().filter(|at| path.as_bytes()[*at] == b'/');
         ends.map(|end| Self { on: self.on, path: Line::of(&path[..end]) })
     }
 }
@@ -253,7 +239,7 @@ mod tests {
             assert!(!at(free).is_secret(), "{free}");
         }
         for around in ["/ext", "/ext/apps_data/", "/int"] {
-            assert!(!at(around).is_secret() && PATHS.has_secrets(&at(around)), "{around}");
+            assert!(!at(around).is_secret() && at(around).has_secrets(), "{around}");
         }
     }
 }

@@ -3,10 +3,10 @@
 use oxiflipper_signal::{Level, Pulse};
 
 use super::rolling::{LongBits, crc8, is_short_first, other_button};
-use super::{Kind, Listener};
+use super::{Found, Kind, Listener, tell_remote};
 use crate::count::{around, next};
 use crate::sender::Find;
-use crate::{Code, Extra, Fact, Key, Press, Protocol, Refused, Remote, Secret, Step};
+use crate::{Code, Extra, Fact, Key, Press, Refused, Remote, Secret, Step};
 
 /// Alutech's AT-4N, which encrypts everything that it says, with a checksum after it.
 ///
@@ -42,7 +42,7 @@ enum Listening {
 }
 
 impl Listener for Ears {
-    fn hear(&mut self, pulse: Pulse) -> Option<Code> {
+    fn hear(&mut self, pulse: Pulse, found: &mut Found) {
         let is_short = pulse.is_near(SHORT, TOLERANCE);
         match (self.step, pulse.level()) {
             (Listening::Waiting, Level::High) if is_short => {
@@ -66,22 +66,20 @@ impl Listener for Ears {
                     false => pulse,
                 };
                 let Some(bit) = is_short_first(high, low, (SHORT, TOLERANCE), (LONG, TOLERANCE * 2)) else {
-                    self.reset();
-                    return None;
+                    return self.reset();
                 };
                 self.bits.push(bit);
                 self.step = Listening::High;
                 if is_end {
                     let bits = core::mem::take(self).bits;
-                    return (bits.count() == BITS).then(|| {
+                    if bits.count() == BITS {
                         let key = bits.before() << (KEY_BITS - 8) | bits.number() >> 8;
-                        Code::heard(Protocol::AlutechAt4n, BITS.into(), key).with(Extra::Checksum(bits.number() as u8))
-                    });
+                        found.code_with(BITS, key, Extra::Checksum(bits.number() as u8));
+                    }
                 }
             }
             _ => self.reset(),
         }
-        None
     }
 }
 
@@ -162,13 +160,10 @@ fn check(counter: u16) -> u8 {
 
 impl Kind for AlutechAt4n {
     type Listener = Ears;
-    type Frame = Code;
 
-    fn facts(code: &Code, secret: &Secret, tell: &mut dyn FnMut(Fact)) {
-        if let Some(Remote { serial, button, counter }) = Self::remote(code, secret) {
-            tell(Fact::serial(serial));
-            tell(Fact::Button(button, None));
-            counter.map(Fact::Counter).into_iter().for_each(&mut *tell);
+    fn facts(code: &Code, _secret: &Secret, remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
+        if let Some(remote) = remote {
+            tell_remote(remote, None, tell);
         }
         if let Extra::Checksum(said) = code.extra() {
             tell(Fact::Checksum(*said, Some(checksum(turned(code.key())) == *said)));
@@ -189,13 +184,15 @@ impl Kind for AlutechAt4n {
         })
     }
 
-    fn make(code: &Code, remote: &Remote, secret: &Secret) -> Result<Code, Refused> {
+    fn make(code: &mut Code, remote: &Remote, secret: &Secret) -> Result<(), Refused> {
         let counter = remote.counter.unwrap_or(0) as u16;
         let [c0, c1] = counter.to_le_bytes();
         let [s0, s1, s2, s3] = (remote.serial as u32).to_le_bytes();
         let plain = u64::from_be_bytes([remote.button, c0, c1, s0, s1, s2, s3, check(counter)]);
         let hidden = Cipher::of(secret)?.encrypt(plain).ok_or(Refused::NoTable)?;
-        Ok(code.with_key(turned(hidden)).with(Extra::Checksum(checksum(hidden))))
+        code.set_key(turned(hidden));
+        code.set_extra(Extra::Checksum(checksum(hidden)));
+        Ok(())
     }
 
     fn button(button: u8, key: Key, _secret: &Secret) -> Option<u8> {
@@ -214,12 +211,13 @@ impl Kind for AlutechAt4n {
         }
     }
 
-    fn blank(bits: u16) -> Option<Code> {
-        Some(Code::new(Protocol::AlutechAt4n, bits, 0)?.with(Extra::Checksum(0)))
+    fn blank(code: &mut Code) -> Result<(), Refused> {
+        code.set_extra(Extra::Checksum(0));
+        Ok(())
     }
 
-    fn frame(code: &Code, secret: &Secret) -> Result<Code, Refused> {
-        Cipher::of(secret).map(|_| *code)
+    fn ready(_code: &mut Code, secret: &Secret) -> Result<(), Refused> {
+        Cipher::of(secret).map(drop)
     }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {

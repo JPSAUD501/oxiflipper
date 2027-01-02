@@ -3,9 +3,9 @@
 //! What a job asks of its radio, in the words of the chip, and what the chip answers, in those of the job. The device and
 //! the pretend one use the same code, so a test on a computer hears the same no as a person does.
 
-use oxiflipper_ports::{self as ports, Barred, Tuning, Untuned};
+use oxiflipper_ports::{self as ports, Barred, Meter, Tuning, Untuned};
 
-use crate::{Band, Direct, Frequency, Packets, Preset, Problem, Refusal, Region, Station};
+use crate::{Band, Board, Direct, Frequency, Packets, Preset, Problem, Radio, Refusal, Region, Station, Strength};
 
 impl From<Refusal> for Barred {
     fn from(refusal: Refusal) -> Self {
@@ -46,5 +46,18 @@ impl<M> Station<M> {
         let frequency = Frequency::new(to.hertz).ok_or(Untuned::OutOfReach)?;
         let preset = read(to.registers).map_err(|_| Untuned::BadRegisters)?;
         Ok(Self { preset, frequency, isolated: to.is_isolated })
+    }
+}
+
+impl Strength {
+    /// As a job has it, in tenths of a dBm.
+    pub const fn tenths(self) -> i16 {
+        self.half_dbm() * 5
+    }
+}
+
+impl<B: Board> Meter for Radio<'_, B> {
+    fn strength(&mut self) -> Option<i16> {
+        Self::strength(self).map(Strength::tenths)
     }
 }

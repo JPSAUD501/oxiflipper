@@ -142,7 +142,7 @@ use arena::Arena;
 use header::{
     five_volts,
     owner::{Ask, Loan, Parts},
-    serial::{Came, Hears, Port, Which},
+    serial::{Came, Port, Ways, Which, Wiring},
 };
 use placed::Placed;
 use platform::cable::{Claim, CommandLine, Guest, Role, Stage, Users};
@@ -265,7 +265,8 @@ async fn front(users: &'static Users, arena: &'static Arena, adapter: &'static A
     let whole = arena.free();
     let console = defmt::unwrap!(Ask::new("console", Parts::LOW_POWER_SERIAL).lend().ok());
     let console = defmt::unwrap!(console.await.ok());
-    let mut port = defmt::unwrap!(Port::new(&console, Which::Lpuart, Line::at(115_200)).ok());
+    let mut port =
+        defmt::unwrap!(Port::new(&console, Which::Lpuart, Line::at(115_200), Wiring::plain(Ways::Both)).ok());
     let bench = Bench {
         users,
         arena,
@@ -279,19 +280,19 @@ async fn front(users: &'static Users, arena: &'static Arena, adapter: &'static A
     let asks = async {
         let mut text = Text::new();
         loop {
-            let line = next(&mut port.hears, &mut text).await;
+            let line = next(&mut port, &mut text).await;
             let mut answer = bench.answer(&line).await;
             _ = answer.push('\n');
-            port.speaks.say(answer.as_bytes()).await;
+            port.send(answer.as_bytes()).await;
         }
     };
     let _: ((), ()) = join(asks, bench.follow()).await;
 }
 
-async fn next(hears: &mut Hears, text: &mut Text) -> Text {
+async fn next(port: &mut Port<'_>, text: &mut Text) -> Text {
     loop {
         let mut byte = [0];
-        match hears.hear(&mut byte).await {
+        match port.hear(&mut byte).await {
             Came::Bytes(_) if byte == *b"\n" => return core::mem::take(text),
             Came::Bytes(_) => _ = text.push(byte[0].into()),
             Came::Quiet => {}

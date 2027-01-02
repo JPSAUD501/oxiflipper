@@ -48,7 +48,7 @@ from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
 
 from built import complaint
-from trial import end_when_stopped
+from trial import end_when_stopped, more_flash
 
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
 EMULATOR = Path(os.environ.get("OXIFLIPPER_EMULATOR") or CACHE / "oxiflipper/emulator").absolute()
@@ -226,6 +226,10 @@ class Flipper:
         self.scratch = tempfile.TemporaryDirectory(prefix="oxiflipper-")
         self.said = Path(self.scratch.name) / "said"
         call = ["run", "--firmware", str(firmware.absolute()), "--headless", "--audio", "none"]
+        if more := more_flash(firmware.read_bytes()):
+            (place := Path(self.scratch.name) / "more").write_bytes(more)
+            more = "-global", f"stm32wb55-soc.more-memory={place}"
+            options = [*options, *(() if "--" in options else ("--",)), *more]
         if card:
             self.folder.mkdir(parents=True)
             (self.folder / "sd.img").symlink_to(card.absolute())

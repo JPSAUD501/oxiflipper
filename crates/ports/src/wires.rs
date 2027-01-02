@@ -11,7 +11,7 @@ pub trait Wires {
     fn take(&mut self, takes_over: bool) -> Result<(), Taken>;
 
     /// Calls a chip, gives it some bytes, and then reads as many as there is room for. With neither it only sees whether
-    /// the chip is there. It is called with the same things until it is ready.
+    /// the chip is there. It is called with the same things until it is ready, or has to [rest](Self::rest) before others.
     fn poll_talk(
         &mut self,
         cx: &mut Context<'_>,
@@ -35,16 +35,24 @@ pub enum NoAnswer {
 /// The two wires, until this is dropped.
 pub struct Bus<'p> {
     wires: &'p mut dyn Wires,
+    /// A talk began and is not over. When there is another one then, somebody dropped it halfway.
+    is_talking: bool,
 }
 
 impl<'p> Bus<'p> {
     pub fn take(wires: &'p mut dyn Wires, takes_over: bool) -> Result<Self, Taken> {
         wires.take(takes_over)?;
-        Ok(Self { wires })
+        Ok(Self { wires, is_talking: false })
     }
 
     async fn talk(&mut self, address: u8, gives: &[u8], into: &mut [u8]) -> Result<(), NoAnswer> {
-        poll_fn(|cx| self.wires.poll_talk(cx, address, gives, into)).await
+        if core::mem::replace(&mut self.is_talking, true) {
+            self.wires.rest();
+            self.wires.take(false).map_err(|_| NoAnswer::Nobody)?;
+        }
+        let done = poll_fn(|cx| self.wires.poll_talk(cx, address, gives, into)).await;
+        self.is_talking = false;
+        done
     }
 
     pub async fn is_there(&mut self, address: u8) -> Result<bool, NoAnswer> {

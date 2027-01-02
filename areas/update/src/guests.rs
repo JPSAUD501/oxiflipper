@@ -4,7 +4,7 @@
 
 use oxiflipper_design::{Action, Content, Icon, Name, Question, View};
 use oxiflipper_protocol::oxi::Operation;
-use oxiflipper_ui::{Arrival, Guest, Language, Rank, Shown, words::common};
+use oxiflipper_ui::{Arrival, Guest, Language, Posed, Rank, Shown, words::common};
 
 use crate::words::{A_MINUTE, INSTALL, INSTALL_THIS};
 
@@ -42,7 +42,9 @@ impl Guest for Installs {
     fn operation(&self) -> Option<Operation> {
         Some(Operation::UpdateInstall)
     }
+}
 
+impl Posed for Installs {
     fn scene(&'static self) -> Arrival {
         let arrival = Arrival::new(self);
         let named = arrival.clone().from("Claude").and_then(|arrival| arrival.about("Oxiflipper 1.3.0"));

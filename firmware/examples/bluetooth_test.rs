@@ -48,7 +48,10 @@ mod bluetooth;
 #[expect(dead_code, reason = "it has no date to put back")]
 mod clock;
 #[expect(dead_code, reason = "it does not try all that there is")]
+#[path = "../src/errand.rs"]
+mod errand;
 #[path = "../src/flash.rs"]
+#[expect(dead_code, reason = "only the store writes it here")]
 mod flash;
 #[path = "../src/held.rs"]
 #[expect(dead_code, reason = "nobody asks who holds it here")]
@@ -85,6 +88,9 @@ mod sleep {
         AWAKE.hold()
     }
 }
+#[path = "../src/stand.rs"]
+#[expect(dead_code, reason = "only the one stack is used here")]
+mod stand;
 #[path = "../src/time.rs"]
 mod time;
 #[expect(dead_code, reason = "only one part rests here")]
@@ -95,7 +101,7 @@ mod platform {
 }
 
 use bluetooth::{Bluetooth, Order, State};
-use flash::{Flash, Page};
+use flash::{Change, Flash, Page};
 use links::{Everybody, Programs};
 use ports::store::{
     self, Store,
@@ -518,16 +524,18 @@ async fn try_the_flash(parts: &Parts) {
         let mut there = [0; 8];
         pieces.all(|piece| page.read(piece * 8, &mut there).is_ok() && there == [0xFF; 8])
     };
-    check(writer.erase([page]).await.is_ok());
+    check(writer.make(Change::Erase(page)).await.is_ok());
     check(is_blank(0..512));
     let pieces: [flash::Piece; 32] = array::from_fn(|at| (0x0123_4567_89AB_CDEF ^ at as u64).to_le_bytes());
-    check(writer.write(page, 8, &pieces).await.is_ok());
+    for (piece, at) in pieces.iter().zip(8..) {
+        check(writer.make(Change::Write(page, at, piece)).await.is_ok());
+    }
     let mut there = [0; 256];
     check(page.read(64, &mut there).is_ok() && there == *pieces.as_flattened());
     check(is_blank(0..8));
     // What is there already cannot become something else.
-    check(writer.write(page, 8, &[[0x5A; 8]]).await == Err(flash::Fault::NotWritten));
-    check(writer.erase([page]).await.is_ok());
+    check(writer.make(Change::Write(page, 8, &[0x5A; 8])).await == Err(flash::Fault::NotWritten));
+    check(writer.make(Change::Erase(page)).await.is_ok());
     check(is_blank(0..512));
 }
 

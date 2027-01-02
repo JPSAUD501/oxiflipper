@@ -17,14 +17,17 @@ use core::{
 
 use cortex_m::asm;
 use oxiflipper_firmware_modules::{
-    Begun, Errand, Head, Listed as Part, Marked, Works,
+    Begun, Errand, Head, Listed as Areas, Marked, Works,
     commands::{Kit, Visit},
 };
-use oxiflipper_modules::{ALIGN, Bytes, Ground, Listed, Manifest, Refusal, read};
+use oxiflipper_modules::{ALIGN, Ground, Listed, Manifest, Refusal, Source, read};
 use oxiflipper_storage::Error;
 use oxiflipper_ui::{Ending, Gate, card_code, oxi::ProblemCode};
 
-use crate::arena::{Arena, Block, Noted};
+use crate::{
+    arena::{Arena, Block, Noted},
+    stand,
+};
 
 /// What is said to a person or to a program of code that did not come from the card.
 #[allow(dead_code, reason = "a trial can have nobody who says it")]
@@ -118,7 +121,7 @@ impl Ground for &'static Arena {
             kept
         };
         let loaded = Loaded { kept, _kept: PhantomData };
-        loaded.head().tell_panics_to(panicked);
+        loaded.head().meet(panicked, &stand::Stacked);
         loaded
     }
 
@@ -167,7 +170,7 @@ impl Loaded {
         errand: Errand<'j>,
         ports: NonNull<()>,
     ) -> Option<Doing<'j>> {
-        Part::by_file(self.kept().part.name).filter(|part| part.area == area)?;
+        Areas::files_of(area).iter().find(|file| **file == self.kept().part.name)?;
         defmt::assert!(self.room().is_some_and(|room| place.fits(room)));
         // SAFETY: it is a part of this area. Both the code and the place stay for as long as the work, and the place is as
         // large as the head says.
@@ -226,16 +229,16 @@ impl Future for Doing<'_> {
     }
 }
 
-/// Reads a module into these bytes, which begin at this address, and after it any of it may run.
+/// Reads a module into these bytes as if they began at this address. When they do, any of it may run after this.
 #[allow(dead_code, reason = "only the runner of scripts asks, and nobody runs it yet")]
-pub async fn read_code<B: Bytes>(
+pub fn read_code<S: Source + ?Sized>(
     manifest: &Manifest,
     listed: &Listed,
-    file: &mut B,
+    file: &mut S,
     into: &mut [u8],
-    start: NonNull<u8>,
-) -> Result<(), Refusal<B::Error>> {
-    read(manifest, listed, file, into, start.addr().get() as u32).await?;
+    base: u32,
+) -> Result<(), Refusal<S::Error>> {
+    read(manifest, listed, file, into, base)?;
     // What was just written has to be there before the core fetches it as code.
     asm::dsb();
     asm::isb();

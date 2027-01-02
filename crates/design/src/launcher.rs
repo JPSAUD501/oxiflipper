@@ -14,7 +14,7 @@ use crate::{
     frame::Ink,
     glide::{Part, SLIDES},
     keys::{Key, Touch, Turn},
-    letters::{Align, LINE, Label, Name, Rule, Weight, fits, only_letters},
+    letters::{Align, LINE, Label, Name, Rule, Weight, codes, fits},
     line::Text,
     list::{leap, scroll_bar, step, within},
     status::{Battery, Gauge, Status},
@@ -176,7 +176,7 @@ impl Launcher<'_> {
             return;
         }
         let selected = within(self.selected, self.count);
-        canvas.feels().at = Some(Place { at: selected, of: self.count });
+        canvas.frame.said.feel.at = Some(Place { at: selected, of: self.count });
         match self.style {
             Style::List => self.list(canvas, selected, canvas.height() / 3, Weight::Bold),
             Style::Wii => self.tiles(canvas, selected),
@@ -194,9 +194,9 @@ impl Launcher<'_> {
             Style::CoverFlow => self.covers(canvas, selected),
         }
         (self.launch)(selected, &mut |launch| {
-            canvas.aim(launch.name.text);
+            canvas.frame.said.aim(launch.name.text);
             if launch.opens {
-                canvas.offer(&Action::press(self.open));
+                canvas.offer(&Action::press(self.open), false);
             }
         });
     }
@@ -257,15 +257,10 @@ impl Launcher<'_> {
 
     /// Rows under each other. The one that is selected takes what its name needs, over the ones beside it.
     fn list(&self, canvas: &mut Canvas<'_>, selected: usize, height: i32, weight: Weight) {
-        let shown = canvas.height() / height;
         let mut area = canvas.area();
-        if self.count as i32 > shown {
-            area.take_right(3);
-        }
-        let first = first_of(selected, self.count, shown);
-        let place = Shown { area, first, shown, by: (0, height), group: 1 };
-        self.each(canvas, &place, selected, &|canvas, at, (_, y), is_selected, launch| {
-            let cell = Area::new(area.x, at * height + y, area.width, height);
+        let shown = area.height / height;
+        let bar = (self.count as i32 > shown).then(|| area.take_right(3));
+        let first = self.rows(canvas, selected, area, height, &|canvas, cell, is_selected, launch| {
             let weight = if is_selected { weight } else { Weight::Regular };
             let spot = Spot { area, cell, weight, is_selected };
             if height < LARGE {
@@ -276,10 +271,27 @@ impl Launcher<'_> {
                 spot.large_row(canvas, launch);
             }
         });
-        if self.count as i32 > shown {
-            let bar = canvas.area().take_right(3);
+        if let Some(bar) = bar {
             scroll_bar(&mut canvas.part(bar), first as i32, shown, self.count as i32);
         }
+    }
+
+    /// As many rows of this height as there is room for in `area`. It says which one is the first.
+    fn rows(
+        &self,
+        canvas: &mut Canvas<'_>,
+        selected: usize,
+        area: Area,
+        height: i32,
+        draw: &dyn Fn(&mut Canvas<'_>, Area, bool, &Launch<'_>),
+    ) -> usize {
+        let shown = area.height / height;
+        let first = first_of(selected, self.count, shown);
+        let place = Shown { area, first, shown, by: (0, height), group: 1 };
+        self.each(canvas, &place, selected, &|canvas, at, (_, y), is_selected, launch| {
+            draw(canvas, Area { y: area.y + at * height + y, height, ..area }, is_selected, launch);
+        });
+        first
     }
 
     fn tiles(&self, canvas: &mut Canvas<'_>, selected: usize) {
@@ -327,15 +339,24 @@ impl Launcher<'_> {
         let middle = if portrait { Area { y: (area.height - middle.height) / 2, ..middle } } else { middle };
         let sides = if portrait { 1 } else { 2 };
         let room = middle.x / sides;
-        for (at, side) in (-sides..=sides).map(|side| (selected as i32 + side, side)).filter(|(_, side)| *side != 0) {
-            let x = if side < 0 { middle.x + side * room } else { middle.right() + (side - 1) * room };
-            let cell = Area::new(x, middle.y, room, middle.height).center((room - 2).min(19), 19);
-            self.at(at, &mut |launch| {
+        let place = |side: i32| {
+            let x = match side {
+                ..0 => middle.x + side * room,
+                0 => middle.x + (middle.width - room) / 2,
+                _ => middle.right() + (side - 1) * room,
+            };
+            Area::new(x, middle.y, room, middle.height).center((room - 2).min(19), 19)
+        };
+        let row = Row {
+            area: Area { y: middle.y, height: middle.height, ..area },
+            sides,
+            place: &place,
+            draw: &|canvas, cell, _, launch| {
                 canvas.outline(cell);
                 centered(canvas, cell, &launch.drawing(canvas));
-            });
-        }
-        self.at(selected as i32, &mut |launch| {
+            },
+        };
+        self.go_by(canvas, selected, &row, &|canvas, launch| {
             name_under(canvas, Area { y: 0, height: middle.y - 1, ..area }, launch.name, true);
             canvas.outline(middle);
             canvas.outline(middle.inset(1, 1));
@@ -346,16 +367,6 @@ impl Launcher<'_> {
             canvas.write(self.open, middle.x + middle.width / 2, y + 1, Align::Center, Weight::Regular);
         });
         // The frame stays, and things are large while they go through it.
-        let place = |side: i32| {
-            let x = if side < 0 { middle.x + side * room } else { middle.right() + (side - 1) * room };
-            let x = if side == 0 { middle.x + (middle.width - room) / 2 } else { x };
-            Area::new(x, middle.y, room, middle.height).center((room - 2).min(19), 19)
-        };
-        let row = Area { y: middle.y, height: middle.height, ..area };
-        self.flow(canvas, row, selected, sides, &place, &|canvas, cell, _, launch| {
-            canvas.outline(cell);
-            centered(canvas, cell, &launch.drawing(canvas));
-        });
         self.flow_on(canvas, middle, selected, 1, &|canvas, far, launch| {
             let place = Area { x: middle.x + far * middle.width / 256, height: size + 8, ..middle };
             in_the_middle(canvas, place, size, &launch.drawing(canvas));
@@ -426,34 +437,20 @@ impl Launcher<'_> {
         self.place_among(&mut canvas.part(bar), selected);
     }
 
-    /// The tiles at rest, of which only the whole ones are there, and then on their way.
-    fn row_of(&self, canvas: &mut Canvas<'_>, selected: usize, row: Area, sides: i32, place: &dyn Fn(i32) -> Area) {
-        let size = if row.height > HUGE + 4 { HUGE } else { LARGE };
-        for at in -1..=sides {
-            let cell = place(at);
-            if cell.x < 0 || cell.right() > row.width {
-                continue;
-            }
-            self.at(selected as i32 + at, &mut |launch| {
-                canvas.outline(cell);
-                if at == 0 {
-                    let place = Area { y: cell.y - lift(canvas), ..cell };
-                    in_the_middle(canvas, place, size, &launch.drawing(canvas));
-                    canvas.select(cell);
-                } else {
-                    centered(canvas, cell, &launch.drawing(canvas));
-                }
-            });
-        }
-        // The ones that are not whole in sight are not there at rest, so they come from the edge.
-        let from = |at: i32| {
-            let cell = place(at);
-            Area { x: if cell.right() > row.width { cell.x.max(row.width) } else { cell.x }, ..cell }
-        };
-        self.flow(canvas, row, selected, sides, &from, &|canvas, cell, far, launch| {
+    /// Tiles, with the picture of the selected one as large as there is room for.
+    fn row_of(&self, canvas: &mut Canvas<'_>, selected: usize, area: Area, sides: i32, place: &dyn Fn(i32) -> Area) {
+        let size = if area.height > HUGE + 4 { HUGE } else { LARGE };
+        let draw = |canvas: &mut Canvas<'_>, cell, far, launch: &Launch<'_>| {
             canvas.fill(cell, Ink::Clear);
             canvas.outline(cell);
             draw_flowing(canvas, cell, far, size, launch);
+        };
+        self.go_by(canvas, selected, &Row { area, sides, place, draw: &draw }, &|canvas, launch| {
+            let cell = place(0);
+            canvas.outline(cell);
+            let place = Area { y: cell.y - lift(canvas), ..cell };
+            in_the_middle(canvas, place, size, &launch.drawing(canvas));
+            canvas.select(cell);
         });
     }
 
@@ -509,14 +506,11 @@ impl Launcher<'_> {
         let mut area = canvas.area();
         let panel = if portrait { area.take_top(4 * LINE + 5) } else { area.take_left(48) };
         let shown = area.height / ROW;
-        let first = first_of(selected, self.count, shown);
         let left = area.x + 2;
         let list = Area { x: left, width: area.right() - left, ..area };
         let top = area.y + (area.height - shown * ROW + 1) / 2;
         let sight = Area { y: top, height: shown * ROW, ..list };
-        let place = Shown { area: sight, first, shown, by: (0, ROW), group: 1 };
-        self.each(canvas, &place, selected, &|canvas, at, (_, y), is_selected, launch| {
-            let cell = Area::new(list.x, top + at * ROW + y, list.width, ROW);
+        self.rows(canvas, selected, sight, ROW, &|canvas, cell, is_selected, launch| {
             Spot { area: list, cell, weight: Weight::Regular, is_selected }.row(canvas, launch);
         });
 
@@ -559,29 +553,26 @@ impl Launcher<'_> {
         self.flow_of_covers(canvas, selected, &covers, name);
     }
 
-    /// The one that is selected goes last, with its name under all of them.
+    /// The name of the selected one is under all of them.
     fn flow_of_covers(&self, canvas: &mut Canvas<'_>, selected: usize, covers: &Covers, name: Area) {
-        let Covers { row, middle, sides, size, is_pile } = *covers;
-        let count = sides.len() as i32;
-        for side in (-count..=count).filter(|side| *side != 0) {
-            let cover = covers.place(side);
-            self.at(selected as i32 + side, &mut |launch| {
-                slanted(canvas, cover, side > 0, is_pile, 256);
-                centered(canvas, cover, &launch.drawing(canvas));
-            });
-        }
-        self.at(selected as i32, &mut |launch| {
+        let Covers { row: area, middle, sides, size, is_pile } = *covers;
+        let row = Row {
+            area,
+            sides: sides.len() as i32,
+            place: &|side| covers.place(side),
+            draw: &|canvas, cell, far, launch| {
+                canvas.fill(cell, Ink::Clear);
+                if far.abs() > 128 {
+                    slanted(canvas, cell, far > 0, is_pile, far.abs().min(256));
+                }
+                draw_flowing(canvas, cell, far, size, launch);
+            },
+        };
+        self.go_by(canvas, selected, &row, &|canvas, launch| {
             let place = Area { y: middle.y - lift(canvas), ..middle };
             in_the_middle(canvas, place, size, &launch.drawing(canvas));
             canvas.select(middle);
             name_under(canvas, name, launch.name, is_pile);
-        });
-        self.flow(canvas, row, selected, count, &|side| covers.place(side), &|canvas, cell, far, launch| {
-            canvas.fill(cell, Ink::Clear);
-            if far.abs() > 128 {
-                slanted(canvas, cell, far > 0, is_pile, far.abs().min(256));
-            }
-            draw_flowing(canvas, cell, far, size, launch);
         });
     }
 
@@ -610,20 +601,30 @@ impl Launcher<'_> {
         }
     }
 
-    /// Draws the things of a row where they are on their way from one place to the next. `place` is where each one is at
-    /// rest, counted from the selected one, and `sides` how many there are on each side of it.
-    fn flow(
+    /// The things of a row at rest, with `middle` for the selected one, and then on their way from one place to the next.
+    fn go_by(
         &self,
         canvas: &mut Canvas<'_>,
-        row: Area,
         selected: usize,
-        sides: i32,
-        place: &dyn Fn(i32) -> Area,
-        draw: &dyn Fn(&mut Canvas<'_>, Area, i32, &Launch<'_>),
+        row: &Row<'_>,
+        middle: &dyn Fn(&mut Canvas<'_>, &Launch<'_>),
     ) {
-        self.flow_on(canvas, row, selected, sides, &|canvas, far, launch| {
+        let Row { area, sides, place, draw } = *row;
+        for side in (-sides..=sides).filter(|side| *side != 0) {
+            let cell = place(side);
+            if cell.x >= 0 && cell.right() <= area.width {
+                self.at(selected as i32 + side, &mut |launch| draw(canvas, cell, side * 256, &launch));
+            }
+        }
+        self.at(selected as i32, &mut |launch| middle(canvas, &launch));
+        // One that is not whole in sight is not there at rest, so it comes from the edge.
+        let from = |side: i32| {
+            let cell = place(side);
+            Area { x: if cell.right() > area.width { cell.x.max(area.width) } else { cell.x }, ..cell }
+        };
+        self.flow_on(canvas, area, selected, sides, &|canvas, far, launch| {
             let (side, part) = (far.div_euclid(256), far.rem_euclid(256));
-            let (one, other) = (place(side), place(side + 1));
+            let (one, other) = (from(side), from(side + 1));
             let between = |one: i32, other: i32| one + ((other - one) * part + 128) / 256;
             let cell = Area::new(
                 between(one.x, other.x),
@@ -635,7 +636,8 @@ impl Launcher<'_> {
         });
     }
 
-    /// The same with how far each thing is from the middle, in 256 parts of a place. The nearest one is the last.
+    /// Draws the things that are on their way, with how far each is from the middle, in 256 parts of a place. The nearest one
+    /// is the last.
     fn flow_on(
         &self,
         canvas: &mut Canvas<'_>,
@@ -676,6 +678,17 @@ struct Shown {
     by: (i32, i32),
     /// How many come and go together.
     group: i32,
+}
+
+/// Things beside each other, with the selected one in the middle.
+struct Row<'a> {
+    area: Area,
+    /// How many there are on each side of it.
+    sides: i32,
+    /// Where each one is at rest, counted from the selected one.
+    place: &'a dyn Fn(i32) -> Area,
+    /// Draws one that is beside it or on its way, with how far it is from the middle, in 256 parts of a place.
+    draw: &'a dyn Fn(&mut Canvas<'_>, Area, i32, &Launch<'_>),
 }
 
 /// Covers, turned away more the farther they are from the middle.
@@ -746,8 +759,8 @@ fn first_of(selected: usize, count: usize, shown: i32) -> usize {
 fn is_whole(label: &Label<'_>, room: i32, lines: i32, weight: Weight) -> bool {
     let has_wide_word = || {
         let mut width = -1;
-        only_letters(label.text).any(|letter| {
-            width = if letter == ' ' { -1 } else { width + weight.width_of(letter) + 1 };
+        codes([label.text.as_bytes(), b""]).any(|letter| {
+            width = if letter == ' '.into() { -1 } else { width + weight.width_of(letter) + 1 };
             width > room
         })
     };
@@ -760,7 +773,7 @@ fn fitted<'a>([name, short]: [Label<'a>; 2], room: i32, lines: i32, weight: Weig
     [name, short]
         .into_iter()
         .find(|label| is_whole(label, room, lines, weight))
-        .unwrap_or(Name(if fits(name, room, lines, weight) { name } else { short }.text).into())
+        .unwrap_or(Name(if fits(name.text, room, lines, weight) { name } else { short }.text).into())
 }
 
 /// Where one of the things goes.
@@ -916,7 +929,7 @@ fn in_the_middle(canvas: &mut Canvas<'_>, place: Area, size: i32, drawing: &Draw
     let middle = Area::new(0, 0, size, size).center(times * drawing.width(), times * drawing.height());
     let canvas = &mut canvas.part(place.center(size, size));
     if size == HUGE {
-        canvas.draw_huge(drawing, middle.x, middle.y);
+        canvas.draw_scaled(drawing, middle.x, middle.y, 3);
     } else {
         canvas.draw_large(drawing, middle.x, middle.y);
     }

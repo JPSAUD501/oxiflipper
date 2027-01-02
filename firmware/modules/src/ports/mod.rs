@@ -17,6 +17,7 @@ pub mod look;
 pub mod mine;
 pub mod mods;
 pub mod nfc;
+pub mod parts;
 pub mod pins;
 pub mod rfid;
 pub mod scripts;

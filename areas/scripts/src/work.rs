@@ -78,6 +78,26 @@ pub struct Run {
     pub look: u32,
 }
 
+impl Work {
+    /// It only looks at the card, which [`look`](crate::look) does.
+    pub const fn looks(&self) -> bool {
+        match self {
+            Self::List { .. }
+            | Self::Read { .. }
+            | Self::Find { .. }
+            | Self::Copy { .. }
+            | Self::Paths { .. }
+            | Self::Check { .. } => true,
+            Self::Printed { .. } | Self::End | Self::Run(_) | Self::Try { .. } => false,
+        }
+    }
+
+    /// The [engine](crate::engine) does it. One that also [looks](Self::looks) does that before.
+    pub const fn runs(&self) -> bool {
+        matches!(self, Self::Check { .. }) || !self.looks()
+    }
+}
+
 impl oxiflipper_ui::Work for Work {
     fn effect(&self) -> Effect {
         match self {
@@ -151,12 +171,17 @@ impl Said {
         self.count = self.count.wrapping_add(1);
     }
 
-    /// What came after the first `heard`, which is counted on.
-    pub fn after(&self, heard: &mut u32) -> impl Iterator<Item = Act> + use<> {
-        let (last, count) = (self.last, self.count);
-        let new = (count.wrapping_sub(*heard) as usize).min(Self::KEPT);
-        *heard = count;
-        (0..new).filter_map(move |at| last[(count as usize + Self::KEPT - new + at) % Self::KEPT])
+    /// Whether there is something after the first `heard`.
+    pub const fn has_more(&self, heard: u32) -> bool {
+        self.count != heard
+    }
+
+    /// The one that came after the first `heard`, which is counted on. Of too many only the last ones are there.
+    pub fn next(&self, heard: &mut u32) -> Option<Act> {
+        let new = self.count.wrapping_sub(*heard).min(Self::KEPT as u32);
+        let at = self.count.wrapping_sub(new);
+        *heard = if new == 0 { self.count } else { at.wrapping_add(1) };
+        self.last[at as usize % Self::KEPT].filter(|_| new > 0)
     }
 }
 
@@ -497,6 +522,12 @@ pub struct Wrong {
 
 impl Wrong {
     pub const CALLERS: usize = 7;
+
+    /// This reason, and nothing of where it was.
+    pub fn of(why: Fault) -> Self {
+        let (at, callers) = Default::default();
+        Self { why, about: Text::EMPTY, at, callers, line: 0, is_early: false, room: 0, has_printed: false }
+    }
 }
 
 /// A place in a file, or nowhere when the line is 0.

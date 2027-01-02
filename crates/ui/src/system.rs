@@ -18,7 +18,7 @@ use crate::{
     cases::{Cases, OfAll, Shapes, sort},
     favorites::Favorites,
     gate::{About, Gate, Happens, Of},
-    guests::{Arrival, Guest},
+    guests::{Arrival, Guest, Posed},
     leads::{Leads, Resident},
     loading::{Came, Lead, Loading, What, without_code},
     memory::{Found, Memory, NotHere, PartId, Typed, Wanted},
@@ -52,6 +52,8 @@ pub trait Registry: Sized + 'static {
     /// What the works of one of the areas keep, for whoever does them.
     type Held<M: Memory>: 'static;
     const CARDS: &'static [&'static Card];
+    /// [`Area::GUESTS`] of each, in the same order.
+    const GUESTS: &'static [&'static [&'static dyn Posed]];
     /// What is always there of each, in the same order.
     const AREAS: &'static [Resident];
     /// What is made for each, in the same order.
@@ -328,8 +330,8 @@ impl<R: Registry, M: Memory> System<R, M> {
     }
 
     /// What can come by itself, of all areas.
-    pub fn guests() -> impl Iterator<Item = &'static dyn Guest> {
-        Self::cards().flat_map(|card| card.guests).copied()
+    pub fn guests() -> impl Iterator<Item = &'static dyn Posed> {
+        R::GUESTS.iter().copied().flatten().copied()
     }
 
     /// The work of a job, by what it was given with, for whoever does it. When there is none, this is how the job ended.
@@ -1748,7 +1750,7 @@ impl<R: Registry, M: Memory> App for System<R, M> {
     }
 
     fn question(&self, operation: Operation) -> Option<&'static dyn Guest> {
-        Self::guests().find(|guest| guest.operation() == Some(operation))
+        Self::cards().flat_map(|card| card.guests).copied().find(|guest| guest.operation() == Some(operation))
     }
 
     fn options(&self) -> &dyn Groups {
@@ -1849,6 +1851,7 @@ macro_rules! areas {
             type Options = Options;
             type Held<M: $crate::Memory> = Held<M>;
             const CARDS: &'static [&'static $crate::Card] = CARDS;
+            const GUESTS: &'static [&'static [&'static dyn $crate::Posed]] = &[$(<$Name as $crate::Area>::GUESTS),*];
             const AREAS: &'static [$crate::Resident] = AREAS;
             const SHAPES: &'static [$crate::Shapes] =
                 &[$crate::Shapes::of::<$First>(), $($crate::Shapes::of::<$Name>(),)*];

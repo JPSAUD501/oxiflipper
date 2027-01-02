@@ -7,6 +7,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::thread;
 
 use oxiflipper_hash::sha256;
 use oxiflipper_modules::{Build, header};
@@ -15,59 +16,88 @@ use oxiflipper_pack::{PIECE, PIECES_BUILD, Pieces, Workspace, number, numbers};
 use crate::base::{Base, Region, regions};
 use crate::given::Given;
 use crate::index_of;
-use crate::piece::{From, Made, Piece, RECORD, past_the_gate, record, twice};
+use crate::piece::{From, Made, Piece, RECORD, lines, past_the_gate, record, twice};
 use crate::whole::Whole;
 
+/// So many pieces are linked beside each other. The linker reads all of the firmware for each, which takes memory.
+const AT_ONCE: usize = 4;
 /// Before the numbers of a record are the address and the length of its name.
 const AFTER_NAME: usize = 8;
 
 pub fn link(
     workspace: &Workspace,
     linker: PathBuf,
+    is_quick: bool,
     args: impl Iterator<Item = OsString>,
 ) -> Result<ExitCode, Box<dyn Error>> {
     let given = Given::new(linker, args)?;
     let pieces = Pieces::of(&given.out);
     pieces.forget()?;
+    let scratch = given.out.with_extension("made");
+    fs::create_dir_all(&scratch)?;
+    let wrong = made(workspace, given, is_quick, &pieces, &scratch);
+    fs::remove_dir_all(&scratch)?;
+    let wrong = wrong?;
+    if wrong.is_empty() {
+        return Ok(ExitCode::SUCCESS);
+    }
+    eprintln!("This is no cut:");
+    wrong.iter().for_each(|line| eprintln!("- {line}"));
+    Ok(ExitCode::FAILURE)
+}
+
+/// Gives what is wrong with its pieces, and then it made no program.
+fn made(
+    workspace: &Workspace,
+    mut given: Given,
+    is_quick: bool,
+    pieces: &Pieces,
+    scratch: &Path,
+) -> Result<Vec<String>, Box<dyn Error>> {
+    if is_quick {
+        given = given.in_one(scratch.join("one.o"))?;
+    }
     let whole = Whole::read(fs::read(&given.main)?)?;
     if whole.names(PIECE).next().is_none() {
         eprint!("{}", given.link(&given.main, &given.out, &[])?);
-        return Ok(ExitCode::SUCCESS);
+        return Ok(Vec::new());
     }
-
-    let scratch = given.out.with_extension("made");
-    fs::create_dir_all(&scratch)?;
-    let wrong = cut(workspace, &given, &whole, &pieces, &scratch);
-    fs::remove_dir_all(&scratch)?;
-    let wrong = wrong?;
-    if !wrong.is_empty() {
-        eprintln!("This is no cut:");
-        wrong.iter().for_each(|line| eprintln!("- {line}"));
-        return Ok(ExitCode::FAILURE);
+    let wrong = cut(workspace, &given, &whole, pieces, scratch, is_quick)?;
+    if wrong.is_empty() {
+        let folder = pieces.folder().canonicalize()?;
+        fs::write(index_of(workspace, &given.out)?, folder.to_str().ok_or("a path is no text")?)?;
     }
-    fs::write(index_of(workspace, &given.out)?, pieces.folder().canonicalize()?.to_str().ok_or("a path is no text")?)?;
-    Ok(ExitCode::SUCCESS)
+    Ok(wrong)
 }
 
-/// Gives what is wrong with it, and then it made no program.
+/// The same for a program that has some.
 fn cut(
     workspace: &Workspace,
     given: &Given,
     whole: &Whole,
     beside: &Pieces,
     scratch: &Path,
+    is_quick: bool,
 ) -> Result<Vec<String>, Box<dyn Error>> {
     let base = Base::link(given, whole, &scratch.join("base"))?;
     beside.begin(&whole.beside(&base.places, &base.others), given.libraries())?;
-    let from = From { workspace, whole, base: &base, beside };
     let (pieces, unused) = Piece::all(whole, &base)?;
-    let mut wrong = past_the_gate(&pieces, &from)?;
+    // A quick one does not say of which file its code is.
+    let lines = if is_quick { None } else { Some(lines(&pieces, whole, workspace)?) };
+    let from = From { workspace, linker: &given.linker, whole, base: &base, beside, lines: lines.as_deref() };
+    let mut wrong = past_the_gate(&pieces, &from);
     let mut made = Vec::new();
-    for piece in &pieces {
-        match piece.make(&from, &pieces, scratch, &mut wrong) {
-            Ok(one) => made.push(one),
-            Err(why) if wrong.is_empty() => return Err(format!("{}: {why}", piece.name).into()),
-            Err(_) => {}
+    let make = |piece: &Piece| piece.make(&from, &pieces, scratch).map_err(|why| format!("{}: {why}", piece.name));
+    for some in pieces.chunks(AT_ONCE) {
+        let ends: Vec<_> = thread::scope(|scope| {
+            let threads: Vec<_> = some.iter().map(|piece| scope.spawn(|| make(piece))).collect();
+            threads.into_iter().map(|thread| thread.join().map_err(|_| "a piece was not made to its end")).collect()
+        });
+        for end in ends {
+            match end?? {
+                Ok(one) => made.push(one),
+                Err(why) => wrong.extend(why),
+            }
         }
     }
     if wrong.is_empty() {

@@ -8,7 +8,7 @@ use oxiflipper_hid::{Address, Name, Pairing, UsbIdentity};
 use oxiflipper_ports::Me;
 use oxiflipper_ui::{
     Choice, Language, Stays, choice, options,
-    options::{Kind, Plain, Value},
+    options::{Kind, Value},
 };
 
 use crate::{keyboards::LayoutName, words::*};
@@ -106,12 +106,11 @@ impl<const COUNT: usize> Digits<COUNT> {
 impl<const COUNT: usize> Value for Digits<COUNT> {
     const KIND: Kind = Kind::Text { least: 0, most: COUNT };
 
-    fn plain(&self) -> Plain<'_> {
-        Plain::Text(self.as_str())
+    fn text(&self) -> &str {
+        self.as_str()
     }
 
-    fn from_plain(value: Plain<'_>) -> Option<Self> {
-        let Plain::Text(text) = value else { return None };
+    fn from_text(text: &str) -> Option<Self> {
         let is_whole = text.is_empty() || text.len() == COUNT && text.bytes().all(|digit| digit.is_ascii_hexdigit());
         Text::whole(text).filter(|_| is_whole).map(Self)
     }

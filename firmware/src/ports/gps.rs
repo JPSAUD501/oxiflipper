@@ -59,10 +59,10 @@ impl Gps for Receiver {
             heard.supply = self.shared.supply.try_take();
         }
         // Whoever reads comes again soon anyway.
-        let Some(own) = heard.seat.own(None) else { return 0 };
+        let Some((port, _)) = heard.seat.own(None) else { return 0 };
         let mut count = 0;
         while count < into.len() {
-            match own.look(&mut into[count..]) {
+            match port.look(&mut into[count..]) {
                 Some(Came::Bytes(more)) => count += more,
                 // The checksum of a sentence says that something of it is missing.
                 Some(Came::Late(_) | Came::Wrong(_) | Came::Quiet) => {}

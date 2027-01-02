@@ -5,7 +5,7 @@ use oxiflipper_signal::{Level, Pulse};
 use super::Kind;
 use super::fixed::{Ears, End, Paired, Preamble, Sent, Shape, Window};
 use crate::sender::Find;
-use crate::{Code, Protocol, Refused, Secret};
+use crate::{Code, Protocol};
 
 /// A gate remote. Upstream does not say what its bits mean.
 #[derive(Clone, Copy, Default, Debug)]
@@ -36,11 +36,6 @@ impl Paired for NeroSketch {
 
 impl Kind for NeroSketch {
     type Listener = Ears<Self>;
-    type Frame = Code;
-
-    fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(*code)
-    }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {
         let mut find = Find(at);

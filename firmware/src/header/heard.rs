@@ -21,14 +21,20 @@ use embassy_stm32::{
     peripherals::TIM17,
     rcc,
 };
-use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, channel::Channel, waitqueue::AtomicWaker};
+use embassy_sync::waitqueue::AtomicWaker;
+use heapless::Deque;
 use oxiflipper_header::{Parts, Pin};
 
 use super::{
     Claim, Header, Loose, Refusal,
     edges::{Edges, Line, is_high},
 };
-use crate::{held::Held, sleep, turns::close};
+use crate::{
+    held::Held,
+    placed::{Share, Spot},
+    sleep,
+    turns::close,
+};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Edge {
@@ -41,7 +47,7 @@ pub struct Edge {
 
 const ROOM: usize = 128;
 
-static EDGES: Channel<CriticalSectionRawMutex, Edge, ROOM> = Channel::new();
+static EDGES: Spot<Deque<Edge, ROOM>> = Spot::new();
 static WAKER: AtomicWaker = AtomicWaker::new();
 /// The pins, by [`bit`], of which an edge had no place. Nothing more comes from them until [`Hears::go_on`], so that no
 /// wire can keep the device busy.
@@ -57,7 +63,7 @@ const fn bit(pin: Pin) -> u16 {
 
 fn tell(pin: Pin, is_high: bool) {
     let at = DWT::cycle_count();
-    if EDGES.try_send(Edge { pin, is_high, at }).is_err() {
+    if EDGES.with(|edges| edges.push_back(Edge { pin, is_high, at }).is_ok()) != Some(true) {
         LOST.fetch_or(bit(pin), Relaxed);
         if LOOKED_AT.fetch_and(!bit(pin), Relaxed) & bit(pin) == 0 {
             close(pin.line().map(usize::from));
@@ -68,17 +74,17 @@ fn tell(pin: Pin, is_high: bool) {
 
 /// The oldest one.
 pub fn next() -> Option<Edge> {
-    EDGES.try_receive().ok()
+    EDGES.with(Deque::pop_front).flatten()
 }
 
 /// The same, and it stays.
 pub fn first() -> Option<Edge> {
-    EDGES.try_peek().ok()
+    EDGES.with(|edges| edges.front().copied()).flatten()
 }
 
 /// Whether there are so many that somebody has to read them soon.
 pub fn is_due() -> bool {
-    EDGES.len() >= ROOM / 2
+    EDGES.with(|edges| edges.len() >= ROOM / 2) == Some(true)
 }
 
 /// Whoever reads them comes back then. Nobody else can wait for them.
@@ -88,7 +94,7 @@ pub fn wakes(waker: &Waker) {
 
 /// Forgets all of them, for the first pin that somebody hears.
 pub fn clear() {
-    EDGES.clear();
+    EDGES.with(Deque::clear);
 }
 
 /// One pin that is heard, until this is dropped.
@@ -97,15 +103,17 @@ pub struct Hears<'h> {
     pin: Loose<'h>,
     /// When it began, by the cycle counter, until the first edge that is its own.
     since: Option<u32>,
+    _edges: Share<Deque<Edge, ROOM>>,
 }
 
 impl<'h> Hears<'h> {
     /// `pin` is an input already. Without a line there has to be [`Looks`].
     pub fn new(header: &Header<'h>, pin: Loose<'h>, has_line: bool) -> Result<Self, Refusal> {
+        let edges = EDGES.share(Deque::new).ok_or(Refusal::NoRoom)?;
         LOST.fetch_and(!bit(pin.pin()), Relaxed);
         let since = Some(DWT::cycle_count());
         let line = if has_line { Some(Line::new(header, pin.pin(), Edges::Both, tell)?) } else { None };
-        let hears = Self { line, pin, since };
+        let hears = Self { line, pin, since, _edges: edges };
         if hears.line.is_none() {
             hears.look_at();
         }

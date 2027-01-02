@@ -135,6 +135,8 @@ mod sleep;
 mod slips;
 #[path = "../src/speaker.rs"]
 mod speaker;
+#[path = "../src/stand.rs"]
+mod stand;
 #[path = "../src/strip.rs"]
 mod strip;
 #[path = "../src/time.rs"]
@@ -155,7 +157,11 @@ use header::{Loose, owner::Ask};
 use in_flash::{InFlash, in_flash};
 use keys::Keys;
 use platform::region::Country;
-use ports::{clock::Ticking, files::OwnDesk, radio_desk::Desk};
+use ports::{
+    clock::Ticking,
+    files::OwnDesk,
+    radio_desk::{self, Desk},
+};
 use rooms::Erased;
 use shared::Shared;
 
@@ -292,13 +298,19 @@ async fn begin(parts: Parts) {
     let pool: &Pool = defmt::unwrap!(cortex_m::singleton!(: Pool = Pool::new()));
     tasks.spawn(defmt::unwrap!(ports::random::run(pool, &shared.random)));
     let country = defmt::unwrap!(cortex_m::singleton!(: Country = Country::new(factory)));
-    let kept = Kept { shell: shell(arena), radio: radio_desk(arena), pool, front, device };
-    tasks.spawn(defmt::unwrap!(run(shared, keeper, country, keys, kept)));
+    let kept = Kept { shell: shell(arena), radio: memory(arena), pool, front, device };
+    tasks.spawn(defmt::unwrap!(run(shared, arena, keeper, country, keys, kept)));
+}
+
+/// What the DMA of the radio and that of the speaker go round in.
+struct Memory {
+    edges: &'static [[AtomicU32; 512]; 2],
+    samples: &'static [AtomicU16; 512],
 }
 
 struct Kept {
     shell: &'static mut Device,
-    radio: Desk,
+    radio: Memory,
     pool: &'static Pool,
     /// For the job in front, and for what the device itself reads.
     front: OwnDesk,
@@ -322,16 +334,17 @@ fn shell(arena: &'static Arena) -> &'static mut Device {
 }
 
 #[inline(never)]
-fn radio_desk(arena: &Arena) -> Desk {
+fn memory(arena: &Arena) -> Memory {
     let edges = place(arena).write([const { [const { AtomicU32::new(0) }; 512] }; 2]);
     let samples = place(arena).write([const { AtomicU16::new(0) }; 512]);
     REPORT.samples.store(samples.as_ptr() as u32, Relaxed);
-    Desk::new(edges, samples)
+    Memory { edges, samples }
 }
 
 #[embassy_executor::task]
 async fn run(
     shared: &'static Shared,
+    arena: &'static Arena,
     keeper: &'static card::Keeper,
     country: &'static Country,
     keys: keys::Wires,
@@ -360,7 +373,8 @@ async fn run(
         pin
     });
     let (ended, asked, lent) = (Cell::new(None), Cell::new(None), RefCell::new(None));
-    let works = Works { shared, country, pool, jobs: &jobs, lent: &lent, ended: &ended, asked: &asked, drops: &drops };
+    let works =
+        Works { shared, arena, country, pool, jobs: &jobs, lent: &lent, ended: &ended, asked: &asked, drops: &drops };
     let interface = Interface { shell, jobs: &jobs, keeper, lent: &lent, ended: &ended, asked: &asked, number: 0 };
     // Each is pinned where it is, because one that moves is there twice.
     let all = pin!(join3(works.run(radio, front), interface.run(Keys::new(keys)), rival(shared, &jobs, &comes)));
@@ -388,12 +402,13 @@ type Lent = RefCell<Option<(Place, Erased<()>)>>;
 /// The task that does the work of the area.
 struct Works<'r> {
     shared: &'static Shared,
+    arena: &'static Arena,
     country: &'static Country,
     pool: &'static Pool,
     jobs: &'r Jobs,
     lent: &'r Lent,
     /// How the last one ended, unless it was dropped.
-    ended: &'r Cell<Option<Result<(), ProblemCode>>>,
+    ended: &'r Cell<Option<Ending>>,
     asked: &'r Cell<Option<Instant>>,
     drops: &'r Loose<'r>,
 }
@@ -403,8 +418,7 @@ impl Works<'_> {
         clippy::await_holding_refcell_ref,
         reason = "the shell looks at it before a job begins and after it ended"
     )]
-    async fn run(self, mut radio: Desk, mut desk: OwnDesk) {
-        let Shared { bench, speaker, .. } = self.shared;
+    async fn run(self, radio: Memory, mut desk: OwnDesk) {
         loop {
             let (running, Todo { work: given, permit }) = self.jobs.next().await;
             let work = defmt::unwrap!(given.look::<Subghz>());
@@ -416,25 +430,40 @@ impl Works<'_> {
             let (mut codes, mut ears) = (ports::codes::Codes::default(), ports::ears::Ears::default());
             let (desk, mut lent) = (&mut desk, self.lent.borrow_mut());
             let ended = {
-                let job = pin!(running.run(&Ticking, || {
-                    radio.lend(bench, speaker, self.country.law(), work.copies(), async |radio| {
-                        let held = lent.as_mut().and_then(|(_, held)| held.held::<Subghz>());
-                        let Some(held) = held else { return Err(ProblemCode::Failed) };
-                        let tools = subghz::Tools {
-                            files: Files::new(desk.card()),
-                            clock: &Ticking,
-                            radio,
-                            gps: &mut NoGps,
-                            cipher: &mut NoKeys,
-                            codes: &mut codes,
-                            ears: &mut ears,
-                            random: self.pool,
-                            permit: permit.as_ref(),
-                            names: NewNames::START,
-                            change: &|| changes.take()?.work.look::<Subghz>().cloned(),
-                        };
-                        subghz::work(part, work, tools, held, stop, &tell).await
+                let Self { shared, arena, country, pool, .. } = self;
+                let (tell, permit, changes) = (&tell, permit.as_ref(), &changes);
+                let radio = Desk {
+                    shared,
+                    rings: signals::Rings::again(radio.edges),
+                    samples: radio.samples,
+                    law: country.law(),
+                    module: None,
+                    copies: work.copies(),
+                };
+                let mut needs = Some((desk, &mut *lent, &mut codes, &mut ears));
+                let job = pin!(running.run(&Ticking, async move || {
+                    let done = radio_desk::lend(radio, stop, &mut |radio_desk::Lent { radio, .. }| {
+                        let (desk, lent, codes, ears) = needs.take()?;
+                        let held = lent.as_mut().and_then(|(_, held)| held.held::<Subghz>())?;
+                        loader::Doing::in_flash(arena, async move {
+                            let tools = subghz::Tools {
+                                files: Files::new(desk.card()),
+                                clock: &Ticking,
+                                radio,
+                                gps: &mut NoGps,
+                                cipher: &mut NoKeys,
+                                codes,
+                                ears,
+                                random: pool,
+                                permit,
+                                names: NewNames::START,
+                                change: &|| changes.take()?.work.look::<Subghz>().cloned(),
+                            };
+                            subghz::work(part, work, tools, held, stop, tell).await.into()
+                        })
                     })
+                    .await;
+                    done.unwrap_or_else(|ending| ending)
                 }));
                 REPORT.job.fetch_max(size_of_val(&*job) as u32, Relaxed);
                 let dropped = async {
@@ -481,7 +510,7 @@ struct Interface<'r> {
     jobs: &'r Jobs,
     keeper: &'static card::Keeper,
     lent: &'r Lent,
-    ended: &'r Cell<Option<Result<(), ProblemCode>>>,
+    ended: &'r Cell<Option<Ending>>,
     asked: &'r Cell<Option<Instant>>,
     number: u32,
 }
@@ -575,12 +604,12 @@ impl Interface<'_> {
 
     fn ending(&self, End { why, .. }: End) -> Ending {
         let (code, ending) = match (why, self.ended.take()) {
-            (Some(Why::Link(code)), _) | (_, Some(Err(code))) => (100 + code as u32, Ending::Failed(code)),
-            (None, Some(Ok(()))) => (1, Ending::Done),
-            (Some(_), Some(Ok(()))) => (2, Ending::Done),
-            (Some(_), None) => (3, Ending::Stopped),
+            (Some(Why::Link(code)), _) | (_, Some(Ending::Failed(code))) => (100 + code as u32, Ending::Failed(code)),
+            (None, Some(Ending::Done)) => (1, Ending::Done),
+            (Some(_), Some(Ending::Done)) => (2, Ending::Done),
+            (Some(_), _) => (3, Ending::Stopped),
             // Nobody asked it to, so whoever waits for it hears that it went wrong.
-            (None, None) => (3, Ending::Failed(ProblemCode::Failed)),
+            (None, _) => (3, Ending::Failed(ProblemCode::Failed)),
         };
         REPORT.ending.store(code, Relaxed);
         REPORT.over.fetch_add(1, Relaxed);

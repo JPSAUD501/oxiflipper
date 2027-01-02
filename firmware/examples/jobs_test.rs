@@ -182,7 +182,7 @@ mod areas {
 
     use embassy_time::Timer;
     use oxiflipper_app::Tell;
-    use oxiflipper_cc1101::{Frequency, Preset};
+    use oxiflipper_cc1101::{Frequency, Preset, Station};
     use oxiflipper_protocol::oxi::ProblemCode;
     use oxiflipper_ui::{Ending, Order, Shapes};
 
@@ -269,9 +269,11 @@ mod areas {
 
     async fn listen(tell: &Tell<'_, Found>, bench: &mut Bench, breaks: bool) -> Ending {
         let Some(frequency) = Frequency::new(REMOTE) else { return Ending::Failed(ProblemCode::Unsupported) };
-        let radio = inside(wires!(bench).for_subghz(), &mut bench.subghz_select, &mut bench.subghz_antenna);
-        let receiving = radio.tune(&Preset::AM650, frequency).and_then(|tuned| tuned.isolate().receive());
-        let Ok(_receiving) = receiving else { return Ending::Failed(ProblemCode::Failed) };
+        let mut radio = inside(wires!(bench).for_subghz(), &mut bench.subghz_select, &mut bench.subghz_antenna);
+        let here = Station { isolated: true, ..Station::new(Preset::AM650, frequency) };
+        if radio.tune(&here).and_then(|()| radio.listen()).is_err() {
+            return Ending::Failed(ProblemCode::Failed);
+        }
         go_on(tell, breaks).await
     }
 

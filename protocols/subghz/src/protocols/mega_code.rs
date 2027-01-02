@@ -2,8 +2,8 @@
 
 use oxiflipper_signal::{Level, Pulse};
 
-use super::{Bits, Kind, Listener};
-use crate::{Code, Fact, Protocol, Refused, Secret};
+use super::{Bits, Found, Kind, Listener};
+use crate::{Code, Fact, Remote, Secret};
 
 /// The MegaCode remotes of Linear.
 ///
@@ -34,44 +34,42 @@ enum Step {
 }
 
 impl Listener for Ears {
-    fn hear(&mut self, pulse: Pulse) -> Option<Code> {
+    fn hear(&mut self, pulse: Pulse, found: &mut Found) {
         let is_low = pulse.level() == Level::Low;
         match self.step {
             Step::High(bit) if pulse.is_near(PULSE, TOLERANCE) => {
                 self.bits.push(bit);
                 self.step = Step::Low;
-                return None;
+                return;
             }
             Step::Low if pulse.length() < PULSE * 10 => {
                 let was_one = self.bits.number() & 1 == 1;
                 let earlier = if was_one { 0 } else { LATER };
                 if pulse.is_near(PULSE * 5 + earlier, TOLERANCE * 5) {
                     self.step = Step::High(true);
-                    return None;
+                    return;
                 } else if pulse.is_near(PULSE * 2 + earlier, TOLERANCE * 2) {
                     self.step = Step::High(false);
-                    return None;
+                    return;
                 }
             }
             Step::Low if self.bits.count() == BITS => {
                 let key = self.bits.number();
                 self.reset();
-                return Some(Code::heard(Protocol::MegaCode, BITS.into(), key));
+                return found.code(BITS, key);
             }
             _ => {}
         }
         // The first bit is always 1.
         let is_start = is_low && pulse.is_near(PULSE * 13, TOLERANCE * 17);
         *self = Self { step: if is_start { Step::High(true) } else { Step::Waiting }, ..Self::default() };
-        None
     }
 }
 
 impl Kind for MegaCode {
     type Listener = Ears;
-    type Frame = Code;
 
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, _remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         let key = code.key() as u32;
         if key >> 23 != 1 {
             return;
@@ -79,10 +77,6 @@ impl Kind for MegaCode {
         tell(Fact::serial((key >> 3 & 0xFFFF).into()));
         tell(Fact::Facility((key >> 19) as u8 & 0xF));
         tell(Fact::Button(key as u8 & 7, None));
-    }
-
-    fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(*code)
     }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {

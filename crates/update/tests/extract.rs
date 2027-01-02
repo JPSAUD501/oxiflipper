@@ -4,65 +4,105 @@
 
 mod common;
 
-use std::{
-    future::poll_fn,
-    pin::pin,
-    task::{Context, Poll, Waker},
-};
+use core::ops::ControlFlow;
 
 use common::{Flipper, ours};
 use oxiflipper_bundle::{archive, gzip};
 use oxiflipper_pretend::{Card, run};
 use oxiflipper_rescue::PAGE;
-use oxiflipper_storage::Storage;
-use oxiflipper_update::{Extraction, Found, Reason, Workspace};
+use oxiflipper_storage::{Error, File, Info, Place, Storage};
+use oxiflipper_update::{Extraction, Files, Found, Reason, Workspace};
 
-/// Drops the future of a piece after this many polls, and says so with nothing.
-fn run_for<T>(polls: usize, future: impl Future<Output = T>) -> Option<T> {
-    let mut future = pin!(future);
-    let mut context = Context::from_waker(Waker::noop());
-    (0..polls).find_map(|_| match future.as_mut().poll(&mut context) {
-        Poll::Ready(done) => Some(done),
-        Poll::Pending => None,
-    })
+/// A card whose answers stop coming after so many, as when whoever asked is gone.
+struct Left<'s> {
+    storage: &'s mut Storage<Card>,
+    asks: Option<usize>,
 }
 
-/// Unpacks into `out`, and drops one piece after so many polls of all of them.
+impl Left<'_> {
+    fn ask(&mut self) -> Result<&mut dyn Files, Error> {
+        if let Some(asks) = &mut self.asks {
+            *asks = asks.checked_sub(1).ok_or(Error::Gone)?;
+        }
+        Ok(self.storage)
+    }
+}
+
+impl Files for Left<'_> {
+    fn open(&mut self, name: &str) -> Result<File, Error> {
+        self.ask()?.open(name)
+    }
+
+    fn create(&mut self, name: &str) -> Result<File, Error> {
+        self.ask()?.create(name)
+    }
+
+    fn stat(&mut self, name: &str) -> Result<Info, Error> {
+        self.ask()?.stat(name)
+    }
+
+    fn read(&mut self, file: &mut File, at: u64, into: &mut [u8]) -> Result<usize, Error> {
+        self.ask()?.read(file, at, into)
+    }
+
+    fn write(&mut self, file: &mut File, at: u64, bytes: &[u8]) -> Result<usize, Error> {
+        self.ask()?.write(file, at, bytes)
+    }
+
+    fn list(
+        &mut self,
+        folder: &str,
+        from: Place,
+        each: &mut dyn FnMut(&str, Info) -> ControlFlow<()>,
+    ) -> Result<Option<Place>, Error> {
+        self.ask()?.list(folder, from, each)
+    }
+
+    fn make_folder(&mut self, name: &str) -> Result<(), Error> {
+        self.ask()?.make_folder(name)
+    }
+
+    fn delete(&mut self, name: &str) -> Result<(), Error> {
+        self.ask()?.delete(name)
+    }
+
+    fn rename(&mut self, from: &str, to: &str) -> Result<(), Error> {
+        self.ask()?.rename(from, to)
+    }
+
+    fn replace(&mut self, from: &str, to: &str) -> Result<(), Error> {
+        self.ask()?.replace(from, to)
+    }
+}
+
+/// Unpacks into `out`, and drops one piece after so many questions to the card. Says whether it came to that.
 fn extract(card: &Card, name: &str, dropped_after: Option<usize>) -> (Result<Vec<String>, Reason>, bool) {
     let mut storage = Storage::new(card.clone());
     let mut work = Box::new(Workspace::new());
     run(storage.mount()).expect("a card");
-    let mut left = dropped_after;
-    let mut names = Vec::new();
-    let mut open = match run(Extraction::new(&mut storage, name, "/out", &mut work)) {
-        Ok(open) => open,
-        Err(reason) => return (Err(reason), false),
-    };
+    let mut open = Extraction::new();
+    if let Err(reason) = open.open(&mut storage, name, "/out", &mut work) {
+        return (Err(reason), false);
+    }
+    let (mut left, mut names) = (Left { storage: &mut storage, asks: dropped_after }, Vec::new());
+    let mut was_dropped = false;
     let result = loop {
-        let mut used = 0;
-        let found = {
-            let mut piece = pin!(open.step(&mut storage, &mut work));
-            let counted = poll_fn(|context| {
-                used += 1;
-                piece.as_mut().poll(context)
-            });
-            match left {
-                Some(left) => run_for(left, counted),
-                None => Some(run(counted)),
-            }
-        };
-        left = left.and_then(|left| found.is_some().then(|| left - used));
+        let found = open.step(&mut left, &mut work);
+        if left.asks == Some(0) && found.is_err() {
+            (left.asks, was_dropped) = (None, true);
+            continue;
+        }
         match found {
-            None | Some(Ok(Found::Nothing)) => {}
-            Some(Ok(Found::File(name))) => names.push(name.to_owned()),
-            Some(Ok(Found::Folder(name))) => names.push(format!("{name}/")),
-            Some(Ok(Found::End)) => break Ok(names),
-            Some(Err(reason)) => break Err(reason),
+            Ok(Found::Nothing) => {}
+            Ok(Found::File(name)) => names.push(name.to_owned()),
+            Ok(Found::Folder(name)) => names.push(format!("{name}/")),
+            Ok(Found::End) => break Ok(names),
+            Err(reason) => break Err(reason),
         }
     };
-    run(open.stop(&mut storage)).expect("a card");
+    open.stop(&mut storage).expect("a card");
     run(storage.unmount()).expect("a card");
-    (result, left.is_none())
+    (result, was_dropped)
 }
 
 /// A folder has no bytes.
@@ -84,24 +124,24 @@ fn made_up() -> (Entries, Vec<u8>) {
 #[test]
 fn any_piece_can_be_dropped_and_all_files_are_whole() {
     let (entries, packed) = made_up();
-    let mut polls = 1;
+    let mut asks = 1;
     loop {
         let card = Flipper::new(&ours(2, PAGE)).card;
         card.put("it.tar.gz", &gzip(&packed));
-        let (names, was_dropped) = extract(&card, "/it.tar.gz", Some(polls));
+        let (names, was_dropped) = extract(&card, "/it.tar.gz", Some(asks));
         assert_eq!(names.expect("an archive"), ["a folder/", "a folder/long.bin", "a folder/empty", "small.txt"]);
         for (name, bytes) in &entries {
             if let Some(bytes) = bytes {
-                assert!(card.file(&format!("out/{name}")).as_ref() == Some(bytes), "{name} after {polls}");
+                assert!(card.file(&format!("out/{name}")).as_ref() == Some(bytes), "{name} after {asks}");
             }
         }
-        assert_eq!(card.names("out"), ["a folder", "small.txt"], "after {polls}");
+        assert_eq!(card.names("out"), ["a folder", "small.txt"], "after {asks}");
         if !was_dropped {
             break;
         }
-        polls += 1;
+        asks += 1;
     }
-    assert!(polls > 20);
+    assert!(asks > 20);
 }
 
 #[test]

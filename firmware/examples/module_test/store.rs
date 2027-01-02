@@ -3,10 +3,10 @@
 //! The shelves of the device with files that are in the flash, and the same shell with all code there, to compare. What an
 //! area knows stays in memory.
 
-use core::{cell::Cell, ops::Deref};
+use core::{cell::Cell, convert::Infallible, future::poll_fn, ops::Deref};
 
 use oxiflipper_firmware_modules::{self as parts, Listed, Marked};
-use oxiflipper_modules::{self as modules, Bytes, Files};
+use oxiflipper_modules::{self as modules, Beside, Files, Source};
 use oxiflipper_storage::Error;
 use oxiflipper_ui::{BothBlocks, Front, Gate, Library, Memory, NotHere, PartId, Registry, Shape, Stays, Wanted};
 
@@ -33,18 +33,21 @@ impl Store {
         Self { arena, shelves, is_on_card: Cell::new(false), loads: Cell::new(0) }
     }
 
-    pub async fn run(&self) {
-        self.shelves.0.run(async || InFlash(&self.loads)).await
+    pub async fn run(&self) -> Infallible {
+        loop {
+            let task = poll_fn(|cx| self.shelves.0.poll_task(cx)).await;
+            self.shelves.0.does(task, &mut InFlash(&self.loads));
+        }
     }
 
     /// A part that is there, for a work that it does.
     pub fn code(&self, area: &str, number: u8) -> Option<Loaded> {
-        let part = Listed::of(area, number).filter(|_| self.is_on_card.get())?;
-        self.shelves.0.code_here(self.shelves.0.find(part.file)?)
+        let file = Listed::file_of(area, number).filter(|_| self.is_on_card.get())?;
+        self.shelves.0.code_here(self.shelves.0.find(file)?)
     }
 
-    pub fn is_here(&self, part: &Listed) -> bool {
-        self.code(part.area, part.number).is_some()
+    pub fn is_here(&self, file: &str) -> bool {
+        self.shelves.0.find(file).and_then(|part| self.shelves.0.code_here(part)).is_some()
     }
 }
 
@@ -53,20 +56,20 @@ struct InFlash<'s>(&'s Cell<u32>);
 impl Files for InFlash<'_> {
     type Error = Error;
 
-    async fn part(&mut self, part: &'static modules::Listed) -> Result<impl Bytes<Error = Error>, Error> {
+    fn part(&mut self, part: &'static modules::Listed) -> Result<impl Source<Error = Error>, Error> {
         self.0.set(self.0.get() + 1);
-        Ok(Stored::new(Listed::by_file(part.name).ok_or(Error::NotFound)?))
+        Ok(Stored::new(part.name))
     }
 
-    async fn write(&mut self, _: usize, _: usize, _: &[u8]) -> Result<(), Error> {
+    fn area(&mut self, _: usize) -> Result<impl Source<Error = Error>, Error> {
+        Err::<Stored, _>(Error::Gone)
+    }
+
+    fn write(&mut self, _: usize, _: usize, _: &[u8], _: Beside<'_>) -> Result<(), Error> {
         Err(Error::Gone)
     }
 
-    async fn read(&mut self, _: usize, _: usize, _: &mut [u8]) -> Result<(), Error> {
-        Err(Error::Gone)
-    }
-
-    async fn forget(&mut self, _: usize) {}
+    fn forget(&mut self, _: usize) {}
 }
 
 /// What the shell gets of it.

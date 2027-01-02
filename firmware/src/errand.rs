@@ -44,7 +44,6 @@ static TURN: FairSemaphore<CriticalSectionRawMutex, PLACES> = FairSemaphore::new
 ///
 /// When this is dropped, everything that the work waits for from then on is [`Stopped`](oxiflipper_ports::Stopped) at once,
 /// and it runs to its end.
-#[allow(dead_code, reason = "who has something to stop it with goes to `Worker`")]
 pub async fn errand<T>(work: impl FnOnce(Stand<'_>) -> T) -> T {
     Worker.run(&Stop::new(), work).await
 }

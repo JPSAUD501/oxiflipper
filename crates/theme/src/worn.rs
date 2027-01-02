@@ -19,10 +19,10 @@ use oxiflipper_design::{
     Icon, Text,
     theme::{Alphabet, Face, Theme},
 };
-use oxiflipper_kept::{NotWritten, PAGE, Pages, Piece, Writer};
+use oxiflipper_kept::{NotWritten, PAGE, Pages, Piece};
 use oxiflipper_rescue::Crc;
 
-use crate::ThemeName;
+use crate::{ThemeName, Writer};
 
 /// The last number is the version of what the table says.
 const MARK: [u8; 4] = *b"OXW\x01";

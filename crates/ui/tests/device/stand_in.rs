@@ -12,7 +12,7 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_ui::{
     Answer, Area, Around, Arrival, At, Beside, Both, Card, CardTrouble, Change, Door, End, Ending, Errand, ErrandKind,
-    Guest, Kinds, Language, Lasting, Lead, Nature, Needs, NoOptions, NoWork, Order, Rank, Returned, Route, Says,
+    Guest, Kinds, Language, Lasting, Lead, Nature, Needs, NoOptions, NoWork, Order, Posed, Rank, Returned, Route, Says,
     Settings, Shell, Shown, Sight, Spot, Stays, Step, Target, Thing, To, Told, Wish, options, options::Number,
     words::common,
 };
@@ -1278,7 +1278,9 @@ impl Guest for Comes {
     fn operation(&self) -> Option<Operation> {
         self.operation
     }
+}
 
+impl Posed for Comes {
     fn scene(&'static self) -> Arrival {
         Arrival::new(self).from("Maria's phone").and_then(|arrival| arrival.about("SD card")).expect("it is short")
     }

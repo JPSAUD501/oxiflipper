@@ -9,7 +9,7 @@ use core::task::Poll;
 use embassy_futures::select::{Either, select};
 use oxiflipper_device::{NotOpen, Unpacked};
 use oxiflipper_packages::OnCard;
-use oxiflipper_ports::{Card, WakerSlot};
+use oxiflipper_ports::{Card, Errands as Stacks, PlainFiles, Stand, Stop, WakerSlot};
 use oxiflipper_update::{Extraction, Found, Workspace};
 
 use crate::{Absent, Errands};
@@ -190,21 +190,21 @@ pub struct UnpackDrivers<'d> {
     pub space: &'d mut Workspace,
 }
 
-/// Takes one apart, for as long as this is there.
-#[expect(clippy::await_holding_refcell_ref, reason = "whoever asked looks at them only once it has the answer")]
-pub async fn serve_unpacking(UnpackDrivers { unpacking, card, space }: UnpackDrivers<'_>) -> ! {
+/// Takes one apart, for as long as this is there. Each step of it stands on `stack`.
+pub async fn serve_unpacking(drivers: UnpackDrivers<'_>, stack: &impl Stacks) -> ! {
+    let UnpackDrivers { unpacking, card, space } = drivers;
     let Unpacking { errands, names, lengths, .. } = unpacking;
-    let (mut files, mut open) = (OnCard::new(card, None), None::<Extraction>);
-    errands
-        .run(async |ask| match (ask, &mut open) {
-            (Ask::Open, open) => {
+    let mut extraction = Extraction::new();
+    let mut does = |here: Stand<'_>, ask| {
+        let files = &mut OnCard::new(PlainFiles::new(card, here), None);
+        match ask {
+            Ask::Open => {
                 let (names, (middle, end)) = (names.borrow(), lengths.get());
                 let [archive, folder] = [0..middle, middle..end].map(|part| str::from_utf8(&names[part]).unwrap_or(""));
-                *open = Extraction::new(&mut files, archive, folder, space).await.ok();
-                Said::Open(open.is_some())
+                Said::Open(extraction.open(files, archive, folder, space).is_ok())
             }
-            (Ask::GoOn, Some(extraction)) => {
-                let (is_file, name) = match extraction.step(&mut files, space).await {
+            Ask::GoOn => {
+                let (is_file, name) = match extraction.step(files, space) {
                     Ok(Found::Nothing) => return Said::Came(Unpacked::More),
                     Ok(Found::Folder(name)) => (false, name),
                     Ok(Found::File(name)) => (true, name),
@@ -214,13 +214,12 @@ pub async fn serve_unpacking(UnpackDrivers { unpacking, card, space }: UnpackDri
                 names.borrow_mut()[..name.len()].copy_from_slice(name.as_bytes());
                 Said::Came(if is_file { Unpacked::File(name.len()) } else { Unpacked::Folder(name.len()) })
             }
-            (Ask::GoOn, None) => Said::Came(Unpacked::Failed),
-            (Ask::Stop, Some(extraction)) => {
+            Ask::Stop => {
                 // The half of a file stays when the card is gone.
-                _ = extraction.stop(&mut files).await;
+                _ = extraction.stop(files);
                 Said::Stopped
             }
-            (Ask::Stop, None) => Said::Stopped,
-        })
-        .await
+        }
+    };
+    errands.run(async |ask| stack.run(&Stop::new(), |here| does(here, ask)).await).await
 }

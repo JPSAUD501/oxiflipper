@@ -38,7 +38,8 @@ static WATCHED: CriticalSectionMutex<RefCell<Watched>> = CriticalSectionMutex::n
     millivolts: None,
     waiting: MultiWakerRegistration::new(),
 }));
-static ASKED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+/// Somebody wants something else of `power.rs`.
+pub static ASKED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 fn with<R>(act: impl FnOnce(&mut Watched) -> R) -> R {
     WATCHED.lock(|watched| act(&mut watched.borrow_mut()))
@@ -159,9 +160,4 @@ pub fn look(seen: Option<Seen>, millivolts: Option<u16>) -> Option<Do> {
         owner::no_power(why);
     }
     told
-}
-
-/// Waits until somebody wants something else.
-pub async fn asked() {
-    ASKED.wait().await;
 }

@@ -16,7 +16,7 @@ use std::{
 use oxiflipper_header::{Lending, Lost, Manner, Parts, Pin, Why};
 use proptest::prelude::*;
 
-type Table = Lending<&'static str, 4>;
+type Table = Lending<&'static str, 4, 4>;
 
 fn open() -> Table {
     let mut table = Table::new();
@@ -26,6 +26,24 @@ fn open() -> Table {
 
 fn has(table: &mut Table, number: u32) -> bool {
     table.poll(number, None) == Poll::Ready(Ok(()))
+}
+
+#[test]
+fn a_name_is_there_for_as_long_as_one_of_its_loans() {
+    let mut table = open();
+    let ask = |table: &mut Table, by, pin| table.ask(by, Parts::pin(pin), Manner::Asks, false).unwrap();
+    let first = ask(&mut table, "first", Pin::A7);
+    let pins = [Pin::A6, Pin::A4, Pin::B3];
+    for name in ["second", "third", "fourth", "fifth", "sixth"] {
+        let [one, other, last] = pins.map(|pin| ask(&mut table, name, pin));
+        table.give_back(one);
+        table.give_back(last);
+        assert_eq!(table.user(Parts::pin(Pin::A4)), Some(&name));
+        assert_eq!(table.user(Parts::pin(Pin::A7)), Some(&"first"));
+        table.give_back(other);
+    }
+    table.give_back(first);
+    assert_eq!(table.user(Parts::pin(Pin::A7)), None);
 }
 
 #[test]

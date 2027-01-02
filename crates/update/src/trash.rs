@@ -27,27 +27,28 @@ impl<'a> Trash<'a> {
         Self { who, when, last: None }
     }
 
-    pub(crate) async fn take<F: Files>(&mut self, files: &mut F, name: &str) -> Result<(), Reason> {
-        let bytes = files.stat(name).await.map_err(Reason::reading)?.size;
+    #[inline(never)]
+    pub(crate) fn take(&mut self, files: &mut dyn Files, name: &str) -> Result<(), Reason> {
+        let bytes = files.stat(name).map_err(Reason::reading)?.size;
         let last = match self.last {
             Some(last) => last,
-            None => last(files).await?,
+            None => last(files)?,
         };
         let id = last.checked_add(1).ok_or(Reason::CardWrite)?;
-        make_folder(files, FOLDER).await?;
+        make_folder(files, FOLDER)?;
 
         // The record goes first. One whose thing never came is swept away by whoever empties the trash.
         let (folder, own) = split_path(name).ok_or(Reason::CardWrite)?;
         let record = self.record(folder, own).ok_or(Reason::CardWrite)?;
         let (id_digits, bytes) = (Digits::of(id), Digits::of(bytes.try_into().unwrap_or(u32::MAX)));
         let path = Path::of(&[FOLDER, "/", &id_digits, "-", &bytes, ".txt"]).ok_or(Reason::CardWrite)?;
-        let mut file = files.create(&path).await.map_err(Reason::writing)?;
-        append(files, &mut file, &mut 0, record.as_bytes()).await?;
+        let mut file = files.create(&path).map_err(Reason::writing)?;
+        append(files, &mut file, &mut 0, record.as_bytes())?;
 
         let path = Path::of(&[FOLDER, "/", &id_digits]).ok_or(Reason::CardWrite)?;
-        make_folder(files, &path).await?;
+        make_folder(files, &path)?;
         let path = Path::of(&[&path, "/", own]).ok_or(Reason::CardWrite)?;
-        files.rename(name, &path).await.map_err(Reason::writing)?;
+        files.rename(name, &path).map_err(Reason::writing)?;
         self.last = Some(id);
         Ok(())
     }
@@ -72,14 +73,14 @@ impl<'a> Trash<'a> {
 }
 
 /// The highest number in it. A record alone counts too.
-async fn last<F: Files>(files: &mut F) -> Result<u32, Reason> {
+fn last(files: &mut dyn Files) -> Result<u32, Reason> {
     let mut last = 0;
     let mut each = |name: &str, _: Info| {
         let number = name.split_once('-').map_or(name, |(number, _)| number);
         last = last.max(number.parse().unwrap_or(0));
         ControlFlow::Continue(())
     };
-    match files.list(FOLDER, Place::START, &mut each).await {
+    match files.list(FOLDER, Place::START, &mut each) {
         Ok(_) | Err(Error::NotFound) => Ok(last),
         Err(error) => Err(Reason::reading(error)),
     }

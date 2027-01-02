@@ -3,24 +3,21 @@
 //! The gauge of the battery. The datasheet is wrong about how to write to it, so the order and the waits are upstream's,
 //! from `lib/drivers/bq27220.c`.
 
-use embassy_time::{Duration, Instant, Timer};
+use embassy_time::{Duration, Instant};
 use oxiflipper_parts::{
     charger::State,
     gauge::{
-        ADDRESS, Access, BATTERY, CHARGE, CONTROL, CURRENT, DATA, Entry, FITS, FLAGS, Flags, Gauging, HEALTH, LEFT,
-        NEVER, NUMBER, OPERATION, Operation, SELECT, TEMPERATURE, UNTIL_EMPTY, UNTIL_FULL, VOLTAGE, celsius,
-        is_first_battery, order,
+        ADDRESS, Access, BATTERY, CHARGE, CONTROL, CURRENT, DATA, FITS, FLAGS, Flags, Gauging, HEALTH, LEFT, NEVER,
+        NUMBER, OPERATION, Operation, SELECT, TEMPERATURE, UNTIL_EMPTY, UNTIL_FULL, VOLTAGE, celsius, is_first_battery,
+        order,
     },
 };
 use oxiflipper_services::{battery::Reading, log::Level};
 
 use crate::{
-    bus::{Bus, Error},
+    bus::{Bus, Error, Step},
     log,
 };
-
-/// How long it takes to have an answer ready. Upstream gives it 1 ms, and `after_millis(1)` can be a little less.
-const ANSWER: Duration = Duration::from_millis(2);
 
 #[derive(Debug)]
 #[allow(dead_code, reason = "the log prints what is inside")]
@@ -29,14 +26,14 @@ pub enum Fault {
     /// Something else answers at its address.
     IsNot(u16),
     /// It did not get there in time.
-    Late(Step),
+    Late(Goal),
     /// It has other values than the ones it was just given.
     Forgot,
 }
 
 /// Where it has to get to before it hears more.
 #[derive(Clone, Copy, Debug)]
-pub enum Step {
+pub enum Goal {
     Unsealed,
     Open,
     Started,
@@ -45,7 +42,7 @@ pub enum Step {
     Sealed,
 }
 
-impl Step {
+impl Goal {
     /// How long it may take, in milliseconds.
     const fn time(self) -> u64 {
         match self {
@@ -73,13 +70,14 @@ impl From<Error> for Fault {
     }
 }
 
-/// All that it knows about the battery, together with what the charger just said.
-pub async fn read(bus: &Bus, charger: State) -> Result<Reading, Error> {
-    const WHAT: [u8; 10] = [CHARGE, HEALTH, VOLTAGE, CURRENT, TEMPERATURE, LEFT, FITS, UNTIL_EMPTY, UNTIL_FULL, FLAGS];
-    let words = words(bus, WHAT).await?;
+/// What it knows of the battery, for [`read`].
+pub const WHAT: [u8; 10] = [CHARGE, HEALTH, VOLTAGE, CURRENT, TEMPERATURE, LEFT, FITS, UNTIL_EMPTY, UNTIL_FULL, FLAGS];
+
+/// What that says, together with what the charger just said.
+pub fn read(words: [u16; WHAT.len()], charger: State) -> Reading {
     let [level, health, millivolts, current, temperature, left, fits, until_empty, until_full, flags] = words;
     let milliamperes = current.cast_signed();
-    Ok(Reading {
+    Reading {
         level: level.min(100) as u8,
         health: health.min(100) as u8,
         millivolts,
@@ -90,134 +88,161 @@ pub async fn read(bus: &Bus, charger: State) -> Result<Reading, Error> {
         minutes: Some(if milliamperes > 0 { until_full } else { until_empty }).filter(|minutes| *minutes != NEVER),
         is_empty: Flags(flags).is_empty(),
         charger,
-    })
+    }
 }
 
 /// What these registers have.
 pub async fn words<const COUNT: usize>(bus: &Bus, registers: [u8; COUNT]) -> Result<[u16; COUNT], Error> {
-    let mut words = [0; COUNT];
-    // In one place, because each place that waits for the bus takes 300 bytes.
-    for (to, register) in words.iter_mut().zip(registers) {
-        *to = word(bus, register).await?;
+    let mut words = [[0; 2]; COUNT];
+    bus.run(ADDRESS, &[Step::Words(&registers)], words.as_flattened_mut()).await?;
+    Ok(words.map(u16::from_le_bytes))
+}
+
+/// How long it takes to have an answer ready. Upstream gives it 1 ms, and a wait of that can be a little less.
+const ANSWER: Step<'static> = Step::Wait(2);
+const DATA_NOW: Step<'static> = Step::Read(DATA, 2);
+const NOW: Step<'static> = Step::Read(OPERATION, 2);
+
+const fn order(order: u16) -> [u8; 3] {
+    let [low, high] = order.to_le_bytes();
+    [CONTROL, low, high]
+}
+
+/// An order with an answer.
+const fn ask<'s>(order: &'s [u8; 3]) -> [Step<'s>; 3] {
+    [Step::Write(order), ANSWER, DATA_NOW]
+}
+
+const fn open<'s>([first, second]: [&'s [u8; 3]; 2]) -> [Step<'s>; 4] {
+    [Step::Write(first), Step::Wait(5), Step::Write(second), Step::Wait(5)]
+}
+
+const WHO: [Step<'static>; 3] = ask(&order(order::NUMBER));
+const HOW: [Step<'static>; 3] = ask(&order(order::GAUGING));
+const UNSEAL: [Step<'static>; 4] = open([&order(order::UNSEAL[0]), &order(order::UNSEAL[1])]);
+const OPEN_ALL: [Step<'static>; 4] = open([&order(order::OPEN_ALL[0]), &order(order::OPEN_ALL[1])]);
+const SEAL: [Step<'static>; 1] = [Step::Write(&order(order::SEAL))];
+/// With time to forget that it had started before.
+const RESET: [Step<'static>; 2] = [Step::Write(&order(order::RESET)), Step::Wait(10)];
+const BEGIN_UPDATE: [Step<'static>; 1] =
+    [Step::Write(&[SELECT, order::BEGIN_UPDATE.to_le_bytes()[0], order::BEGIN_UPDATE.to_le_bytes()[1]])];
+/// What it says right after this makes no sense.
+const END_UPDATE: [Step<'static>; 2] = [Step::Write(&order(order::END_UPDATE)), Step::Wait(2_000)];
+
+/// On its way to know the battery, with what it is told there.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum At {
+    Number,
+    Access,
+    Unseal,
+    /// Whether it did all that it does first.
+    Started,
+    Battery,
+    /// It says each value that it has.
+    Has,
+    /// From here on it learns. It starts again first, and takes all the values or none: with only some of them, it takes
+    /// forever to go on.
+    Reset,
+    OpenAll,
+    BeginUpdate,
+    /// It hears each value.
+    Hears,
+    EndUpdate,
+    Gauging,
+    Seal,
+}
+
+impl At {
+    const fn asks(self) -> (&'static [Step<'static>], Option<Goal>) {
+        match self {
+            Self::Number => (&WHO, None),
+            Self::Access | Self::Started => (&[NOW], None),
+            Self::Unseal => (&UNSEAL, Some(Goal::Unsealed)),
+            Self::Battery => (&[Step::Read(CONTROL, 2)], None),
+            Self::Has | Self::Hears => (&[], None),
+            Self::Reset => (&RESET, Some(Goal::Started)),
+            Self::OpenAll => (&OPEN_ALL, Some(Goal::Open)),
+            Self::BeginUpdate => (&BEGIN_UPDATE, Some(Goal::Updating)),
+            Self::EndUpdate => (&END_UPDATE, Some(Goal::Updated)),
+            Self::Gauging => (&HOW, None),
+            Self::Seal => (&SEAL, Some(Goal::Sealed)),
+        }
     }
-    Ok(words)
 }
 
 /// Makes sure that it knows the battery. It nearly always does, because it stays on with the device off.
 pub async fn start(bus: &Bus) -> Result<(), Fault> {
-    let number = ask(bus, order::NUMBER).await?;
-    if number != NUMBER {
-        return Err(Fault::IsNot(number));
-    }
-
-    if access(bus).await? == Some(Access::Sealed) {
-        open(bus, order::UNSEAL).await?;
-        until(bus, Step::Unsealed).await?;
-    }
-    if !knows_battery(bus).await? {
-        log::say!(Level::Info, "power", "the gauge learns the battery");
-        teach(bus).await?;
-        if !has_battery(bus).await? {
-            return Err(Fault::Forgot);
-        }
-    }
-    let gauging = Gauging(ask(bus, order::GAUGING).await?);
-    log::say!(Level::Debug, "power", "the gauge: {gauging:?}");
-    order(bus, order::SEAL).await?;
-    until(bus, Step::Sealed).await
-}
-
-async fn knows_battery(bus: &Bus) -> Result<bool, Error> {
-    let now = Operation(word(bus, OPERATION).await?);
-    Ok(now.has_started()
-        && !now.is_updating()
-        && is_first_battery(word(bus, CONTROL).await?)
-        && has_battery(bus).await?)
-}
-
-async fn has_battery(bus: &Bus) -> Result<bool, Error> {
-    for entry in BATTERY {
-        bus.write(ADDRESS, &entry.select()).await?;
-        Timer::after(ANSWER).await;
-        let data = bus.read(ADDRESS, DATA).await?;
-        Timer::after(ANSWER).await;
-        if !entry.is(data) {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
-
-/// It starts again first, and takes all the values or none: with only some of them, it takes forever to go on.
-async fn teach(bus: &Bus) -> Result<(), Fault> {
-    order(bus, order::RESET).await?;
-    // Time to forget that it had started before.
-    Timer::after_millis(10).await;
-    until(bus, Step::Started).await?;
-    if access(bus).await? != Some(Access::Full) {
-        open(bus, order::OPEN_ALL).await?;
-        until(bus, Step::Open).await?;
-    }
-
-    let [low, high] = order::BEGIN_UPDATE.to_le_bytes();
-    bus.write(ADDRESS, &[SELECT, low, high]).await?;
-    until(bus, Step::Updating).await?;
-    for entry in BATTERY {
-        change(bus, entry).await?;
-    }
-    order(bus, order::END_UPDATE).await?;
-    // What it says before this makes no sense.
-    Timer::after_secs(2).await;
-    until(bus, Step::Updated).await
-}
-
-async fn change(bus: &Bus, entry: Entry) -> Result<(), Error> {
-    let (change, length, end) = entry.change();
-    bus.write(ADDRESS, &change[..length]).await?;
-    // Upstream waits a fourth of this. The clock of the tasks is too coarse for it.
-    Timer::after_millis(1).await;
-    bus.write(ADDRESS, &end).await?;
-    Timer::after_millis(10).await;
-    Ok(())
-}
-
-async fn open(bus: &Bus, keys: [u16; 2]) -> Result<(), Error> {
-    for key in keys {
-        order(bus, key).await?;
-        Timer::after_millis(5).await;
-    }
-    Ok(())
-}
-
-async fn access(bus: &Bus) -> Result<Option<Access>, Error> {
-    Ok(Operation(word(bus, OPERATION).await?).access())
-}
-
-/// It may not answer while it changes, so an error only counts at the end of the time.
-async fn until(bus: &Bus, step: Step) -> Result<(), Fault> {
-    let end = Instant::now() + Duration::from_millis(step.time());
+    let (mut at, mut entries, mut is_taught) = (At::Number, BATTERY.iter(), false);
     loop {
-        match word(bus, OPERATION).await {
-            Ok(now) if step.is_there(Operation(now)) => return Ok(()),
-            Err(error) if Instant::now() >= end => return Err(error.into()),
-            _ if Instant::now() >= end => return Err(Fault::Late(step)),
-            _ => Timer::after_millis(5).await,
-        }
+        let entry = match at {
+            At::Has | At::Hears => entries.next(),
+            _ => {
+                entries = BATTERY.iter();
+                None
+            }
+        };
+        let change = entry.map(|entry| entry.change());
+        let value = change.as_ref().map(|(change, length, end)| match at {
+            // Upstream waits a fourth of the first. The clock of the tasks is too coarse for it.
+            At::Hears => [Step::Write(&change[..*length]), Step::Wait(1), Step::Write(end), Step::Wait(10)],
+            _ => [Step::Write(&change[..3]), ANSWER, DATA_NOW, ANSWER],
+        });
+        let (steps, goal) = value.as_ref().map_or_else(|| at.asks(), |value| (&value[..], None));
+        let word = go(bus, steps, goal).await?;
+        let now = Operation(word);
+        at = match at {
+            At::Number if word != NUMBER => return Err(Fault::IsNot(word)),
+            At::Number => At::Access,
+            At::Access if now.access() == Some(Access::Sealed) => At::Unseal,
+            At::Access | At::Unseal => At::Started,
+            At::Started if now.has_started() && !now.is_updating() => At::Battery,
+            At::Battery if is_first_battery(word) => At::Has,
+            At::Has if entry.is_none() => At::Gauging,
+            At::Has if entry.is_some_and(|entry| entry.is(word.to_le_bytes())) => At::Has,
+            At::Has if is_taught => return Err(Fault::Forgot),
+            At::Started | At::Battery | At::Has => {
+                log::say!(Level::Info, "power", "the gauge learns the battery");
+                is_taught = true;
+                At::Reset
+            }
+            At::Reset if now.access() != Some(Access::Full) => At::OpenAll,
+            At::Reset | At::OpenAll => At::BeginUpdate,
+            At::BeginUpdate => At::Hears,
+            At::Hears if entry.is_none() => At::EndUpdate,
+            At::Hears => At::Hears,
+            At::EndUpdate => At::Has,
+            At::Gauging => {
+                log::say!(Level::Debug, "power", "the gauge: {:?}", Gauging(word));
+                At::Seal
+            }
+            At::Seal => return Ok(()),
+        };
     }
 }
 
-async fn order(bus: &Bus, order: u16) -> Result<(), Error> {
-    let [low, high] = order.to_le_bytes();
-    bus.write(ADDRESS, &[CONTROL, low, high]).await
-}
-
-/// An order with an answer.
-async fn ask(bus: &Bus, what: u16) -> Result<u16, Error> {
-    order(bus, what).await?;
-    Timer::after(ANSWER).await;
-    word(bus, DATA).await
-}
-
-async fn word(bus: &Bus, register: u8) -> Result<u16, Error> {
-    bus.read(ADDRESS, register).await.map(u16::from_le_bytes)
+/// Does these, waits until it got there, and gives what it said last. It may not answer while it changes, so an error only
+/// counts at the end of the time.
+async fn go(bus: &Bus, mut steps: &[Step<'_>], goal: Option<Goal>) -> Result<u16, Fault> {
+    let mut end = None;
+    loop {
+        let mut word = [0; 2];
+        let done = bus.run(ADDRESS, steps, &mut word).await;
+        let word = u16::from_le_bytes(word);
+        match (goal, end) {
+            (None, _) => {
+                done?;
+                return Ok(word);
+            }
+            (Some(goal), None) => {
+                done?;
+                end = Some(Instant::now() + Duration::from_millis(goal.time()));
+                steps = &[NOW];
+            }
+            (Some(goal), _) if done.is_ok() && goal.is_there(Operation(word)) => return Ok(word),
+            (Some(goal), Some(end)) if Instant::now() >= end => {
+                return Err(done.err().map_or(Fault::Late(goal), Fault::Bus));
+            }
+            _ => steps = &[Step::Wait(5), NOW],
+        }
+    }
 }

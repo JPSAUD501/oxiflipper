@@ -6,13 +6,13 @@ use core::future::pending;
 
 use embassy_futures::select::{Either, select};
 use oxiflipper_app::Tell;
-use oxiflipper_area_update::{Found, Work, install, keep, look, recover, repair, restore, wait_for_cable};
+use oxiflipper_area_update::{self as area, Doing, Found, Work, keep, look, recover, wait_for_cable};
 use oxiflipper_packages::Asker;
-use oxiflipper_ports::{Card, Stop};
+use oxiflipper_ports::{Card, Errands as _, Stop};
 use oxiflipper_ui::{Ending, oxi::ProblemCode};
 use oxiflipper_whole::Kind;
 
-use crate::{platform::ending, ports::update::Updates};
+use crate::{platform::ending, ports::update::Updates, stand::Own};
 
 /// Does one work to its end. When the device ends meanwhile, all of it is let go of and nothing is said any more, so that
 /// the screen stays as it is until then. The device waits for a work that would leave the settings of two times.
@@ -40,6 +40,9 @@ pub async fn work(
     ending
 }
 
+/// In words, for all of them. `cargo budget` says what the deepest needs.
+const STACK: usize = 9216 / 4;
+
 async fn go(
     work: &Work,
     updates: &Updates,
@@ -49,17 +52,23 @@ async fn go(
     tell: &Tell<'_, Found>,
 ) -> Ending {
     let ports = updates.ports(card);
-    match work {
-        Work::WaitForCable => return wait_for_cable(ports, stop).await,
-        Work::Recovery(which) => return recover(*which, ports, asker, tell).await,
-        Work::Backups | Work::Save { .. } => return keep(work, ports, asker, stop, tell).await,
-        Work::Check { .. } | Work::Install { .. } | Work::Restore { .. } | Work::Repair { .. } => {}
-        _ => return look(work, ports, asker, stop, tell).await,
-    }
-    let Some(mut space) = updates.space() else { return Ending::Failed(ProblemCode::TooManyOpen) };
-    match work {
-        Work::Restore { .. } => restore(work, ports, asker, &mut space, stop, tell).await,
-        Work::Repair { .. } => repair(work, ports, asker, &mut space, stop, tell).await,
-        _ => install(work, ports, asker, &mut space, stop, tell).await,
-    }
+    let mut space = match work {
+        Work::Check { .. } | Work::Install { .. } | Work::Restore { .. } | Work::Repair { .. } => {
+            let Some(space) = updates.space() else { return Ending::Failed(ProblemCode::TooManyOpen) };
+            Some(space)
+        }
+        _ => None,
+    };
+    Own::<STACK>
+        .run(stop, |here| {
+            let doing = Doing { ports, asker, here, tell };
+            match (work, space.as_deref_mut()) {
+                (_, Some(space)) => area::work(work, doing, space),
+                (Work::WaitForCable, _) => wait_for_cable(doing),
+                (Work::Recovery(which), _) => recover(*which, doing),
+                (Work::Backups | Work::Save { .. }, _) => keep(work, doing),
+                _ => look(work, doing),
+            }
+        })
+        .await
 }

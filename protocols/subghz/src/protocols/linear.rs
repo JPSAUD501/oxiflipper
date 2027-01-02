@@ -40,9 +40,8 @@ impl Paired for Linear {
 
 impl Kind for Linear {
     type Listener = Ears<Self>;
-    type Frame = Code;
 
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, _remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         tell(Fact::Switches(Switches::two(BITS as u8, bits::reversed(!code.key() & 0x3FF, BITS.into()) as u16)));
     }
 
@@ -51,16 +50,13 @@ impl Kind for Linear {
         Some(Remote { serial: !code.key() & 0x3FF, button: 0, counter: None })
     }
 
-    fn make(code: &Code, remote: &Remote, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(code.with_key(!remote.serial & 0x3FF))
+    fn make(code: &mut Code, remote: &Remote, _secret: &Secret) -> Result<(), Refused> {
+        code.set_key(!remote.serial & 0x3FF);
+        Ok(())
     }
 
-    fn blank(bits: u16) -> Option<Code> {
-        Code::new(Protocol::Linear, bits, 0)
-    }
-
-    fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(*code)
+    fn blank(_code: &mut Code) -> Result<(), Refused> {
+        Ok(())
     }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {

@@ -39,7 +39,7 @@ use crate::{
         emitter::{InfraredLight, Lamp, ModulePin},
         nothing::Nothing,
         radio::{
-            half::{Half, Side},
+            half::Half,
             wire::{DataWire, Outlets},
         },
     },
@@ -284,7 +284,7 @@ impl Test<'_> {
         });
         let outlets = Outlets::default();
         let wire = DataWire::new(bench.timer_2.reborrow(), bench.subghz_data.reborrow(), &lane, &outlets);
-        let mut half = Half::new("inside", radio, wire, law);
+        let mut half = Half::inside(radio, wire, law);
         self.go(Ports { air: &mut Radio::new(&mut half, law), ..idle.ports(self) }, held, pending()).await
     }
 
@@ -322,9 +322,9 @@ impl Test<'_> {
         let (outside, outlets) = ((pins.data.pin(), &comparator), Outlets::default());
         let (timer, inside) = (bench.timer_2.reborrow(), bench.subghz_data.reborrow());
         let (_, wire) = DataWire::both(timer, inside, outside, &lane, &outlets);
-        let mut half = Half::new("outside", radio, wire, law);
-        let half: &mut dyn Side = &mut half;
-        self.go_on_pins(Ports { air: &mut Radio::new(half, law), ..idle.ports(self) }, held, &loan, select.pins()).await
+        let mut half = Half::outside(radio, wire, law);
+        self.go_on_pins(Ports { air: &mut Radio::new(&mut half, law), ..idle.ports(self) }, held, &loan, select.pins())
+            .await
     }
 
     async fn bluetooth(&self, idle: &mut Idle, held: &mut Held) -> Result<(), End> {

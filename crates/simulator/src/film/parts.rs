@@ -27,16 +27,21 @@ thread_local! {
 /// next one.
 pub struct Slow {
     card: pretend::Card,
-    clock: pretend::Clock,
 }
 
 impl Slow {
-    pub const fn new(card: pretend::Card, clock: pretend::Clock) -> Self {
-        Self { card, clock }
+    /// From here on it is this clock that a card is waited for with: each film has its own.
+    pub fn new(card: pretend::Card, clock: pretend::Clock) -> Self {
+        OWED.set(Some((clock, 0)));
+        Self { card }
     }
 
-    fn take(&self, microseconds: u32) {
-        OWED.with_borrow_mut(|owed| owed.get_or_insert_with(|| (self.clock.clone(), 0)).1 += microseconds);
+    fn take(microseconds: u32) {
+        OWED.with_borrow_mut(|owed| {
+            if let Some((_, owed)) = owed {
+                *owed += microseconds;
+            }
+        });
     }
 }
 
@@ -54,7 +59,7 @@ impl Blocks for Slow {
     }
 
     fn start(&mut self) -> Result<(), Fault> {
-        self.take(BEGINS);
+        Self::take(BEGINS);
         self.card.start()
     }
 
@@ -63,17 +68,17 @@ impl Blocks for Slow {
     }
 
     fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
-        self.take(BEGINS + READS * into.len() as u32);
+        Self::take(BEGINS + READS * into.len() as u32);
         self.card.read(first, into)
     }
 
     fn write(&mut self, first: u32, from: &[Block]) -> Result<(), Fault> {
-        self.take(BEGINS_TO_WRITE + WRITES * from.len() as u32);
+        Self::take(BEGINS_TO_WRITE + WRITES * from.len() as u32);
         self.card.write(first, from)
     }
 
     fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault> {
-        self.take(BEGINS_TO_WRITE + WRITES * count);
+        Self::take(BEGINS_TO_WRITE + WRITES * count);
         self.card.zero(first, count)
     }
 }

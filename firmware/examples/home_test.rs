@@ -66,6 +66,8 @@ mod clock;
 mod crash;
 #[path = "../src/display.rs"]
 mod display;
+#[path = "../src/errand.rs"]
+mod errand;
 #[path = "../src/feedback.rs"]
 mod feedback;
 #[path = "../src/flash.rs"]
@@ -124,6 +126,8 @@ mod sleep;
 mod slips;
 #[path = "../src/speaker.rs"]
 mod speaker;
+#[path = "../src/stand.rs"]
+mod stand;
 #[path = "../src/strip.rs"]
 mod strip;
 #[path = "../src/time.rs"]
@@ -215,10 +219,6 @@ impl Guest for Made {
         set(&DRAWN, self.0);
         let content = Message { picture: Picture::Icon(Icon::Warning), heading: self.0, body: "", progress: None };
         to.view(self.0, &View { action: Some(Action::press("Yes")), ..View::new("Test", Content::Message(content)) });
-    }
-
-    fn scene(&'static self) -> Arrival {
-        Arrival::new(self)
     }
 }
 

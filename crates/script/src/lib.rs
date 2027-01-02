@@ -88,7 +88,7 @@ pub use doors::{FileDoor, ScriptDoor};
 pub use fault::{Fault, Missing};
 pub use language::{Grammar, JavaScript, Language, TypeScript};
 pub use library::{Part, compile};
-pub use memory::shrink;
+pub use memory::{held, resize};
 pub use reader::{File, PAGE, Reading};
 pub use script::{CallId, Event, Place, Script, prepare};
 pub use value::{Kind, Value};

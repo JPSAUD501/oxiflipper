@@ -5,7 +5,7 @@ use oxiflipper_signal::{Level, Pulse};
 use super::Kind;
 use super::fixed::{Ears, End, Paired, Sent, Shape, Window};
 use crate::sender::Find;
-use crate::{Action, Channel, Code, Fact, Protocol, Refused, Secret};
+use crate::{Action, Channel, Code, Fact, Protocol, Remote, Secret};
 
 /// A motor for blinds, with a remote for one of them or for several.
 #[derive(Clone, Copy, Default, Debug)]
@@ -36,9 +36,8 @@ impl Paired for Dooya {
 
 impl Kind for Dooya {
     type Listener = Ears<Self>;
-    type Frame = Code;
 
-    fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, _remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         let key = code.key();
         tell(Fact::serial(key >> 16));
         let button = key as u8;
@@ -58,10 +57,6 @@ impl Kind for Dooya {
         let channel = (key >> 8) as u8 & 0xF;
         let has_many = key >> 12 & 0xF != 0;
         tell(Fact::Channel(if has_many { Channel::Number(channel) } else { Channel::Single }));
-    }
-
-    fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(*code)
     }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {

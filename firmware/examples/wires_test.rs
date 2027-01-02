@@ -89,6 +89,7 @@ mod held;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
 #[path = "../src/kept.rs"]
+#[allow(dead_code, reason = "nothing here keeps any")]
 mod kept;
 #[path = "../src/keys.rs"]
 #[allow(dead_code, reason = "the board has its wires")]
@@ -166,7 +167,7 @@ use card::Keeper;
 use header::{
     modules,
     owner::{Ask, Loan, Parts},
-    serial::{Came, Hears, Port, Which},
+    serial::{Came, Port, Ways, Which, Wiring},
     spy,
 };
 use piece::{Piece, piece};
@@ -278,19 +279,19 @@ struct Console<'a> {
 impl Console<'_> {
     /// Nothing of a line is lost when this is dropped.
     async fn next(&mut self) -> Text {
-        next(&mut self.port.hears, &mut self.line).await
+        next(&mut self.port, &mut self.line).await
     }
 
     async fn say(&mut self, said: &str) {
-        self.port.speaks.say(said.as_bytes()).await;
-        self.port.speaks.say(b"\n").await;
+        self.port.send(said.as_bytes()).await;
+        self.port.send(b"\n").await;
     }
 }
 
-async fn next(hears: &mut Hears, line: &mut Text) -> Text {
+async fn next(port: &mut Port<'_>, line: &mut Text) -> Text {
     loop {
         let mut byte = [0];
-        match hears.hear(&mut byte).await {
+        match port.hear(&mut byte).await {
             Came::Bytes(_) if byte == *b"\n" => return core::mem::take(line),
             Came::Bytes(_) => _ = line.push(byte[0].into()),
             Came::Quiet => {}
@@ -316,7 +317,7 @@ async fn front(shared: &'static Shared, card: board::Card, mut seat: Seat) {
     let screen: &Screen = defmt::unwrap!(cortex_m::singleton!(: Screen = Screen::new()));
     let loan = defmt::unwrap!(Ask::new("console", Parts::SERIAL).lend().ok());
     let loan = defmt::unwrap!(loan.await.ok());
-    let port = defmt::unwrap!(Port::new(&loan, Which::Usart, Line::at(115_200)).ok());
+    let port = defmt::unwrap!(Port::new(&loan, Which::Usart, Line::at(115_200), Wiring::plain(Ways::Both)).ok());
     let mut console = Console { port, line: Text::new() };
     let mut said = Said::new();
     loop {

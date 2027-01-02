@@ -18,7 +18,8 @@ use core::{
 };
 
 use cortex_m::{asm, peripheral::MPU};
-use oxiflipper_ports::{Ask, Card, Here, Missed, Stand, Stop, Stopped, ask};
+use oxiflipper_firmware_modules::{Begun, Stacks};
+use oxiflipper_ports::{Ask, Card, Errands, Here, Missed, Stand, Stop, Stopped, ask};
 use oxiflipper_storage::File;
 
 /// What was never used still has this in it.
@@ -26,7 +27,8 @@ const PAINT: u32 = 0xcccc_cccc;
 /// So many words that nobody may touch, which are as much as the chip can guard at least.
 const GUARD: usize = 8;
 
-/// So many words, and right below them some bytes that nobody may touch. The chip itself stops code that goes too deep.
+/// So many words, and right below them some bytes that nobody may touch. The chip stops code that touches them.
+/// A large function can step over them, so `cargo budget` says whether a stack is large enough.
 #[repr(C, align(32))]
 pub struct Stack<const WORDS: usize> {
     guard: [u32; GUARD],
@@ -78,6 +80,20 @@ impl<const WORDS: usize> Stack<WORDS> {
         let place = (&raw mut *self).cast::<MaybeUninit<u32>>();
         // SAFETY: all of it is words, and it is this block's own.
         Ride::on(unsafe { slice::from_raw_parts_mut(place, size_of::<Self>() / 4) }, work)
+    }
+}
+
+/// A stack that is there for as long as the work on it, in the memory of whoever waits for that.
+#[allow(dead_code, reason = "most work is short, and has the stack of `errand`")]
+pub struct Own<const WORDS: usize>;
+
+impl<const WORDS: usize> Errands for Own<WORDS> {
+    async fn run<T>(&self, stop: &Stop, work: impl FnOnce(Stand<'_>) -> T) -> T {
+        // As words it has no alignment of its own, which the memory of a piece could not give.
+        let mut memory = [const { MaybeUninit::uninit() }; WORDS];
+        let (mut work, mut done) = (Some(work), None);
+        Stacked.begin(&mut memory, &mut |here| done = work.take().map(|work| work(Stand::new(here, stop)))).await;
+        defmt::unwrap!(done)
     }
 }
 
@@ -168,6 +184,25 @@ impl Future for Ride<'_> {
 impl Drop for Ride<'_> {
     fn drop(&mut self) {
         while self.turn.get() == Turn::Next && !self.go(None) {}
+    }
+}
+
+/// [`Stacks`] for the parts.
+pub struct Stacked;
+
+impl Stacks for Stacked {
+    fn begin<'s>(&self, memory: &'s mut [MaybeUninit<u32>], work: Work<'s>) -> Begun<'s, ()> {
+        let (place, rest) = memory.split_at_mut(size_of::<Ride<'_>>().div_ceil(size_of::<u32>()));
+        let (from, whole) = (rest.as_ptr().align_offset(size_of_val(&[0_u32; GUARD])), rest.len());
+        let memory = &mut rest[from..from + (whole - from) / 2 * 2];
+        memory.fill(MaybeUninit::new(PAINT));
+        const { assert!(align_of::<Ride<'_>>() <= align_of::<u32>(), "it lies where words do") };
+        let place = NonNull::from(place).cast::<Ride<'s>>();
+        // SAFETY: there is room for it, which is nobody else's for as long as what this gives.
+        unsafe {
+            place.write(Ride::on(memory, work));
+            Begun::new(place)
+        }
     }
 }
 

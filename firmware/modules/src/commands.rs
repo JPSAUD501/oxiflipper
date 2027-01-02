@@ -17,6 +17,7 @@ use oxiflipper_operations::{
 };
 use oxiflipper_ui::Ending;
 
+use crate::OwnStack;
 #[cfg(feature = "code")]
 use crate::entry::Head;
 pub use crate::{
@@ -156,10 +157,10 @@ kits! {
         Pins, "pins-commands.mod", serve_pins;
     }
     CopiesKit, for<'d> Option<UpdateDrivers<'d>> {
-        Copies, "update-copy-commands.mod", serve_copies;
+        Copies, "update-copy-commands.mod", |calls, drivers| serve_copies(calls, drivers, &OwnStack::<{ 6144 / 4 }>);
     }
     UnpackingKit, for<'d> UnpackDrivers<'d> {
         /// It does what is asked of [`Unpacking`](oxiflipper_operations::Unpacking), by programs too, and has no line.
-        Unpacking, "unpacking-commands.mod", |_, drivers| serve_unpacking(drivers);
+        Unpacking, "unpacking-commands.mod", |_, drivers| serve_unpacking(drivers, &OwnStack::<{ 4096 / 4 }>);
     }
 }

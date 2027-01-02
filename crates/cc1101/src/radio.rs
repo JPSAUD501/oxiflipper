@@ -1,22 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::fmt;
-use core::marker::PhantomData;
-
-use embedded_hal::spi::ErrorKind;
-
 use crate::airtime::{Airtime, OnAir};
-use crate::chip::{Board, Chip, Doing, Front, Wiring};
+use crate::chip::{Board, Chip, Facing};
 use crate::power::within;
-use crate::registers::{Register, Registers, State, Status, Strobe, pin};
-use crate::{Direct, Frequency, Packets, Path, Preset, Refusal, Rules};
+use crate::preset::Settings;
+use crate::registers::{Register, Registers, State, Status, Strobe};
+use crate::{Direct, Frequency, Packets, Path, Preset, Refusal, Rules, Station};
 
 /// The most bytes that a packet has. Its length goes before it and its strength and quality after, and the 64 are all
 /// that the memory of the chip holds.
 pub const LONGEST_PACKET: usize = 61;
-
-/// How often the chip is asked whether a packet came or went.
-const POLL: u32 = 1_000;
 
 /// Why the chip did not do it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -30,13 +23,26 @@ pub enum Trouble {
     },
     /// The chip answers, but the pin for the signal does not follow it.
     DataPin,
-    /// The processor's side of the bus failed.
-    Bus(ErrorKind),
-    /// It answers, and did not get where it had to in the time that the data sheet gives.
+    /// It answers, and did not get where it had to in the time that the data sheet gives. Or it was asked for something
+    /// that it was not told to do.
     Stuck,
     /// It cannot hold this frequency.
     NoLock,
     Refused(Refusal),
+}
+
+impl Trouble {
+    /// For a log.
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Absent => "absent",
+            Self::Stranger { .. } => "a stranger",
+            Self::DataPin => "the data pin",
+            Self::Stuck => "stuck",
+            Self::NoLock => "no lock",
+            Self::Refused(_) => "refused",
+        }
+    }
 }
 
 impl From<Refusal> for Trouble {
@@ -44,21 +50,6 @@ impl From<Refusal> for Trouble {
         Self::Refused(refusal)
     }
 }
-
-/// A step that was not made. The chip is at rest again, and whoever asked for the step has it back.
-pub struct Failed<B: Board> {
-    pub trouble: Trouble,
-    pub radio: Radio<B>,
-}
-
-impl<B: Board> fmt::Debug for Failed<B> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.trouble.fmt(f)
-    }
-}
-
-/// The chip, at rest: asleep, and cut off from the antenna.
-pub struct Radio<B: Board>(Chip<B>);
 
 /// What the chip says it is. A genuine one is part 0, version 20.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -77,204 +68,6 @@ pub trait DataPin {
 pub enum Pull {
     Up,
     Down,
-}
-
-impl<B: Board> Radio<B> {
-    /// Says nothing to the chip yet. [`Radio::rest`] puts it to sleep, whatever it was doing before the device started.
-    pub fn new(wiring: Wiring<B>, front: Front<B::Output>) -> Self {
-        Self(Chip::new(wiring, front))
-    }
-
-    /// Stops the chip. Every other state does it by itself, so this is for when nobody knows what the chip was doing.
-    pub fn rest(&mut self) -> Result<(), Trouble> {
-        self.0.rest()
-    }
-
-    /// Whether the chip is there and both ways to it work. Nothing goes on the air.
-    pub fn check(&mut self, data: &mut impl DataPin) -> Result<Identity, Trouble> {
-        let found = identify(&mut self.0, data);
-        self.0.let_go();
-        found
-    }
-
-    /// Wakes the chip and readies it for one preset and one frequency. It is silent and hears nothing yet.
-    pub fn tune<M>(self, preset: &Preset<M>, frequency: Frequency) -> Result<Tuned<B, M>, Failed<B>> {
-        let (power, shift) = (*preset.power(), preset.shift());
-        let held = Held { chip: self.0, frequency, power, shift, path: None };
-        let held = held.step(|held| held.ready(preset.registers()))?;
-        Ok(Tuned { held, mode: PhantomData })
-    }
-}
-
-fn identify<B: Board>(chip: &mut Chip<B>, data: &mut impl DataPin) -> Result<Identity, Trouble> {
-    chip.reset()?;
-    let usual = Registers::RESET.get(Register::Sync1);
-    for value in [!usual, usual] {
-        chip.write(Register::Sync1, value)?;
-        let read = chip.read(Register::Sync1)?;
-        if read != value {
-            return Err(Trouble::Stranger { written: value, read });
-        }
-    }
-    for (setting, high) in [(pin::LOW, false), (pin::HIGH, true), (pin::LOW, false)] {
-        chip.write(Register::Iocfg0, setting)?;
-        let pull = if high { Pull::Down } else { Pull::Up };
-        chip.wait_until(|_| Ok(data.is_high(pull) == high)).map_err(|_| Trouble::DataPin)?;
-    }
-    Ok(Identity { part: chip.status(Status::Part)?, version: chip.status(Status::Version)? })
-}
-
-/// The chip with a preset and a frequency, silent. Dropping it puts the chip to sleep.
-pub struct Tuned<B: Board, M> {
-    held: Held<B>,
-    mode: PhantomData<M>,
-}
-
-impl<B: Board, M> Tuned<B, M> {
-    pub const fn frequency(&self) -> Frequency {
-        self.held.frequency
-    }
-
-    /// Moves to another frequency, in about a millisecond, and keeps the preset.
-    pub fn retune(self, frequency: Frequency) -> Result<Self, Failed<B>> {
-        let held = self.held.step(|held| {
-            held.confirm(State::Idle)?;
-            held.frequency = frequency;
-            held.settle()
-        })?;
-        Ok(Self { held, ..self })
-    }
-
-    /// Listens without the antenna from here on, so that only a sender right next to it is heard. It is how the
-    /// frequency analyzer finds the remote in the person's hand. A module has no such switch, and hears as always.
-    pub fn isolate(self) -> Self {
-        self.through(Some(Path::Isolated))
-    }
-
-    /// Hears and sends from here on over this path, and not over the one that the frequency has. It is for who tests the
-    /// paths, because over a wrong one very little is heard and goes out.
-    pub fn through(mut self, path: Option<Path>) -> Self {
-        self.held.path = path;
-        self
-    }
-
-    pub fn receive(self) -> Result<Receiving<B, M>, Failed<B>> {
-        Ok(Receiving { held: self.held.step(Held::listen)?, mode: PhantomData })
-    }
-
-    pub fn off(self) -> Radio<B> {
-        self.held.off()
-    }
-}
-
-/// What every state has while the chip is awake, without its kind of preset, so that the device has this code once and not
-/// once for each.
-struct Held<B: Board> {
-    chip: Chip<B>,
-    frequency: Frequency,
-    /// As the preset has it. What the chip gets depends on the band.
-    power: [u8; 8],
-    /// How far the preset moves the signal from there.
-    shift: i32,
-    /// None is the one of the frequency.
-    path: Option<Path>,
-}
-
-impl<B: Board> Held<B> {
-    /// A step to the next state. Where it fails, the chip goes to rest.
-    fn step(mut self, step: impl FnOnce(&mut Self) -> Result<(), Trouble>) -> Result<Self, Failed<B>> {
-        match step(&mut self) {
-            Ok(()) => Ok(self),
-            Err(trouble) => Err(Failed { trouble, radio: self.off() }),
-        }
-    }
-
-    fn off(mut self) -> Radio<B> {
-        self.chip.let_go();
-        Radio(self.chip)
-    }
-
-    fn ready(&mut self, registers: &Registers) -> Result<(), Trouble> {
-        self.chip.reset()?;
-        for (register, value) in registers.changes() {
-            self.chip.write(register, value)?;
-        }
-        self.chip.write_power(&self.power)?;
-        self.settle()
-    }
-
-    fn settle(&mut self) -> Result<(), Trouble> {
-        const TRIES: u32 = 3;
-        let [_, high, middle, low] = self.frequency.word().to_be_bytes();
-        for (register, value) in [(Register::Freq2, high), (Register::Freq1, middle), (Register::Freq0, low)] {
-            self.chip.write(register, value)?;
-        }
-        for _ in 0..TRIES {
-            self.chip.order(Strobe::Calibrate)?;
-            self.chip.reach(State::Idle)?;
-            if self.chip.holds()? {
-                return Ok(());
-            }
-        }
-        Err(Trouble::NoLock)
-    }
-
-    /// The chip still knows its frequency and holds it. A module can lose its power and come back as if nothing was, and
-    /// then it is tuned to 800 MHz. And most presets have the chip calibrate again on its way to each signal.
-    fn confirm_tuned(&mut self) -> Result<(), Trouble> {
-        let mut word = 0;
-        for register in [Register::Freq2, Register::Freq1, Register::Freq0] {
-            word = word << 8 | u32::from(self.chip.read(register)?);
-        }
-        if word != self.frequency.word() {
-            return Err(Trouble::Absent);
-        }
-        if self.chip.holds()? { Ok(()) } else { Err(Trouble::NoLock) }
-    }
-
-    fn confirm(&mut self, state: State) -> Result<(), Trouble> {
-        self.confirm_tuned()?;
-        if self.chip.state()? == Some(state) { Ok(()) } else { Err(Trouble::Stuck) }
-    }
-
-    fn listen(&mut self) -> Result<(), Trouble> {
-        self.confirm(State::Idle)?;
-        self.chip.order(Strobe::FlushReceived)?;
-        self.start(Doing::Listening(self.path()), Strobe::Receive)?;
-        self.chip.reach_listening()?;
-        self.confirm_tuned()
-    }
-
-    /// The rules agree with what the chip is about to do. The frequency that the person chose has to be allowed, and so
-    /// has the one that the preset moves the signal to. The chip gets as much power as both allow.
-    fn permit<'a>(&mut self, rules: &Rules<'_>, airtime: &'a Airtime) -> Result<OnAir<'a>, Trouble> {
-        let mut power = self.power;
-        for hertz in [self.frequency.hertz(), self.frequency.moved(self.shift)] {
-            if let Some(band) = rules.band(hertz)? {
-                let has_amplifier = self.chip.has_amplifier();
-                power = within(&power, band.power, has_amplifier, self.frequency).ok_or(Refusal::OutsideBands)?;
-            }
-        }
-        // Each time, because the last signal may have been in another band.
-        self.chip.write_power(&power)?;
-        Ok(airtime.begin(rules, self.frequency)?)
-    }
-
-    /// The time is only here to show that it runs.
-    fn transmit(&mut self, _: &OnAir<'_>) -> Result<(), Trouble> {
-        self.start(Doing::Sending(self.path()), Strobe::Send)
-    }
-
-    fn path(&self) -> Path {
-        self.path.unwrap_or(self.frequency.path())
-    }
-
-    /// Only gives the order. How to see that it was followed depends on what it is.
-    fn start(&mut self, doing: Doing, strobe: Strobe) -> Result<(), Trouble> {
-        // Before the signal, so that it finds its filter and its amplifier ready.
-        self.chip.face(doing)?;
-        self.chip.order(strobe)
-    }
 }
 
 /// How strong a signal is. The chip says it in halves of a dBm.
@@ -298,169 +91,13 @@ impl Strength {
 /// The byte with the quality also says whether the checksum of the packet was right.
 const INTACT: u8 = 0x80;
 
-/// The chip listens. With [`Direct`] the data pin follows what it hears.
-#[must_use = "it stops when this is dropped"]
-pub struct Receiving<B: Board, M> {
-    held: Held<B>,
-    mode: PhantomData<M>,
-}
-
-impl<B: Board, M> Receiving<B, M> {
-    pub const fn frequency(&self) -> Frequency {
-        self.held.frequency
-    }
-
-    /// The one that was chosen for it with [`Tuned::through`].
-    pub(crate) const fn path(&self) -> Option<Path> {
-        self.held.path
-    }
-
-    /// About one in ten thousand of these is wrong (errata), so nothing should hang on a single one.
-    pub fn strength(&mut self) -> Result<Strength, Trouble> {
-        self.held.chip.status(Status::Strength).map(|byte| Strength(byte as i8))
-    }
-
-    /// How well the bits can be told apart (LQI), up to 127. Lower is better, and it only compares within one preset.
-    pub fn quality(&mut self) -> Result<u8, Trouble> {
-        self.held.chip.status(Status::Quality).map(|byte| byte & !INTACT)
-    }
-
-    /// Back to silence, with the same preset and frequency.
-    pub fn stop(self) -> Result<Tuned<B, M>, Failed<B>> {
-        Ok(Tuned { held: self.held.step(|held| held.chip.halt())?, mode: PhantomData })
-    }
-
-    pub fn off(self) -> Radio<B> {
-        self.held.off()
-    }
-}
-
-impl<B: Board> Receiving<B, Direct> {
-    /// Whether the chip still listens. A module that lost its power only goes quiet, and nothing else tells.
-    pub fn confirm(&mut self) -> Result<(), Trouble> {
-        self.held.confirm(State::Receiving)
-    }
-}
-
 /// A packet that came, with its checksum right.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Received {
     pub length: usize,
     pub strength: Strength,
-    /// As [`Receiving::quality`] says it.
+    /// How well the bits could be told apart (LQI), up to 127. Lower is better, and it only compares within one preset.
     pub quality: u8,
-}
-
-impl<B: Board> Receiving<B, Packets> {
-    /// Waits for the next packet, as [`Receiving::look`] takes it. Dropping it halfway loses nothing: a packet is read all
-    /// at once.
-    pub async fn next(&mut self, buffer: &mut [u8; LONGEST_PACKET]) -> Result<Received, Trouble> {
-        loop {
-            if let Some(received) = self.look(buffer)? {
-                return Ok(received);
-            }
-            self.held.chip.wait(POLL).await;
-        }
-    }
-
-    /// Whether a packet came. It goes to the start of `buffer`, and the chip listens again before this returns. One whose
-    /// checksum is wrong is passed over. One look each millisecond is enough.
-    ///
-    /// Nothing means that the chip does listen, so whoever goes on asking does not wait for one that never will.
-    pub fn look(&mut self, buffer: &mut [u8; LONGEST_PACKET]) -> Result<Option<Received>, Trouble> {
-        let held = &mut self.held;
-        match held.chip.state()? {
-            // The chip goes idle by itself when a packet ends, and before that nothing may be read: the errata has the last
-            // byte come twice.
-            Some(State::Idle | State::Overflow) => {
-                let received = take(&mut held.chip, buffer)?;
-                held.chip.order(Strobe::FlushReceived)?;
-                held.confirm(State::Idle)?;
-                held.chip.order(Strobe::Receive)?;
-                if received.is_none() {
-                    held.chip.reach_listening()?;
-                }
-                Ok(received)
-            }
-            // It calibrated after the last packet, and without a frequency it hears nothing more.
-            Some(State::Receiving) if !held.chip.holds()? => Err(Trouble::NoLock),
-            Some(State::Receiving) => Ok(None),
-            _ => held.chip.reach_listening().map(|()| None),
-        }
-    }
-
-    /// Whether a packet is on its way in, or waits to be read. It says so from the first byte after the sync word.
-    pub fn is_hearing(&mut self) -> Result<bool, Trouble> {
-        Ok(self.held.chip.steady(Status::Received)? > 0)
-    }
-}
-
-fn take<B: Board>(chip: &mut Chip<B>, buffer: &mut [u8; LONGEST_PACKET]) -> Result<Option<Received>, Trouble> {
-    let mut bytes = [0; 1 + 1 + LONGEST_PACKET + 2];
-    let waiting = usize::from(chip.steady(Status::Received)?);
-    let Some(bytes) = bytes.get_mut(..=waiting) else { return Ok(None) };
-    chip.read_memory(bytes)?;
-    let [_, length, ref payload @ .., strength, quality] = *bytes else { return Ok(None) };
-    if payload.is_empty() || payload.len() != usize::from(length) || quality & INTACT == 0 {
-        return Ok(None);
-    }
-    buffer[..payload.len()].copy_from_slice(payload);
-    Ok(Some(Received { length: payload.len(), strength: Strength(strength as i8), quality: quality & !INTACT }))
-}
-
-/// The chip is on the air.
-///
-/// With [`Direct`] it sends what the data pin says, and nothing on its own: with OOK a low pin is silence, but with the
-/// others there is a carrier from the start. The pin is the processor's from when this exists until it is dropped or
-/// stopped. Before and after, the chip drives it.
-#[must_use = "it stops when this is dropped"]
-pub struct Sending<'a, B: Board, M> {
-    /// Before the time, so that the chip is silent when the time stops.
-    held: Held<B>,
-    /// `None` once a packet is gone.
-    on_air: Option<OnAir<'a>>,
-    mode: PhantomData<M>,
-}
-
-impl<B: Board, M> Sending<'_, B, M> {
-    pub const fn frequency(&self) -> Frequency {
-        self.held.frequency
-    }
-
-    /// Back to silence, with the same preset and frequency.
-    pub fn stop(self) -> Result<Tuned<B, M>, Failed<B>> {
-        Ok(Tuned { held: self.held.step(|held| held.chip.halt())?, mode: PhantomData })
-    }
-
-    pub fn off(self) -> Radio<B> {
-        self.held.off()
-    }
-}
-
-impl<B: Board> Tuned<B, Direct> {
-    /// Goes on the air until what this gives is stopped or dropped, if the rules allow it and there is time left.
-    pub fn send<'a>(self, rules: &Rules<'_>, airtime: &'a Airtime) -> Result<Sending<'a, B, Direct>, Failed<B>> {
-        let mut on_air = None;
-        let held = self.held.step(|held| {
-            held.confirm(State::Idle)?;
-            let permit = held.permit(rules, airtime)?;
-            held.transmit(on_air.insert(permit))?;
-            held.chip.reach(State::Sending)?;
-            held.confirm_tuned()
-        })?;
-        Ok(Sending { held, on_air, mode: PhantomData })
-    }
-}
-
-impl<B: Board> Sending<'_, B, Direct> {
-    /// Whether the chip still sends, and still may. A module that lost its power only goes quiet, and the time of the band
-    /// can end in the middle of a signal. Nothing else tells, so whoever sends for long asks now and then.
-    pub fn confirm(&mut self) -> Result<(), Trouble> {
-        if let Some(on_air) = &mut self.on_air {
-            on_air.confirm()?;
-        }
-        self.held.confirm(State::Sending)
-    }
 }
 
 /// What fits in a packet, from one byte to [`LONGEST_PACKET`].
@@ -480,55 +117,462 @@ impl<'p> Payload<'p> {
     }
 }
 
-impl<B: Board> Tuned<B, Packets> {
-    /// Sends one packet off, if the rules allow it and there is time left. [`Sending::gone`] waits for its end.
-    pub fn send<'a>(
-        self,
-        rules: &Rules<'_>,
-        airtime: &'a Airtime,
-        Payload(payload): Payload<'_>,
-    ) -> Result<Sending<'a, B, Packets>, Failed<B>> {
-        let mut on_air = None;
-        let held = self.held.step(|held| {
-            held.confirm(State::Idle)?;
-            let mut bytes = [0; 2 + LONGEST_PACKET];
-            bytes[1] = payload.len() as u8;
-            bytes[2..][..payload.len()].copy_from_slice(payload);
-            held.chip.order(Strobe::FlushSent)?;
-            held.chip.write_memory(&mut bytes[..2 + payload.len()])?;
-            let permit = held.permit(rules, airtime)?;
-            held.transmit(on_air.insert(permit))
-        })?;
-        Ok(Sending { held, on_air, mode: PhantomData })
-    }
+/// The chip, for whoever asks it for one thing after another, in any order. Each call goes there from whatever the chip
+/// was doing, in as few steps as that takes: another frequency alone costs a millisecond, and another preset two.
+///
+/// When a step fails, or the chip does not do any more what it was told, it goes to rest: asleep, and cut off from the
+/// antenna. The next call starts from nothing, so a module that was pulled out and put back needs nobody who knows about
+/// it. It also goes to rest when this is dropped.
+pub struct Radio<'a, B: Board> {
+    chip: Chip<B>,
+    doing: Doing,
+    at: Place,
+    /// The way to the antenna from the next tuning on, where it is not the one of the frequency.
+    through: Option<Path>,
+    /// The way to the antenna now.
+    path: Path,
+    /// There for as long as something is on the air. The chip is silent before it goes.
+    on_air: Option<OnAir<'a>>,
 }
 
-impl<B: Board> Sending<'_, B, Packets> {
-    /// Waits until the packet is gone. Then the chip is silent, and [`Sending::stop`] gives it back for the next one.
-    pub async fn gone(&mut self) -> Result<(), Trouble> {
-        for _ in 0..Payload::SLOWEST_MS {
-            self.held.chip.wait(POLL).await;
-            if self.is_gone()? {
+/// Where it was tuned last, also when the chip has forgotten it since.
+#[derive(Clone, Copy)]
+struct Place {
+    settings: Settings,
+    /// None when it was nowhere yet.
+    frequency: Option<Frequency>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Doing {
+    Resting,
+    /// It has the preset and the frequency, and hears nothing.
+    Silent,
+    /// The data pin follows what it hears.
+    Listening,
+    WaitingForPackets,
+    /// What the data pin says goes out, and nothing on its own: with OOK a low pin is silence, but with the others there
+    /// is a carrier from the start. The pin is the processor's from when it sends until it is told something else. Before
+    /// and after, the chip drives it.
+    Sending,
+    SendingPacket,
+}
+
+impl<'a, B: Board> Radio<'a, B> {
+    /// Says nothing to the chip yet. [`stop_whatever`](Self::stop_whatever) puts it to sleep, whatever it was doing before
+    /// the device started.
+    pub const fn new(board: B) -> Self {
+        let at = Place { frequency: None, ..ANYWHERE };
+        Self { chip: Chip::new(board), doing: Doing::Resting, at, through: None, path: Path::Isolated, on_air: None }
+    }
+
+    /// For when nobody knows what the chip was doing. All else here stops it by itself.
+    pub fn stop_whatever(&mut self) -> Result<(), Trouble> {
+        self.chip.rest()
+    }
+
+    /// Stops whatever it does, and puts the chip to sleep.
+    pub fn rest(&mut self) {
+        self.doing = Doing::Resting;
+        if self.chip.is_awake() {
+            // Nobody is told when that fails. The next call starts with a reset, and finds out there.
+            let _ = self.chip.rest();
+        }
+        self.on_air = None;
+    }
+
+    /// A chip that is in trouble rests.
+    fn or_rest<T>(&mut self, answer: Result<T, Trouble>) -> Result<T, Trouble> {
+        if answer.is_err() {
+            self.rest();
+        }
+        answer
+    }
+
+    /// Whether the chip is there and both ways to it work. Nothing goes on the air, and it rests before and after.
+    pub fn check(&mut self, data: &mut impl DataPin) -> Result<Identity, Trouble> {
+        self.rest();
+        let found = self.identify(data);
+        self.rest();
+        found
+    }
+
+    fn identify(&mut self, data: &mut impl DataPin) -> Result<Identity, Trouble> {
+        let chip = &mut self.chip;
+        chip.reset()?;
+        let usual = Registers::RESET.get(Register::Sync1);
+        for value in [!usual, usual] {
+            chip.write(Register::Sync1, value)?;
+            let read = chip.read(Register::Sync1)?;
+            if read != value {
+                return Err(Trouble::Stranger { written: value, read });
+            }
+        }
+        chip.leads_to(|is_high| data.is_high(if is_high { Pull::Down } else { Pull::Up }) == is_high)?;
+        Ok(Identity { part: chip.status(Status::Part)?, version: chip.status(Status::Version)? })
+    }
+
+    /// Whether the chip is there and can be tuned, which one does that remembers what it is told and holds a frequency.
+    /// It rests after that, and does not forget where it was tuned.
+    pub fn answers(&mut self) -> bool {
+        self.rest();
+        let before = core::mem::replace(&mut self.at, ANYWHERE);
+        let answers = self.go(None).is_ok();
+        self.rest();
+        self.at = before;
+        answers
+    }
+
+    /// Hears and sends from the next tuning on over this path, and not over the one that the frequency has. It is for who
+    /// tests the paths, because over a wrong one very little is heard and goes out.
+    pub fn through(&mut self, path: Option<Path>) {
+        self.through = path;
+    }
+
+    /// Where it was tuned last for a signal.
+    pub fn frequency(&self) -> Option<Frequency> {
+        self.at.frequency.filter(|_| !self.at.settings.are_for_packets())
+    }
+
+    /// Whether it was tuned with this preset last.
+    pub fn has<M>(&self, preset: &Preset<M>) -> bool {
+        self.at.frequency.is_some() && self.at.settings == *preset.settings()
+    }
+
+    /// Goes there and is silent. The chip is asked whether it got there, also when it was there already.
+    pub fn tune<M>(&mut self, to: &Station<M>) -> Result<(), Trouble> {
+        self.tune_to(to.preset.settings(), to.frequency, to.isolated)
+    }
+
+    fn tune_to(&mut self, settings: &Settings, frequency: Frequency, is_isolated: bool) -> Result<(), Trouble> {
+        self.path = self.path_to(frequency, is_isolated);
+        if self.at.settings == *settings {
+            let gone = self.go(Some(frequency));
+            return self.or_rest(gone);
+        }
+        self.rest();
+        self.at = Place { settings: *settings, frequency: Some(frequency) };
+        let gone = self.go(None);
+        self.or_rest(gone)
+    }
+
+    fn path_to(&self, frequency: Frequency, is_isolated: bool) -> Path {
+        if is_isolated { Path::Isolated } else { self.through.unwrap_or(frequency.path()) }
+    }
+
+    /// Goes to another frequency, or where it was last. A chip that kept its preset gets there in about a millisecond, and
+    /// one that forgot what it knew takes it all again.
+    fn go(&mut self, frequency: Option<Frequency>) -> Result<(), Trouble> {
+        if self.doing != Doing::Resting {
+            if self.stop().is_ok() && self.retune(frequency).is_ok() {
+                return Ok(());
+            }
+            self.rest();
+        }
+        self.at.frequency = frequency.or(self.at.frequency);
+        self.chip.reset()?;
+        for (register, value) in self.at.settings.registers.changes() {
+            self.chip.write(register, value)?;
+        }
+        self.chip.write_power(&self.at.settings.power)?;
+        self.settle()
+    }
+
+    fn retune(&mut self, frequency: Option<Frequency>) -> Result<(), Trouble> {
+        self.confirm_state(State::Idle)?;
+        self.at.frequency = frequency.or(self.at.frequency);
+        self.settle()
+    }
+
+    fn word(&self) -> u32 {
+        self.at.frequency.map_or(0, Frequency::word)
+    }
+
+    fn settle(&mut self) -> Result<(), Trouble> {
+        const TRIES: u32 = 3;
+        let [_, bytes @ ..] = self.word().to_be_bytes();
+        for (register, value) in FREQUENCY.into_iter().zip(bytes) {
+            self.chip.write(register, value)?;
+        }
+        for _ in 0..TRIES {
+            self.chip.order(Strobe::Calibrate)?;
+            self.chip.reach(State::Idle)?;
+            if self.chip.holds()? {
+                self.doing = Doing::Silent;
                 return Ok(());
             }
         }
-        Err(Trouble::Stuck)
+        Err(Trouble::NoLock)
     }
 
-    /// The same for whoever waits in its own way. It may only ask once a millisecond is over since the order to send: the
-    /// chip leaves for the air in less than that, so one that is idle after it has sent, or never will.
+    /// The chip still knows its frequency and holds it. A module can lose its power and come back as if nothing was, and
+    /// then it is tuned to 800 MHz. And most presets have the chip calibrate again on its way to each signal.
+    fn confirm_tuned(&mut self) -> Result<(), Trouble> {
+        let mut word = 0;
+        for register in FREQUENCY {
+            word = word << 8 | u32::from(self.chip.read(register)?);
+        }
+        if word != self.word() {
+            return Err(Trouble::Absent);
+        }
+        if self.chip.holds()? { Ok(()) } else { Err(Trouble::NoLock) }
+    }
+
+    fn confirm_state(&mut self, state: State) -> Result<(), Trouble> {
+        self.confirm_tuned()?;
+        if self.chip.state()? == state { Ok(()) } else { Err(Trouble::Stuck) }
+    }
+
+    /// Silent where it was tuned last, and asked whether it still is.
+    fn be_ready(&mut self) -> Result<(), Trouble> {
+        if self.at.frequency.is_none() {
+            return Err(Trouble::Stuck);
+        }
+        if self.doing != Doing::Silent {
+            self.go(None)?;
+        }
+        self.confirm_state(State::Idle)
+    }
+
+    /// Back to silence where it is. A chip that rests goes on with that.
+    pub fn stop(&mut self) -> Result<(), Trouble> {
+        if matches!(self.doing, Doing::Resting | Doing::Silent) {
+            return Ok(());
+        }
+        let halted = self.chip.halt();
+        self.doing = Doing::Silent;
+        let halted = self.or_rest(halted);
+        self.on_air = None;
+        halted
+    }
+
+    /// Listens where it was tuned last, or goes on with it. With a preset for packets it waits for those.
+    pub fn listen(&mut self) -> Result<(), Trouble> {
+        if matches!(self.doing, Doing::Listening | Doing::WaitingForPackets) {
+            return Ok(());
+        }
+        let done = self.start_to_listen();
+        self.or_rest(done)
+    }
+
+    fn start_to_listen(&mut self) -> Result<(), Trouble> {
+        self.be_ready()?;
+        self.chip.order(Strobe::FlushReceived)?;
+        self.start(Facing::Listening(self.path), Strobe::Receive)?;
+        self.chip.reach(State::Receiving)?;
+        self.confirm_tuned()?;
+        self.doing = if self.at.settings.are_for_packets() { Doing::WaitingForPackets } else { Doing::Listening };
+        Ok(())
+    }
+
+    /// Goes there and waits for packets, or goes on with it.
+    pub fn wait_at(&mut self, to: &Station<Packets>) -> Result<(), Trouble> {
+        let is_there = self.doing == Doing::WaitingForPackets
+            && self.at.settings == *to.preset.settings()
+            && self.at.frequency == Some(to.frequency)
+            && self.path == self.path_to(to.frequency, to.isolated);
+        if !is_there {
+            self.tune(to)?;
+        }
+        self.listen()
+    }
+
+    /// Only gives the order. How to see that it was followed depends on what it is.
+    fn start(&mut self, facing: Facing, strobe: Strobe) -> Result<(), Trouble> {
+        // Before the signal, so that it finds its filter and its amplifier ready.
+        self.chip.face(facing)?;
+        self.chip.order(strobe)
+    }
+
+    /// Goes on the air until it is asked for something else, if the rules allow it and there is time left. The data pin is
+    /// the processor's from when this returns, and has to be let go before the next call.
+    pub fn send(&mut self, rules: &Rules<'_>, airtime: &'a Airtime) -> Result<(), Trouble> {
+        let sent = self.go_on_air(rules, airtime, None);
+        self.or_rest(sent)
+    }
+
+    /// Sends one packet off, if the rules allow it and there is time left. [`is_gone`](Self::is_gone) says when it is over.
+    pub fn send_packet(
+        &mut self,
+        rules: &Rules<'_>,
+        airtime: &'a Airtime,
+        payload: Payload<'_>,
+    ) -> Result<(), Trouble> {
+        let sent = self.go_on_air(rules, airtime, Some(payload));
+        self.or_rest(sent)
+    }
+
+    fn go_on_air(
+        &mut self,
+        rules: &Rules<'_>,
+        airtime: &'a Airtime,
+        payload: Option<Payload<'_>>,
+    ) -> Result<(), Trouble> {
+        // A preset for packets has nothing to do with the data pin, and one for signals sends no packet.
+        if self.at.settings.are_for_packets() != payload.is_some() {
+            return Err(Trouble::Stuck);
+        }
+        self.be_ready()?;
+        if let Some(payload) = payload {
+            self.load(payload)?;
+        }
+        let on_air = self.permit(rules, airtime)?;
+        self.transmit(on_air)?;
+        self.doing = if payload.is_some() {
+            Doing::SendingPacket
+        } else {
+            self.chip.reach(State::Sending)?;
+            self.confirm_tuned()?;
+            Doing::Sending
+        };
+        Ok(())
+    }
+
+    fn load(&mut self, Payload(payload): Payload<'_>) -> Result<(), Trouble> {
+        let mut bytes = [0; 2 + LONGEST_PACKET];
+        bytes[1] = payload.len() as u8;
+        bytes[2..][..payload.len()].copy_from_slice(payload);
+        self.chip.order(Strobe::FlushSent)?;
+        self.chip.write_memory(&mut bytes[..2 + payload.len()])
+    }
+
+    /// The rules agree with what the chip is about to do. The frequency that the person chose has to be allowed, and so
+    /// has the one that the preset moves the signal to. The chip gets as much power as both allow.
+    fn permit(&mut self, rules: &Rules<'_>, airtime: &'a Airtime) -> Result<OnAir<'a>, Trouble> {
+        let Place { settings, frequency } = &self.at;
+        let frequency = frequency.ok_or(Trouble::Stuck)?;
+        let mut power = settings.power;
+        for hertz in [frequency.hertz(), frequency.moved(settings.shift())] {
+            if let Some(band) = rules.band(hertz)? {
+                let has_amplifier = self.chip.has_amplifier();
+                power = within(&power, band.power, has_amplifier, frequency).ok_or(Refusal::OutsideBands)?;
+            }
+        }
+        // Each time, because the last signal may have been in another band.
+        self.chip.write_power(&power)?;
+        Ok(airtime.begin(rules, frequency)?)
+    }
+
+    /// The only way onto the air. The time runs from before the order until the chip is silent again.
+    fn transmit(&mut self, on_air: OnAir<'a>) -> Result<(), Trouble> {
+        self.on_air = Some(on_air);
+        self.start(Facing::Sending(self.path), Strobe::Send)
+    }
+
+    /// Whether it still sends a signal, and still may. A module that lost its power only goes quiet, and the time of the
+    /// band can end in the middle of a signal. Nothing else tells, so whoever sends asks a few times a second. It does not
+    /// go to rest by itself here, because the pin has to be let go first.
+    pub fn confirm(&mut self) -> Result<(), Trouble> {
+        if self.doing != Doing::Sending {
+            return Err(Trouble::Stuck);
+        }
+        if let Some(on_air) = &mut self.on_air {
+            on_air.confirm()?;
+        }
+        self.confirm_state(State::Sending)
+    }
+
+    /// `None` when it does not listen to a signal, or does not any more. About one in ten thousand of these is wrong
+    /// (errata), so nothing should hang on a single one.
+    pub fn strength(&mut self) -> Option<Strength> {
+        if self.doing != Doing::Listening {
+            return None;
+        }
+        let strength = self.confirm_state(State::Receiving).and_then(|()| self.chip.status(Status::Strength));
+        self.or_rest(strength).ok().map(|byte| Strength(byte as i8))
+    }
+
+    /// Whether a packet came, while it waits for them. It goes to the start of `buffer`, and the chip listens again before
+    /// this returns. One whose checksum is wrong is passed over. One look each millisecond is enough.
+    ///
+    /// Nothing means that the chip does listen, so whoever goes on asking does not wait for one that never will.
+    pub fn look(&mut self, buffer: &mut [u8; LONGEST_PACKET]) -> Result<Option<Received>, Trouble> {
+        if self.doing != Doing::WaitingForPackets {
+            return Err(Trouble::Stuck);
+        }
+        let received = self.take(buffer);
+        self.or_rest(received)
+    }
+
+    fn take(&mut self, buffer: &mut [u8; LONGEST_PACKET]) -> Result<Option<Received>, Trouble> {
+        match self.chip.state()? {
+            // The chip goes idle by itself when a packet ends, and before that nothing may be read: the errata has the last
+            // byte come twice.
+            State::Idle | State::Overflow => {
+                let received = self.read_packet(buffer)?;
+                self.chip.order(Strobe::FlushReceived)?;
+                self.confirm_state(State::Idle)?;
+                self.chip.order(Strobe::Receive)?;
+                if received.is_none() {
+                    self.chip.reach(State::Receiving)?;
+                }
+                Ok(received)
+            }
+            // It calibrated after the last packet, and without a frequency it hears nothing more.
+            State::Receiving if !self.chip.holds()? => Err(Trouble::NoLock),
+            State::Receiving => Ok(None),
+            _ => self.chip.reach(State::Receiving).map(|()| None),
+        }
+    }
+
+    fn read_packet(&mut self, buffer: &mut [u8; LONGEST_PACKET]) -> Result<Option<Received>, Trouble> {
+        let mut bytes = [0; 1 + 1 + LONGEST_PACKET + 2];
+        let waiting = usize::from(self.chip.steady(Status::Received)?);
+        let Some(bytes) = bytes.get_mut(..=waiting) else { return Ok(None) };
+        self.chip.read_memory(bytes)?;
+        let [_, length, ref payload @ .., strength, quality] = *bytes else { return Ok(None) };
+        if payload.is_empty() || payload.len() != usize::from(length) || quality & INTACT == 0 {
+            return Ok(None);
+        }
+        buffer[..payload.len()].copy_from_slice(payload);
+        Ok(Some(Received { length: payload.len(), strength: Strength(strength as i8), quality: quality & !INTACT }))
+    }
+
+    /// Whether a packet is on its way in, or waits to be read, and to send now would cut it. It says so from the first byte
+    /// after the sync word.
+    pub fn is_hearing(&mut self) -> Result<bool, Trouble> {
+        if self.doing != Doing::WaitingForPackets {
+            return Ok(false);
+        }
+        let waiting = self.chip.steady(Status::Received);
+        Ok(self.or_rest(waiting)? > 0)
+    }
+
+    /// Whether the packet is out, and the chip silent. One that sends nothing has nothing left to send.
+    ///
+    /// It may only be asked once a millisecond is over since the order to send: the chip leaves for the air in less than
+    /// that, so one that is idle after it has sent, or never will.
     pub fn is_gone(&mut self) -> Result<bool, Trouble> {
+        if self.doing != Doing::SendingPacket {
+            return Ok(true);
+        }
+        let is_gone = self.look_after();
+        self.or_rest(is_gone)
+    }
+
+    fn look_after(&mut self) -> Result<bool, Trouble> {
         // Nobody waits to see it send, because a look that comes late finds a short packet gone.
-        match self.held.chip.state()? {
+        match self.chip.state()? {
             // Idle comes first: only then is what is left in the memory not about to go. A module that lost its power halfway
             // is idle and empty too.
-            Some(State::Idle) if self.held.chip.steady(Status::ToSend)? == 0 => {
+            State::Idle if self.chip.steady(Status::ToSend)? == 0 => {
                 self.on_air = None;
-                self.held.confirm(State::Idle)?;
+                self.confirm_state(State::Idle)?;
                 Ok(true)
             }
-            Some(State::Idle | State::Underflow) => Err(Trouble::Stuck),
+            State::Idle | State::Underflow => Err(Trouble::Stuck),
             _ => Ok(false),
         }
     }
 }
+
+impl<B: Board> Drop for Radio<'_, B> {
+    fn drop(&mut self) {
+        self.rest();
+    }
+}
+
+const FREQUENCY: [Register; 3] = [Register::Freq2, Register::Freq1, Register::Freq0];
+
+/// A chip that is there can do this.
+const ANYWHERE: Place = Place { settings: *Preset::<Direct>::AM650.settings(), frequency: Frequency::new(433_920_000) };

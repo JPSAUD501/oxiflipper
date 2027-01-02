@@ -14,8 +14,7 @@ use crate::header::{
     Refusal,
     door::{Door, Said, WIRES},
     edges::News,
-    owner::{self, Ask, Brings, Loan, Wish},
-    serial::AWAY,
+    owner::{self, AWAY, Ask, Brings, Loan, Wish},
 };
 
 /// For whoever wants the pins meanwhile. It is what every tool calls it, in both languages.

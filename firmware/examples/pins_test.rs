@@ -17,7 +17,6 @@ use core::{
     future::pending,
     mem::{self, MaybeUninit},
     ops::Deref,
-    pin::pin,
     ptr,
     sync::atomic::{
         AtomicPtr, AtomicU32,
@@ -148,6 +147,8 @@ mod sleep;
 mod slips;
 #[path = "../src/speaker.rs"]
 mod speaker;
+#[path = "../src/stand.rs"]
+mod stand;
 #[path = "../src/strip.rs"]
 mod strip;
 #[path = "../src/time.rs"]
@@ -180,7 +181,7 @@ use ports::{
     power::Given,
     reader::DoorPort,
     serial_ear::Ear,
-    wires::{self, TwoWires},
+    wires::TwoWires,
 };
 use shared::Shared;
 
@@ -502,14 +503,12 @@ async fn front(room: &'static Room, desk: OwnDesk, adapter: &'static Adapter<Qui
             let parts = UartParts { bridge: &mut bridge, ear: &mut Ear::default(), clock: &Ticking, change: &|| None };
             running.run(&Ticking, || sized(2, perform_uart(work, parts, permit, stop, &tell))).await
         } else {
-            let chips = wires::Desk::new();
-            let work_of_chips = pin!(None);
             let news = edges::News::new();
             // SAFETY: both are of this work, which drops them.
             let mut reader = unsafe { DoorPort::new(brings, &news) };
             let parts = WiredParts {
                 power: &mut power,
-                wires: &mut TwoWires::new(&chips, work_of_chips, wires::work),
+                wires: &mut TwoWires::default(),
                 reader: &mut reader,
                 files: Files::new(desk.card()),
                 clock: &Ticking,
@@ -727,7 +726,7 @@ impl Device {
                         }
                         ScreenContent::Unknown => count = 0,
                     }
-                    Ok(())
+                    fmt::Result::Ok(())
                 })?;
             }
             Ok(())

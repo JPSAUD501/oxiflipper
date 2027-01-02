@@ -1,23 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::{array, ops::Range};
+use core::{num::NonZeroU32, ops::Range};
 
 use crate::{
     action::{Action, Aside},
     drawing::Drawing,
-    feel::Feel,
     frame::{Fit, Frame, HEIGHT, Ink, NamesRead, WIDTH},
     glide::Trail,
     keys::{Key, Turn},
     lent::Lent,
-    letters::Weight,
-    list::{EARLY_LEFT, EARLY_RIGHT, TO_DOWN, TO_LEFT, TO_RIGHT, TO_UP},
+    list::{EARLY_LEFT, EARLY_RIGHT},
     passage::Stage,
     scene::Past,
     theme::Theme,
     toward::Toward,
 };
-use oxiflipper_quick::{Along, Strokes};
+use oxiflipper_quick::{Along, Strokes, digest};
 use oxiflipper_stays::Stays;
 
 /// A rectangle, in dots.
@@ -78,16 +76,6 @@ impl Area {
         Self::new(self.x + columns, self.y + rows, self.width - 2 * columns, self.height - 2 * rows)
     }
 
-    const fn contains(self, x: i32, y: i32) -> bool {
-        x >= self.x && y >= self.y && x < self.right() && y < self.bottom()
-    }
-
-    fn common(self, other: Self) -> Self {
-        let (x, y) = (self.x.max(other.x), self.y.max(other.y));
-        let (right, bottom) = (self.right().min(other.right()), self.bottom().min(other.bottom()));
-        Self::new(x, y, right.saturating_sub(x).max(0), bottom.saturating_sub(y).max(0))
-    }
-
     /// The same rectangle, this much further on.
     const fn moved(self, x: i32, y: i32) -> Self {
         Self { x: self.x.saturating_add(x), y: self.y.saturating_add(y), ..self }
@@ -112,7 +100,7 @@ pub enum Motion {
 }
 
 /// The time, as a picture needs it. All in milliseconds.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 pub struct Moment {
     pub now: u32,
     /// How long ago the screen, or what is selected on it, changed. Everything that moves starts from here.
@@ -139,26 +127,78 @@ pub struct Moment {
     pub past: Past,
 }
 
-/// A part of the picture. It starts at 0, 0 whatever part it is, and nothing drawn on it leaves it.
+impl Moment {
+    /// A picture at rest, which nobody waits for.
+    pub(crate) const NONE: Self = Self {
+        now: 0,
+        age: 0,
+        name_late: 0,
+        ok_down_for: 0,
+        ok_held_for: None,
+        names_read: NamesRead::NONE,
+        reads_all: false,
+        hides_hold: false,
+        too_early: [false; 6],
+        armed: None,
+        motion: Motion::Less,
+        past: Past::NOTHING,
+    };
+}
+
+impl Default for Moment {
+    fn default() -> Self {
+        Self::NONE
+    }
+}
+
+/// What can be seen of a part, by its sides. There is none of it when two of them met.
+#[derive(Clone, Copy)]
+struct Sight {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+}
+
+impl Sight {
+    const fn of(area: Area) -> Self {
+        Self { left: area.x, top: area.y, right: area.right(), bottom: area.bottom() }
+    }
+
+    fn common(self, area: Area) -> Self {
+        Self {
+            left: self.left.max(area.x),
+            top: self.top.max(area.y),
+            right: self.right.min(area.right()),
+            bottom: self.bottom.min(area.bottom()),
+        }
+    }
+
+    fn area(self) -> Area {
+        let (width, height) = (self.right.saturating_sub(self.left), self.bottom.saturating_sub(self.top));
+        Area::new(self.left, self.top, width.max(0), height.max(0))
+    }
+}
+
+/// A part of the picture. It starts at 0, 0 whatever part it is, and nothing drawn on it leaves it. It is small, because a
+/// picture has many parts: what is the same for all of them is in the [`Frame`].
 pub struct Canvas<'f> {
-    frame: &'f mut Frame,
+    pub(crate) frame: &'f mut Frame,
+    /// Where things were. A picture at rest has none.
+    trail: Option<&'f mut Trail>,
+    /// None for our own letters and icons.
+    pub(crate) theme: Option<&'f Theme<'f>>,
+    /// Where it is on the display. It may go past `visible`.
+    part: Area,
+    visible: Sight,
     /// How the device is held.
     held: Turn,
     /// Where the top of this part is on the display as it is built.
     top: Toward,
     /// For letters and drawings.
     ink: Ink,
-    moment: Moment,
-    /// Where it is on the display. It may go past `visible`.
-    part: Area,
-    visible: Area,
-    /// Where things were. A picture at rest has none.
-    trail: Option<&'f mut Trail>,
     /// See [`Self::again`].
     is_again: bool,
-    /// None for our own letters and icons.
-    pub(crate) theme: Option<&'f Theme<'f>>,
-    pub(crate) lent: Option<&'static Lent>,
 }
 
 /// Which way dots go, as the person sees them.
@@ -172,25 +212,43 @@ pub(crate) enum Way {
 const MOST_DOTS: i32 = u16::BITS as i32;
 
 /// Which of as many dots are in sight, when the first one is here.
-fn seen(start: i32, sight: Range<i32>) -> u16 {
+#[inline(always)]
+fn seen(start: i32, from: i32, end: i32) -> u16 {
     let before = |place: i32| ((1_u32 << (place - start).clamp(0, MOST_DOTS)) - 1) as u16;
-    before(sight.end) & !before(sight.start)
+    before(end) & !before(from)
 }
 
-/// The first eight of these dots, each with a clear one after it.
-const fn apart(dots: u32) -> u16 {
-    let dots = dots & 0xff;
-    let dots = (dots << 4 | dots) & 0x0f0f;
-    let dots = (dots << 2 | dots) & 0x3333;
-    ((dots << 1 | dots) & 0x5555) as u16
+/// The first of these dots, with room between them: eight for two times their size, or five for three times.
+#[inline(always)]
+const fn apart(dots: u32, times: i32) -> u16 {
+    const fn spread(dots: u32, (by, mask): (u32, u32)) -> u32 {
+        (dots << by | dots) & mask
+    }
+    /// The dots that there is room for, and how they get there.
+    static WAYS: [(u32, [(u32, u32); 3]); 2] =
+        [(0xff, [(4, 0x0f0f), (2, 0x3333), (1, 0x5555)]), (0x1f, [(8, 0x100f), (4, 0x10c3), (2, 0x1249)])];
+    let (most, [first, then, last]) = &WAYS[(times == 3) as usize];
+    spread(spread(spread(dots & *most, *first), *then), *last) as u16
+}
+
+/// Where the two sides of a corner are alike, and unlike the other two: `across` and `down` say where those on a line are
+/// unlike each other.
+#[inline(always)]
+const fn corner(side: u32, edge: u32, across: u32, down: u32) -> u32 {
+    !(side ^ edge) & across & down
 }
 
 impl<'f> Canvas<'f> {
     pub fn new(frame: &'f mut Frame, turn: Turn, moment: Moment) -> Self {
+        (frame.moment, frame.lent) = (moment, Lent::HERE);
+        Self::whole(frame, turn)
+    }
+
+    /// All of the display, for the moment that the frame has.
+    fn whole(frame: &'f mut Frame, turn: Turn) -> Self {
         let top = Toward::of(turn);
-        let (part, visible) = (top.whole(), top.whole());
-        let (trail, is_again, theme) = (None, false, None);
-        Self { frame, held: turn, top, ink: Ink::Dark, moment, part, visible, trail, is_again, theme, lent: Lent::HERE }
+        let (part, visible) = (top.whole(), Sight::of(top.whole()));
+        Self { frame, trail: None, theme: None, part, visible, held: turn, top, ink: Ink::Dark, is_again: false }
     }
 
     /// For a picture that shows how things get from where they were to where they are now.
@@ -198,6 +256,7 @@ impl<'f> Canvas<'f> {
         Self { trail: Some(trail), ..self }
     }
 
+    #[inline(never)]
     pub fn part(&mut self, area: Area) -> Canvas<'_> {
         let part = area.moved(self.part.x, self.part.y);
         let visible = self.visible.common(part);
@@ -209,7 +268,8 @@ impl<'f> Canvas<'f> {
     pub fn turned(&mut self, area: Area, toward: Toward) -> Canvas<'_> {
         let (whole, top) = (self.top.whole(), toward.from(self.top));
         let seen = self.part(area);
-        Canvas { top, part: toward.turn(seen.part, whole), visible: toward.turn(seen.visible, whole), ..seen }
+        let visible = Sight::of(toward.turn(seen.visible.area(), whole));
+        Canvas { top, part: toward.turn(seen.part, whole), visible, ..seen }
     }
 
     /// All of this part, for letters and drawings in another ink: [`Ink::Clear`] on something dark, and [`Ink::Flip`]
@@ -218,12 +278,28 @@ impl<'f> Canvas<'f> {
         Canvas { ink, ..self.part(self.area()) }
     }
 
+    /// All of the display for another way to hold it, as it is held now.
+    fn held_as(&mut self, turn: Turn) -> Canvas<'_> {
+        let (trail, theme, is_again) = (self.trail.as_deref_mut(), self.theme, self.is_again);
+        Canvas { trail, theme, is_again, ..Canvas::whole(self.frame, turn) }
+    }
+
     /// All of the display, as whoever holds it upright sees it, however it is held now. For what only has that shape:
     /// see [`Turn::upright`] for its keys.
     pub fn upright(&mut self) -> Canvas<'_> {
-        let canvas = Canvas::new(self.frame, Turn::Portrait, self.moment);
-        let trail = self.trail.as_deref_mut();
-        Canvas { trail, is_again: self.is_again, theme: self.theme, lent: self.lent, ..canvas }
+        self.held_as(Turn::Portrait)
+    }
+
+    /// All of the display, as whoever holds it in landscape sees it, however it is held now. For a picture that is as wide
+    /// as the display.
+    pub fn sideways(&mut self) -> Canvas<'_> {
+        self.held_as(if self.held == Turn::LeftHanded { Turn::LeftHanded } else { Turn::Landscape })
+    }
+
+    /// All of the display, as whoever turns it to have the keys on the right sees it, however it is held now. For a wide
+    /// picture that would lose its dots in portrait. What a key means there is what was [pressed](Turn::pressed).
+    pub fn landscape(&mut self) -> Canvas<'_> {
+        Canvas::whole(self.frame, Turn::Landscape)
     }
 
     pub(crate) fn trail(&mut self) -> Option<&mut Trail> {
@@ -237,38 +313,28 @@ impl<'f> Canvas<'f> {
     /// Clears this area and draws what is there once more, somewhere on its way. Only its dots count. What the picture
     /// says and what the keys do on it is known from drawing it at rest, before this.
     pub(crate) fn again(&mut self, area: Area, draw: impl FnOnce(&mut Canvas<'_>)) {
-        let said = self.frame.said();
+        let said = self.frame.said;
+        draw(&mut self.cleared(area));
+        self.frame.said = said;
+    }
+
+    #[inline(never)]
+    fn cleared(&mut self, area: Area) -> Canvas<'_> {
         let place = self.placed(area);
         let mut canvas = self.part(self.area());
         (canvas.visible, canvas.is_again) = (canvas.visible.common(place), true);
         canvas.fill(area, Ink::Clear);
-        draw(&mut canvas);
-        self.frame.say(said);
+        canvas
     }
 
     /// The same area in the whole picture.
     pub(crate) const fn placed(&self, area: Area) -> Area {
-        Area { x: self.part.x + area.x, y: self.part.y + area.y, ..area }
+        area.moved(self.part.x, self.part.y)
     }
 
     /// The same area of the whole picture in this part.
     pub(crate) const fn in_part(&self, area: Area) -> Area {
-        Area { x: area.x - self.part.x, y: area.y - self.part.y, ..area }
-    }
-
-    /// All of the display, as whoever turns it to have the keys on the right sees it, however it is held now. For a wide
-    /// picture that would lose its dots in portrait. What a key means there is what was [pressed](Turn::pressed).
-    pub fn landscape(&mut self) -> Canvas<'_> {
-        Canvas { lent: self.lent, ..Canvas::new(self.frame, Turn::Landscape, self.moment) }
-    }
-
-    /// All of the display, as whoever holds it in landscape sees it, however it is held now. For a picture that is as wide
-    /// as the display.
-    pub fn sideways(&mut self) -> Canvas<'_> {
-        let turn = if self.turn() == Turn::LeftHanded { Turn::LeftHanded } else { Turn::Landscape };
-        let canvas = Canvas::new(self.frame, turn, self.moment);
-        let trail = self.trail.as_deref_mut();
-        Canvas { trail, is_again: self.is_again, theme: self.theme, lent: self.lent, ..canvas }
+        area.moved(-self.part.x, -self.part.y)
     }
 
     pub const fn area(&self) -> Area {
@@ -288,7 +354,7 @@ impl<'f> Canvas<'f> {
     }
 
     pub const fn moment(&self) -> Moment {
-        self.moment
+        self.frame.moment
     }
 
     pub(crate) const fn ink(&self) -> Ink {
@@ -296,15 +362,17 @@ impl<'f> Canvas<'f> {
     }
 
     /// The columns of this part that anyone can see.
+    #[inline(never)]
     pub(crate) const fn columns_in_sight(&self) -> Range<i32> {
         let from = self.part.x;
-        self.visible.x.saturating_sub(from)..self.visible.right().saturating_sub(from)
+        self.visible.left.saturating_sub(from)..self.visible.right.saturating_sub(from)
     }
 
     /// The same for its rows.
+    #[inline(never)]
     pub(crate) const fn rows_in_sight(&self) -> Range<i32> {
         let from = self.part.y;
-        self.visible.y.saturating_sub(from)..self.visible.bottom().saturating_sub(from)
+        self.visible.top.saturating_sub(from)..self.visible.bottom.saturating_sub(from)
     }
 
     /// Whether the display is taller than it is wide, whatever the size of this part.
@@ -315,7 +383,7 @@ impl<'f> Canvas<'f> {
     /// Puts a picture of the whole display here that was drawn somewhere else, for the same way to hold the device. These are
     /// its [`strips`](Frame::strips), and what of it is [`kept`](Frame::kept).
     pub fn copy(&mut self, strips: &[u8; WIDTH * HEIGHT / 8], [left, right, top, bottom]: [u8; 4]) {
-        self.frame.copy(strips);
+        self.frame.strips = *strips;
         if left < right && top < bottom {
             self.frame.keep(left.into()..right.into(), top.into()..bottom.into());
         }
@@ -331,240 +399,132 @@ impl<'f> Canvas<'f> {
     }
 
     pub fn dot(&mut self, x: i32, y: i32, ink: Ink) {
-        let (x, y) = (self.part.x.saturating_add(x), self.part.y.saturating_add(y));
-        if let Some((x, y)) = self.on_display(x, y) {
-            self.frame.dot(x, y, ink);
-        }
-    }
-
-    /// The columns of a letter from here on, each with its top dot in the lowest bit. One that is lost, or that falls
-    /// where nobody can tell it from what is there, breaks the picture.
-    pub(crate) fn letter_columns(&mut self, x: i32, y: i32, columns: &[u16]) {
-        if !self.strokes(x, y, columns, Way::Down) {
-            self.worsen(Fit::Broken);
+        let (x, y, sight) = (self.part.x.saturating_add(x), self.part.y.saturating_add(y), &self.visible);
+        if x >= sight.left && x < sight.right && y >= sight.top && y < sight.bottom {
+            let (column, row) = self.top.on_display(x, y);
+            self.frame.dot(column as usize, row as usize, ink);
         }
     }
 
     /// Puts the dots of some lines side by side here, each with its first one in the lowest bit: the columns of a letter,
     /// or the rows of a picture. Says whether all of them are in sight, and changed something there.
+    #[inline(never)]
     pub(crate) fn strokes(&mut self, x: i32, y: i32, lines: &[u16], way: Way) -> bool {
-        use Toward::{Down, Left, Right, Up};
-        let (x, y) = (self.part.x.saturating_add(x), self.part.y.saturating_add(y));
-        let (columns, rows) = (self.visible.x..self.visible.right(), self.visible.y..self.visible.bottom());
-        let (seen, first, sight) = match way {
-            Way::Down => (seen(y, rows), x, columns),
-            Way::Across => (seen(x, columns), y, rows),
+        /// Which way the lines go on the display as it is built, for each side that the top can be on, and whether each of
+        /// them is before the last one.
+        static ALONG: [[(Along, bool); 2]; 4] = [
+            [(Along::Down, false), (Along::Right, false)],
+            [(Along::Left, false), (Along::Down, true)],
+            [(Along::Up, true), (Along::Left, true)],
+            [(Along::Right, true), (Along::Up, false)],
+        ];
+        let (x, y, sight) = (self.part.x.saturating_add(x), self.part.y.saturating_add(y), &self.visible);
+        let (columns, rows) = ((x, sight.left, sight.right), (y, sight.top, sight.bottom));
+        let ((first, from, end), (start, over, under)) = match way {
+            Way::Down => (columns, rows),
+            Way::Across => (rows, columns),
         };
+        let seen = seen(start, over, under);
+        let is_clear = |lines: Option<&[u16]>| lines.unwrap_or_default().iter().all(|dots| *dots == 0);
         let line = |at: i32| at.saturating_sub(first).max(0).min(lines.len() as i32) as usize;
-        let (from, to) = (line(sight.start), line(sight.end));
-        let is_clear = |lines: &[u16]| lines.iter().all(|dots| *dots == 0);
-        if seen == 0 || from >= to {
-            return is_clear(lines);
+        let (from, end) = (line(from), line(end));
+        let shown = lines.get(from..end).unwrap_or_default();
+        if seen == 0 || shown.is_empty() {
+            return is_clear(Some(lines));
         }
-        let (before, after) = (&lines[..from], &lines[to..]);
-        let (along, is_back) = match (self.top, way) {
-            (Up, Way::Down) => (Along::Down, false),
-            (Up, Way::Across) => (Along::Right, false),
-            (Right, Way::Down) => (Along::Left, false),
-            (Right, Way::Across) => (Along::Down, true),
-            (Down, Way::Down) => (Along::Up, true),
-            (Down, Way::Across) => (Along::Left, true),
-            (Left, Way::Down) => (Along::Right, true),
-            (Left, Way::Across) => (Along::Up, false),
-        };
         let at = match way {
             Way::Down => self.top.on_display(x + from as i32, y),
             Way::Across => self.top.on_display(x, y + from as i32),
         };
-        self.frame.stroke(&Strokes { lines: &lines[from..to], seen, at, along, is_back, ink: self.ink })
-            && is_clear(before)
-            && is_clear(after)
+        let (along, is_back) = ALONG[self.top as usize][way as usize];
+        oxiflipper_quick::stroke(
+            &mut self.frame.strips,
+            &Strokes { lines: shown, seen, at, along, is_back, ink: self.ink },
+        ) && (shown.len() == lines.len() || is_clear(lines.get(..from)) && is_clear(lines.get(end..)))
     }
 
+    #[inline(never)]
     pub(crate) fn worsen(&mut self, fit: Fit) {
         // What is on its way is cut by an edge, and lies over other things.
         if cfg!(feature = "said") && !self.is_again {
-            self.frame.worsen(fit);
+            self.frame.said.fit = self.frame.said.fit.max(fit);
         }
-    }
-
-    /// What OK acts on is only named in part, so nothing that takes a held key is offered.
-    pub(crate) const fn cut_name(&mut self) {
-        self.frame.cut_name();
-    }
-
-    /// The same, for as long as it goes by. This much of it did, from 0 to 100.
-    pub(crate) fn pass_name(&mut self, percent: u8) {
-        self.frame.pass_name(percent);
-    }
-
-    pub(crate) const fn name_passed(&self) -> Option<u8> {
-        self.frame.name_passed()
     }
 
     /// The title, which says which screen this is.
     pub(crate) fn name_screen(&mut self, title: &str) {
-        self.frame.name_screen(title);
-        let title = self.frame.title();
+        let title = digest(0, title.as_bytes());
+        self.frame.said.title = title;
         self.trail().into_iter().for_each(|trail| trail.name_screen(title));
-    }
-
-    /// A name that has to be told apart before OK does anything.
-    pub(crate) fn add_name(&mut self, name: &str) {
-        self.frame.add_name(name);
     }
 
     /// Something here looks different after this many milliseconds, whatever happens: see [`Frame::next_in`]. Whoever
     /// draws by the time of the [`Moment`] says so for as long as it goes on, because nothing else brings the next picture.
     #[inline(never)]
     pub fn moves(&mut self, every: u32) {
-        self.frame.moves(every);
+        let next = &mut self.frame.said.next_in;
+        *next = Some(next.map_or(every, |next| next.min(every)));
     }
 
-    /// What is shown here, for the next picture.
-    pub(crate) const fn pass_on(&mut self, past: Past) {
-        self.frame.pass_on(past);
+    /// Whether the person read all of it before, on another screen of the same thing.
+    pub(crate) fn is_name_read(&self, name: NonZeroU32) -> bool {
+        self.frame.moment.reads_all || self.frame.moment.names_read.has(name)
     }
 
-    /// All of a long name went by. This is its [`digest`](oxiflipper_quick::digest).
-    pub(crate) fn finish_name(&mut self, name: u32) {
-        self.frame.finish_name(name);
-    }
-
-    /// Where the keys are on this picture, for how they feel.
-    pub(crate) const fn feels(&mut self) -> &mut Feel {
-        self.frame.feels()
-    }
-
-    /// Whether it did before, on another screen of the same thing.
-    pub(crate) fn is_name_read(&self, name: u32) -> bool {
-        self.moment.reads_all || self.moment.names_read.has(name)
-    }
-
-    /// What OK acts on, whose name is drawn here.
-    pub(crate) fn aim(&mut self, target: &str) {
-        self.frame.aim(target);
-    }
-
-    /// The same, for a [`Name`](crate::Name).
-    pub(crate) fn aim_at_name(&mut self, name: &str) {
-        self.frame.aim_at_name(name);
-    }
-
-    /// A value that is drawn here, and that OK sends or acts on. It may change by itself.
-    pub(crate) fn aim_with(&mut self, value: &str) {
-        self.frame.aim_with(value);
-    }
-
-    /// The same, for words that are ours.
+    /// A value that OK sends or acts on, for words that are ours.
     pub(crate) fn aim_with_words(&mut self, words: &str) {
         self.need_clear(words);
-        self.aim_with(words);
-    }
-
-    /// For words that are ours. What came from somewhere else is a [`Name`](crate::Name) or the value of a
-    /// [`Fact`](crate::Fact) of [`Details`](crate::Details), which tell apart letters that we do not have and spaces
-    /// that nobody would see. Here nothing does, so a picture where OK needs them is broken.
-    pub(crate) fn need_clear(&mut self, words: &str) {
-        let look = Weight::Regular.look(words);
-        if look.has_unknown || look.has_loose_space {
-            self.frame.blur_words();
-        }
-    }
-
-    /// OK answers or types here: see [`Frame::is_answered`].
-    pub(crate) fn answer(&mut self) {
-        self.frame.answer();
+        self.frame.said.aim_with(words);
     }
 
     /// Makes OK do this, and says whether it does, so that its mark is not drawn if not. Draw everything else first:
-    /// what comes later can only take it back. Without words that can be read nobody knows what it does.
-    pub(crate) fn offer(&mut self, action: &Action<'_>) -> bool {
+    /// what comes later can only take it back. Without words that can be read nobody knows what it does. `is_held` is for what
+    /// a held OK does beside what a press of it does.
+    pub(crate) fn offer(&mut self, action: &Action<'_>, is_held: bool) -> bool {
         self.need_words(action.label);
-        let is_safe = !action.is_guarded() || self.can_offer_hold();
-        if is_safe {
-            self.frame.offer(action);
-        } else {
-            self.frame.wait_for(action);
-        }
-        is_safe
-    }
-
-    /// The same for what a held OK does, beside what a press of it does.
-    pub(crate) fn offer_held(&mut self, action: &Action<'_>) -> bool {
-        self.need_words(action.label);
-        let is_safe = self.can_offer_hold();
-        if is_safe {
-            self.frame.offer_held(action);
-        } else {
-            self.frame.wait_for_held();
-        }
-        is_safe
+        self.frame.said.offer(action, is_held)
     }
 
     /// For a [`Content::Drawing`](crate::Content::Drawing) whose four arrows each do one thing with a press and another
     /// one when they are held, as OK does: see [`Frame::holds_arrows`].
     pub fn hold_arrows(&mut self) {
-        self.frame.hold_arrows();
-    }
-
-    /// For the words of a key: there have to be some, and all of them can be read.
-    pub(crate) fn need_words(&mut self, words: &str) {
-        let look = Weight::Regular.look(words);
-        if look.has_unknown || look.has_ends || look.is_blank {
-            self.worsen(Fit::Broken);
-        }
+        self.frame.said.are_arrows_held = true;
     }
 
     /// The arrow of a key that does something at once. `does` is for one that acts on something, as an
     /// [`Action::sends`] or an [`Action::commits`] does. While nobody can tell on what, there is no such arrow.
-    pub(crate) fn draw_arrow(&mut self, key: Key, x: i32, y: i32, does: Option<Aside<'_>>) {
-        let is_early = does.is_some_and(|does| self.is_too_early(key, &does.action));
+    pub(crate) fn draw_arrow(&mut self, key: Key, x: i32, y: i32, does: Option<&Aside<'_>>) {
+        // Nothing that Up and Down do `commits`.
         let drawing = match key {
-            // Nothing that these do `commits`.
-            Key::Up => &TO_UP,
-            Key::Down => &TO_DOWN,
-            Key::Left if is_early => &EARLY_LEFT,
-            Key::Right if is_early => &EARLY_RIGHT,
-            Key::Left => &TO_LEFT,
-            Key::Right => &TO_RIGHT,
-            Key::Ok | Key::Back => return,
+            Key::Left if does.is_some_and(|does| self.is_too_early(key, &does.action)) => &EARLY_LEFT,
+            Key::Right if does.is_some_and(|does| self.is_too_early(key, &does.action)) => &EARLY_RIGHT,
+            _ => key.mark(),
         };
         self.draw_arrow_as(drawing, key, x, y, does);
     }
 
-    pub(crate) fn draw_arrow_as(&mut self, drawing: &Drawing<'_>, key: Key, x: i32, y: i32, does: Option<Aside<'_>>) {
-        let place = Area::new(self.part.x + x, self.part.y + y, drawing.width(), drawing.height());
-        if place.common(self.visible) != place {
+    pub(crate) fn draw_arrow_as(&mut self, drawing: &Drawing<'_>, key: Key, x: i32, y: i32, does: Option<&Aside<'_>>) {
+        if !self.is_in_sight(Area::new(x, y, drawing.width(), drawing.height())) {
             return self.worsen(Fit::Broken);
         }
         if let Some(does) = does {
-            self.frame.add_arrow(key, does);
-            if !self.can_offer_hold() {
+            self.frame.said.add_arrow(key, does);
+            if !self.frame.said.can_offer_hold() {
                 return;
             }
         }
         self.draw(drawing, x, y);
     }
 
-    /// For keys that do something without an arrow of their own, as those beside a switch.
-    pub(crate) fn act_aside(&mut self, keys: [Key; 2], does: Option<Aside<'_>>) {
-        for (key, does) in keys.into_iter().zip([does; 2]) {
-            if let Some(does) = does {
-                self.frame.add_arrow(key, does);
-            }
-        }
-    }
-
     /// Whether this key does not do it yet: see [`Moment::too_early`].
     pub(crate) const fn is_too_early(&self, key: Key, action: &Action<'_>) -> bool {
-        action.commits && self.moment.too_early[key as usize]
+        action.commits && self.frame.moment.too_early[key as usize]
     }
 
     /// Shows that the finger is on the key that does this. It is done as the key comes up, and there is still a way
     /// out.
     pub(crate) fn press_in(&mut self, key: Key, action: &Action<'_>, area: Area) {
-        if action.commits && self.moment.armed == Some(key) {
+        if action.commits && self.frame.moment.armed == Some(key) {
             self.select(area);
         }
     }
@@ -573,34 +533,18 @@ impl<'f> Canvas<'f> {
     /// tails of the letters are on the lower edge, so it leaves a dot free on each side of them, or a "g" would be a
     /// "q".
     pub(crate) fn press_row_in(&mut self, key: Key, action: &Action<'_>, area: Area) {
-        if !action.commits || self.moment.armed != Some(key) {
+        if !action.commits || self.frame.moment.armed != Some(key) {
             return;
         }
         self.select(area);
         let edge = area.bottom();
-        let (mut before, mut is_tail) = (false, self.is_dark(area.x, edge));
+        let mut tails = u32::from(self.is_dark(area.x, edge));
         for x in area.x..area.right().min(self.width()) {
-            let after = self.is_dark(x + 1, edge);
-            if before || is_tail || after {
+            tails = tails << 1 | u32::from(self.is_dark(x + 1, edge));
+            if tails & 0b111 != 0 {
                 self.dot(x, edge, Ink::Flip);
             }
-            (before, is_tail) = (is_tail, after);
         }
-    }
-
-    /// Whether the picture so far is whole enough for an action that takes a held key.
-    pub(crate) fn can_offer_hold(&self) -> bool {
-        self.frame.can_offer_hold()
-    }
-
-    /// The place on the display, when it is in sight.
-    #[inline(always)]
-    fn on_display(&self, x: i32, y: i32) -> Option<(usize, usize)> {
-        if !self.visible.contains(x, y) {
-            return None;
-        }
-        let (column, row) = self.top.on_display(x, y);
-        Some((column as usize, row as usize))
     }
 
     /// Where this is on the display as it is built, and what is out of sight is at the nearest edge of it.
@@ -617,31 +561,40 @@ impl<'f> Canvas<'f> {
     }
 
     pub(crate) const fn stage(&mut self) -> &mut Stage {
-        self.frame.stage_mut()
+        &mut self.frame.said.stage
     }
 
     /// Also just outside of this part.
+    #[inline(never)]
     pub fn is_dark(&self, x: i32, y: i32) -> bool {
-        let (x, y) = (self.part.x + x, self.part.y + y);
-        self.top.whole().contains(x, y) && {
-            let (column, row) = self.top.on_display(x, y);
-            self.frame.is_dark(column as usize, row as usize)
-        }
+        // What is over an edge is a place far past the other one.
+        let (column, row) = self.top.on_display(self.part.x + x, self.part.y + y);
+        self.frame.is_dark(column as usize, row as usize)
     }
 
+    #[inline(always)]
     pub fn fill(&mut self, area: Area, ink: Ink) {
-        if let Some((columns, rows)) = self.in_sight(area) {
+        self.fill_at(area.x, area.y, area.width, area.height, ink);
+    }
+
+    /// Each side by itself, because most of what is filled is put together for this.
+    #[inline(never)]
+    fn fill_at(&mut self, x: i32, y: i32, width: i32, height: i32, ink: Ink) {
+        if let Some((columns, rows)) = self.in_sight(Area::new(x, y, width, height)) {
             self.frame.fill(columns, rows, ink);
         }
     }
 
     /// Where this is on the display as it is built. Only what is in sight, so that a wrong size costs nothing.
     fn in_sight(&self, area: Area) -> Option<(Range<usize>, Range<usize>)> {
-        let place = area.moved(self.part.x, self.part.y).common(self.visible);
-        if place.width == 0 || place.height == 0 {
-            return None;
-        }
-        Some(self.top.ranges(place))
+        let place = self.visible.common(self.placed(area)).area();
+        (place.width > 0 && place.height > 0).then(|| self.top.ranges(place))
+    }
+
+    /// Whether anyone can see all of this.
+    fn is_in_sight(&self, area: Area) -> bool {
+        let place = self.placed(area);
+        self.visible.common(place).area() == place
     }
 
     /// Turns dark and clear around, leaving the four corner dots. It is what "selected" looks like.
@@ -651,6 +604,7 @@ impl<'f> Canvas<'f> {
     }
 
     /// The same for what is not the thing itself, such as how long its key was held.
+    #[inline(never)]
     pub(crate) fn turn_over(&mut self, area: Area) {
         if area.width > 0 && area.height > 0 {
             self.fill(Area::new(area.x + 1, area.y, area.width - 2, 1), Ink::Flip);
@@ -661,8 +615,7 @@ impl<'f> Canvas<'f> {
 
     /// A line around the area, without its corner dots. The picture is broken when it is not whole in sight.
     pub fn outline(&mut self, area: Area) {
-        let place = area.moved(self.part.x, self.part.y);
-        if place.common(self.visible) != place {
+        if !self.is_in_sight(area) {
             self.worsen(Fit::Broken);
         }
         self.fill(Area::new(area.x + 1, area.y, area.width - 2, 1), Ink::Dark);
@@ -687,21 +640,27 @@ impl<'f> Canvas<'f> {
         self.draw_dots(drawing, x, y);
     }
 
-    /// The same for one that is read, as a large digit is: see [`Self::letter_columns`].
+    /// The same for one that is read, as a large digit is. One that is lost, or that falls where nobody can tell it from
+    /// what is there, breaks the picture.
     pub(crate) fn draw_letter(&mut self, drawing: &Drawing<'_>, x: i32, y: i32) {
         if !self.draw_dots(drawing, x, y) {
             self.worsen(Fit::Broken);
         }
     }
 
+    #[inline(never)]
     fn draw_dots(&mut self, drawing: &Drawing<'_>, x: i32, y: i32) -> bool {
         /// How many of its rows go together.
         const TOGETHER: usize = 8;
-        let mut is_clean = true;
-        for from in (0..drawing.height()).step_by(TOGETHER) {
-            for column in (0..drawing.width()).step_by(16) {
-                let rows: [u16; TOGETHER] = array::from_fn(|row| drawing.part(column, from + row as i32) as u16);
-                is_clean &= self.strokes(x.saturating_add(column), y.saturating_add(from), &rows, Way::Across);
+        let (mut rows, mut is_clean, mut from, mut column) = ([0; TOGETHER], true, 0, 0);
+        while from < drawing.height() {
+            for (row, dots) in (from..).zip(&mut rows) {
+                *dots = drawing.part(column, row) as u16;
+            }
+            is_clean &= self.strokes(x.saturating_add(column), y.saturating_add(from), &rows, Way::Across);
+            column += MOST_DOTS;
+            if column >= drawing.width() {
+                (from, column) = (from + TOGETHER as i32, 0);
             }
         }
         is_clean
@@ -709,65 +668,47 @@ impl<'f> Canvas<'f> {
 
     /// The drawing at twice its size, with its stairs smoothed.
     pub fn draw_large(&mut self, drawing: &Drawing<'_>, x: i32, y: i32) {
-        for column in (0..drawing.width()).step_by(8) {
-            // With one more on each side.
-            let part = |row| drawing.part(column - 1, row);
-            let (mut up, mut here) = (0, part(0));
-            for row in 0..drawing.height() {
-                let down = part(row + 1);
-                let (left, right) = (here << 1, here >> 1);
-                let rows = [up, down].map(|edge| {
-                    let half = |side: u32| {
-                        let is_smooth = !(side ^ edge) & (up ^ down) & (left ^ right);
-                        apart((side & is_smooth | here & !is_smooth) >> 1)
-                    };
-                    half(left) | half(right) << 1
-                });
-                self.strokes(x + 2 * column, y + 2 * row, &rows, Way::Across);
-                (up, here) = (here, down);
-            }
-        }
+        self.draw_scaled(drawing, x, y, 2);
     }
 
-    /// The same at three times its size, for the one picture of a whole display.
-    pub(crate) fn draw_huge(&mut self, drawing: &Drawing<'_>, x: i32, y: i32) {
-        /// How many of its columns go together: three dots of each, in the sixteen of a row.
-        const TOGETHER: i32 = 5;
-        for from in (0..drawing.width()).step_by(TOGETHER as usize) {
+    /// The drawing at two or three times its size. A stair is cut, and a corner stays one.
+    #[inline(never)]
+    pub(crate) fn draw_scaled(&mut self, drawing: &Drawing<'_>, x: i32, y: i32, times: i32) {
+        for from in (0..drawing.width()).step_by(if times == 3 { 5 } else { 8 }) {
             // With one more on each side.
             let part = |row| drawing.part(from - 1, row);
             let (mut up, mut here) = (0, part(0));
             for row in 0..drawing.height() {
                 let down = part(row + 1);
-                let mut rows = [0_u16; 3];
-                for column in 1..=TOGETHER.min(drawing.width() - from) {
-                    let around =
-                        [up, here, down].map(|row| [column - 1, column, column + 1].map(|at| row >> at & 1 == 1));
-                    for (to, dots) in rows.iter_mut().zip(thrice(around)) {
-                        *to |= dots << (3 * (column - 1));
+                let (left, right) = (here << 1, here >> 1);
+                let (upright, across) = (up ^ down, left ^ right);
+                let [over, under] =
+                    [up, down].map(|edge| [corner(left, edge, across, upright), corner(right, edge, across, upright)]);
+                let of = |is_cut: u32, side: u32| apart((side & is_cut | here & !is_cut) >> 1, times);
+                // Where the dot in the middle of a side goes with the cut of one of its two corners.
+                let middle = |cuts: [u32; 2], far: [u32; 2], side: u32| {
+                    of(cuts[0] & (here ^ far[1]) | cuts[1] & (here ^ far[0]), side)
+                };
+                let line = |cuts: [u32; 2], edge: u32| {
+                    let (first, last) = (of(cuts[0], left), of(cuts[1], right));
+                    if times == 3 {
+                        first | middle(cuts, [edge << 1, edge >> 1], edge) << 1 | last << 2
+                    } else {
+                        first | last << 1
                     }
+                };
+                let (first, last) = (line(over, up), line(under, down));
+                let (x, y) = (x + times * from, y + times * row);
+                if times == 3 {
+                    let first_side = middle([over[0], under[0]], [up << 1, down << 1], left);
+                    let last_side = middle([over[1], under[1]], [up >> 1, down >> 1], right);
+                    let between = first_side | of(0, 0) << 1 | last_side << 2;
+                    self.strokes(x, y, &[first, between, last], Way::Across);
+                } else {
+                    self.strokes(x, y, &[first, last], Way::Across);
                 }
-                self.strokes(x + 3 * from, y + 3 * row, &rows, Way::Across);
                 (up, here) = (here, down);
             }
         }
     }
-}
-
-/// The nine dots that one becomes among those around it. A stair is cut, and a corner stays one.
-fn thrice([[a, b, c], [d, e, f], [g, h, i]]: [[bool; 3]; 3]) -> [u16; 3] {
-    // Whether the two sides of each corner are alike, and unlike the other two.
-    let [ab, bc, dg, gi] = [
-        d == b && b != f && d != h,
-        b == f && b != d && f != h,
-        d == h && d != b && h != f,
-        h == f && h != d && f != b,
-    ];
-    let of = |is_cut: bool, side: bool| if is_cut { side } else { e };
-    let row = |[left, middle, right]: [bool; 3]| u16::from(left) | u16::from(middle) << 1 | u16::from(right) << 2;
-    [
-        row([of(ab, d), of(ab && e != c || bc && e != a, b), of(bc, f)]),
-        row([of(ab && e != g || dg && e != a, d), e, of(bc && e != i || gi && e != c, f)]),
-        row([of(dg, d), of(dg && e != i || gi && e != g, h), of(gi, f)]),
-    ]
 }

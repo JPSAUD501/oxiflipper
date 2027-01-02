@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::str;
+use core::{mem, str};
 use oxiflipper_stays::Stays;
 
-use oxiflipper_files::{Error, Fault, Field, Header, Kind, Part};
+use oxiflipper_files::{Error, Fault, Header, Kind, Part};
 
 use crate::Name;
+use crate::file::number;
 
 /// A key that all remotes of a maker have in common.
 ///
@@ -62,9 +63,10 @@ pub struct SecretReader {
     header: Header<Content>,
     content: Option<Content>,
     is_encrypted: Option<bool>,
-    /// The block before the next one, which is mixed into it. None when nothing is encrypted.
-    before: Option<[u8; 16]>,
-    block: [u8; 16],
+    /// The block before the next one, which is mixed into it. None when nothing is encrypted. Both are as the cipher takes
+    /// them.
+    before: Option<[u32; 4]>,
+    block: [u32; 4],
     /// How many digits of the block were read.
     digits: usize,
     line: [u8; 64],
@@ -110,7 +112,7 @@ impl Default for SecretReader {
             content: None,
             is_encrypted: None,
             before: None,
-            block: [0; 16],
+            block: [0; 4],
             digits: 0,
             line: [0; 64],
             length: 0,
@@ -128,27 +130,25 @@ impl SecretReader {
             self.content = self.header.read(part)?.map(|(content, _)| content);
             return Ok(None);
         };
-        match (part.field, self.is_encrypted) {
-            (Some(Field { key: "Encryption", value }), None) => {
-                self.is_encrypted = Some(match value.numbers::<u32>().one()? {
+        let of = |name| part.field.filter(|field| field.key == name).map(|field| field.value);
+        let Some(is_encrypted) = self.is_encrypted else {
+            if let Some(value) = of("Encryption") {
+                self.is_encrypted = Some(match number(value, u32::MAX)? {
                     0 => false,
                     1 => true,
                     _ => return Err(value.error(Fault::Unknown)),
                 });
-                return Ok(None);
             }
-            (_, None) => return Ok(None),
-            (Some(Field { key: "IV", value }), Some(true)) if self.before.is_none() => {
-                self.before = Some(stir(value.bytes().all()?));
-                return Ok(None);
-            }
-            (_, Some(true)) if self.before.is_none() => {
-                return Err(Error { line: part.place.line, fault: Fault::Missing("IV") });
-            }
-            _ => {}
+            return Ok(None);
+        };
+        let error = |fault| Error { line: part.place.line, fault };
+        if is_encrypted && self.before.is_none() {
+            let start = of("IV").ok_or(error(Fault::Missing("IV")))?.bytes().all()?;
+            self.before = Some(stir(start));
+            return Ok(None);
         }
         if content == Content::TableLater {
-            if part.field.is_some_and(|field| field.key == "Encrypt_data") {
+            if of("Encrypt_data").is_some() {
                 self.content = Some(Content::Table);
             }
             return Ok(None);
@@ -163,9 +163,9 @@ impl SecretReader {
             return Ok(None);
         }
         let key = parse(&self.line[..self.length]);
-        (self.length, self.digits) = (0, 0);
+        (self.length, self.digits, self.block) = (0, 0, [0; 4]);
         self.line = [0; 64];
-        key.map(|key| key.map(Secrets::Key)).map_err(|fault| Error { line: part.place.line, fault })
+        key.map(|key| key.map(Secrets::Key)).map_err(error)
     }
 
     /// What is missing, or too much, when the file is over.
@@ -181,29 +181,32 @@ impl SecretReader {
     }
 
     fn take(&mut self, part: &Part<'_>, content: Content, cipher: &mut dyn Cipher) {
-        let text = part.raw.iter().filter(|byte| !matches!(byte, b'\r' | b'\n'));
-        if content == Content::Keys && self.is_encrypted == Some(false) {
-            text.for_each(|byte| self.write(*byte));
-            return;
-        }
-        for digit in text.filter_map(|byte| char::from(*byte).to_digit(16)) {
-            let byte = &mut self.block[self.digits / 2];
-            *byte = *byte << 4 | digit as u8;
-            self.digits += 1;
-            if self.digits == 32 {
-                self.digits = 0;
-                self.open(cipher);
+        let is_plain = content == Content::Keys && self.before.is_none();
+        for byte in part.raw {
+            if is_plain {
+                if !matches!(byte, b'\r' | b'\n') {
+                    self.write(*byte);
+                }
+            } else if let Some(digit) = char::from(*byte).to_digit(16) {
+                // The lowest byte of a word is the first one, and its high digit comes first.
+                self.block[self.digits / 8] |= digit << (4 * ((self.digits % 8) ^ 1));
+                self.digits += 1;
+                if self.digits == 32 {
+                    self.open(cipher);
+                }
             }
         }
     }
 
     fn open(&mut self, cipher: &mut dyn Cipher) {
-        let mut plain = self.block;
-        if let Some(before) = self.before.replace(self.block) {
-            plain = through(self.block, |words| cipher.decrypt(words));
-            plain.iter_mut().zip(before).for_each(|(byte, other)| *byte ^= other);
+        let block = mem::take(&mut self.block);
+        self.digits = 0;
+        let mut plain = block;
+        if let Some(before) = self.before.replace(block) {
+            plain = cipher.decrypt(block);
+            plain.iter_mut().zip(before).for_each(|(word, other)| *word ^= other);
         }
-        plain.into_iter().for_each(|byte| self.write(byte));
+        plain.into_iter().flat_map(u32::to_le_bytes).for_each(|byte| self.write(byte));
     }
 
     /// What does not fit is only the end of a name that is too long, or what follows a table.
@@ -215,24 +218,12 @@ impl SecretReader {
     }
 }
 
-/// One block through the cipher, which takes it as words.
-pub(crate) fn through(block: [u8; 16], cipher: impl FnOnce([u32; 4]) -> [u32; 4]) -> [u8; 16] {
-    let mut words = [0; 4];
-    for (word, bytes) in words.iter_mut().zip(block.as_chunks().0) {
-        *word = u32::from_le_bytes(*bytes);
-    }
-    let mut out = [0; 16];
-    for (bytes, word) in out.as_chunks_mut().0.iter_mut().zip(cipher(words)) {
-        *bytes = word.to_le_bytes();
-    }
-    out
-}
-
 /// Upstream does not use the start value as the file has it: it adds to each byte the one before it.
-pub(crate) fn stir(start: [u8; 16]) -> [u8; 16] {
-    let mut stirred = start;
-    for (byte, before) in stirred[1..].iter_mut().zip(start) {
-        *byte = byte.wrapping_add(before);
+pub(crate) fn stir(start: [u8; 16]) -> [u32; 4] {
+    let (mut stirred, mut before) = ([0; 4], 0);
+    for (at, byte) in start.into_iter().enumerate() {
+        stirred[at / 4] |= u32::from(byte.wrapping_add(before)) << (8 * (at % 4));
+        before = byte;
     }
     stirred
 }
@@ -240,14 +231,26 @@ pub(crate) fn stir(start: [u8; 16]) -> [u8; 16] {
 /// `0123456789ABCDEF:1:Name`. None for a line that is empty or a comment.
 fn parse(line: &[u8]) -> Result<Option<MakerKey>, Fault> {
     let end = line.iter().position(|byte| *byte == 0).unwrap_or(line.len());
-    let text = str::from_utf8(&line[..end]).map_err(|_| Fault::NotText)?.trim();
+    let text = str::from_utf8(&line[..end]).map_err(|_| Fault::NotText)?.trim_ascii();
     if text.is_empty() || text.starts_with('#') {
         return Ok(None);
     }
     let mut fields = text.splitn(3, ':');
-    let key = u64::from_str_radix(fields.next().unwrap_or_default(), 16).map_err(|_| Fault::NotHex)?;
-    let learning = fields.next().ok_or(Fault::TooFew)?.trim().parse().map_err(|_| Fault::NotNumber)?;
-    let learning = Learning::from_number(learning).ok_or(Fault::Unknown)?;
-    let name = fields.next().ok_or(Fault::TooFew)?.split_ascii_whitespace().next().ok_or(Fault::TooFew)?;
+    let key = digits(fields.next().unwrap_or_default(), 16).ok_or(Fault::NotHex)?;
+    let learning = digits(fields.next().ok_or(Fault::TooFew)?.trim_ascii(), 10).ok_or(Fault::NotNumber)?;
+    let learning = u16::try_from(learning).ok().and_then(Learning::from_number).ok_or(Fault::Unknown)?;
+    let name = fields.next().ok_or(Fault::TooFew)?.trim_ascii_start();
+    let end = name.bytes().position(|byte| byte.is_ascii_whitespace()).unwrap_or(name.len());
+    let name = name.get(..end).filter(|name| !name.is_empty()).ok_or(Fault::TooFew)?;
     Ok(Some(MakerKey { name: Name::new(name).ok_or(Fault::TooLong)?, learning, key }))
+}
+
+/// A number of at least one digit, and nothing else.
+fn digits(text: &str, base: u32) -> Option<u64> {
+    let mut number = None;
+    for byte in text.bytes() {
+        let digit = char::from(byte).to_digit(base)?;
+        number = Some(number.unwrap_or(0_u64).checked_mul(base.into())?.checked_add(digit.into())?);
+    }
+    number
 }

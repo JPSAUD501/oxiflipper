@@ -208,9 +208,8 @@ impl Jobs<'_> {
         let outlets = Outlets::default();
         let (wire, other_wire) =
             DataWire::both(bench.timer_2.reborrow(), bench.subghz_data.reborrow(), outside, &lane, &outlets);
-        let mut inside =
-            Half::new("inside", inside(bus, &mut bench.subghz_select, &mut bench.subghz_antenna), wire, law);
-        let mut outside = Half::new("outside", module, other_wire, law);
+        let mut inside = Half::inside(inside(bus, &mut bench.subghz_select, &mut bench.subghz_antenna), wire, law);
+        let mut outside = Half::outside(module, other_wire, law);
         job(&mut SubGhz::new(&mut inside, Some(&mut outside), law), found).await
     }
 

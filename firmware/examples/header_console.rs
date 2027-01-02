@@ -8,7 +8,7 @@
 #![no_main]
 
 use core::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     fmt::Write,
     future::poll_fn,
     pin::{Pin as Pinned, pin},
@@ -24,11 +24,13 @@ use embassy_futures::{
 };
 use embassy_stm32::{
     gpio::{Level, Pull},
+    i2c::Error,
     interrupt,
     interrupt::InterruptExt,
     pac, spi,
 };
 use embassy_time::{Duration, Timer, with_timeout};
+use embedded_hal::i2c::Operation;
 use oxiflipper_header::{Divider, Duty, Line, Parity, Pin, Scale, Source, Stop};
 use oxiflipper_ports::{
     Broken, Bus, ByteFormat, HeardByte, Modules, Receiving, SerialEar, SerialLine, SerialListening, SerialPins, Taken,
@@ -143,8 +145,8 @@ use header::{
     one_wire::Asks,
     owner::{Ask, Brings, Loan, Parts},
     pulses::Beats,
-    serial::{Came, Hears, Port, Speaks, Which},
-    wires::{Chip, Chips, Format, Words},
+    serial::{Came, Port, Ways, Which, Wiring},
+    wires::{ADDRESSES, Chip, Chips, Format, Words},
 };
 use shared::Shared;
 
@@ -190,7 +192,7 @@ impl Lines {
         Self { text: Text::new(), bytes: [0; 64], waiting: 0..0 }
     }
 
-    async fn next(&mut self, hears: &mut Hears) -> Text {
+    async fn next(&mut self, port: &Spoken<'_>) -> Text {
         loop {
             for place in self.waiting.by_ref() {
                 match self.bytes[place] {
@@ -198,11 +200,28 @@ impl Lines {
                     byte => _ = self.text.push(byte.into()),
                 }
             }
-            match hears.hear(&mut self.bytes).await {
+            match port.hear(&mut self.bytes).await {
                 Came::Bytes(count) => self.waiting = 0..count,
                 Came::Quiet => {}
                 Came::Late(_) | Came::Wrong(_) => self.text.clear(),
             }
+        }
+    }
+}
+
+/// The port of the console, which hears the next line while a job still speaks.
+struct Spoken<'h>(RefCell<Port<'h>>);
+
+impl Spoken<'_> {
+    async fn hear(&self, bytes: &mut [u8]) -> Came {
+        poll_fn(|context| self.0.borrow_mut().poll_hear(context, bytes)).await
+    }
+
+    async fn say(&self, mut bytes: &[u8]) {
+        while !bytes.is_empty() {
+            let count = self.0.borrow_mut().say(bytes).unwrap_or(bytes.len());
+            bytes = &bytes[count..];
+            poll_fn(|context| self.0.borrow_mut().poll_out(context)).await;
         }
     }
 }
@@ -224,9 +243,10 @@ async fn console(shared: &'static Shared) {
             let ask = Ask::new("console", Parts::SERIAL).taking_over(true);
             let header = lend(ask).await;
             let away = {
-                let mut port = defmt::unwrap!(Port::new(&header, Which::Usart, Line::at(115_200)).ok());
-                say!(port.speaks, "ready");
-                talk(shared, &mut lines, &mut port).await
+                let port = Port::new(&header, Which::Usart, Line::at(115_200), Wiring::plain(Ways::Both));
+                let port = Spoken(RefCell::new(defmt::unwrap!(port.ok())));
+                say!(port, "ready");
+                talk(shared, &mut lines, &port).await
             };
             match away {
                 Away::For(seconds) => seconds,
@@ -245,7 +265,7 @@ async fn console(shared: &'static Shared) {
     }
 }
 
-async fn lend(ask: Ask) -> Loan {
+async fn lend(ask: Ask<'_>) -> Loan {
     defmt::unwrap!(defmt::unwrap!(ask.lend().ok()).await.ok())
 }
 
@@ -271,10 +291,11 @@ enum Away {
 
 /// Each line on RX is a clock for TX, by its place in the list and by that of its divider, until one says `end`.
 async fn be_a_clock(header: &Header<'_>, lines: &mut Lines) {
-    let mut port = defmt::unwrap!(Port::that_hears(header, Which::Usart, Line::at(115_200)).ok());
+    let wiring = Wiring::plain(Ways::Hears);
+    let port = Spoken(RefCell::new(defmt::unwrap!(Port::new(header, Which::Usart, Line::at(115_200), wiring).ok())));
     let mut clock: Option<ClockOut<'_>> = None;
     loop {
-        let line = lines.next(&mut port.hears).await;
+        let line = lines.next(&port).await;
         let mut numbers = line.split_ascii_whitespace().map_while(|word| word.parse::<usize>().ok());
         let (Some(source), Some(divider)) = (
             numbers.next().and_then(|place| Source::ALL.get(place)),
@@ -291,25 +312,25 @@ async fn be_a_clock(header: &Header<'_>, lines: &mut Lines) {
 }
 
 /// Until somebody sends it away.
-async fn talk(shared: &'static Shared, lines: &mut Lines, port: &mut Port<'_>) -> Away {
-    let mut line = lines.next(&mut port.hears).await;
+async fn talk(shared: &'static Shared, lines: &mut Lines, port: &Spoken<'_>) -> Away {
+    let mut line = lines.next(port).await;
     loop {
         let mut words = line.split_ascii_whitespace();
         match words.next() {
             Some("leave") => {
-                say!(port.speaks, "bye");
+                say!(port, "bye");
                 return Away::For(number(words.next()).into());
             }
             Some("be-a-clock") => {
-                say!(port.speaks, "bye");
+                say!(port, "bye");
                 return Away::ToBeAClock;
             }
             // What came on this very port.
             Some("order-here") => {
-                say!(port.speaks, "sleeps");
-                let heard = order(&mut port.hears).await;
-                say!(port.speaks, "{heard}");
-                line = lines.next(&mut port.hears).await;
+                say!(port, "sleeps");
+                let heard = order(port).await;
+                say!(port, "{heard}");
+                line = lines.next(port).await;
                 continue;
             }
             _ => {}
@@ -317,20 +338,20 @@ async fn talk(shared: &'static Shared, lines: &mut Lines, port: &mut Port<'_>) -
         let next = {
             let job = async {
                 if let Some(ask) = line.strip_prefix("port ") {
-                    if let Err(why) = use_port(shared, ask, &mut port.speaks).await {
-                        say!(port.speaks, "no: {why}");
+                    if let Err(why) = use_port(shared, ask, port).await {
+                        say!(port, "no: {why}");
                     }
                     return core::future::pending().await;
                 }
                 let mut bench = shared.bench.take().await;
                 let loan = lend(Ask::new("console", REST).taking_over(true)).await;
                 let header = loan.with(Brings::bench(&mut bench));
-                if let Err(why) = act(&header, &line, &mut port.speaks).await {
-                    say!(port.speaks, "no: {why}");
+                if let Err(why) = act(&header, &line, port).await {
+                    say!(port, "no: {why}");
                 }
                 core::future::pending::<()>().await;
             };
-            match select(lines.next(&mut port.hears), job).await {
+            match select(lines.next(port), job).await {
                 Either::First(line) => line,
                 Either::Second(()) => return Away::For(0),
             }
@@ -339,12 +360,28 @@ async fn talk(shared: &'static Shared, lines: &mut Lines, port: &mut Port<'_>) -
     }
 }
 
+/// How long the bus waits for a chip that holds it.
+const PATIENCE: Duration = Duration::from_millis(50);
+
+/// The addresses that answer, one bit for each, and those of which that is unclear.
+async fn scan(chips: &mut Chips<'_>) -> (u128, u128) {
+    let (mut found, mut unclear) = (0, 0);
+    for address in ADDRESSES {
+        match chips.talk(address.into(), &mut [Operation::Write(&[])], PATIENCE).await {
+            Ok(()) => found |= 1 << address,
+            Err(Error::Nack) => {}
+            Err(_) => unclear |= 1 << address,
+        }
+    }
+    (found, unclear)
+}
+
 /// All that came while nobody read for some seconds, in the order in which it is told.
-async fn order(hears: &mut Hears) -> Text {
+async fn order(port: &Spoken<'_>) -> Text {
     Timer::after_secs(3).await;
     let mut text = Text::new();
     let mut bytes = [0; 16];
-    while let Some(came) = hears.look(&mut bytes) {
+    while let Some(came) = port.0.borrow_mut().look(&mut bytes) {
         _ = match came {
             Came::Bytes(count) => write!(text, "{} ", bytes[..count].escape_ascii()),
             came => write!(text, "{came:?} "),
@@ -380,7 +417,7 @@ fn why(error: impl core::fmt::Debug) -> Why {
 }
 
 /// What one line asks for. All that it has is let go of when the next line comes.
-async fn act(header: &Header<'_>, line: &str, speaks: &mut Speaks<'_>) -> Result<(), Why> {
+async fn act(header: &Header<'_>, line: &str, speaks: &Spoken<'_>) -> Result<(), Why> {
     let mut words = line.split_ascii_whitespace();
     let what = words.next().unwrap_or("");
     let pin = |words: &mut core::str::SplitAsciiWhitespace<'_>| {
@@ -492,27 +529,29 @@ async fn act(header: &Header<'_>, line: &str, speaks: &mut Speaks<'_>) -> Result
             core::future::pending().await
         }
         "scan" => {
-            let mut chips = Chips::new(header, 100_000, Duration::from_millis(50)).map_err(why)?;
-            let found = chips.scan().await;
-            say!(speaks, "found {:#x}, unclear {:#x}", found.chips, found.unclear);
+            let mut chips = Chips::new(header, 100_000).map_err(why)?;
+            let (chips, unclear) = scan(&mut chips).await;
+            say!(speaks, "found {chips:#x}, unclear {unclear:#x}");
         }
         "scan-on" => {
-            let mut chips = Chips::new(header, 100_000, Duration::from_millis(50)).map_err(why)?;
+            let mut chips = Chips::new(header, 100_000).map_err(why)?;
             say!(speaks, "on");
             loop {
-                chips.scan().await;
+                scan(&mut chips).await;
                 yield_now().await;
             }
         }
         "chip" => {
             let (address, register) = (number(words.next()) as u8, number(words.next()) as u8);
-            let mut chips = Chips::new(header, 400_000, Duration::from_millis(50)).map_err(why)?;
+            let mut chips = Chips::new(header, 400_000).map_err(why)?;
             if let Some(value) = words.next() {
-                chips.bus.write(address, &[register, number(Some(value)) as u8]).await.map_err(why)?;
+                let bytes = [register, number(Some(value)) as u8];
+                chips.talk(address.into(), &mut [Operation::Write(&bytes)], PATIENCE).await.map_err(why)?;
                 Timer::after_millis(10).await;
             }
             let mut bytes = [0; 2];
-            chips.bus.write_read(address, &[register], &mut bytes).await.map_err(why)?;
+            let steps = &mut [Operation::Write(&[register]), Operation::Read(&mut bytes)];
+            chips.talk(address.into(), steps, PATIENCE).await.map_err(why)?;
             say!(speaks, "{:02x} {:02x}", bytes[0], bytes[1]);
         }
         // What a CC1101 says that it is.
@@ -541,30 +580,30 @@ async fn act(header: &Header<'_>, line: &str, speaks: &mut Speaks<'_>) -> Result
                 _ => (8, Parity::None, Stop::One),
             };
             let format = Line { speed, bits, parity, stop };
-            let mut port = Port::new(header, Which::Lpuart, format).map_err(why)?;
             // So that the reader comes too late.
             let sleeps = number(words.next());
+            let mut wiring = Wiring::plain(Ways::Both);
             if let Some(word) = words.next() {
-                let turns = header.pin(Pin::find(word).ok_or_else(|| why("which pin?"))?).map_err(why)?;
-                port.speaks.take_turns(turns, Level::Low);
+                wiring.turns = Some((Pin::find(word).ok_or_else(|| why("which pin?"))?, Level::Low));
             }
+            let mut port = Port::new(header, Which::Lpuart, format, wiring).map_err(why)?;
             say!(speaks, "open at {}", port.speed());
             let mut bytes = [0; 128];
             loop {
                 if sleeps > 0 {
                     Timer::after_millis(sleeps.into()).await;
                 }
-                match port.hears.hear(&mut bytes).await {
-                    Came::Bytes(count) => port.speaks.say(&bytes[..count]).await,
+                match port.hear(&mut bytes).await {
+                    Came::Bytes(count) => port.send(&bytes[..count]).await,
                     Came::Quiet => {}
                     came => say!(speaks, "{came:?}"),
                 }
             }
         }
         "order" => {
-            let mut port = Port::that_hears(header, Which::Lpuart, Line::at(115_200)).map_err(why)?;
+            let port = Port::new(header, Which::Lpuart, Line::at(115_200), Wiring::plain(Ways::Hears)).map_err(why)?;
             say!(speaks, "sleeps");
-            let heard = order(&mut port.hears).await;
+            let heard = order(&Spoken(RefCell::new(port))).await;
             say!(speaks, "{heard}");
         }
         "clock" => {
@@ -572,10 +611,11 @@ async fn act(header: &Header<'_>, line: &str, speaks: &mut Speaks<'_>) -> Result
         }
         // Says so much that the next line comes in the middle of it.
         "chatter" => {
-            let mut port = Port::that_speaks(header, Which::Lpuart, Line::at(1_200)).map_err(why)?;
+            let mut port =
+                Port::new(header, Which::Lpuart, Line::at(1_200), Wiring::plain(Ways::Speaks)).map_err(why)?;
             say!(speaks, "on");
             loop {
-                port.speaks.say(&[b'x'; 200]).await;
+                port.send(&[b'x'; 200]).await;
             }
         }
         "key" => {
@@ -632,7 +672,7 @@ async fn act(header: &Header<'_>, line: &str, speaks: &mut Speaks<'_>) -> Result
 }
 
 /// The ports that a job asks through, over the same drivers. Only the console has anything else of the header meanwhile.
-async fn use_port(shared: &'static Shared, line: &str, speaks: &mut Speaks<'_>) -> Result<(), Why> {
+async fn use_port(shared: &'static Shared, line: &str, speaks: &Spoken<'_>) -> Result<(), Why> {
     let mut words = line.split_ascii_whitespace();
     let what = words.next().unwrap_or("");
     let taken = |taken: Taken| {
@@ -690,9 +730,7 @@ async fn use_port(shared: &'static Shared, line: &str, speaks: &mut Speaks<'_>) 
             select(hears, once_heard(&heard, |by| Ask::new(by, Parts::LOW_POWER_SERIAL).taking_over(true))).await;
         }
         "lose-chip" => {
-            let desk = ports::wires::Desk::new();
-            let room = pin!(None);
-            let mut wires = ports::wires::TwoWires::new(&desk, room, ports::wires::work);
+            let mut wires = ports::wires::TwoWires::default();
             let mut bus = Bus::take(&mut wires, false).map_err(taken)?;
             let read = Cell::new(0);
             let reads = async {
@@ -792,9 +830,7 @@ async fn use_port(shared: &'static Shared, line: &str, speaks: &mut Speaks<'_>) 
         }
         // A read, or a write with a value. `dropped` leaves one halfway before it.
         "chip" | "dropped" => {
-            let desk = ports::wires::Desk::new();
-            let room = pin!(None);
-            let mut wires = ports::wires::TwoWires::new(&desk, room, ports::wires::work);
+            let mut wires = ports::wires::TwoWires::default();
             wires.take(words.next() == Some("over")).map_err(taken)?;
             if what == "dropped" {
                 once(poll_fn(|context| wires.poll_talk(context, 0x55, &[0], &mut [0; 32]))).await;
@@ -810,9 +846,7 @@ async fn use_port(shared: &'static Shared, line: &str, speaks: &mut Speaks<'_>) 
             say!(speaks, "{:02x} {:02x}, next {is_there}", bytes[0], bytes[1]);
         }
         "scan" => {
-            let desk = ports::wires::Desk::new();
-            let room = pin!(None);
-            let mut wires = ports::wires::TwoWires::new(&desk, room, ports::wires::work);
+            let mut wires = ports::wires::TwoWires::default();
             let mut bus = Bus::take(&mut wires, true).map_err(taken)?;
             let mut text = Text::new();
             for address in 0x08..=0x77 {
@@ -823,16 +857,12 @@ async fn use_port(shared: &'static Shared, line: &str, speaks: &mut Speaks<'_>) 
             say!(speaks, "found{text}");
         }
         "sizes" => {
-            fn size_of_work<'d, W>(_: fn(header::owner::Wish, &'d ports::wires::Desk) -> W) -> usize {
-                size_of::<W>()
-            }
             say!(
                 speaks,
-                "ear {}, gps {}, desk {}, wires {}",
+                "ear {}, gps {}, wires {}",
                 size_of::<ports::serial_ear::Ear>(),
                 size_of::<ports::gps::Receiver>(),
-                size_of::<ports::wires::Desk>(),
-                size_of_work(ports::wires::work)
+                size_of::<ports::wires::TwoWires>()
             );
         }
         _ => return Err(why("which port?")),
@@ -841,17 +871,17 @@ async fn use_port(shared: &'static Shared, line: &str, speaks: &mut Speaks<'_>) 
 }
 
 /// Another job, which wants what it asks for for a second, after the first one heard something.
-async fn once_heard(heard: &Cell<u32>, ask: impl FnOnce(&'static str) -> Ask) {
+async fn once_heard(heard: &Cell<u32>, ask: impl FnOnce(&'static str) -> Ask<'static>) {
     while heard.get() == 0 {
         Timer::after_millis(10).await;
     }
     {
         let loan = lend(ask("another job")).await;
-        let port = Port::new(&loan, Which::Lpuart, Line::at(19_200));
+        let port = Port::new(&loan, Which::Lpuart, Line::at(19_200), Wiring::plain(Ways::Both));
         if let Ok(mut port) = port {
-            port.speaks.say(b"another job\n").await;
+            port.send(b"another job\n").await;
             Timer::after_secs(1).await;
-            port.speaks.say(b"is done\n").await;
+            port.send(b"is done\n").await;
         } else {
             Timer::after_secs(1).await;
         }

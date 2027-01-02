@@ -163,14 +163,22 @@ class Debugger:
 
     def go_on(self) -> int:
         """Until it gets to one of its places, and says which. Where it stands does not count until it is left."""
-        # Whoever goes on from a place at which the emulator is to stop does not get away from there.
-        aside = [f"z1,{self.at:x},2"] if self.at in self.places else []
-        *_, stopped = self._ask(*aside, "c")
+        # Whoever goes on from a place at which the emulator is to stop does not get away from there. So that one is aside for
+        # one step, and no longer, because it may be the next one too. The step may also lead to another one.
+        if self.at in self.places:
+            self._run(f"z1,{self.at:x},2", "s", after=f"Z1,{self.at:x},2")
+            if self.at in self.places:
+                return self.at
+        self._run("c")
+        return self.at
+
+    def _run(self, *packets: str, after: str | None = None) -> None:
+        *_, stopped = self._ask(*packets)
         if stopped[:1] in ("W", "X"):
             raise TurnedOff("The power went off.")
-        self._ask(*(packet.replace("z", "Z") for packet in aside))
+        if after:
+            self._ask(after)
         self.look()
-        return self.at
 
     def look(self) -> None:
         """Where it stands, and when, in microseconds of the emulator."""

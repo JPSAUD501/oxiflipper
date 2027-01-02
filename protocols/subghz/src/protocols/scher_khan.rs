@@ -3,8 +3,8 @@
 use oxiflipper_signal::{Level, Pulse};
 
 use super::pairs::{End, Heard, Pairs, Reading, Span};
-use super::{Kind, Listener};
-use crate::{Code, Fact, Model, Protocol, Remote, Secret};
+use super::{Found, Kind, Listener, tell_remote};
+use crate::{Code, Fact, Model, Remote, Secret};
 
 /// The car alarms of Scher-Khan and Magicar, which can be heard and not sent.
 ///
@@ -35,7 +35,7 @@ pub(crate) enum Ears {
 }
 
 impl Listener for Ears {
-    fn hear(&mut self, pulse: Pulse) -> Option<Code> {
+    fn hear(&mut self, pulse: Pulse, found: &mut Found) {
         let is_header = pulse.is_near(HEADER, TOLERANCE.into());
         let is_start = pulse.is_near(START, TOLERANCE.into());
         *self = match (*self, pulse.level()) {
@@ -55,21 +55,21 @@ impl Listener for Ears {
                 Heard::Wrong => Self::Waiting,
                 Heard::End(bits) => {
                     *self = Self::Waiting;
-                    let code = Code::heard(Protocol::ScherKhan, bits.count().into(), bits.number());
-                    return (bits.count() >= LEAST_BITS).then_some(code);
+                    if bits.count() >= LEAST_BITS {
+                        found.code(bits.count(), bits.number());
+                    }
+                    return;
                 }
             },
             _ => Self::Waiting,
         };
-        None
     }
 }
 
 impl Kind for ScherKhan {
     type Listener = Ears;
-    type Frame = ();
 
-    fn facts(code: &Code, secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+    fn facts(code: &Code, _secret: &Secret, remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
         let model = match code.bits() {
             35 => Some(Model::MagicCodeStatic),
             DYNAMIC => Some(Model::MagicCodeDynamic),
@@ -79,11 +79,11 @@ impl Kind for ScherKhan {
             81 | 82 => Some(Model::MagicCodeProResponse),
             _ => None,
         };
-        model.map(Fact::Model).into_iter().for_each(&mut *tell);
-        if let Some(remote) = Self::remote(code, secret) {
-            tell(Fact::serial(remote.serial));
-            tell(Fact::Button(remote.button, None));
-            remote.counter.map(Fact::Counter).into_iter().for_each(tell);
+        if let Some(model) = model {
+            tell(Fact::Model(model));
+        }
+        if let Some(remote) = remote {
+            tell_remote(remote, None, tell);
         }
     }
 

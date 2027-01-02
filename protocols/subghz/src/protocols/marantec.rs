@@ -2,9 +2,9 @@
 
 use oxiflipper_signal::{Crc, Level, Manchester, Pulse, Width};
 
-use super::{Bits, Kind, Listener};
+use super::{Bits, Found, Kind, Listener};
 use crate::sender::Find;
-use crate::{Code, Fact, Protocol, Refused, Remote, Secret};
+use crate::{Code, Fact, Refused, Remote, Secret};
 
 /// The garage remotes of Marantec.
 ///
@@ -41,7 +41,7 @@ impl Default for Ears {
 }
 
 impl Listener for Ears {
-    fn hear(&mut self, pulse: Pulse) -> Option<Code> {
+    fn hear(&mut self, pulse: Pulse, found: &mut Found) {
         let is_low = pulse.level() == Level::Low;
         let width = if !self.is_reading {
             None
@@ -58,23 +58,24 @@ impl Listener for Ears {
             let key = 1 << (BITS - 1) | self.bits.number();
             let is_start = is_end || is_low && pulse.is_near(SILENCE, TOLERANCE * 8);
             *self = Self { is_reading: is_start && !is_code, ..Self::default() };
-            return is_code.then(|| Code::heard(Protocol::Marantec, BITS.into(), key));
+            if is_code {
+                found.code(BITS, key);
+            }
+            return;
         };
         match self.halves.feed(pulse.level(), width) {
             Ok(Some(first)) => self.bits.push(first == Level::Low),
             Ok(None) => {}
             Err(_) => self.bits = Bits::SPOILED,
         }
-        None
     }
 }
 
 impl Kind for Marantec {
     type Listener = Ears;
-    type Frame = Code;
 
-    fn facts(code: &Code, secret: &Secret, tell: &mut dyn FnMut(Fact)) {
-        let Some(remote) = Self::remote(code, secret) else { return };
+    fn facts(code: &Code, _secret: &Secret, remote: Option<&Remote>, tell: &mut dyn FnMut(Fact)) {
+        let Some(remote) = remote else { return };
         tell(Fact::serial(remote.serial));
         tell(Fact::Checksum(code.key() as u8, Some(check(code.key()) == code.key() as u8)));
         tell(Fact::Button(remote.button, None));
@@ -87,18 +88,16 @@ impl Kind for Marantec {
         Some(Remote { serial, button: (key >> 16) as u8 & 0xF, counter: None })
     }
 
-    fn make(code: &Code, remote: &Remote, _secret: &Secret) -> Result<Code, Refused> {
+    fn make(code: &mut Code, remote: &Remote, _secret: &Secret) -> Result<(), Refused> {
         let serial = (remote.serial & 0xFFFF_FF00) << 12 | (remote.serial & 0xFF) << 8;
         let key = code.key() & !(u64::MAX >> 20) | serial | u64::from(remote.button & 0xF) << 16;
-        Ok(code.with_key(key | u64::from(check(key))))
+        code.set_key(key | u64::from(check(key)));
+        Ok(())
     }
 
-    fn blank(bits: u16) -> Option<Code> {
-        Code::new(Protocol::Marantec, bits, 0x130 << 40)
-    }
-
-    fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
-        Ok(*code)
+    fn blank(code: &mut Code) -> Result<(), Refused> {
+        code.set_key(0x130 << 40);
+        Ok(())
     }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {

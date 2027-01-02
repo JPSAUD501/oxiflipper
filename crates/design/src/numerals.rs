@@ -2,14 +2,14 @@
 
 //! Large digits, for the one number a screen is about.
 
-use oxiflipper_quick::{PART, Sums, sums};
+use oxiflipper_quick::{PART, Sums, code, sums};
 
 use crate::{
     Drawing,
     canvas::{Area, Canvas},
     drawing,
     frame::{Fit, Ink},
-    letters::{Align, only_letters},
+    letters::Align,
     theme::{Face, Room},
 };
 
@@ -351,6 +351,22 @@ const fn numeral(character: char) -> Option<&'static Drawing<'static>> {
     })
 }
 
+/// The form of each character that has one.
+fn forms(text: &str) -> impl Iterator<Item = &'static Drawing<'static>> {
+    #[inline(never)]
+    fn next(text: &[u8], at: &mut usize) -> Option<&'static Drawing<'static>> {
+        while let Some((code, next)) = code(text, *at) {
+            *at = next;
+            if let Some(form) = char::from_u32(code).and_then(numeral) {
+                return Some(form);
+            }
+        }
+        None
+    }
+    let mut at = 0;
+    core::iter::from_fn(move || next(text.as_bytes(), &mut at))
+}
+
 /// How wide each one is with the gap after it, by its code up to that of "°", which is the last one that there is.
 static WIDTHS: [u8; '°' as usize + 1] = {
     let mut widths = [0; '°' as usize + 1];
@@ -382,7 +398,7 @@ pub(crate) struct Numerals<'a> {
 
 impl<'a> Numerals<'a> {
     pub fn of(text: &'a str) -> Self {
-        Self { text, sums: sums(text, &WIDTHS) }
+        Self { text, sums: sums(text.as_bytes(), &WIDTHS) }
     }
 
     pub const fn width(&self) -> i32 {
@@ -462,7 +478,7 @@ impl Canvas<'_> {
         }
         let mut left = (width - 2 * number.width()) / 2;
         let end = (left + 2 * number.sums.whole).min(self.width());
-        for drawing in only_letters(number.text).filter_map(numeral) {
+        for drawing in forms(number.text) {
             if left >= end {
                 break;
             }
@@ -475,33 +491,34 @@ impl Canvas<'_> {
     /// for wider ones.
     pub(crate) fn write_numerals_within(&mut self, number: &Numerals<'_>, x: i32, y: i32, room: i32) {
         let text = number.text;
-        if self.fits_in_theme(only_letters(text), Face::Numerals, i32::MAX) {
+        if self.fits_in_theme([text.as_bytes(), b""], Face::Numerals, i32::MAX) {
             let own = number.width();
             let room = Room { x: x + own / 2, align: Align::Center, top: y, own, most: room.max(own) };
-            if self.write_in_theme(only_letters(text), Face::Numerals, room) {
+            if self.write_in_theme([text.as_bytes(), b""], Face::Numerals, room) {
                 return;
             }
         }
         let sight = self.columns_in_sight();
-        if number.sums.has_unknown {
-            self.worsen(Fit::Broken);
-        }
-        let mut left = x;
-        for drawing in only_letters(text).filter_map(numeral) {
+        let (mut left, end) = (x, x + number.sums.whole);
+        let mut is_lost = number.sums.has_unknown;
+        for drawing in forms(text) {
             // What comes after the last one with a form can be long.
-            if left >= x + number.sums.whole {
-                return;
+            if left >= end {
+                break;
             }
             if left >= sight.end {
-                return self.worsen(Fit::Broken);
+                is_lost = true;
+                break;
             }
             if left + drawing.width() > sight.start {
                 self.draw_letter(drawing, left, y);
             } else {
-                // Each of its dots is lost.
-                self.worsen(Fit::Broken);
+                is_lost = true;
             }
             left += drawing.width() + GAP;
+        }
+        if is_lost {
+            self.worsen(Fit::Broken);
         }
     }
 
@@ -514,14 +531,14 @@ impl Canvas<'_> {
         }
         for ink in [Ink::Dark, Ink::Clear] {
             let mut left = x;
-            for drawing in only_letters(number.text).filter_map(numeral) {
-                for (column, row) in drawing.dots() {
-                    let dot = Area::new(left + times * column, y + times * row, times, times);
-                    if ink == Ink::Dark {
-                        self.fill(dot.inset(-1, 0), ink);
-                        self.fill(dot.inset(0, -1), ink);
-                    } else {
-                        self.fill(dot, ink);
+            for drawing in forms(number.text) {
+                for at in 0..drawing.width() * drawing.height() {
+                    let (column, row) = (at % drawing.width(), at / drawing.width());
+                    if drawing.is_dark(column, row) {
+                        let dot = Area::new(left + times * column, y + times * row, times, times);
+                        let around = if ink == Ink::Dark { 1 } else { 0 };
+                        self.fill(dot.inset(-around, 0), ink);
+                        self.fill(dot.inset(0, -around), ink);
                     }
                 }
                 left += times * (drawing.width() + GAP);

@@ -16,13 +16,13 @@ use crate::{
     ports::{
         bench::air::{self, Radio},
         radio::{
-            half::{Half, Side},
+            half::Half,
             wire::{DataWire, Outlets},
         },
     },
     power,
     radios::{
-        outside::{Select, Socket, open},
+        outside::{Select, Socket, open_until},
         spi::Wires,
         subghz::{self, Data},
     },
@@ -53,7 +53,7 @@ async fn inside(test: &Test<'_>, held: Lent<'_>) -> Result<Ending, End> {
     let lane = Lane::new(dma!(bench, space));
     let outlets = Outlets::default();
     let wire = DataWire::new(bench.timer_2.reborrow(), bench.subghz_data.reborrow(), &lane, &outlets);
-    let mut half = Half::new("inside", radio, wire, law);
+    let mut half = Half::inside(radio, wire, law);
     test.go(Ports { air: &mut Radio::new(&mut half, law), ..idle.ports(test) }, held, None).await
 }
 
@@ -69,7 +69,7 @@ async fn outside(test: &Test<'_>, select: Select, held: Lent<'_>) -> Result<Endi
     let wires = wires!(bench);
     // Both are on the same bus, so the one inside has to hold still.
     let (_inside, bus) = wires.for_both(pins.bus.wires());
-    let opened = test.stop.race(|| open(bus, &mut pins.select, pins.data.pin(), &mut supply)).await?;
+    let opened = open_until(test.stop, bus, &mut pins.select, pins.data.pin(), &mut supply).await?;
     let (radio, is_there) = opened;
     is_there.map_err(air::no_module)?;
     let comparator = Comparator::on_header(bench.rfid_comparator.reborrow()).await;
@@ -77,8 +77,7 @@ async fn outside(test: &Test<'_>, select: Select, held: Lent<'_>) -> Result<Endi
     let (outside, outlets) = ((pins.data.pin(), &comparator), Outlets::default());
     let (timer, inside) = (bench.timer_2.reborrow(), bench.subghz_data.reborrow());
     let (_, wire) = DataWire::both(timer, inside, outside, &lane, &outlets);
-    let mut half = Half::new("outside", radio, wire, law);
-    let half: &mut dyn Side = &mut half;
+    let mut half = Half::outside(radio, wire, law);
     let lost = pin!(lost(&loan, select.pins()));
-    test.go(Ports { air: &mut Radio::new(half, law), ..idle.ports(test) }, held, Some(lost)).await
+    test.go(Ports { air: &mut Radio::new(&mut half, law), ..idle.ports(test) }, held, Some(lost)).await
 }

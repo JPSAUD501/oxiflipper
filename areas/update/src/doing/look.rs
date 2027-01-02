@@ -2,185 +2,165 @@
 
 //! What only looks at the card. It goes without a [`Workspace`](oxiflipper_update::Workspace).
 
-use core::ops::ControlFlow;
-
-use oxiflipper_app::Tell;
 use oxiflipper_design::Text;
-use oxiflipper_files::Place as Start;
-use oxiflipper_packages::{
-    Asker, OnCard, Place, Ports, Walk, beside, described, is_file, known_speed, last, news_in, news_of, pictures,
-};
+use oxiflipper_packages::{Place, Walk, beside, is_file, known_speed, last, look_at, news_in, news_of, path, pictures};
 use oxiflipper_packs::{PictureReader, Size, Slides};
-use oxiflipper_ports::{Stop, apart, machine::Chip};
+use oxiflipper_ports::{Missed, PlainFiles};
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_storage::Error;
-use oxiflipper_ui::{Ending, Language, card_code};
-use oxiflipper_update::{Files as _, LAST};
+use oxiflipper_storage::{Error, File};
+use oxiflipper_ui::{Ending, Language};
+use oxiflipper_update::LAST;
 
-use super::until;
+use super::{Doing, Until, missed};
 use crate::work::{Found, ROWS, Work};
 
-pub async fn look(work: &Work, ports: Ports<'_>, asker: Asker<'_>, stop: &Stop, tell: &Tell<'_, Found>) -> Ending {
-    apart(|| until(work, asker, stop, || begin(work, ports, tell)))
-        .await
-        .map_or_else(|ending| ending, |()| Ending::Done)
+pub fn look(work: &Work, doing: Doing<'_>) -> Ending {
+    let doing = &doing;
+    doing.ended(match work {
+        Work::Look => find(doing),
+        Work::Describe { place } => describe(place, doing),
+        Work::News { place, language } => news(place, *language, None, doing).map(drop),
+        Work::Last => tell_last(doing),
+        Work::Page { place, is_first, at, language } => page(place, *is_first, *at, *language, doing),
+        _ => Err(Ending::Failed(ProblemCode::Unsupported)),
+    })
 }
 
-async fn begin(work: &Work, ports: Ports<'_>, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
-    let card = &mut OnCard::new(ports.card, None);
-    match work {
-        Work::Look => apart(|| find(card, ports.machine.chip(), tell)).await?,
-        Work::Describe { place } => apart(|| describe(card, place, ports.machine.chip(), tell)).await?,
-        Work::News { place, language } => _ = apart(|| news(card, place, *language, None, tell)).await?,
-        Work::Last => apart(|| tell_last(card, ports.machine.chip(), tell)).await?,
-        Work::Page { place, is_first, at, language } => {
-            apart(|| page(card, place, (*is_first, *at, *language), ports.machine.chip(), tell)).await?;
+#[inline(never)]
+fn tell_last(doing: &Doing<'_>) -> Until<()> {
+    match last(doing.files()).map_err(missed)? {
+        Some(last) => doing.says(Found::Last(last)),
+        None => Ok(()),
+    }
+}
+
+#[inline(never)]
+fn find(doing: &Doing<'_>) -> Until<()> {
+    let (files, mut walk) = (doing.files(), Walk::START);
+    if is_file(files, LAST).map_err(missed)? {
+        doing.says(Found::HasLast)?;
+    }
+    if let Some(speed) = known_speed(files).map_err(missed)? {
+        doing.says(Found::Speed(speed))?;
+    }
+    while let Some(place) = walk.next(files).map_err(missed)? {
+        if !is_file(files, place.as_str()).map_err(missed)? {
+            continue;
         }
-        _ => return Err(ProblemCode::Unsupported),
-    }
-    Ok(())
-}
-
-async fn find(card: &mut OnCard<'_, '_>, chip: Chip, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
-    if is_file(card, LAST).await.map_err(card_code)? {
-        tell.fact(Found::HasLast).await;
-    }
-    if let Some(speed) = known_speed(card).await.map_err(card_code)? {
-        tell.fact(Found::Speed(speed)).await;
-    }
-    let mut walk = Walk::START;
-    while let Some(place) = walk.next(card).await.map_err(card_code)? {
-        match place {
-            Some(place) => apart(|| describe(card, &place, chip, tell)).await?,
-            None => tell.fact(Found::Unnamed).await,
+        match Place::whole(place.as_str()) {
+            Some(place) => describe(&place, doing)?,
+            None => doing.says(Found::Unnamed)?,
         }
     }
     Ok(())
 }
 
-async fn describe(
-    card: &mut OnCard<'_, '_>,
-    place: &Place,
-    chip: Chip,
-    tell: &Tell<'_, Found>,
-) -> Result<(), ProblemCode> {
-    let (package, _) = apart(|| described(card, place, chip)).await.map_err(card_code)?;
-    tell.fact(Found::Package(package)).await;
-    Ok(())
+/// Tells what a package says about itself.
+#[inline(never)]
+pub(super) fn describe(place: &Place, doing: &Doing<'_>) -> Until<()> {
+    doing.says(Found::Package(look_at(doing.files(), place, &doing.ports.machine.chip()).map_err(missed)?))
 }
 
-async fn tell_last(card: &mut OnCard<'_, '_>, chip: Chip, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
-    if let Some(last) = apart(|| last(card, chip)).await.map_err(card_code)? {
-        tell.fact(Found::Last(last)).await;
-    }
-    Ok(())
+fn open(files: PlainFiles<'_>, name: &str) -> Result<File, Missed> {
+    files.open(path(name)?)
 }
 
 /// Tells all that is new, or only one thing of it, and gives how many there are. Each is a line of the text.
-async fn news(
-    card: &mut OnCard<'_, '_>,
-    place: &Place,
-    language: Language,
-    only: Option<u8>,
-    tell: &Tell<'_, Found>,
-) -> Result<u8, ProblemCode> {
-    let mut file = match card.open(beside(place, news_in(language)).as_str()).await {
-        Err(Error::NotFound) => {
-            let other = news_of(card, place).await.map_err(card_code)?.ok_or(ProblemCode::NotFound)?;
-            card.open(beside(place, news_in(other)).as_str()).await.map_err(card_code)?
+#[inline(never)]
+fn news(place: &Place, language: Language, only: Option<u8>, doing: &Doing<'_>) -> Until<u8> {
+    let files = doing.files();
+    let mut file = match open(files, beside(place, news_in(language)).as_str()) {
+        Err(Missed::Card(Error::NotFound)) => {
+            let other = news_of(files, place).map_err(missed)?.ok_or(Ending::Failed(ProblemCode::NotFound))?;
+            open(files, beside(place, news_in(other)).as_str()).map_err(missed)?
         }
-        file => file.map_err(card_code)?,
+        file => file.map_err(missed)?,
     };
-    let (mut from, mut count, mut is_inside) = (Start::START, 0_u8, false);
+    let (mut from, mut count, mut is_inside) = (0, 0_u8, false);
     loop {
-        // One line at a time, because telling it can wait for whoever looks.
-        let mut line = None;
-        let flow = card.files.read_text(&mut file, from, |part| {
-            let (text, taken) = whole_letters(part.raw);
-            let is_last = part.is_last && taken == part.raw.len();
-            let offset = part.place.offset + taken as u32;
-            line = Some((Text::<256>::of(text), Start { offset, line: part.place.line + u32::from(is_last) }, is_last));
-            ControlFlow::Break(())
-        });
-        let _ = flow.await.map_err(card_code)?;
-        let Some((text, next, is_last)) = line.filter(|(_, next, _)| next.offset > from.offset) else {
+        // As much of a line as comes at once, and a long one comes in more than one part.
+        let mut bytes = [0; 256];
+        let length = files.read(&mut file, from, &mut bytes).map_err(missed)?;
+        let end = bytes[..length].iter().position(|byte| *byte == b'\n');
+        let (text, mut taken) = whole_letters(&bytes[..end.unwrap_or(length)]);
+        if taken == 0 && end.is_none() {
             return Ok(count);
-        };
-        from = next;
-        // A line can come in more than one part, and one with nothing in it is no news.
-        if text.as_str().trim().is_empty() {
+        }
+        let is_last = end == Some(taken) || (taken == length && length < bytes.len());
+        taken += usize::from(end == Some(taken));
+        from += taken as u64;
+        // One with nothing in it is no news.
+        let text = text.trim_end_matches('\r');
+        if text.trim().is_empty() {
             is_inside &= !is_last;
             continue;
         }
         count = count.saturating_add(u8::from(!is_inside));
         is_inside = !is_last;
         if only.is_none_or(|only| only + 1 == count) {
-            tell.fact(Found::Text(text)).await;
+            doing.says(Found::Text(Text::of(text)))?;
         }
     }
 }
 
 /// One thing that is new, with its picture.
-async fn page(
-    card: &mut OnCard<'_, '_>,
-    place: &Place,
-    (is_first, at, language): (bool, u8, Language),
-    chip: Chip,
-    tell: &Tell<'_, Found>,
-) -> Result<(), ProblemCode> {
-    let sentences = match apart(|| news(card, place, language, Some(at), tell)).await {
-        Err(ProblemCode::NotFound) => 0,
+#[inline(never)]
+fn page(place: &Place, is_first: bool, at: u8, language: Language, doing: &Doing<'_>) -> Until<()> {
+    let sentences = match news(place, language, Some(at), doing) {
+        Err(Ending::Failed(ProblemCode::NotFound)) => 0,
         sentences => sentences?,
     };
-    let path = apart(|| pictures(card, place, is_first, chip)).await.map_err(card_code)?;
+    let path = pictures(doing.files(), place, is_first).map_err(missed)?;
     let slides = match path {
-        Some(path) => apart(|| picture(card, path.as_str(), at, tell)).await?,
+        Some(path) => picture(path.as_str(), at, doing)?,
         None => 0,
     };
     if sentences.max(slides) == 0 {
-        return Err(ProblemCode::NotFound);
+        return Err(Ending::Failed(ProblemCode::NotFound));
     }
-    tell.fact(Found::Pages(sentences.max(slides))).await;
-    Ok(())
+    doing.says(Found::Pages(sentences.max(slides)))
 }
 
 /// Gives how many pictures there are.
-async fn picture(card: &mut OnCard<'_, '_>, path: &str, number: u8, tell: &Tell<'_, Found>) -> Result<u8, ProblemCode> {
-    let mut file = card.open(path).await.map_err(card_code)?;
+#[inline(never)]
+fn picture(path: &str, number: u8, doing: &Doing<'_>) -> Until<u8> {
+    let files = doing.files();
+    let mut file = open(files, path).map_err(missed)?;
+    let mut read = |from: u64, into: &mut [u8]| files.read(&mut file, from, into).map_err(missed);
+    let invalid = Ending::Failed(ProblemCode::Invalid);
     let mut start = [0; Slides::BYTES];
-    card.read(&mut file, 0, &mut start).await.map_err(card_code)?;
-    let slides = Slides::read(&start).map_err(|_| ProblemCode::Invalid)?;
+    read(0, &mut start)?;
+    let slides = Slides::read(&start).map_err(|_| invalid)?;
     if number >= slides.pictures {
         return Ok(slides.pictures);
     }
     let mut from = Slides::BYTES as u64;
     let mut length = [0; Slides::LENGTH];
     for each in 0..=number {
-        card.read(&mut file, from, &mut length).await.map_err(card_code)?;
+        read(from, &mut length)?;
         from += Slides::LENGTH as u64;
         if each < number {
             from += u64::from(u16::from_le_bytes(length));
         }
     }
     let mut room = [0; Size::MOST_BYTES];
-    let mut reader = PictureReader::new(slides.size, &mut room).map_err(|_| ProblemCode::Invalid)?;
+    let mut reader = PictureReader::new(slides.size, &mut room).map_err(|_| invalid)?;
     let (mut left, mut piece) = (usize::from(u16::from_le_bytes(length)), [0; 128]);
     while left > 0 {
         let most = left.min(piece.len());
-        let count = card.read(&mut file, from, &mut piece[..most]).await.map_err(card_code)?;
+        let count = read(from, &mut piece[..most])?;
         if count == 0 || !reader.read(&piece[..count]) {
             break;
         }
         from += count as u64;
         left -= count;
     }
-    let rows = reader.finish().map_err(|_| ProblemCode::Invalid)?.rows;
-    let (width, height) = (slides.size.width(), slides.size.height());
-    tell.fact(Found::Picture { width, height }).await;
+    let rows = reader.finish().map_err(|_| invalid)?.rows;
+    doing.says(Found::Picture { width: slides.size.width(), height: slides.size.height() })?;
     for some in rows.chunks(ROWS) {
         let mut piece = [0; ROWS];
         piece.iter_mut().zip(some).for_each(|(to, dots)| *to = dots.reverse_bits());
-        tell.fact(Found::Rows(piece)).await;
+        doing.says(Found::Rows(piece))?;
     }
     Ok(slides.pictures)
 }

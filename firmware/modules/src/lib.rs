@@ -18,9 +18,9 @@ mod card_works;
 pub mod commands;
 mod entry;
 mod key_pins;
+mod known;
 mod login_chip;
 mod marked;
-mod panic;
 mod ports;
 
 #[cfg(feature = "code")]
@@ -31,6 +31,7 @@ oxiflipper_modules::borrow_from_the_firmware!();
 use cortex_m as _;
 
 pub use entry::{Begun, Errand, Head, Job, Line, Part, Told, Works, ended};
+pub use known::{OwnStack, Stacks};
 pub use list::Listed;
 pub use marked::{Lent, Marked, Seen};
 
@@ -126,6 +127,9 @@ parts! {
         32, "nfc-scan.mod", |job| nfc::parts::scans(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell);
         33, "nfc-talk.mod", |job| nfc::parts::talks(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell);
     }
+    "parts", parts::Parts, for<'p> PartsPorts<'p> {
+        0, "parts.mod", |job| ports::parts::work(&mut job);
+    }
     "pins", pins::Pins, for<'p> PinsPorts<'p> {
         0, "pins.mod", |job| pins::perform(job.work, job.ports.plain(), job.permit.map(|permit| permit as &dyn Permit), job.stop, &job.tell);
         1, "pins-wired.mod", |job| pins::perform_wired(job.work, job.ports.wired(), job.held, job.permit.map(|permit| permit as &dyn Permit), job.stop, &job.tell);
@@ -139,8 +143,8 @@ parts! {
         4, "rfid-type.mod", |job| rfid::type_in(job.work, job.ports.with(job.permit), job.stop, &job.tell);
         5, "rfid-record.mod", |job| rfid::record(job.work, job.ports.with(job.permit), job.stop, &job.tell);
     }
-    "scripts", scripts::Scripts, for<'p> () {
-        0, "scripts.mod", |job| ports::scripts::work(job.work);
+    "scripts", scripts::Scripts, for<'p> ScriptsPorts<'p> {
+        0, "scripts.mod", |job| ports::scripts::work(job);
     }
     "settings", settings::Settings, for<'p> SettingsPorts<'p> {
         0, "settings.mod", |job| ports::settings::work(&mut job);

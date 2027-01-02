@@ -57,17 +57,18 @@ impl Moves {
 
 /// Reads the stream, a word at a time, and corrects the image for where it is.
 #[derive(Clone, Debug)]
-pub struct Mover<L> {
+pub struct Mover<'l> {
     base: u32,
-    lent: L,
+    /// The address of each function that is lent, by its number.
+    lent: &'l [u32],
     at: usize,
     /// The next word is the lower half of the address whose upper half is at this place.
     waits: bool,
 }
 
-impl<L: Fn(u32) -> Option<u32>> Mover<L> {
-    /// `base` is the address of the first byte of the image, and `lent` knows the address of a function by its number.
-    pub const fn new(base: u32, lent: L) -> Self {
+impl<'l> Mover<'l> {
+    /// `base` is the address of the first byte of the image.
+    pub const fn new(base: u32, lent: &'l [u32]) -> Self {
         Self { base, lent, at: 0, waits: false }
     }
 
@@ -82,7 +83,7 @@ impl<L: Fn(u32) -> Option<u32>> Mover<L> {
             LENT if word == LONGEST_STEP => {}
             LENT => {
                 let bytes = self.place(image)?;
-                *bytes = (self.lent)(u32::from_le_bytes(*bytes)).ok_or(NotAMove)?.to_le_bytes();
+                *bytes = self.lent.get(u32::from_le_bytes(*bytes) as usize).ok_or(NotAMove)?.to_le_bytes();
             }
             WHOLE => {
                 let bytes = self.place(image)?;

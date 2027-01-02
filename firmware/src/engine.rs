@@ -3,28 +3,29 @@
 //! The script engine in the arena.
 //!
 //! ```text
-//! | what was there | block of the script ............ | reader, and what it works in |    while files are read
-//! | what was there | block | modules of the script .. | runner                       |    while it runs
+//! | script ...... | its modules .. | reader, and what it works in |    while files are read
+//! | script ...... | its modules .. | runner                       |    while it runs
 //! ```
 //!
 //! The larger half of the engine is most of the memory. If each were loaded where there is room, there would be two gaps
-//! after the first one went, and none large enough for the other. So the place for a half is taken once and stays, and so
-//! is the block, which gets smaller when it is known what else the script needs.
+//! after the first one went, and none large enough for the other. So all of it is one block, which a script has from its start
+//! to its end, and the place for a half is the last part of it. [`Room`] says who has what of the rest.
 //!
 //! There are two readers. The one for files with types is larger, so how large the place is depends on the first file. A
 //! script without types can still load a file that has some: the place always has room for that reader too, which then has
 //! less to work in.
 //!
-//! What a script asks for is [code of its own](Machine::bring), which stays beside the script until that is over.
+//! What a script asks for is [code of its own](Machine::bring), which stays beside the script until that is over or another
+//! one needs its place.
 
-use core::{alloc::Layout, ptr::NonNull};
+use core::alloc::Layout;
 
-use oxiflipper_area_scripts::engine::{Chore, Chores, Extra, Library, Machine, Modules, Reads, Runs};
+use oxiflipper_area_scripts::engine::{CanGo, Chore, Chores, Extra, Library, Machine, Modules, Reads, Room, Runs};
 use oxiflipper_firmware_script::{Brings, Head};
-use oxiflipper_modules::{ALIGN, Bytes, Listed, Manifest, Refusal, read};
+use oxiflipper_modules::{ALIGN, Listed, Manifest, Refusal, Source};
 use oxiflipper_ports::{Stand, Stopped};
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_script::{Classes, Code, Language, Loaded, Object, Part, shrink};
+use oxiflipper_script::{Classes, Code, Language, Object, Part, held, resize};
 
 use crate::{
     arena::{Arena, Block, Noted},
@@ -42,15 +43,17 @@ const LEAST_SCRATCH: usize = 4 * 1024;
 /// The words of the stack for a chore, which is behind its code.
 const CHORE: usize = 2 * 1024;
 
-/// How many files with code a script can have beside the engine.
-const EXTRAS: usize = 16;
-
 /// Where the files of the engine and of its library are.
-#[allow(async_fn_in_trait, reason = "the device has one core and one executor, so no future is ever sent")]
 pub trait Shelf {
-    type File: Bytes;
+    type Error;
 
-    async fn open(&self, listed: &'static Listed) -> Result<Self::File, ProblemCode>;
+    /// Opens one, and lends it to whoever reads it.
+    fn open<T>(
+        &self,
+        here: Stand<'_>,
+        listed: &'static Listed,
+        reads: impl FnOnce(&mut dyn Source<Error = Self::Error>) -> T,
+    ) -> Result<T, ProblemCode>;
 }
 
 /// The module that reads files in a language.
@@ -67,7 +70,6 @@ pub struct InArena<F> {
     files: Files<F>,
     memory: Option<Memory>,
     /// What came for the script. It is all code of `memory`.
-    loaded: Loaded,
     kit: Modules,
 }
 
@@ -76,13 +78,18 @@ struct Files<F> {
     shelf: F,
 }
 
-/// The memory of one script, and the place for the half of the engine that has its turn.
+/// The memory of one script, with what came for it and the half of the engine that has its turn.
 struct Memory {
     block: Block<'static>,
-    /// The half that is in the place. What is behind it is for the half to work in.
+    /// What is before the half.
+    room: Room,
+    /// How much of that is the script.
+    script: usize,
+    /// Where the half is. What is behind it is for the half to work in.
+    place: usize,
     half: Option<(&'static str, Noted)>,
-    place: Block<'static>,
-    extras: [Option<(Extra, Noted, Block<'static>)>; EXTRAS],
+    /// What says in a crash which code is where.
+    noted: [Option<(Extra, Noted)>; Room::MOST],
 }
 
 fn problem<E>(refusal: Refusal<E>) -> ProblemCode {
@@ -104,85 +111,87 @@ impl<F: Shelf> Files<F> {
         all.find(|module| module.name.strip_suffix(".mod") == Some(name)).ok_or(ProblemCode::NotFound)
     }
 
-    /// Reads a module of this build into a block that somebody has, and keeps. What was there before is gone, also when the
-    /// file is refused. It gives what says in a crash that the module is there.
+    /// Reads a file of this build into the first of these bytes, as if they began at this address.
     #[inline(never)]
-    fn load(&self, here: Stand<'_>, listed: &'static Listed, place: &mut Block<'_>) -> Result<Noted, ProblemCode> {
-        let start = place.start();
-        let into = place.bytes().get_mut(..listed.room()).ok_or(ProblemCode::Full)?;
-        here.wait(async {
-            let mut file = self.shelf.open(listed).await?;
-            read_code(self.manifest, listed, &mut file, into, start).await.map_err(problem)
-        })
-        .map_err(stopped)??;
-        // SAFETY: the module is there now.
-        unsafe { head(place) }.tell_panics_to(panicked);
-        Ok(Noted::new(listed, start.addr().get() as u32))
+    fn read(&self, here: Stand<'_>, listed: &'static Listed, into: &mut [u8], base: u32) -> Result<(), ProblemCode> {
+        let into = into.get_mut(..listed.room()).ok_or(ProblemCode::Full)?;
+        self.shelf.open(here, listed, |file| read_code(self.manifest, listed, file, into, base))?.map_err(problem)
     }
+
+    /// The same for code, which runs there. What was there before is gone, also when the file is refused. It gives what
+    /// says in a crash that the code is there.
+    fn load(&self, here: Stand<'_>, listed: &'static Listed, place: &mut [u8]) -> Result<Noted, ProblemCode> {
+        let base = place.as_ptr().addr() as u32;
+        self.read(here, listed, place, base)?;
+        // SAFETY: the code is there now.
+        unsafe { head(place) }.tell_panics_to(panicked);
+        Ok(Noted::new(listed, base))
+    }
+}
+
+/// This is not there any more. The script only runs again with what is in the kit then.
+fn forgets(kit: &mut Modules, noted: &mut [Option<(Extra, Noted)>], gone: Extra) {
+    kit.drop(gone);
+    noted.iter_mut().for_each(|one| _ = one.take_if(|one| one.0 == gone));
 }
 
 /// # Safety
 ///
-/// A module was loaded at the start of this block.
-unsafe fn head<'b>(block: &'b mut Block<'_>) -> &'b Head {
+/// A module was loaded at the start of these bytes, which are at a multiple of [`ALIGN`].
+unsafe fn head(place: &mut [u8]) -> &Head {
     // SAFETY: these are the bytes that `cargo modules` made for this firmware from the same sources, and what it puts first
-    // is a `Head`. A block starts at a multiple of `ALIGN`, and it is borrowed for as long as the head.
-    unsafe { NonNull::from(block.bytes()).cast::<Head>().as_ref() }
+    // is a `Head`. They are borrowed for as long as the head.
+    unsafe { &*place.as_ptr().cast::<Head>() }
 }
 
 impl Memory {
     /// Takes the widest gap, whole, for a script whose first file is in this language. It fails when the halves leave
     /// nothing of it for a script.
     fn take<F: Shelf>(arena: &'static Arena, files: &Files<F>, language: Language) -> Result<Self, ProblemCode> {
-        let mut place = files.find(RUNNER)?.room();
+        let mut half = files.find(RUNNER)?.room();
         for other in [Language::JavaScript, Language::TypeScript] {
             let scratch = if other == language { SCRATCH } else { LEAST_SCRATCH };
-            place = place.max(files.find(reader_for(other))?.room() + scratch);
+            half = half.max(files.find(reader_for(other))?.room() + scratch);
         }
-        let place = place.next_multiple_of(ALIGN);
-        let left = arena.widest().checked_sub(place).filter(|left| *left > 0).ok_or(ProblemCode::Full)?;
-        let take = |size| arena.block(Layout::from_size_align(size, ALIGN).ok()?).ok_or(ProblemCode::Full).ok();
-        let (Some(block), Some(place)) = (take(left / ALIGN * ALIGN), take(place)) else {
-            return Err(ProblemCode::Full);
-        };
-        Ok(Self { block, half: None, place, extras: [const { None }; EXTRAS] })
+        let whole = arena.widest() / ALIGN * ALIGN;
+        let place =
+            whole.checked_sub(half.next_multiple_of(ALIGN)).filter(|left| *left > 0).ok_or(ProblemCode::Full)?;
+        let layout = Layout::from_size_align(whole, ALIGN).map_err(|_| ProblemCode::Full)?;
+        let block = arena.block(layout).ok_or(ProblemCode::Full)?;
+        let noted = [const { None }; Room::MOST];
+        Ok(Self { block, room: Room::new(place), script: place, place, half: None, noted })
     }
 
-    /// Takes the end of its block from the script, which is a gap for something else after this. It says whether it did:
-    /// what the script holds has to fit into so many bytes.
-    fn shrink(&mut self, size: usize) -> bool {
-        let size = size.next_multiple_of(ALIGN);
-        let is_smaller = shrink(self.block.bytes(), size);
-        if is_smaller {
-            self.block.shrink(size);
-        }
-        is_smaller
+    /// The script, and the place of the half.
+    fn parts(&mut self) -> (&mut [u8], &mut [u8]) {
+        let (before, half) = self.block.bytes().split_at_mut(self.place);
+        (&mut before[..self.script], half)
     }
 
-    /// Puts this half in its place, if it is not there. If that fails, the script is as it was.
-    fn has<F: Shelf>(&mut self, here: Stand<'_>, files: &Files<F>, name: &'static str) -> Result<usize, ProblemCode> {
+    /// The script has all that is before this from now on.
+    fn give(&mut self, end: usize) {
+        if end != self.script && resize(self.block.bytes(), self.script, end) {
+            self.script = end;
+        }
+    }
+
+    /// Puts this half in its place, if it is not there. If that fails, the script is as it was. Gives the script, the half,
+    /// and what that has to work in.
+    fn has<F: Shelf>(
+        &mut self,
+        here: Stand<'_>,
+        files: &Files<F>,
+        name: &'static str,
+    ) -> Result<(&mut [u8], Brings, &mut [u8]), ProblemCode> {
         let listed = files.find(name)?;
         if self.half.as_ref().is_none_or(|half| half.0 != name) {
             self.half = None;
-            self.half = Some((name, files.load(here, listed, &mut self.place)?));
+            self.half = Some((name, files.load(here, listed, self.parts().1)?));
         }
-        Ok(listed.room())
-    }
-
-    /// A block for this, for which that of the script gets smaller when there is no gap.
-    fn gap(&mut self, arena: &'static Arena, room: usize) -> Option<Block<'static>> {
-        if arena.widest() < room {
-            let left = self.block.bytes().len().saturating_sub(room);
-            self.shrink(left);
-        }
-        arena.block(Layout::from_size_align(room, ALIGN).ok()?)
-    }
-
-    /// The half that is there, for as long as it is borrowed.
-    fn reads(&mut self, room: usize) -> Option<(oxiflipper_firmware_script::Reader, &mut [u8], &mut [u8])> {
-        // SAFETY: whoever calls this put it there.
-        let Brings::Reader(half) = unsafe { head(&mut self.place) }.brings else { return None };
-        Some((half, self.block.bytes(), self.place.bytes().get_mut(room..)?))
+        let (script, place) = self.parts();
+        let (half, rest) = place.split_at_mut(listed.room());
+        // SAFETY: it is there.
+        Ok((script, unsafe { head(half) }.brings, rest))
     }
 }
 
@@ -192,19 +201,14 @@ impl<F: Shelf> Library for &Files<F> {
     }
 
     fn read(&mut self, here: Stand<'_>, part: Part, into: &mut [u8]) -> Result<(), ProblemCode> {
-        let listed = self.find(part.file())?;
-        here.wait(async {
-            let mut file = self.shelf.open(listed).await?;
-            // It has no address in it, so it is all the same where it is.
-            read(self.manifest, listed, &mut file, into, 0).await.map_err(problem)
-        })
-        .map_err(stopped)?
+        // It has no address in it, so it is all the same where it is.
+        Files::read(self, here, self.find(part.file())?, into, 0)
     }
 }
 
 impl<F: Shelf> InArena<F> {
     pub const fn new(arena: &'static Arena, manifest: &'static Manifest, shelf: F) -> Self {
-        Self { arena, files: Files { manifest, shelf }, memory: None, loaded: Loaded::NONE, kit: Modules::NONE }
+        Self { arena, files: Files { manifest, shelf }, memory: None, kit: Modules::NONE }
     }
 }
 
@@ -212,19 +216,21 @@ impl<F: Shelf> Machine for InArena<F> {
     fn begin(&mut self, here: Stand<'_>, language: Language) -> Result<(), ProblemCode> {
         self.free();
         let memory = self.memory.insert(Memory::take(self.arena, &self.files, language)?);
-        let room = memory.has(here, &self.files, reader_for(language))?;
-        let (half, block, _) = memory.reads(room).ok_or(ProblemCode::Failed)?;
+        let (script, Brings::Reader(half), _) = memory.has(here, &self.files, reader_for(language))? else {
+            return Err(ProblemCode::Failed);
+        };
         // SAFETY: the half stays in its place for as long as this borrows it.
-        unsafe { half.prepare(block) }.map_err(|_| ProblemCode::Failed)
+        unsafe { half.prepare(script) }.map_err(|_| ProblemCode::Failed)
     }
 
     fn take(&mut self, language: Language, size: usize) -> Result<&mut [u8], ProblemCode> {
         self.free();
         let memory = self.memory.insert(Memory::take(self.arena, &self.files, language)?);
-        if !memory.shrink(size) {
+        if size > memory.script {
             return Err(ProblemCode::Full);
         }
-        Ok(memory.block.bytes())
+        memory.script = size;
+        Ok(memory.parts().0)
     }
 
     fn read(
@@ -236,24 +242,25 @@ impl<F: Shelf> Machine for InArena<F> {
         with: Reads<'_>,
     ) -> Result<(), ProblemCode> {
         let memory = self.memory.as_mut().ok_or(ProblemCode::Failed)?;
-        let room = memory.has(here, &self.files, reader_for(language))?;
-        let (half, block, scratch) = memory.reads(room).ok_or(ProblemCode::Failed)?;
+        let (script, Brings::Reader(half), scratch) = memory.has(here, &self.files, reader_for(language))? else {
+            return Err(ProblemCode::Failed);
+        };
         // SAFETY: as in `begin`, and the file is closed at the end of this.
-        let mut opened = unsafe { half.open(block, name, scratch, names) }.ok_or(ProblemCode::Failed)?;
+        let mut opened = unsafe { half.open(script, name, scratch, names) }.ok_or(ProblemCode::Failed)?;
         with(opened.door());
         Ok(())
     }
 
     fn run(&mut self, here: Stand<'_>, classes: &Classes, with: Runs<'_>) -> Result<(), ProblemCode> {
         let memory = self.memory.as_mut().ok_or(ProblemCode::Failed)?;
-        memory.has(here, &self.files, RUNNER)?;
+        memory.give(memory.room.script());
+        let (script, Brings::Runner(half), _) = memory.has(here, &self.files, RUNNER)? else {
+            return Err(ProblemCode::Failed);
+        };
         // Whatever they knew, only the code that is here now is there for as long as the script runs.
-        classes.bring(self.loaded);
-        self.kit.register(classes);
-        // SAFETY: it was just put there.
-        let Brings::Runner(half) = unsafe { head(&mut memory.place) }.brings else { return Err(ProblemCode::Failed) };
+        classes.bring(self.kit.loaded);
         // SAFETY: as in `begin`, and the script is put down at the end of this.
-        let mut opened = unsafe { half.open(memory.block.bytes(), classes) }.ok_or(ProblemCode::Failed)?;
+        let mut opened = unsafe { half.open(script, classes) }.ok_or(ProblemCode::Failed)?;
         with(opened.door(), &mut &self.files, &self.kit);
         Ok(())
     }
@@ -261,50 +268,46 @@ impl<F: Shelf> Machine for InArena<F> {
     #[inline(never)]
     fn does(&mut self, here: Stand<'_>, chore: Chore, with: Chores<'_>) -> Result<(), ProblemCode> {
         let memory = self.memory.as_mut().ok_or(ProblemCode::Failed)?;
-        let room = memory.has(here, &self.files, chore.module())?;
-        // SAFETY: it was just put there, and is there for as long as this runs.
-        let Brings::Chore(does) = unsafe { head(&mut memory.place) }.brings else { return Err(ProblemCode::Failed) };
-        let rest = memory.place.bytes().get_mut(room..).unwrap_or_default();
+        let (_, Brings::Chore(does), rest) = memory.has(here, &self.files, chore.module())? else {
+            return Err(ProblemCode::Failed);
+        };
         let stack = Stack::<CHORE>::place(rest).ok_or(ProblemCode::Full)?;
         // It hears by itself when it is time to stop, and has to come to its end then.
         here.end(stack.run(|inner| with(does, Stand::new(inner, here.stop())))).map_err(stopped)
     }
 
-    fn bring(&mut self, here: Stand<'_>, extra: Extra) -> Result<(), ProblemCode> {
-        let listed = self.files.find(extra.module())?;
-        let memory = self.memory.as_mut().ok_or(ProblemCode::Failed)?;
-        let room = listed.room().next_multiple_of(ALIGN);
-        let mut block = memory.gap(self.arena, room);
-        if let (None, Some(other)) = (&block, extra.in_place_of()) {
-            match other {
-                Extra::Device(which) => self.kit.drop(which),
-                _ => self.kit.folders = None,
-            }
-            // Nobody finds it any more, because the script only runs again with what is in the kit then.
-            memory
-                .extras
-                .iter_mut()
-                .filter(|one| one.as_ref().is_some_and(|one| one.0 == other))
-                .for_each(|one| *one = None);
-            block = memory.gap(self.arena, room);
-        }
-        let mut block = block.ok_or(ProblemCode::Full)?;
-        let place = memory.extras.iter_mut().find(|one| one.is_none()).ok_or(ProblemCode::Full)?;
-        let noted = self.files.load(here, listed, &mut block)?;
+    fn bring(&mut self, here: Stand<'_>, extra: Extra, can_go: CanGo<'_>) -> Result<(), ProblemCode> {
+        let Self { files, memory: Some(memory), kit, .. } = self else { return Err(ProblemCode::Failed) };
+        let listed = files.find(extra.module())?;
+        let size = listed.room().next_multiple_of(ALIGN);
+        let held = held(memory.parts().0);
+        let noted = &mut memory.noted;
+        let place = memory.room.find(size, held, can_go, &mut |gone| forgets(kit, noted, gone));
+        memory.give(memory.room.script().min(place.unwrap_or(memory.place)));
+        let at = place.filter(|at| memory.script <= *at).ok_or(ProblemCode::Full)?;
+        let bytes = memory.block.bytes().get_mut(at..at + size).ok_or(ProblemCode::Full)?;
+        let code = files.load(here, listed, bytes)?;
         // SAFETY: it was just put there.
-        match (extra, unsafe { head(&mut block) }.brings) {
-            (Extra::Code(Code::Expressions), Brings::Natives(brought)) => self.loaded.expressions = Some(brought),
-            (Extra::Code(Code::Tables), Brings::Natives(brought)) => self.loaded.tables = Some(brought),
-            (Extra::Code(Code::Seldom), Brings::Natives(brought)) => self.loaded.seldom = Some(brought),
-            (Extra::Code(Code::Curves), Brings::Curves(brought)) => {
-                (self.loaded.curves, self.kit.curves) = (Some(brought), Some(brought));
-            }
-            (Extra::Device(which), Brings::Device(brought)) => self.kit.put(which, brought),
-            (Extra::Folders, Brings::Folders(brought)) => self.kit.folders = Some(brought),
+        match (extra, unsafe { head(bytes) }.brings) {
+            (Extra::Code(Code::Expressions), Brings::Natives(brought)) => kit.loaded.expressions = Some(brought),
+            (Extra::Code(Code::Tables), Brings::Natives(brought)) => kit.loaded.tables = Some(brought),
+            (Extra::Code(Code::Seldom), Brings::Natives(brought)) => kit.loaded.seldom = Some(brought),
+            (Extra::Code(Code::Curves), Brings::Curves(brought)) => kit.loaded.curves = Some(brought),
+            (Extra::Device(which), Brings::Device(brought)) => kit.put(which, brought),
+            (Extra::Folders, Brings::Folders(brought)) => kit.folders = Some(brought),
+            (Extra::Asks, Brings::Asks(brought)) => kit.asks = Some(brought),
             _ => return Err(ProblemCode::Failed),
         }
-        *place = Some((extra, noted, block));
+        memory.room.put(extra, at, size);
+        if let Some(free) = memory.noted.iter_mut().find(|one| one.is_none()) {
+            *free = Some((extra, code));
+        }
         Ok(())
+    }
+
+    fn lets_go(&mut self, can_go: CanGo<'_>) -> bool {
+        let Self { memory: Some(memory), kit, .. } = self else { return false };
+        memory.room.lets_go(can_go).map(|gone| forgets(kit, &mut memory.noted, gone)).is_some()
     }
 
     fn kit(&self) -> &Modules {
@@ -312,11 +315,10 @@ impl<F: Shelf> Machine for InArena<F> {
     }
 
     fn block(&mut self) -> &mut [u8] {
-        self.memory.as_mut().map(|memory| memory.block.bytes()).unwrap_or_default()
+        self.memory.as_mut().map(|memory| memory.parts().0).unwrap_or_default()
     }
 
     fn free(&mut self) {
-        (self.loaded, self.kit) = (Loaded::NONE, Modules::NONE);
-        self.memory = None;
+        (self.kit, self.memory) = (Modules::NONE, None);
     }
 }
