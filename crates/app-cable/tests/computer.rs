@@ -121,7 +121,6 @@ fn ctrl_c_always_ends_the_answer() {
     assert_eq!(next(&mut app).as_deref(), Some(r#"Command("again")"#));
 
     app.take_keys().expect("there is a line");
-    computer.see();
     computer.types("a\x1b[A");
     let key = |key| Some(format!("{:?}", News::Key(Pressed { key, held: Default::default() })));
     assert_eq!(next(&mut app), key(Key::Letter('a')));
@@ -137,6 +136,36 @@ fn ctrl_c_always_ends_the_answer() {
     drop(app);
     assert_eq!(computer.see(), "\r\n>: ");
     assert!(computer.types("dice\r").contains("could not find command"));
+}
+
+#[test]
+fn what_is_typed_ahead_waits_for_the_app_or_for_the_prompt() {
+    let (mut computer, mut app) = Computer::new(Trust::Yes);
+    app.open("dice").expect("it may");
+    computer.types("dice\rab");
+    computer.types("c");
+    assert_eq!(next(&mut app).as_deref(), Some(r#"Command("")"#));
+    app.take_keys().expect("there is a line");
+    computer.see();
+    for letter in ['a', 'b', 'c'] {
+        let key = Pressed { key: Key::Letter(letter), held: Default::default() };
+        assert_eq!(next(&mut app), Some(format!("{:?}", News::Key(key))));
+    }
+    // This is for the app too, which does not want it any more.
+    computer.types("d");
+    app.done().expect("it may");
+    assert_eq!(computer.see(), "\r\n>: ");
+
+    computer.types("dice 1\rdice 2\r");
+    assert_eq!(next(&mut app).as_deref(), Some(r#"Command("1")"#));
+    app.print("one\r\n").expect("it may");
+    computer.types("dice 3\r");
+    app.done().expect("it may");
+    assert!(computer.see().ends_with(">: dice 2\r\n"));
+    assert_eq!(next(&mut app).as_deref(), Some(r#"Command("2")"#));
+    app.done().expect("it may");
+    computer.see();
+    assert_eq!(next(&mut app).as_deref(), Some(r#"Command("3")"#));
 }
 
 #[test]

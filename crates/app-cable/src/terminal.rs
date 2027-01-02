@@ -64,7 +64,9 @@ enum Answer {
         takes_keys: bool,
     },
     /// Some of it may not be shown yet.
-    Whole,
+    Whole {
+        took_keys: bool,
+    },
 }
 
 impl Default for TerminalDesk {
@@ -203,8 +205,8 @@ impl<D: Deref<Target = TerminalDesk> + Clone, M: Fn() -> Option<D>> Terminal for
 
     fn done(&mut self) -> Result<(), Refusal> {
         let table = &mut *self.desk()?.table.borrow_mut();
-        if let Answer::Runs { .. } = table.answer {
-            table.answer = Answer::Whole;
+        if let Answer::Runs { takes_keys } = table.answer {
+            table.answer = Answer::Whole { took_keys: takes_keys };
             table.keys.clear();
             table.is_short = false;
         }
@@ -259,7 +261,7 @@ impl<D: Deref<Target = TerminalDesk>> Answers<D> {
             }
             _ => {}
         }
-        if let Answer::Runs { .. } | Answer::Whole = table.answer {
+        if let Answer::Runs { .. } | Answer::Whole { .. } = table.answer {
             let count = table.text.take(page.spare());
             page.keep(count);
             if table.is_short {
@@ -269,10 +271,12 @@ impl<D: Deref<Target = TerminalDesk>> Answers<D> {
         if !page.is_empty() {
             return Next::More;
         }
-        if table.is_closed || table.answer == Answer::Whole {
+        if table.is_closed || matches!(table.answer, Answer::Whole { .. }) {
+            if let Answer::Runs { takes_keys: true } | Answer::Whole { took_keys: true } = table.answer {
+                // It was for the app, and is no line.
+                while heard.byte().is_some() {}
+            }
             table.answer = Answer::Free;
-            // It was for the app, and is no line.
-            while heard.byte().is_some() {}
             return Next::Done;
         }
         Next::At(now + OFTEN)
@@ -319,10 +323,10 @@ impl<D: Deref<Target = TerminalDesk> + Clone> Commands for AppCommands<D> {
     fn hears(run: &Self::Run) -> Hears {
         let table = run.desk.table.borrow();
         match table.answer {
-            // The app is slow, or hangs. What more there is waits, and Ctrl+C does not.
-            Answer::Runs { takes_keys: true } if table.keys.room() == 0 => Hears::Stop,
-            Answer::Runs { takes_keys: true } => Hears::All,
-            _ => Hears::OnlyStop,
+            Answer::Runs { takes_keys: true } if table.keys.room() > 0 => Hears::All,
+            // The app did not say yet that it takes keys, or it is slow, or it hangs. What was typed waits for it, or for
+            // the prompt, and Ctrl+C does not.
+            _ => Hears::Stop,
         }
     }
 
