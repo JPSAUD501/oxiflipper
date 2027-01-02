@@ -74,15 +74,27 @@ impl<'a> Lent<'a> {
     }
 }
 
-/// The one place where an address gets a type: it is of this value of this area, or there is none.
-fn typed<A: Area, S: Sort>(at: NonNull<u8>, label: Label) -> Option<NonNull<S::Of<A>>> {
-    is_one(label, const { Label::of::<A, S>() }).then_some(at.cast())
+// Whether something is of the type that is wanted. These are told the label of that, because with the type itself each of them
+// would be there once more for every value of every area.
+
+/// Where the value is, when it is one of these.
+#[inline(never)]
+fn seen_as(seen: Seen<'_>, wanted: Label) -> Option<NonNull<u8>> {
+    (seen.label == Some(wanted)).then_some(seen.at)
 }
 
-/// Apart, because every type would have it once more.
+/// The same for one to change.
 #[inline(never)]
-fn is_one(label: Label, wanted: Label) -> bool {
-    label == wanted
+fn lent_as(lent: Lent<'_>, wanted: Label) -> Option<NonNull<u8>> {
+    let is_there = lent.is_filled.is_none_or(|is_filled| *is_filled);
+    (is_there && lent.label == wanted).then_some(lent.at)
+}
+
+/// The place, when it is for one of these, and what says that the value is there.
+#[inline(never)]
+fn place_for(place: Lent<'_>, wanted: Label) -> Option<(NonNull<u8>, &mut bool)> {
+    let is_filled = place.is_filled?;
+    (place.label == wanted).then_some((place.at, is_filled))
 }
 
 impl Cases for Marked {
@@ -94,9 +106,9 @@ impl Cases for Marked {
     }
 
     fn look<A: Area, S: Sort>(seen: Self::Seen<'_>) -> Option<&S::Of<A>> {
-        let value = typed::<A, S>(seen.at, seen.label?)?;
-        // SAFETY: the label is only there with a value, which nobody changes for as long as `seen` is there.
-        Some(unsafe { value.as_ref() })
+        let value = seen_as(seen, const { Label::of::<A, S>() })?;
+        // SAFETY: the label is only there with a value of its type, which nobody changes for as long as `seen` is there.
+        Some(unsafe { value.cast().as_ref() })
     }
 
     fn lend<A: Area, S: Sort>(value: &mut S::Of<A>) -> Self::Lent<'_> {
@@ -105,10 +117,9 @@ impl Cases for Marked {
     }
 
     fn open<A: Area, S: Sort>(lent: Self::Lent<'_>) -> Option<&mut S::Of<A>> {
-        let mut value = typed::<A, S>(lent.at, lent.label)?;
-        let is_there = lent.is_filled.is_none_or(|is_filled| *is_filled);
-        // SAFETY: the value is there, and nobody else has it for as long as `lent` is there.
-        if is_there { Some(unsafe { value.as_mut() }) } else { None }
+        let value = lent_as(lent, const { Label::of::<A, S>() })?;
+        // SAFETY: a value of the type of the label is there, and nobody else has it for as long as `lent` is there.
+        Some(unsafe { value.cast().as_mut() })
     }
 
     /// Most values are written in place, but some are on the stack for a moment. So each type has a frame of its own.
@@ -117,10 +128,10 @@ impl Cases for Marked {
     where
         S::Of<A>: Default,
     {
-        let (Some(to), Some(is_filled)) = (typed::<A, S>(place.at, place.label), place.is_filled) else { return };
+        let Some((to, is_filled)) = place_for(place, const { Label::of::<A, S>() }) else { return };
         // SAFETY: the place has the size and the alignment of the label, and nobody else has it. What was there before does
         // not have to be dropped, as it `Stays`.
-        unsafe { to.write(<S::Of<A>>::default()) };
+        unsafe { to.cast().write(<S::Of<A>>::default()) };
         *is_filled = true;
     }
 

@@ -3,7 +3,7 @@
 //! The values of an area for whoever does not know the area: the shell, which is there once for all of them, and whose
 //! code is not the code of the part that is loaded. Each is what it was in there, and only a label says which it is.
 
-use core::alloc::Layout;
+use core::{alloc::Layout, num::NonZeroU32};
 
 use oxiflipper_stays::Stays;
 
@@ -54,29 +54,26 @@ pub mod sort {
 
 /// What a value is, for whoever compares: of which area, which of its values, and how it lies in memory. Two builds of the
 /// same sources give the same.
+///
+/// It is two numbers and not a field for each, so that it goes to who compares in registers.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Label {
-    /// Made of the name of the area.
-    area: u16,
-    kind: Kind,
-    align: u8,
+    /// From the top: the mark of the area, the kind, and the alignment, which is never 0.
+    what: NonZeroU32,
     size: u32,
 }
 
 impl Label {
     pub const fn of<A: Area, S: Sort>() -> Self {
         const { assert!(align_of::<S::Of<A>>() <= 128) }
-        Self {
-            area: mark_of(A::CARD.name),
-            kind: S::KIND,
-            align: align_of::<S::Of<A>>() as u8,
-            size: size_of::<S::Of<A>>() as u32,
-        }
+        let what = align_of::<S::Of<A>>() as u32 | (S::KIND as u32) << 8 | (mark_of(A::CARD.name) as u32) << 16;
+        // The alignment is 1 or more, so nothing is added to what is not there.
+        Self { what: NonZeroU32::MIN.saturating_add(what - 1), size: size_of::<S::Of<A>>() as u32 }
     }
 
     /// There is none for a label that nobody made.
     pub fn layout(&self) -> Option<Layout> {
-        Layout::from_size_align(self.size as usize, self.align.into()).ok()
+        Layout::from_size_align(self.size as usize, (self.what.get() & 0xff) as usize).ok()
     }
 }
 
