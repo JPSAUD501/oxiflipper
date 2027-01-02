@@ -2,7 +2,7 @@
 
 //! A screen as a program reads it. It is made from the same value as the picture, and only when somebody asks.
 
-use core::fmt::Write as _;
+use core::fmt::{self, Write as _};
 
 use oxiflipper_design::{
     Action, Axis, Content, Detail, Fact, Key, Label, Launcher, List, Message, Name, Pad, Picture, Progress, Reading,
@@ -10,9 +10,11 @@ use oxiflipper_design::{
     system::{Lock, Passcode, Prompt, Who},
     within,
 };
-use oxiflipper_protocol::oxi;
+use oxiflipper_protocol::{Kept, Write, Writer, oxi};
 
 use crate::shown::{Eye, Seen};
+
+mod read;
 
 /// How many rows and how many lines one answer has.
 pub(crate) const ROWS: usize = 5;
@@ -425,123 +427,52 @@ const fn kind(seen: Seen<'_>) -> oxi::ScreenKind {
     }
 }
 
-/// All of a text, or its two ends when it is too long, because names that begin the same often end in another way.
-fn cut<const BYTES: usize>(text: &str) -> Text<BYTES> {
+/// All of a text, or its two ends when it has more bytes than `most`, because names that begin the same often end in
+/// another way.
+fn cut<'t>(text: &'t str, most: usize, room: &'t mut Text<TEXT>) -> &'t str {
     const LEFT_OUT: &str = "…";
-    Text::whole(text).unwrap_or_else(|| {
-        let end = (BYTES - LEFT_OUT.len()) / 2;
-        let start = BYTES - LEFT_OUT.len() - end;
-        let (start, end) = (text.floor_char_boundary(start), text.ceil_char_boundary(text.len() - end));
-        let mut both = Text::default();
-        for part in [text.get(..start), Some(LEFT_OUT), text.get(end..)] {
-            both.push_all(part.unwrap_or_default());
-        }
-        both
-    })
-}
-
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
-struct Words<const BYTES: usize> {
-    text: Text<BYTES>,
-    is_from_outside: bool,
-}
-
-impl<const BYTES: usize> Words<BYTES> {
-    fn of(label: Label<'_>) -> Self {
-        Self { text: cut(label.text()), is_from_outside: label.is_from_outside() }
+    if text.len() <= most {
+        return text;
     }
-
-    fn lend(&self) -> oxi::Text<'_> {
-        oxi::Text { text: self.text.as_str(), is_from_outside: self.is_from_outside }
+    let end = (most - LEFT_OUT.len()) / 2;
+    let start = most - LEFT_OUT.len() - end;
+    let (start, end) = (text.floor_char_boundary(start), text.ceil_char_boundary(text.len() - end));
+    for part in [text.get(..start), Some(LEFT_OUT), text.get(end..)] {
+        room.push_all(part.unwrap_or_default());
     }
+    room.as_str()
 }
 
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
-struct Does {
-    label: Text<SHORT>,
-    is_held: bool,
-    sends: bool,
-}
-
-impl Does {
-    fn of(action: Action<'_>) -> Self {
-        let is_held = action.takes == Takes::Hold;
-        Self { label: cut(action.label), is_held, sends: action.sends }
-    }
-
-    fn lend(&self) -> oxi::ScreenAction<'_> {
-        oxi::ScreenAction { label: self.label.as_str(), is_held: self.is_held, sends: self.sends }
-    }
-}
-
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
-struct KeptRow {
-    /// 0 for a row that OK does nothing with.
-    node: u32,
-    name: Words<TEXT>,
-    value: Text<SHORT>,
-    is_selected: bool,
-    is_coming: bool,
-    ok: Option<Does>,
-}
-
-impl KeptRow {
-    fn lend(&self) -> oxi::ScreenRow<'_> {
-        oxi::ScreenRow {
-            node: self.node,
-            text: Some(self.name.lend()),
-            value: self.value.as_str(),
-            is_selected: self.is_selected,
-            is_coming: self.is_coming,
-            ok: self.ok.as_ref().map(Does::lend),
-        }
-    }
-}
-
-#[derive(Clone, PartialEq, Eq, Debug)]
-enum Kept {
-    Rows([KeptRow; ROWS]),
-    Lines([Words<TEXT>; LINES]),
-}
-
-/// A screen as data, for `screen.look`. It keeps what it says, because the screen may be another one by the time that
-/// all of it was sent.
-#[derive(Clone, PartialEq, Eq, Debug)]
+/// A screen as data, for `screen.look`: the answer itself, as it goes to the program. It is written while the screen says
+/// it, because the screen may be another one by the time that all of it was sent.
+#[derive(Clone)]
 pub struct Look {
     revision: u32,
     name: Text<SHORT>,
-    kind: oxi::ScreenKind,
-    says: oxi::ScreenSays,
-    is_locked: bool,
-    title: Words<TEXT>,
-    ok: Option<Does>,
-    held: Option<Does>,
-    back: Text<SHORT>,
-    /// How many rows or lines there are, and which one is the first here.
-    extent: Extent,
-    first: usize,
-    /// How many of them are here.
-    filled: usize,
-    content: Kept,
+    length: usize,
+    bytes: [u8; Look::MOST],
 }
 
 impl Look {
-    pub(crate) fn new(revision: u32, says: oxi::ScreenSays, is_locked: bool) -> Self {
-        Self {
-            revision,
-            name: Text::default(),
-            kind: oxi::ScreenKind::Drawing,
-            says,
-            is_locked,
-            title: Words::default(),
-            ok: None,
-            held: None,
-            back: Text::default(),
-            extent: Extent::default(),
-            first: 0,
-            filled: 0,
-            content: Kept::Lines(Default::default()),
+    /// What the definitions let it have: five rows of 157 bytes, and 240 around them. Ten lines are less.
+    const MOST: usize = 1040;
+
+    /// The screen that `see` shows to whoever it is given, from this row or line on.
+    pub(crate) fn of(
+        revision: u32,
+        says: oxi::ScreenSays,
+        is_locked: bool,
+        first: usize,
+        see: &dyn Fn(&mut dyn Eye),
+    ) -> Self {
+        let mut look = Self { revision, name: Text::default(), length: 0, bytes: [0; Self::MOST] };
+        let mut reader = Reader { look: &mut look, says, is_locked, first };
+        see(&mut reader);
+        if reader.look.length == 0 {
+            // The device starts, and nothing on the display says anything.
+            reader.see("", "", Seen::View(&View::new("", Content::Drawing(&|_| {}))));
         }
+        look
     }
 
     pub const fn revision(&self) -> u32 {
@@ -553,39 +484,25 @@ impl Look {
         self.name.as_str()
     }
 
-    /// The message for it. What it has room for is what the message has room for.
+    fn bytes(&self) -> &[u8] {
+        self.bytes.get(..self.length).unwrap_or_default()
+    }
+
+    /// What a program reads in it. Only the tests and the device that `oxi` plays want to know: the Flipper sends the bytes.
     pub fn lend<R>(&self, with: impl FnOnce(&oxi::Screen<'_>) -> R) -> R {
-        let (mut rows, mut lines) = ([oxi::ScreenRow::default(); ROWS], [oxi::Text::default(); LINES]);
-        let (count, first) = (self.extent.lines as u32, self.first as u32);
-        let content = match &self.content {
-            Kept::Rows(kept) => {
-                rows.iter_mut().zip(kept).for_each(|(row, kept)| *row = kept.lend());
-                let rows = rows.get(..self.filled).unwrap_or_default();
-                oxi::ScreenContent::Rows(oxi::ScreenRows { count, first, rows })
-            }
-            Kept::Lines(kept) => {
-                lines.iter_mut().zip(kept).for_each(|(line, kept)| *line = kept.lend());
-                oxi::ScreenContent::Lines(oxi::ScreenLines {
-                    lines: lines.get(..self.filled).unwrap_or_default(),
-                    count,
-                    first,
-                    bytes_before: self.extent.before as u32,
-                    bytes_after: self.extent.after as u32,
-                })
-            }
-        };
-        with(&oxi::Screen {
-            revision: self.revision,
-            name: self.name(),
-            kind: self.kind,
-            says: self.says,
-            is_locked: self.is_locked,
-            title: (!self.title.text.as_str().is_empty()).then(|| self.title.lend()),
-            ok: self.ok.as_ref().map(Does::lend),
-            held: self.held.as_ref().map(Does::lend),
-            back: self.back.as_str(),
-            content,
-        })
+        read::screen(self.bytes(), with).expect("it was written here")
+    }
+}
+
+impl Write for Look {
+    fn write(&self, to: &mut Writer<'_>) {
+        Kept(self.bytes()).write(to);
+    }
+}
+
+impl fmt::Debug for Look {
+    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.lend(|screen| screen.fmt(to))
     }
 }
 
@@ -594,59 +511,135 @@ const fn node(at: usize) -> u32 {
     at as u32 + 1
 }
 
-/// Fills a [`Look`], from this row or line on.
-pub(crate) struct Reader<'a> {
-    pub look: &'a mut Look,
-    pub first: usize,
+/// Writes a [`Look`], from this row or line on.
+struct Reader<'a> {
+    look: &'a mut Look,
+    says: oxi::ScreenSays,
+    is_locked: bool,
+    first: usize,
 }
 
 impl Eye for Reader<'_> {
     fn see(&mut self, area: &'static str, name: &'static str, seen: Seen<'_>) {
+        debug_assert!(self.look.length == 0, "two screens are on at once");
         let dot = if area.is_empty() || name.is_empty() { "" } else { "." };
         for part in [area, dot, name] {
             self.look.name.push_all(part);
         }
-        self.look.kind = kind(seen);
-        say(seen, Window::from(self.first), self);
+        let mut to = Writer::new(&mut self.look.bytes);
+        to.uint32(oxi::Screen::REVISION, self.look.revision)
+            .text(oxi::Screen::NAME, self.look.name.as_str(), SHORT)
+            .uint32(oxi::Screen::KIND, kind(seen) as u32)
+            .uint32(oxi::Screen::SAYS, self.says as u32)
+            .uint32(oxi::Screen::IS_LOCKED, self.is_locked.into());
+        let extent = Extent::default();
+        let mut teller = Teller { to: &mut to, field: 0, first: self.first, has_rows: false, extent, filled: 0 };
+        teller.field(oxi::Screen::TITLE, seen);
+        teller.content(seen);
+        for field in [oxi::Screen::OK, oxi::Screen::BACK, oxi::Screen::HELD] {
+            teller.field(field, seen);
+        }
+        let length = to.finish();
+        debug_assert!(length.is_some(), "{} says more than the definitions let it", self.look.name());
+        self.look.length = length.unwrap_or_default();
     }
 }
 
-impl Hears for Reader<'_> {
+/// Writes what a screen says. The fields of the answer have an order of their own, so the screen says all of it once for each
+/// field, and nothing has to be kept until its turn comes.
+struct Teller<'t, 'b> {
+    to: &'t mut Writer<'b>,
+    /// The one that is written now, by its number in [`oxi::Screen`].
+    field: u32,
+    first: usize,
+    /// It is known once the title was said. What a screen with rows says beside them is left out.
+    has_rows: bool,
+    /// How many lines there are, and how many of them are here.
+    extent: Extent,
+    filled: usize,
+}
+
+impl Teller<'_, '_> {
+    fn words_in(&mut self, field: u32, words: Label<'_>) {
+        let mut room = Text::EMPTY;
+        let text = cut(words.text(), TEXT, &mut room);
+        self.to.message(field, &oxi::Text { text, is_from_outside: words.is_from_outside() });
+    }
+
+    fn field(&mut self, field: u32, seen: Seen<'_>) {
+        self.field = field;
+        say(seen, Window::from(self.first), self);
+    }
+
+    /// The rows, or the lines where there are none. There are none of both in a drawing, and that is no line.
+    fn content(&mut self, seen: Seen<'_>) {
+        let field = if self.has_rows { oxi::Screen::ROWS } else { oxi::Screen::LINES };
+        let from = self.to.open(field);
+        self.field(field, seen);
+        if !self.has_rows {
+            let Extent { lines, before, after } = self.extent;
+            self.to
+                .uint32(oxi::ScreenLines::COUNT, lines as u32)
+                .uint32(oxi::ScreenLines::FIRST, self.first.min(lines) as u32)
+                .uint32(oxi::ScreenLines::BYTES_BEFORE, before as u32)
+                .uint32(oxi::ScreenLines::BYTES_AFTER, after as u32);
+        }
+        self.to.close(from);
+    }
+}
+
+fn action<'l>(action: Action<'l>, room: &'l mut Text<TEXT>) -> oxi::ScreenAction<'l> {
+    let is_held = action.takes == Takes::Hold;
+    oxi::ScreenAction { label: cut(action.label, SHORT, room), is_held, sends: action.sends }
+}
+
+impl Hears for Teller<'_, '_> {
     fn title(&mut self, title: Label<'_>) {
-        self.look.title = Words::of(title);
+        if self.field == oxi::Screen::TITLE && !title.text().is_empty() {
+            self.words_in(self.field, title);
+        }
     }
 
     fn rows(&mut self, count: usize) {
-        (self.look.content, self.look.filled) = (Kept::Rows(Default::default()), 0);
-        self.page(Extent { lines: count, ..Extent::default() });
+        self.has_rows = true;
+        if self.field == oxi::Screen::ROWS {
+            self.to
+                .uint32(oxi::ScreenRows::COUNT, count as u32)
+                .uint32(oxi::ScreenRows::FIRST, self.first.min(count) as u32);
+        }
     }
 
     fn row(&mut self, line: &Line<'_>) {
         // The selected one comes from wherever it is, and that one is for whoever looks for a way.
-        if line.at.wrapping_sub(self.first) < ROWS
-            && let Kept::Rows(rows) = &mut self.look.content
-            && let Some(free) = rows.get_mut(self.look.filled)
-        {
-            self.look.filled += 1;
-            free.node = if line.is_there() { node(line.at) } else { 0 };
-            free.name = Words::of(line.row.name);
-            // The value has no mark of its own, so the name has it for both.
-            free.name.is_from_outside |= line.value.is_from_outside();
-            free.value = cut(line.value.text());
-            (free.is_selected, free.is_coming) = (line.is_selected, line.row.is_coming);
-            free.ok = line.row.action.map(Does::of);
+        if self.field != oxi::Screen::ROWS || line.at.wrapping_sub(self.first) >= ROWS {
+            return;
         }
+        let [mut name, mut value, mut label] = [Text::EMPTY; 3];
+        let text = oxi::Text {
+            text: cut(line.row.name.text(), TEXT, &mut name),
+            // The value has no mark of its own, so the name has it for both.
+            is_from_outside: line.row.name.is_from_outside() || line.value.is_from_outside(),
+        };
+        self.to.message(
+            oxi::ScreenRows::ROWS,
+            &oxi::ScreenRow {
+                node: if line.is_there() { node(line.at) } else { 0 },
+                text: Some(text),
+                value: cut(line.value.text(), SHORT, &mut value),
+                is_selected: line.is_selected,
+                ok: line.row.action.map(|ok| action(ok, &mut label)),
+                is_coming: line.row.is_coming,
+            },
+        );
     }
 
     /// A screen without rows says only what there is.
     fn words(&mut self, _: usize, words: Label<'_>) {
-        if words.text().is_empty() || matches!(self.look.content, Kept::Rows(_)) {
-            return;
-        }
-        self.look.extent.lines += 1;
-        self.look.first = self.first.min(self.look.extent.lines);
-        if self.look.extent.lines > self.first {
-            self.line(0, words);
+        if self.field == oxi::Screen::LINES && !words.text().is_empty() {
+            self.extent.lines += 1;
+            if self.extent.lines > self.first {
+                self.line(0, words);
+            }
         }
     }
 
@@ -655,24 +648,29 @@ impl Hears for Reader<'_> {
     }
 
     fn line(&mut self, _: usize, line: Label<'_>) {
-        if let Kept::Lines(lines) = &mut self.look.content
-            && let Some(free) = lines.get_mut(self.look.filled)
-        {
-            self.look.filled += 1;
-            *free = Words::of(line);
+        if self.field == oxi::Screen::LINES && self.filled < LINES {
+            self.filled += 1;
+            self.words_in(oxi::ScreenLines::LINES, line);
         }
     }
 
     fn page(&mut self, extent: Extent) {
-        (self.look.extent, self.look.first) = (extent, self.first.min(extent.lines));
+        if self.field == oxi::Screen::LINES {
+            self.extent = extent;
+        }
     }
 
-    fn does(&mut self, is_held: bool, action: Action<'_>) {
-        *(if is_held { &mut self.look.held } else { &mut self.look.ok }) = Some(Does::of(action));
+    fn does(&mut self, is_held: bool, does: Action<'_>) {
+        let field = if is_held { oxi::Screen::HELD } else { oxi::Screen::OK };
+        if self.field == field {
+            self.to.message(field, &action(does, &mut Text::default()));
+        }
     }
 
     fn back(&mut self, back: &str) {
-        self.look.back = cut(back);
+        if self.field == oxi::Screen::BACK {
+            self.to.text(self.field, cut(back, SHORT, &mut Text::default()), SHORT);
+        }
     }
 }
 
@@ -822,7 +820,7 @@ mod tests {
 
     #[test]
     fn what_has_no_room_says_so_and_keeps_both_ends() {
-        let cut = |text: &str| std::string::String::from(cut::<16>(text).as_str());
+        let cut = |text: &str| std::string::String::from(cut(text, 16, &mut Text::default()));
         assert_eq!(cut("Portão da garagem 2"), "Portão…agem 2");
         assert_eq!(cut("sixteen letters!"), "sixteen letters!");
         assert!(cut(&"🐬".repeat(9)).len() <= 16);
