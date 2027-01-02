@@ -16,7 +16,7 @@ use crate::{
     loader::Doing,
     ports::radio::{
         SubGhz,
-        half::Half,
+        half::{Half, Resting},
         wire::{DataWire, Outlets},
     },
     radios::{
@@ -25,7 +25,7 @@ use crate::{
         subghz::inside,
     },
     shared::{Shared, Speaker, Supply},
-    signals::{Comparator, Dma, Lane, Pin17, Rings},
+    signals::{Comparator, Dma, Lane, Pin17, Rings, subghz::Pin},
     speaker::{Hears, Parts},
     turns::Turn,
 };
@@ -123,9 +123,7 @@ pub async fn lend(desk: Desk<'_>, stop: &Stop, does: Does<'_>) -> Result<Ending,
         input: bench.spi_in.reborrow(),
         output: bench.spi_out.reborrow(),
     };
-    let (timer, data) = (bench.timer_2.reborrow(), bench.subghz_data.reborrow());
-    let wire = DataWire::new(timer, data, &lane, &outlets);
-    let (bus, comparator, mut outside, loan);
+    let (bus, comparator, outside, loan);
     if let Some(Top { socket, supply, loan: pins }) = &mut top {
         loan = Some(&*pins);
         let other;
@@ -136,15 +134,16 @@ pub async fn lend(desk: Desk<'_>, stop: &Stop, does: Does<'_>) -> Result<Ending,
             return Err(Ending::Failed(ProblemCode::NotFound));
         }
         comparator = Comparator::on_header(bench.rfid_comparator.reborrow()).await;
-        outside = Some(Half::outside(module, wire.beside(socket.data.pin(), &comparator), law));
+        outside = Some(Resting::outside(module, Pin::Header(socket.data.pin(), &comparator)));
     } else {
         bus = wires.for_subghz();
         outside = None;
         loan = None;
     }
     let chip = inside(bus, &mut bench.subghz_select, &mut bench.subghz_antenna);
-    let mut inside = Half::inside(chip, wire, law);
-    let mut radio = SubGhz::new(&mut inside, outside.as_mut(), law);
+    let pin = Pin::Inside(bench.subghz_data.reborrow());
+    let wire = DataWire::new(bench.timer_2.reborrow(), pin, &lane, &outlets);
+    let mut radio = SubGhz::new(Half::inside(chip, wire, law), outside);
     let job = does(Lent { radio: &mut radio, longer: PhantomData }).ok_or(BUSY)?;
     let lost = async {
         match loan {

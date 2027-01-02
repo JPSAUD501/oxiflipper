@@ -26,7 +26,7 @@ use crate::{
         spi::Wires,
         subghz::{self, Data},
     },
-    signals::{Comparator, Lane},
+    signals::{Comparator, Lane, subghz::Pin},
     works::{NO_ROOM, wires},
 };
 
@@ -52,7 +52,7 @@ async fn inside(test: &Test<'_>, held: Lent<'_>) -> Result<Ending, End> {
     radio.check(&mut Data::new(bench.subghz_data.reborrow())).map_err(air::refused)?;
     let lane = Lane::new(dma!(bench, space));
     let outlets = Outlets::default();
-    let wire = DataWire::new(bench.timer_2.reborrow(), bench.subghz_data.reborrow(), &lane, &outlets);
+    let wire = DataWire::new(bench.timer_2.reborrow(), Pin::Inside(bench.subghz_data.reborrow()), &lane, &outlets);
     let mut half = Half::inside(radio, wire, law);
     test.go(Ports { air: &mut Radio::new(&mut half, law), ..idle.ports(test) }, held, None).await
 }
@@ -74,9 +74,8 @@ async fn outside(test: &Test<'_>, select: Select, held: Lent<'_>) -> Result<Endi
     is_there.map_err(air::no_module)?;
     let comparator = Comparator::on_header(bench.rfid_comparator.reborrow()).await;
     let lane = Lane::new(dma!(bench, space));
-    let (outside, outlets) = ((pins.data.pin(), &comparator), Outlets::default());
-    let (timer, inside) = (bench.timer_2.reborrow(), bench.subghz_data.reborrow());
-    let (_, wire) = DataWire::both(timer, inside, outside, &lane, &outlets);
+    let (pin, outlets) = (Pin::Header(pins.data.pin(), &comparator), Outlets::default());
+    let wire = DataWire::new(bench.timer_2.reborrow(), pin, &lane, &outlets);
     let mut half = Half::outside(radio, wire, law);
     let lost = pin!(lost(&loan, select.pins()));
     test.go(Ports { air: &mut Radio::new(&mut half, law), ..idle.ports(test) }, held, Some(lost)).await

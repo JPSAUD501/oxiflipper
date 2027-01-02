@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::task::{Context, Poll};
+use core::{
+    mem::swap,
+    task::{Context, Poll},
+};
 
 use embassy_time::{Duration, Instant};
 use oxiflipper_cc1101::{self as cc1101, Direct, Law, Packets, Path, Payload, Received, Station, Trouble};
@@ -13,7 +16,7 @@ use crate::{
         outside::{Keeps, Module},
         subghz::{Radio, tell},
     },
-    signals::wake_after,
+    signals::{subghz::Pin, wake_after},
 };
 
 const _: () = assert!(LONGEST_PACKET == cc1101::LONGEST_PACKET);
@@ -24,45 +27,83 @@ const CHECK: Duration = Duration::from_millis(250);
 /// The chip says by itself when a packet came or went only on the data pin, which here belongs to the signals.
 const LOOK: Duration = Duration::from_millis(1);
 
+/// One of the two chips.
+struct Chip<'b> {
+    /// "inside" or "outside", for the log.
+    place: &'static str,
+    /// It goes to rest by itself when this is dropped.
+    radio: Radio<'b>,
+    /// What the chip lives on, which goes after it.
+    _keeps: Option<Keeps<'b>>,
+}
+
+impl<'b> Chip<'b> {
+    fn outside(Module { radio, keeps }: Module<'b>) -> Self {
+        Self { place: "outside", radio, _keeps: Some(keeps) }
+    }
+}
+
+/// A chip that sleeps while another one has the wire, with our end of its data pin.
+pub struct Resting<'b> {
+    chip: Chip<'b>,
+    pin: Pin<'b>,
+}
+
+impl<'b> Resting<'b> {
+    pub fn outside(module: Module<'b>, pin: Pin<'b>) -> Self {
+        Self { chip: Chip::outside(module), pin }
+    }
+
+    /// Whether the chip is there.
+    pub fn answers(&mut self) -> bool {
+        self.chip.radio.answers()
+    }
+}
+
 /// One of the two radios: a chip with the wire of its data pin. Before the first call and after `off` the chip sleeps, and
 /// nobody drives the pin.
 pub struct Half<'b> {
-    /// "inside" or "outside", for the log.
-    place: &'static str,
     wire: DataWire<'b>,
-    /// It goes to rest by itself when this is dropped.
-    radio: Radio<'b>,
+    chip: Chip<'b>,
     law: &'b Law,
     limits: Limits,
     /// When to ask the chip next, while a signal goes out.
     check: Option<Instant>,
     /// Since when a packet goes out.
     since: Instant,
-    /// What the chip lives on, which goes after it.
-    _keeps: Option<Keeps<'b>>,
 }
 
 impl<'b> Half<'b> {
     pub fn inside(radio: Radio<'b>, wire: DataWire<'b>, law: &'b Law) -> Self {
-        Self::new("inside", radio, None, wire, law)
+        Self::new(Chip { place: "inside", radio, _keeps: None }, wire, law)
     }
 
-    pub fn outside(Module { radio, keeps }: Module<'b>, wire: DataWire<'b>, law: &'b Law) -> Self {
-        Self::new("outside", radio, Some(keeps), wire, law)
+    pub fn outside(module: Module<'b>, wire: DataWire<'b>, law: &'b Law) -> Self {
+        Self::new(Chip::outside(module), wire, law)
     }
 
-    fn new(place: &'static str, radio: Radio<'b>, keeps: Option<Keeps<'b>>, wire: DataWire<'b>, law: &'b Law) -> Self {
-        let (limits, check, since) = (Limits::Region, None, Instant::MIN);
-        Self { place, wire, radio, law, limits, check, since, _keeps: keeps }
+    fn new(chip: Chip<'b>, wire: DataWire<'b>, law: &'b Law) -> Self {
+        Self { wire, chip, law, limits: Limits::Region, check: None, since: Instant::MIN }
+    }
+
+    /// Goes on with the other chip, and this one rests. Only one of them listens or sends at a time, so they share the wire.
+    pub fn change(&mut self, other: &mut Resting<'b>) {
+        self.off();
+        swap(&mut self.chip, &mut other.chip);
+        self.wire.change(&mut other.pin);
+    }
+
+    pub const fn law(&self) -> &'b Law {
+        self.law
     }
 
     fn warn(&self, what: &'static str, trouble: Trouble) {
-        defmt::warn!("{}: {}: {}", self.place, what, trouble.word());
+        defmt::warn!("{}: {}: {}", self.chip.place, what, trouble.word());
     }
 
     /// The only way to send. The law is asked here, each time.
     fn send(&mut self, limits: Limits, payload: Option<Payload<'_>>) -> Result<(), Trouble> {
-        let (law, radio) = (self.law, &mut self.radio);
+        let (law, radio) = (self.law, &mut self.chip.radio);
         law.with(limits, |rules| match payload {
             None => radio.send(rules, law.airtime()),
             Some(payload) => radio.send_packet(rules, law.airtime(), payload),
@@ -70,7 +111,7 @@ impl<'b> Half<'b> {
     }
 
     fn begin(&mut self, carrier: Carrier) -> Option<Instant> {
-        self.radio.frequency().filter(|to| to.hertz() == carrier.frequency)?;
+        self.chip.radio.frequency().filter(|to| to.hertz() == carrier.frequency)?;
         if !self.wire.ready() {
             return None;
         }
@@ -88,7 +129,7 @@ impl<'b> Half<'b> {
         let now = Instant::now();
         let mut next = self.check.ok_or(Late)?;
         if now >= next {
-            if let Err(trouble) = self.radio.confirm() {
+            if let Err(trouble) = self.chip.radio.confirm() {
                 self.warn("the signal ended", trouble);
                 self.silence();
                 return Err(Late);
@@ -105,7 +146,7 @@ impl<'b> Half<'b> {
             return;
         }
         self.wire.leave();
-        if let Err(trouble) = self.radio.stop() {
+        if let Err(trouble) = self.chip.radio.stop() {
             self.warn("the chip was reset after a signal", trouble);
         }
         self.wire.rest();
@@ -114,12 +155,12 @@ impl<'b> Half<'b> {
     /// Whether the chip is there.
     pub fn answers(&mut self) -> bool {
         self.off();
-        self.radio.answers()
+        self.chip.radio.answers()
     }
 
     /// Which way signals go to the antenna from the next `tune` on. None is the one that fits the frequency.
     pub fn through(&mut self, path: Option<Path>) {
-        self.radio.through(path);
+        self.chip.radio.through(path);
     }
 
     /// Goes there and is silent. [`Trouble::Absent`] is a chip that is not there.
@@ -127,20 +168,20 @@ impl<'b> Half<'b> {
         self.silence();
         self.wire.copy_to(copies);
         self.tell(to);
-        self.radio.tune(to)
+        self.chip.radio.tune(to)
     }
 
     /// Not at each hop, which is only another frequency.
     fn tell<M>(&self, to: &Station<M>) {
-        if !self.radio.has(&to.preset) {
-            tell(self.place, to.preset.changes(), to.preset.power());
+        if !self.chip.radio.has(&to.preset) {
+            tell(self.chip.place, to.preset.changes(), to.preset.power());
         }
     }
 
     /// Has the chip listen where it was tuned to.
     pub fn listen(&mut self) -> (&mut dyn Ear, &mut dyn Meter) {
         self.silence();
-        if let Err(trouble) = self.radio.listen() {
+        if let Err(trouble) = self.chip.radio.listen() {
             // The meter says so.
             self.warn("the chip does not listen", trouble);
         }
@@ -149,7 +190,7 @@ impl<'b> Half<'b> {
 
     /// The ear and the meter of the last [`listen`](Self::listen), which goes on.
     pub fn hearing(&mut self) -> (&mut dyn Ear, &mut dyn Meter) {
-        (&mut self.wire, &mut self.radio)
+        (&mut self.wire, &mut self.chip.radio)
     }
 
     /// It asks the law again at each start.
@@ -162,7 +203,7 @@ impl<'b> Half<'b> {
         self.silence();
         self.wire.rest();
         self.tell(to);
-        self.radio.wait_at(to)
+        self.chip.radio.wait_at(to)
     }
 
     pub fn poll_packet(
@@ -170,7 +211,7 @@ impl<'b> Half<'b> {
         cx: &mut Context<'_>,
         into: &mut [u8; LONGEST_PACKET],
     ) -> Poll<Result<Packet, RadioGone>> {
-        Poll::Ready(match self.radio.look(into) {
+        Poll::Ready(match self.chip.radio.look(into) {
             Ok(Some(Received { length, strength, quality })) => {
                 Ok(Packet { length, strength: strength.tenths(), quality })
             }
@@ -184,7 +225,7 @@ impl<'b> Half<'b> {
 
     pub fn is_hearing(&mut self) -> bool {
         // A chip in trouble hears nothing, and says so to whoever asks for a packet.
-        self.radio.is_hearing().unwrap_or(false)
+        self.chip.radio.is_hearing().unwrap_or(false)
     }
 
     pub fn send_packet(&mut self, bytes: &[u8], limits: Limits) -> Result<(), Unheard> {
@@ -206,7 +247,7 @@ impl<'b> Half<'b> {
         let time = self.since.elapsed();
         // Before that the chip may not be on the air yet, and it would look as if it was over.
         if time > LOOK {
-            match self.radio.is_gone() {
+            match self.chip.radio.is_gone() {
                 Ok(true) => return Poll::Ready(Ok(())),
                 Ok(false) if time < LONGEST => {}
                 Ok(false) => return Poll::Ready(Err(self.gone(Trouble::Stuck))),
@@ -225,7 +266,7 @@ impl<'b> Half<'b> {
     pub fn off(&mut self) {
         self.silence();
         self.wire.rest();
-        self.radio.rest();
+        self.chip.radio.rest();
     }
 }
 

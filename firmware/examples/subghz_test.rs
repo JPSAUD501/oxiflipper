@@ -133,7 +133,7 @@ use radios::{
 };
 use report::Findings;
 use shared::Shared;
-use signals::{Dma, Lane, Rings};
+use signals::{Dma, Lane, Rings, subghz::Pin};
 use speaker::{Hears, Parts};
 
 /// The remote that run.py puts on the air, and a file that lets the device send there for 1 percent of an hour.
@@ -198,9 +198,8 @@ macro_rules! radio {
             rings: $rings.reborrow(),
         });
         let outlets = Outlets { speaker: $speaker, pin_17: None };
-        let wire = DataWire::new(bench.timer_2.reborrow(), bench.subghz_data.reborrow(), &lane, &outlets);
-        let mut half = Half::inside(chip!(bench), wire, $law);
-        let mut $radio = SubGhz::new(&mut half, None, $law);
+        let wire = DataWire::new(bench.timer_2.reborrow(), Pin::Inside(bench.subghz_data.reborrow()), &lane, &outlets);
+        let mut $radio = SubGhz::new(Half::inside(chip!(bench), wire, $law), None);
     };
 }
 

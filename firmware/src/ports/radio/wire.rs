@@ -2,15 +2,12 @@
 
 use core::task::{Context, Poll};
 
-use embassy_stm32::{
-    Peri,
-    peripherals::{PA1, PB2, TIM2},
-};
+use embassy_stm32::{Peri, peripherals::TIM2};
 use oxiflipper_ports::{Copies, Ear, Heard, Late};
 use oxiflipper_signal::Pulse;
 
 use crate::signals::{
-    Comparator, Dma, Lane, Pin17, Taken,
+    Dma, Lane, Pin17, Taken,
     subghz::{Air, Pin, Quiet, Sender},
 };
 
@@ -50,33 +47,14 @@ enum Doing<'b> {
 }
 
 impl<'b> DataWire<'b> {
-    /// Of the chip inside.
-    pub fn new(timer: Peri<'b, TIM2>, pin: Peri<'b, PA1>, lane: &'b Lane<'b>, outlets: &'b Outlets<'b>) -> Self {
-        Self::of(timer, Pin::Inside(pin), lane, outlets)
-    }
-
-    /// The one of a module on the header, beside this one. Only one of the two listens or sends at a time.
-    pub fn beside(&self, pin: Peri<'b, PB2>, comparator: &'b Comparator<'b>) -> Self {
-        // SAFETY: each uses the timer only while it has the lane, which one of them has at a time.
-        let timer = unsafe { self.timer.clone_unchecked() };
-        Self::of(timer, Pin::Header(pin, comparator), self.lane, self.outlets)
-    }
-
-    /// Of the chip inside, and of a module on the header.
-    pub fn both(
-        timer: Peri<'b, TIM2>,
-        inside: Peri<'b, PA1>,
-        (outside, comparator): (Peri<'b, PB2>, &'b Comparator<'b>),
-        lane: &'b Lane<'b>,
-        outlets: &'b Outlets<'b>,
-    ) -> (Self, Self) {
-        let inside = Self::new(timer, inside, lane, outlets);
-        let outside = inside.beside(outside, comparator);
-        (inside, outside)
-    }
-
-    fn of(timer: Peri<'b, TIM2>, pin: Pin<'b>, lane: &'b Lane<'b>, outlets: &'b Outlets<'b>) -> Self {
+    pub fn new(timer: Peri<'b, TIM2>, pin: Pin<'b>, lane: &'b Lane<'b>, outlets: &'b Outlets<'b>) -> Self {
         Self { timer, pin, lane, outlets, copies: Copies::default(), silence: None, doing: Doing::Nothing }
+    }
+
+    /// From now on it is at the pin of another chip, and gives the one that it had for that. Nothing may go on here.
+    pub fn change(&mut self, pin: &mut Pin<'b>) {
+        self.rest();
+        core::mem::swap(&mut self.pin, pin);
     }
 
     fn speaker(&self) -> Option<&'b dyn Fn(Pulse)> {
