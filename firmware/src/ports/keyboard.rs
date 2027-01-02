@@ -67,7 +67,7 @@ pub fn is_played_by(keyboard: &Keyboard, role: &'static dyn Role) {
 
 /// Nothing is in the air or on the cable before somebody asks for it at one of the ports. The owner of the cable plays
 /// that part of it.
-#[embassy_executor::task]
+#[embassy_executor::task(embassy_executor = oxiflipper_firmware_lasting)]
 pub async fn run(keyboard: &'static Keyboard, roles: &'static Roles) {
     keyboard.run(&mut Air { keyboard, bluetooth: roles.bluetooth(), is_sending: false, lamps: None }).await;
 }

@@ -27,7 +27,7 @@ const AWAY: &str = "oxiflipper/away";
 const FOLDERS: [&str; 2] = ["oxiflipper", AWAY];
 
 /// The one who does what the shelves want of the card. It waits for its turn like all others.
-#[embassy_executor::task]
+#[embassy_executor::task(embassy_executor = oxiflipper_firmware_lasting)]
 pub async fn run(shelves: &'static Shelves, keeper: &'static Keeper) {
     loop {
         let task = poll_fn(|cx| shelves.0.poll_task(cx)).await;

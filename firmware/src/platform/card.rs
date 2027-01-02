@@ -22,7 +22,7 @@ pub fn start(tasks: Spawner, keeper: &'static Keeper, clock: &'static dyn Clock)
     desks
 }
 
-#[embassy_executor::task(name = "files")]
+#[embassy_executor::task(name = "files", embassy_executor = oxiflipper_firmware_lasting)]
 async fn answer(keeper: &'static Keeper, desks: All, sheet: &'static Sheet, clock: &'static dyn Clock) {
     // What the device keeps waits for its turn, however long that takes: nobody looks at it meanwhile, and a file that was
     // written by halves would need more than another try.

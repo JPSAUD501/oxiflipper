@@ -335,7 +335,7 @@ fn millis() -> u64 {
     Instant::now().as_millis()
 }
 
-#[embassy_executor::task(name = "date")]
+#[embassy_executor::task(name = "date", embassy_executor = oxiflipper_firmware_lasting)]
 pub async fn run() {
     /// The lights of an alarm are on for so long, and off for as long. The last time of a round goes on to its end.
     const BLINK: u64 = 250;

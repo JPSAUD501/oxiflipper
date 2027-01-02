@@ -7,7 +7,7 @@ firmware-any-size = [
     "run", "--quiet", "--package", "oxiflipper-compiler", "--", "--config", "env.OXIFLIPPER_OVERSIZED='1'",
     "--profile", "any-size",
 ]
-firmware-lint = "clippy --release --package oxiflipper-firmware --package oxiflipper-firmware-modules --package oxiflipper-firmware-apps --package oxiflipper-firmware-rescue --package oxiflipper-firmware-script --target thumbv7em-none-eabihf --bins --examples -- --deny warnings"
+firmware-lint = "clippy --release --package oxiflipper-firmware --package oxiflipper-firmware-lasting --package oxiflipper-firmware-modules --package oxiflipper-firmware-apps --package oxiflipper-firmware-rescue --package oxiflipper-firmware-script --target thumbv7em-none-eabihf --bins --examples -- --deny warnings"
 # Apart from the firmware, because its examples would bring in what only the tests of these need.
 device-lint = [
     "clippy", "--release", "--target=thumbv7em-none-eabihf",

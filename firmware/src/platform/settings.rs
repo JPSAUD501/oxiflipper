@@ -76,7 +76,7 @@ pub fn start(
     tasks.spawn(defmt::unwrap!(run(Tools { choices, country, arena, keeper, desk })));
 }
 
-#[embassy_executor::task]
+#[embassy_executor::task(embassy_executor = oxiflipper_firmware_lasting)]
 async fn run(mut tools: Tools) {
     let choices = tools.choices;
     let mut listener = tools.keeper.listen();

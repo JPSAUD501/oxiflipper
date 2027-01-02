@@ -6,7 +6,7 @@
 
 use cortex_m::peripheral::DWT;
 use embassy_executor::{
-    ExecutorId, TaskId,
+    ExecutorId,
     raw::{TaskRef, trace::Trace},
     trace_impl,
 };
@@ -32,8 +32,7 @@ pub struct Task {
 
 #[derive(Clone, Copy)]
 struct Known {
-    id: TaskId,
-    name: &'static str,
+    task: TaskRef,
     /// In cycles, since the window began.
     busy: u32,
     processor: u16,
@@ -42,7 +41,7 @@ struct Known {
 struct Table {
     /// In the order in which they started.
     tasks: [Option<Known>; MOST],
-    running: Option<TaskId>,
+    running: Option<TaskRef>,
     /// When its turn began, by the counter of cycles.
     since: u32,
     began: Instant,
@@ -55,8 +54,9 @@ static TABLE: CriticalSectionMutex<Table> =
 pub fn task(at: usize) -> Option<Task> {
     TABLE.lock(|table| {
         let known = (*table.tasks.get(at)?)?;
-        let Known { id, name, processor, .. } = known;
-        Some(Task { name, is_running: table.running == Some(id), processor })
+        let Known { task, processor, .. } = known;
+        let name = task.metadata().name().unwrap_or_default();
+        Some(Task { name, is_running: table.running == Some(task), processor })
     })
 }
 
@@ -85,17 +85,16 @@ impl Trace for Counts {
     }
 
     fn task_new(_: ExecutorId, task: TaskRef) {
-        let name = task.metadata().name().unwrap_or_default();
         TABLE.lock(|table| {
             if let Some(place) = table.tasks.iter_mut().find(|place| place.is_none()) {
-                *place = Some(Known { id: task.id(), name, busy: 0, processor: 0 });
+                *place = Some(Known { task, busy: 0, processor: 0 });
             }
         });
     }
 
     fn task_end(_: ExecutorId, task: TaskRef) {
         TABLE.lock(|table| {
-            let ended = |place: &Option<Known>| place.is_some_and(|known| known.id == task.id());
+            let ended = |place: &Option<Known>| place.is_some_and(|known| known.task == task);
             if let Some(at) = table.tasks.iter().position(ended) {
                 table.tasks[at..].rotate_left(1);
                 table.tasks[MOST - 1] = None;
@@ -104,14 +103,14 @@ impl Trace for Counts {
     }
 
     fn task_exec_begin(_: ExecutorId, task: TaskRef) {
-        TABLE.lock(|table| (table.running, table.since) = (Some(task.id()), DWT::cycle_count()));
+        TABLE.lock(|table| (table.running, table.since) = (Some(task), DWT::cycle_count()));
     }
 
     fn task_exec_end(_: ExecutorId, task: TaskRef) {
         TABLE.lock(|table| {
             table.running = None;
             let took = DWT::cycle_count().wrapping_sub(table.since);
-            if let Some(known) = table.tasks.iter_mut().flatten().find(|known| known.id == task.id()) {
+            if let Some(known) = table.tasks.iter_mut().flatten().find(|known| known.task == task) {
                 known.busy = known.busy.saturating_add(took);
             }
         });

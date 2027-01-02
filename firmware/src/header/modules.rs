@@ -139,7 +139,7 @@ const fn seen(end: End) -> ModuleEnd {
     }
 }
 
-#[embassy_executor::task(name = "modules", pool_size = 2)]
+#[embassy_executor::task(name = "modules", pool_size = 2, embassy_executor = oxiflipper_firmware_lasting)]
 pub async fn run(port: Which, shared: &'static Shared) {
     // From the oldest line on, for who chooses a port only now.
     let reader = log::reader_of_this_run();

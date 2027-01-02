@@ -46,7 +46,7 @@ unsafe impl Piece for AboutSettings {
     }
 }
 
-#[embassy_executor::task]
+#[embassy_executor::task(embassy_executor = oxiflipper_firmware_lasting)]
 pub async fn run(counter: &'static Counter, news: &'static News, arena: &'static Arena, keeper: &'static Keeper) {
     loop {
         counter.wanted().await;

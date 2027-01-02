@@ -126,7 +126,7 @@ async fn until_taken<P: Piece>(arena: &'static Arena, keeper: &'static Keeper, _
     Err(Absent::Unread)
 }
 
-#[embassy_executor::task]
+#[embassy_executor::task(embassy_executor = oxiflipper_firmware_lasting)]
 pub async fn commands(code: Code, drivers: Drivers) {
     let brings = async |asked: Asked<'_>| match Kept::new(code.arena, || bring(asked)) {
         Some(mut brings) => brings.pinned().await,

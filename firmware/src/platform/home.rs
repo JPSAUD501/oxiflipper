@@ -205,7 +205,7 @@ struct Tools {
     desk: OwnDesk,
 }
 
-#[embassy_executor::task]
+#[embassy_executor::task(embassy_executor = oxiflipper_firmware_lasting)]
 async fn run(shared: &'static Shared, tools: Tools, keys: Keys<'static>) {
     join(keep(shared, tools), look_at_the_keys(shared, keys)).await;
 }

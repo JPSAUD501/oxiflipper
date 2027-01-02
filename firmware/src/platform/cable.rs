@@ -54,7 +54,7 @@ pub trait CommandLine {
 pub const TRIES_AGAIN: Duration = Duration::from_secs(1);
 
 /// The usual role is there whenever nobody claimed the cable for another one.
-#[embassy_executor::task(name = "cable")]
+#[embassy_executor::task(name = "cable", embassy_executor = oxiflipper_firmware_lasting)]
 pub async fn run(users: &'static Users, wires: &'static Cable, arena: &'static Arena, usual: &'static dyn Role) {
     // For good. The clocks go on only while a role is there, so this turn does not hold them.
     let wires = wires.take_asleep().await;

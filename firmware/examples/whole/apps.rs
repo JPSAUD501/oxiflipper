@@ -54,7 +54,7 @@ pub fn start(tasks: Spawner, world: &'static World) {
 }
 
 /// Whoever is at the computer, over the console or a session of the link.
-#[embassy_executor::task]
+#[embassy_executor::task(embassy_executor = oxiflipper_firmware_lasting)]
 async fn others(desks: &'static Desks) {
     let mut into = [0; NEWS];
     if let Some(session) = desks.session.look() {

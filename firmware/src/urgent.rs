@@ -47,7 +47,7 @@ struct Guest(NonNull<Work<'static>>);
 // SAFETY: it points to something that is `Send`, and only the interrupt uses it.
 unsafe impl Send for Guest {}
 
-#[embassy_executor::task]
+#[embassy_executor::task(embassy_executor = oxiflipper_firmware_lasting)]
 async fn host() {
     poll_fn(|context| {
         HOST.register(context.waker());

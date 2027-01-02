@@ -212,7 +212,7 @@ pub fn is_cut() -> bool {
 /// How often to try to start each part, as upstream does. After that something is broken.
 const TRIES: usize = 2;
 
-#[embassy_executor::task(name = "power")]
+#[embassy_executor::task(name = "power", embassy_executor = oxiflipper_firmware_lasting)]
 pub async fn run(bus: &'static Bus) {
     for _ in 0..TRIES {
         let Err(error) = bus.run(ADDRESS, &START, &mut []).await else { break };

@@ -50,7 +50,7 @@ pub fn socket(mut contact: Peri<'static, PC10>, shared: &'static Shared) -> Sock
     Socket { contact, supply: &shared.supply, bus: &shared.display_and_card, selected: None }
 }
 
-#[embassy_executor::task(name = "card")]
+#[embassy_executor::task(name = "card", embassy_executor = oxiflipper_firmware_lasting)]
 pub async fn run(keeper: &'static Keeper) {
     keeper.run().await
 }

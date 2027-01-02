@@ -82,6 +82,7 @@ oxiflipper-edges.workspace = true
 oxiflipper-expansion.workspace = true
 oxiflipper-files.workspace = true
 oxiflipper-findmy = { path = "../protocols/findmy" }
+oxiflipper-firmware-lasting = { path = "lasting" }
 oxiflipper-firmware-modules = { path = "modules" }
 oxiflipper-foreman.workspace = true
 oxiflipper-header.workspace = true

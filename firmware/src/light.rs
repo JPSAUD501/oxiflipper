@@ -224,7 +224,7 @@ pub fn has_colors() -> bool {
     STATE.lock(|state| state.has_wire)
 }
 
-#[embassy_executor::task(name = "light")]
+#[embassy_executor::task(name = "light", embassy_executor = oxiflipper_firmware_lasting)]
 pub async fn run(bus: &'static Bus, motor: &'static Turns<Motor>) {
     let mut lights = Lights::off(Told::NOTHING);
     loop {

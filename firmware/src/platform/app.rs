@@ -200,7 +200,7 @@ pub fn start(
     shelves
 }
 
-#[embassy_executor::task]
+#[embassy_executor::task(embassy_executor = oxiflipper_firmware_lasting)]
 async fn keep(
     counters: &'static Counters,
     host: &'static Host,

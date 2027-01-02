@@ -1,0 +1,19 @@
+[package]
+name = "oxiflipper-firmware-lasting"
+description = "Starts the tasks of Oxiflipper that go on until the device is off"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+bench = false
+doctest = false
+
+[dependencies]
+embassy-executor = { workspace = true, features = ["metadata-name"] }
+
+[lints]
+workspace = true

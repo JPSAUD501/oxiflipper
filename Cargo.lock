@@ -3106,6 +3106,7 @@ dependencies = [
  "oxiflipper-felica",
  "oxiflipper-files",
  "oxiflipper-findmy",
+ "oxiflipper-firmware-lasting",
  "oxiflipper-firmware-modules",
  "oxiflipper-firmware-script",
  "oxiflipper-foreman",
@@ -3351,6 +3352,13 @@ dependencies = [
  "oxiflipper-modules",
  "oxiflipper-ports",
  "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-firmware-lasting"
+version = "0.1.0"
+dependencies = [
+ "embassy-executor",
 ]
 
 [[package]]

@@ -52,7 +52,7 @@ pub fn start(
     tasks.spawn(defmt::unwrap!(run(roles, giver, store, desk, clock)));
 }
 
-#[embassy_executor::task]
+#[embassy_executor::task(embassy_executor = oxiflipper_firmware_lasting)]
 async fn run(roles: &'static Roles, giver: Giver, store: &'static Store, mut desk: OwnDesk, clock: &'static dyn Clock) {
     roles.run(giver, Shelf::new(store, desk.card()), &|| clock.date()).await
 }

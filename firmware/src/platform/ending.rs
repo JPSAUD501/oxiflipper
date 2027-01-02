@@ -61,7 +61,7 @@ pub(super) fn wiped() -> Option<Wiped> {
 
 const _: () = assert!(Wiped::WORD != Notes::WORD);
 
-#[embassy_executor::task]
+#[embassy_executor::task(embassy_executor = oxiflipper_firmware_lasting)]
 pub async fn run(store: &'static Store, keeper: &'static Keeper, shared: &'static Shared) {
     let owners = Owners { store, keeper, shared, is_quiet: Cell::new(false) };
     let late = &mut |step: Step| log::say!(Level::Warning, "end", "{} takes too long, so it is left", step.word());

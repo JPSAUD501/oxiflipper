@@ -683,7 +683,7 @@ impl Giver {
     }
 }
 
-#[embassy_executor::task(name = "bluetooth")]
+#[embassy_executor::task(name = "bluetooth", embassy_executor = oxiflipper_firmware_lasting)]
 pub async fn run(
     mailbox: Peri<'static, IPCC>,
     core: &'static SecondCore,

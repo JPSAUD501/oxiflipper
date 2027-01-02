@@ -310,12 +310,12 @@ fn start_commands(tasks: Spawner, world: &'static World) {
     tasks.spawn(defmt::unwrap!(commands::take_apart(code, world.unpacking, handed())));
 }
 
-#[embassy_executor::task]
+#[embassy_executor::task(embassy_executor = oxiflipper_firmware_lasting)]
 async fn run_sessions(sessions: &'static Sessions) {
     sessions.run().await
 }
 
-#[embassy_executor::task]
+#[embassy_executor::task(embassy_executor = oxiflipper_firmware_lasting)]
 async fn run_console(console: &'static Console) {
     console.run().await
 }

@@ -165,7 +165,7 @@ impl Lock {
     }
 }
 
-#[embassy_executor::task]
+#[embassy_executor::task(embassy_executor = oxiflipper_firmware_lasting)]
 pub async fn run(lock: &'static Lock) -> ! {
     loop {
         lock.work.wait().await;

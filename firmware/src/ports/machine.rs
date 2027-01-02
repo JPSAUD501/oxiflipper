@@ -78,7 +78,7 @@ impl machine::Machine for Machine {
     }
 }
 
-#[embassy_executor::task]
+#[embassy_executor::task(embassy_executor = oxiflipper_firmware_lasting)]
 pub async fn run(machine: &'static Machine) {
     machine.deeds.serve(async |what, progress| machine.act(what, progress).await).await
 }

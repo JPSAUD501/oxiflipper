@@ -90,7 +90,7 @@ enum Came {
     Card(SdCard),
 }
 
-#[embassy_executor::task(name = "screen")]
+#[embassy_executor::task(name = "screen", embassy_executor = oxiflipper_firmware_lasting)]
 pub async fn run(wires: Wires, around: Around) {
     let Wires { display, panel, bus, keys } = wires;
     let Around { shell, foreman, settings, keeper, roles, shelves, mut slot, wardrobe } = around;

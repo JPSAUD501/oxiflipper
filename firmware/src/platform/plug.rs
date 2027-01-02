@@ -8,7 +8,7 @@ use embassy_futures::select::{Either, select};
 use super::cable::Users;
 use crate::power;
 
-#[embassy_executor::task]
+#[embassy_executor::task(embassy_executor = oxiflipper_firmware_lasting)]
 pub async fn run(users: &'static Users) {
     let mut is_in = None;
     loop {

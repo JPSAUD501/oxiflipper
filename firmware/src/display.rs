@@ -134,7 +134,7 @@ fn wanted(panel: Panel) -> Voltages {
     WANTED.lock(|wanted| wanted.trial.unwrap_or_else(|| panel.voltages(wanted.contrast)))
 }
 
-#[embassy_executor::task(name = "display")]
+#[embassy_executor::task(name = "display", embassy_executor = oxiflipper_firmware_lasting)]
 async fn run(mut wires: Wires, bus: &'static Turns<DisplayAndCard>, panel: Panel) {
     while let Err(error) = follow(&mut wires, bus, panel).await {
         defmt::error!("the display starts again: {}", error);

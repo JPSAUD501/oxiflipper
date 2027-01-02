@@ -112,7 +112,7 @@ pub fn say_goodbye() {
     NEXT.signal(Part::Ours { vibration: &[SHORT], tones: &[], is_forced: false });
 }
 
-#[embassy_executor::task(name = "feedback")]
+#[embassy_executor::task(name = "feedback", embassy_executor = oxiflipper_firmware_lasting)]
 pub async fn run(motor: &'static Turns<Motor>, speaker: &'static Turns<Speaker>) {
     let mut part = NOTHING;
     loop {

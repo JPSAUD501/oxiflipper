@@ -110,7 +110,7 @@ pub struct Code {
 /// A family that is wanted, and what it gets.
 pub type Asked<'a> = (Code, &'a mut Drivers, Wanted);
 
-#[embassy_executor::task(name = "commands")]
+#[embassy_executor::task(name = "commands", embassy_executor = oxiflipper_firmware_lasting)]
 pub async fn run(code: Code, drivers: Drivers) {
     let brings = async |asked: Asked<'_>| match asked.2.family {
         Family::Updates => in_room!(code, install, asked),
@@ -142,7 +142,7 @@ pub async fn keep(code: Code, mut drivers: Drivers, brings: impl AsyncFn(Asked<'
 const HANDS: usize = 2;
 
 /// Keeps the pins as whoever types and the programs set them, whatever command runs meanwhile.
-#[embassy_executor::task(name = "typed pins")]
+#[embassy_executor::task(name = "typed pins", embassy_executor = oxiflipper_firmware_lasting)]
 pub async fn keep_pins(calls: &'static Calls, shared: &'static Shared) {
     let kept = [(); HANDS].map(|()| pins::Kept::new("Pins", None));
     let mut hands = kept.each_ref();
@@ -169,7 +169,7 @@ async fn until_the_end(is_critical: bool, serves: Serving<'_>) -> Absent {
 }
 
 /// Takes archives apart for the command line and for programs. It is no command, so it goes on beside one.
-#[embassy_executor::task(name = "archives")]
+#[embassy_executor::task(name = "archives", embassy_executor = oxiflipper_firmware_lasting)]
 pub async fn take_apart(code: Code, unpacking: &'static Unpacking, mut desk: OwnDesk) {
     unpacking.keep(async || in_room!(code, unpack, (code, unpacking, desk.card()), (Code, &Unpacking, &dyn Card))).await
 }

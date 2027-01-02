@@ -429,7 +429,7 @@ impl ports::Store for Store {
 }
 
 /// Writes what waits, one value after the other.
-#[embassy_executor::task(name = "store")]
+#[embassy_executor::task(name = "store", embassy_executor = oxiflipper_firmware_lasting)]
 pub async fn run(store: &'static Store) -> ! {
     let mut there = kept::Store::open(&KeptPages);
     let mut next = Ok(Work::Tidy);

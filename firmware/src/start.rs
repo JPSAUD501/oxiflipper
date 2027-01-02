@@ -131,7 +131,7 @@ fn arena() -> &'static Arena {
 
 /// The first task, which starts the others. They run once it is done. What only tasks share is made here: they take turns
 /// in one interrupt, so it does not have to be `Sync`.
-#[embassy_executor::task(name = "start")]
+#[embassy_executor::task(name = "start", embassy_executor = oxiflipper_firmware_lasting)]
 async fn begin(parts: Parts, first: First) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;

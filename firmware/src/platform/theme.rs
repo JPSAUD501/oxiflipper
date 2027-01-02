@@ -126,7 +126,7 @@ impl Workshop for Tools {
     }
 }
 
-#[embassy_executor::task]
+#[embassy_executor::task(embassy_executor = oxiflipper_firmware_lasting)]
 pub async fn run(wardrobe: &'static Wardrobe, tools: Tools) {
     let mut cards = tools.keeper.listen();
     loop {

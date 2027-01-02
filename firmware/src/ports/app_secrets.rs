@@ -68,7 +68,7 @@ impl Vault for AppSecrets {
 }
 
 /// Makes the secret when there is none: at the first start, and for the first app after the person deleted everything.
-#[embassy_executor::task]
+#[embassy_executor::task(embassy_executor = oxiflipper_firmware_lasting)]
 pub async fn run(secrets: &'static AppSecrets) -> ! {
     loop {
         match crash::without_registers(|| make_secret(secrets, secrets.random)) {
