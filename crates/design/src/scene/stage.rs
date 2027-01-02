@@ -102,7 +102,10 @@ impl<'a> Stage<'a> {
 
     pub fn disc(&mut self, x: i32, y: i32, radius: i32, ink: Ink) {
         for row in -radius..=radius {
-            let half = (radius * radius + radius - row * row).isqrt();
+            let mut half = 0;
+            while (half + 1) * (half + 1) + row * row <= radius * (radius + 1) {
+                half += 1;
+            }
             self.fill(x - half, y + row, 2 * half + 1, 1, ink);
         }
     }
@@ -129,11 +132,13 @@ impl<'a> Stage<'a> {
         let to = if open == ROUND { to.min(room) } else { to };
         // One quarter of the round, and the others are the same.
         for up in 0..=to.min(TALL) {
+            // How far the dot is from there, to the nearest. Each column is one further at most.
+            let mut far = up;
             for aside in 0..=to.min(self.half + x.abs()) {
+                far += i32::from(aside * aside + up * up > far * (far + 1));
                 if up * 8 > aside * open && open != ROUND {
                     continue;
                 }
-                let far = ((4 * (aside * aside + up * up)).isqrt() + 1) / 2;
                 if far < from || far > to || (far - shift).rem_euclid(apart) >= thick {
                     continue;
                 }
