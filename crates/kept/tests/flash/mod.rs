@@ -6,8 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use embassy_futures::yield_now;
-use oxiflipper_kept::{NotWritten, PAGE, Pages, Piece, Torn, Writer};
+use oxiflipper_kept::{Key, NotWritten, PAGE, Pages, Piece, Store, Torn, Unkept, Writer};
 
 pub const PIECES: usize = PAGE / size_of::<Piece>();
 
@@ -102,7 +101,7 @@ impl<const COUNT: usize> Writer for Flash<COUNT> {
         self
     }
 
-    async fn erase(&mut self, page: usize) -> Result<(), NotWritten> {
+    fn erase(&mut self, page: usize) -> Result<(), NotWritten> {
         let pieces = page * PIECES..(page + 1) * PIECES;
         let goes = self.goes()?;
         self.erased[page] += 1;
@@ -122,12 +121,10 @@ impl<const COUNT: usize> Writer for Flash<COUNT> {
             self.hidden.extend(pieces);
             return Err(NotWritten);
         }
-        // As on the device, where others have a turn after each.
-        yield_now().await;
         Ok(())
     }
 
-    async fn write(&mut self, piece: usize, bytes: &Piece) -> Result<(), NotWritten> {
+    fn write(&mut self, piece: usize, bytes: &Piece) -> Result<(), NotWritten> {
         let place = piece * 8..piece * 8 + 8;
         let is_erased = self.bytes[place.clone()] == [0xff; 8] && !self.torn.contains(&piece);
         assert!(is_erased || self.is_gone, "piece {piece} is written twice");
@@ -148,7 +145,23 @@ impl<const COUNT: usize> Writer for Flash<COUNT> {
             return Err(NotWritten);
         }
         self.bytes[place].copy_from_slice(bytes);
-        yield_now().await;
         Ok(())
     }
+}
+
+/// Keeps a value, whose bytes are all there.
+pub fn keep(store: &mut Store, flash: &mut impl Writer, key: Key, version: u8, value: &[u8]) -> Result<(), Unkept> {
+    let all = [&[version], value].concat();
+    store.keep(flash, key, all.len(), &|from, into| {
+        into.copy_from_slice(&all[from..from + into.len()]);
+        true
+    })
+}
+
+/// The version and the bytes that are there.
+pub fn value(store: &Store, flash: &impl Pages, number: u8) -> Option<(u8, Vec<u8>)> {
+    let (value, mut bytes) = (store.find(flash, number)?, Vec::new());
+    assert!(store.show(flash, value, &mut |part| bytes.extend(part)), "it was found");
+    assert_eq!(value.length(), bytes.len());
+    Some((value.version, bytes))
 }

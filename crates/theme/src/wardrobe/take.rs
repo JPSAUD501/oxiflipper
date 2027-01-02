@@ -2,11 +2,11 @@
 
 //! What the device does not need until a theme comes from a card.
 
-use oxiflipper_kept::{NotWritten, Writer};
+use oxiflipper_kept::NotWritten;
 use oxiflipper_ports::Files;
 
 use super::{Shelf, Wardrobe};
-use crate::{Prepared, ThemeName, Unused, Worn};
+use crate::{Prepared, ThemeName, Unused, Worn, Writer};
 
 impl<S: Shelf> Wardrobe<S> {
     /// Reads a theme and writes it, for a [`Workshop`]. `writer` is for the pages of the [`Shelf`]. This can be dropped, and

@@ -4,24 +4,21 @@
 //! with a passcode is locked after that, or says that it was deleted.
 
 use oxiflipper_kept::{First, Key, PAGE, Pages, Store, Unusable};
-use oxiflipper_rescue::finish;
 use oxiflipper_ui::{Code, Erase, Erased, LockRecord};
 
 mod flash;
 
-use flash::{Cut, Flash, PIECES};
+use flash::{Cut, Flash, PIECES, keep, value};
 
-/// Two halves of three pages, as the device has them.
-type Chip = Flash<6>;
+/// As many pages as the device has.
+type Chip = Flash<5>;
 
-const SETTINGS: &str = "settings";
-
-fn lock() -> Key<'static> {
-    Key::new("lock", 32).expect("a key").twice()
+fn lock() -> Key {
+    Key::new(2, 32).expect("a key").twice()
 }
 
-fn settings() -> Key<'static> {
-    Key::new(SETTINGS, 2048).expect("a key")
+fn settings() -> Key {
+    Key::new(1, 2048).expect("a key")
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -59,19 +56,19 @@ impl Deed {
         let mut store = match Store::open(flash) {
             Some(store) => store,
             None => {
-                let Ok(store) = finish(Store::begin(flash, First { key: lock(), version: 1, value: &new })) else {
+                let Ok(store) = Store::begin(flash, First { key: lock(), version: 1, value: &new }) else {
                     return;
                 };
                 store
             }
         };
         _ = match self {
-            Self::Lock(Record(record)) => finish(store.keep(flash, &lock(), 1, &record.to_bytes()[..])),
-            Self::Settings(byte, length) => finish(store.keep(flash, &settings(), 1, &vec![byte; length][..])),
+            Self::Lock(Record(record)) => keep(&mut store, flash, lock(), 1, &record.to_bytes()),
+            Self::Settings(byte, length) => keep(&mut store, flash, settings(), 1, &vec![byte; length]),
             Self::Reset(erased) => {
                 let lock = First { key: lock(), version: 1, value: &over(erased).to_bytes() };
                 let settings = First { key: settings(), version: 1, value: RESET };
-                finish(store.begin_again(flash, &[lock, settings]))
+                store.begin_again(flash, &[lock, settings])
             }
         };
     }
@@ -93,19 +90,14 @@ fn over(erased: Erased) -> LockRecord {
 fn start(flash: &mut Chip) -> Found {
     let new = Found { lock: Ok(Record(LockRecord::default())), settings: None };
     let Some(mut store) = Store::open(flash) else { return new };
-    _ = finish(store.tidy(flash));
-    let lock_found = store.insist(flash, &lock(), 1, LockRecord::SIZE).map(|value| {
-        let mut bytes = [0; LockRecord::SIZE];
-        value.read(flash, 0, &mut bytes).expect("it was read before");
+    _ = store.tidy(flash);
+    let lock_found = store.insist(flash, lock(), 1, LockRecord::SIZE).map(|_| {
+        let (_, bytes) = value(&store, flash, lock().number).expect("it was found");
         Record(LockRecord::from_bytes(&bytes).unwrap_or_else(|_| panic!("a record")))
     });
-    let settings = store.find(flash, &settings()).map(|value| {
-        let mut bytes = vec![0; value.len()];
-        value.read(flash, 0, &mut bytes).expect("it was read before");
-        bytes
-    });
+    let settings = value(&store, flash, settings().number).map(|(_, bytes)| bytes);
     if let Ok(Record(record)) = lock_found {
-        _ = finish(store.keep(flash, &lock(), 1, &record.to_bytes()[..]));
+        _ = keep(&mut store, flash, lock(), 1, &record.to_bytes());
     }
     Found { lock: lock_found, settings }
 }
@@ -127,7 +119,7 @@ fn deeds() -> Vec<Deed> {
         is(None, 0, false),
         is(one, 0, true),
     ];
-    // Until it goes to the other half, and back.
+    // Until it goes around the pages.
     deeds.extend((0..14).map(|at| Deed::Settings(at, 2000 + usize::from(at))));
     deeds.extend([is(other, 0, true), is(None, 0, false), Deed::Settings(3, 9), is(other, 9, true)]);
     deeds.extend([Deed::Reset(Erased::AllButCard), Deed::Reset(Erased::All), is(one, 0, true)]);
@@ -143,7 +135,7 @@ fn a_cut_leaves_the_device_as_it_was_or_deleted_and_never_locked_for_good() {
         let mut whole = flash.clone();
         (whole.writes, whole.erased) = (0, [0; Chip::COUNT]);
         deed.run(&mut whole);
-        // Most of the long ones only fill the half, and those that go to the other one take long enough with one cut.
+        // Most of the long ones only fill a page, and those that go to the next one take long enough with one cut.
         let is_long = whole.writes > 100;
         if is_long && whole.erased == [0; Chip::COUNT] {
             (flash, before) = (whole, after);
@@ -205,13 +197,10 @@ fn a_store_that_is_damaged_never_opens_a_locked_device() {
         if written.clone().count() > 200 {
             continue;
         }
-        // One after the other, and both numbers of a half at once.
-        let both = [0, Chip::COUNT / 2 * PIECES].map(|first| vec![first, first + 1]);
-        let is_alone = (0..2).filter(|half| {
-            let from = half * Chip::COUNT / 2 * PAGE;
-            flash.bytes[from..from + Chip::COUNT / 2 * PAGE].iter().any(|byte| *byte != 0xff)
-        });
-        let both = both.into_iter().filter(|_| is_alone.clone().count() == 1);
+        // One after the other, and both numbers of a page at once when there is no other one.
+        let has = |page: &usize| flash.bytes[page * PAGE..(page + 1) * PAGE].iter().any(|byte| *byte != 0xff);
+        let pages: Vec<_> = (0..Chip::COUNT).filter(has).collect();
+        let both = pages.iter().filter(|_| pages.len() == 1).map(|page| vec![page * PIECES, page * PIECES + 1]);
         for places in written.map(|piece| vec![piece]).chain(both) {
             for is_torn in [true, false] {
                 let mut other = flash.clone();

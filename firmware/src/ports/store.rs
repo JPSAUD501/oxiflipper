@@ -19,12 +19,13 @@ use embassy_futures::select::select;
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal, waitqueue::MultiWakerRegistration};
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use oxiflipper_choices::AFTER_RESET;
-use oxiflipper_kept::{self as kept, First, Moment, Next, Ticket, Unkept, Waiting};
+use oxiflipper_kept::{self as kept, First, Ticket, Unkept, Waiting};
 use oxiflipper_ports as ports;
 use oxiflipper_services::log::Level;
 use oxiflipper_ui::{Erase, Erased, LockRecord};
 
 use crate::{
+    errand::errand,
     flash::{Flash, KeptPages, KeptWriter},
     log,
     second_core::SecondCore,
@@ -33,11 +34,14 @@ use table::{ALL, APP_SECRET, HELD, Item, LOCK, SETTINGS};
 
 pub use kept::Unusable;
 
+/// For how long no key was pressed when a page is erased. A starting point.
+const QUIET: Duration = Duration::from_secs(2);
+
 /// It is made in a task, for tasks of the same executor.
 pub struct Store {
     flash: &'static Flash,
     core: &'static SecondCore,
-    waiting: RefCell<Waiting<'static, { ALL.len() }, HELD>>,
+    waiting: RefCell<Waiting<HELD>>,
     last_key: Cell<Option<Instant>>,
     /// How many go on whose time counts.
     timed: Cell<u32>,
@@ -54,6 +58,15 @@ pub struct Store {
 
 /// It is there, and nothing here can read it.
 struct Lost;
+
+/// All that is ever done to the pages.
+#[derive(Clone, Copy)]
+enum Work {
+    /// Ends what a loss of power left open.
+    Tidy,
+    Write(Ticket),
+    BeginAgain(Erased),
+}
 
 /// How a value is kept now.
 pub enum Found {
@@ -129,9 +142,9 @@ impl Store {
     /// The record of the lock. As [`Store::read`], but what is damaged is not taken for nothing, nor for the one from
     /// before. There is none only when nothing was ever kept, because every store begins with it.
     pub fn find_lock(&self, into: &mut [u8]) -> Result<Option<usize>, Unusable> {
-        if self.waiting.borrow().find(&LOCK.key).is_none() {
+        if self.waiting.borrow().show(LOCK.key.number).is_none() {
             let Some(store) = kept::Store::open(&KeptPages) else { return Ok(None) };
-            store.insist(&KeptPages, &LOCK.key, LOCK.version, into.len())?;
+            store.insist(&KeptPages, LOCK.key, LOCK.version, into.len())?;
         }
         self.read(&LOCK, into).map(Some).ok_or(Unusable::Lost)
     }
@@ -148,45 +161,29 @@ impl Store {
     }
 
     fn take(&self, item: &Item, take: &mut dyn FnMut(&[u8])) -> Result<bool, Lost> {
-        let name = item.key.name();
-        if let Some((ticket, bytes)) = self.waiting.borrow().find(&item.key) {
-            if ticket.length().is_some() {
-                take(bytes);
-            }
-            return Ok(ticket.length().is_some());
+        if let Some(bytes) = self.waiting.borrow().show(item.key.number) {
+            let value = bytes.split_first();
+            value.into_iter().for_each(|(_, value)| take(value));
+            return Ok(value.is_some());
         }
-        let store = kept::Store::open(&KeptPages);
-        let Some(value) = store.as_ref().and_then(|store| store.find(&KeptPages, &item.key)) else { return Ok(false) };
-        let is_ours = (item.oldest..=item.version).contains(&value.version());
-        if !is_ours || value.version() == item.version && value.len() > item.key.limit() {
-            let (version, length) = (value.version(), value.len());
-            log::say!(Level::Warning, "store", "{name} is of version {version} with {length} bytes, and is left out");
-            return Err(Lost);
+        let Some((store, value)) = there(item) else { return Ok(false) };
+        let (version, length) = (value.version, value.length());
+        let is_ours = (item.oldest..=item.version).contains(&version)
+            && (version < item.version || length <= usize::from(item.key.limit));
+        if is_ours && store.show(&KeptPages, value, take) {
+            return Ok(true);
         }
-        let (mut from, mut part) = (0, [0; 64]);
-        loop {
-            match value.read(&KeptPages, from, &mut part) {
-                Ok(0) => return Ok(true),
-                Ok(count) => {
-                    take(&part[..count]);
-                    from += count;
-                }
-                Err(kept::Torn) => {
-                    log::say!(Level::Error, "store", "{name} cannot be read");
-                    return Err(Lost);
-                }
-            }
-        }
+        let name = item.name;
+        log::say!(Level::Warning, "store", "{name}, version {version}, {length} bytes: unreadable, left out");
+        Err(Lost)
     }
 
     /// For what may only be used once it cannot be lost anymore.
     pub fn look_for(&self, item: &Item) -> Found {
-        if matches!(self.reset.get(), Reset::Asked(_)) || self.waiting.borrow().find(&item.key).is_some() {
+        if matches!(self.reset.get(), Reset::Asked(_)) || self.waiting.borrow().show(item.key.number).is_some() {
             return Found::Waits;
         }
-        let there = kept::Store::open(&KeptPages);
-        let is_there = there.is_some_and(|there| there.find(&KeptPages, &item.key).is_some());
-        if is_there { Found::Written } else { Found::Nothing }
+        if there(item).is_some() { Found::Written } else { Found::Nothing }
     }
 
     /// From now on this value counts. When it has no room, the one of before does.
@@ -204,7 +201,7 @@ impl Store {
         self.takes()?;
         let result = self.waiting.borrow_mut().keep(item.key, item.version, fill);
         if let Err(why) = result {
-            log::say!(Level::Error, "store", "{} is not kept: {why:?}", item.key.name());
+            log::say!(Level::Error, "store", "{} is not kept: {why:?}", item.name);
         }
         self.changed.signal(());
         result
@@ -220,7 +217,7 @@ impl Store {
     /// From now on there is no such value. Its bytes can stay in the flash until [`Store::reset`].
     pub fn forget(&self, item: &Item) -> Result<(), Unkept> {
         self.takes()?;
-        let result = self.waiting.borrow_mut().forget(item.key);
+        let result = self.waiting.borrow_mut().forget(item.key.number);
         self.changed.signal(());
         result
     }
@@ -243,14 +240,15 @@ impl Store {
     pub async fn all_written(&self, limit: Duration) -> bool {
         self.waiting.borrow_mut().try_again();
         let _awaited = Counted::new(&self.awaited, self);
-        self.until(limit, || self.waiting.borrow().is_over()).await && self.waiting.borrow().is_empty()
+        self.until(limit, || self.next(None).is_none()).await && self.waiting.borrow().each().next().is_none()
     }
 
     /// As [`Store::all_written`], for one value and whatever waits before it.
     pub async fn is_written(&self, item: &Item, limit: Duration) -> bool {
         let _awaited = Counted::new(&self.awaited, self);
-        self.until(limit, || self.waiting.borrow().is_settled(&item.key)).await
-            && self.waiting.borrow().find(&item.key).is_none()
+        let number = Some(item.key.number);
+        self.until(limit, || self.next(number).is_none()).await
+            && self.waiting.borrow().show(item.key.number).is_none()
     }
 
     /// Erases all of it, with every byte that was ever there. A device that is open and says that it was deleted is what
@@ -275,13 +273,16 @@ impl Store {
         with_timeout(limit, over).await.is_ok()
     }
 
-    fn moment(&self) -> Moment {
-        Moment {
-            now: Instant::now().as_millis(),
-            last_key: self.last_key.get().map(|key| key.as_millis()),
-            is_timed: self.timed.get() > 0,
-            is_awaited: self.awaited.get() > 0,
-        }
+    /// The one that waits for the longest time and was not refused, of this number when there is one.
+    fn next(&self, number: Option<u8>) -> Option<Ticket> {
+        let waiting = self.waiting.borrow();
+        waiting.each().find(|ticket| !ticket.is_refused && number.is_none_or(|number| number == ticket.number))
+    }
+
+    /// When a page may be erased, as far as the keys count.
+    fn quiet(&self, is_awaited: bool) -> Instant {
+        let last_key = self.last_key.get().filter(|_| !is_awaited);
+        last_key.map_or(Instant::MIN, |key| key + QUIET)
     }
 
     /// Until nothing goes on whose time counts, and no key was pressed for a while. When somebody waits for what comes
@@ -289,8 +290,7 @@ impl Store {
     /// their own.
     pub async fn still(&self, is_awaited: bool) {
         loop {
-            let last_key = self.last_key.get().filter(|_| !is_awaited);
-            let quiet = last_key.map_or(Instant::MIN, |key| key + Duration::from_millis(kept::QUIET));
+            let quiet = self.quiet(is_awaited);
             if self.timed.get() > 0 {
                 self.let_go.wait().await;
             } else if Instant::now() < quiet {
@@ -309,53 +309,50 @@ impl Store {
         poll_fn(|cx| if self.timed.get() > 0 { Poll::Ready(None) } else { work.as_mut().poll(cx).map(Some) }).await
     }
 
-    async fn write(&self, there: &mut Option<kept::Store>, ticket: Ticket<'static>) -> Result<(), Unkept> {
-        let mut writer = self.writer().await?;
-        let there = begun(there, &mut writer).await?;
-        match ticket.length() {
-            Some(_) => there.keep(&mut writer, ticket.key(), ticket.version(), ticket.bytes(&self.waiting)).await,
-            None => there.forget(&mut writer, ticket.key()).await,
+    async fn work(&self, there: &mut Option<kept::Store>, work: Work) -> Result<(), Unkept> {
+        let mut writer = self.flash.take(self.core).await.map_err(|_| Unkept::NotWritten)?;
+        errand(|here| self.works(there, &mut KeptWriter { writer: &mut writer, here }, work)).await
+    }
+
+    fn works(&self, there: &mut Option<kept::Store>, pages: &mut KeptWriter<'_, '_>, work: Work) -> Result<(), Unkept> {
+        /// With what a store begins.
+        fn first<'v>(item: &Item, value: &'v [u8]) -> First<'v> {
+            First { key: item.key, version: item.version, value }
         }
-    }
-
-    async fn begin_again(&self, there: &mut Option<kept::Store>, erased: Erased) -> Result<(), Unkept> {
-        let mut writer = self.writer().await?;
-        let there = begun(there, &mut writer).await?;
-        let record = LockRecord { erase: Erase::Over(erased), ..LockRecord::default() }.to_bytes();
-        let lock = First { key: LOCK.key, version: LOCK.version, value: &record };
-        // A card that still has the settings of another firmware does not bring them again.
-        let settings = First { key: SETTINGS.key, version: SETTINGS.version, value: AFTER_RESET };
-        there.begin_again(&mut writer, &[lock, settings]).await
-    }
-
-    /// Ends what a loss of power left open.
-    async fn tidy(&self, there: &mut kept::Store) -> Result<(), Unkept> {
-        Ok(there.tidy(&mut self.writer().await?).await?)
-    }
-
-    async fn writer(&self) -> Result<KeptWriter<'_>, Unkept> {
-        self.flash.take(self.core).await.map(KeptWriter).map_err(|_| Unkept::NotWritten)
+        let mut lock = LockRecord::default();
+        let store = match there {
+            Some(store) => store,
+            None if matches!(work, Work::Tidy) => return Ok(()),
+            // A store that is new begins with the lock of an open device, whoever keeps something first.
+            None => there.insert(kept::Store::begin(pages, first(&LOCK, &lock.to_bytes()))?),
+        };
+        match work {
+            Work::Tidy => Ok(store.tidy(pages)?),
+            Work::BeginAgain(erased) => {
+                lock.erase = Erase::Over(erased);
+                // A card that still has the settings of another firmware does not bring them again.
+                store.begin_again(pages, &[first(&LOCK, &lock.to_bytes()), first(&SETTINGS, AFTER_RESET)])
+            }
+            Work::Write(ticket) if ticket.length == 0 => store.forget(pages, ticket.number),
+            Work::Write(ticket) => {
+                let Some(item) = ALL.iter().find(|item| item.key.number == ticket.number) else { return Ok(()) };
+                let source = |from: usize, into: &mut [u8]| self.waiting.borrow().read(ticket, from, into);
+                store.keep(pages, item.key, ticket.length.into(), &source)
+            }
+        }
     }
 }
 
-/// A store that is new begins with the lock of an open device, whoever keeps something first.
-async fn begun<'t>(
-    there: &'t mut Option<kept::Store>,
-    writer: &mut KeptWriter<'_>,
-) -> Result<&'t mut kept::Store, Unkept> {
-    match there {
-        Some(there) => Ok(there),
-        None => {
-            let record = LockRecord::default().to_bytes();
-            let lock = First { key: LOCK.key, version: LOCK.version, value: &record };
-            Ok(there.insert(kept::Store::begin(writer, lock).await?))
-        }
-    }
+/// What the flash has of it.
+fn there(item: &Item) -> Option<(kept::Store, kept::Value)> {
+    let store = kept::Store::open(&KeptPages)?;
+    let value = store.find(&KeptPages, item.key.number)?;
+    Some((store, value))
 }
 
 /// What an area may ask for by its name. The secret of the apps is for nobody but them.
 fn named(name: &str) -> Option<&'static Item> {
-    ALL.iter().find(|item| item.key.name() == name && name != APP_SECRET.key.name())
+    ALL.iter().find(|item| item.name == name && name != APP_SECRET.name)
 }
 
 /// What it says to who only wants to know whether to try again.
@@ -375,11 +372,13 @@ impl ports::Store for Store {
 
     fn free(&self) -> usize {
         let there = kept::Store::open(&KeptPages);
-        kept::Store::free(there.as_ref(), &KeptPages, self.waiting.borrow().each())
+        let waiting = self.waiting.borrow();
+        let changes = waiting.each().map(|ticket| (ticket.number, ticket.length.into()));
+        kept::Store::free(there.as_ref(), &KeptPages, changes)
     }
 
     fn is_failing(&self) -> bool {
-        self.waiting.borrow().is_failing()
+        self.waiting.borrow().each().any(|ticket| ticket.is_refused)
     }
 
     fn keep(&self, name: &str, fill: &mut dyn FnMut(&mut [u8]) -> usize) -> Result<(), ports::Unkept> {
@@ -392,43 +391,46 @@ impl ports::Store for Store {
 #[embassy_executor::task(name = "store")]
 pub async fn run(store: &'static Store) -> ! {
     let mut there = kept::Store::open(&KeptPages);
-    if let Some(there) = &mut there
-        && let Err(why) = store.tidy(there).await
-    {
-        log::say!(Level::Warning, "store", "something of before may be left: {why:?}");
-    }
+    let mut next = Some(Work::Tidy);
     loop {
         // Something may have come to its end since the last time.
         store.onlookers.borrow_mut().wake();
-        if let Reset::Asked(erased) = store.reset.get() {
-            match store.unless_timed(store.begin_again(&mut there, erased)).await {
-                Some(Ok(())) => store.reset.set(Reset::Done),
-                Some(Err(why)) => {
-                    log::say!(Level::Error, "store", "it is not reset: {why:?}");
-                    store.reset.set(Reset::Failed);
-                }
-                None => store.changed.wait().await,
+        let Some(work) = next.take() else {
+            let quiet = store.quiet(store.awaited.get() > 0);
+            let is_quiet = Instant::now() >= quiet;
+            let reset = match store.reset.get() {
+                Reset::Asked(erased) => Some(Work::BeginAgain(erased)),
+                _ => None,
+            };
+            let needs_erase = |ticket: &Ticket| match &there {
+                Some(there) => there.needs_erase(ticket.length.into()),
+                None => true,
+            };
+            let may_go = |ticket: &Ticket| !ticket.is_refused && (is_quiet || !needs_erase(ticket));
+            next = reset.or_else(|| store.waiting.borrow().each().find(may_go).map(Work::Write));
+            if store.timed.get() > 0 || next.is_none() {
+                next = None;
+                // What needs an erase waits for the keys, and everything else for a change.
+                let quiet = if is_quiet || store.next(None).is_none() { Instant::MAX } else { quiet };
+                select(store.changed.wait(), Timer::at(quiet)).await;
             }
             continue;
-        }
-        let needs_erase = |key: &kept::Key<'_>| match &there {
-            Some(there) => there.needs_erase::<KeptPages>(key),
-            None => true,
         };
-        let next = store.waiting.borrow().next(store.moment(), needs_erase);
-        match next {
-            Next::Write(ticket) => match store.unless_timed(store.write(&mut there, ticket)).await {
-                Some(Ok(())) => store.waiting.borrow_mut().written(&ticket),
-                None | Some(Err(Unkept::Changed)) => {}
-                Some(Err(why)) => {
-                    log::say!(Level::Error, "store", "{} is not written: {why:?}", ticket.key().name());
-                    store.waiting.borrow_mut().refused(&ticket);
-                }
-            },
-            Next::At(moment) => {
-                select(store.changed.wait(), Timer::at(Instant::from_millis(moment))).await;
+        let done = store.unless_timed(store.work(&mut there, work)).await;
+        if let Some(Err(why)) = done
+            && why != Unkept::Changed
+        {
+            let number = if let Work::Write(ticket) = work { ticket.number } else { 0 };
+            log::say!(Level::Error, "store", "{number} is not written: {why:?}");
+        }
+        match (work, done) {
+            (Work::BeginAgain(_), Some(done)) => {
+                store.reset.set(if done.is_ok() { Reset::Done } else { Reset::Failed });
             }
-            Next::Nothing => store.changed.wait().await,
+            (Work::Write(ticket), Some(done)) if done != Err(Unkept::Changed) => {
+                store.waiting.borrow_mut().written(ticket, done.is_ok());
+            }
+            _ => {}
         }
     }
 }

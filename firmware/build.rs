@@ -126,7 +126,7 @@ fn memory() -> Result<String, Box<dyn Error>> {
     println!("cargo::rerun-if-env-changed={OVERSIZED}");
     const FIRST: &str = "FLASH : ORIGIN = 0x08000000,";
     const BEHIND_RESIDENT: &str = "FLASH : ORIGIN = 0x08008000,";
-    const WITH_STORE: &str = "0x08000000, LENGTH = 784K";
+    const WITH_STORE: &str = "0x08000000, LENGTH = 788K";
     const WITHOUT_STORE: &str = "0x08000000, LENGTH = 860K";
     const ENDS_BEFORE: &str = "LENGTH(FLASH) <= _theme_start";
     const ENDS_WITH_IT: &str = "LENGTH(FLASH) <= _store_end";
@@ -170,7 +170,7 @@ fn memory() -> Result<String, Box<dyn Error>> {
 /// where the arena starts. From 0, where `tools/cut` links a piece first, the flash is as out of reach as it is from memory.
 fn oversized(memory: &str) -> Result<String, Box<dyn Error>> {
     const PLACES: [(&str, &str); 4] = [
-        ("FLASH : ORIGIN = 0x08000000, LENGTH = 784K", "FLASH : ORIGIN = 0x04000000, LENGTH = 48M"),
+        ("FLASH : ORIGIN = 0x08000000, LENGTH = 788K", "FLASH : ORIGIN = 0x04000000, LENGTH = 48M"),
         ("RAM   : ORIGIN = 0x20000000, LENGTH = 56K", "RAM   : ORIGIN = 0x1F00E000, LENGTH = 16M"),
         ("SHARED : ORIGIN = 0x20030000, LENGTH = 18K", "SHARED : ORIGIN = 0x21000000, LENGTH = 16M"),
         ("BEYOND : ORIGIN = 0x20038000, LENGTH = 11K", "BEYOND : ORIGIN = 0x22000000, LENGTH = 16M"),

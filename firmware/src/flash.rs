@@ -25,6 +25,7 @@ use embassy_sync::{
 use embassy_time::{Duration, Instant, Timer};
 pub use oxiflipper_kept::Piece;
 use oxiflipper_kept::{NotWritten, Pages, Torn};
+use oxiflipper_ports::Stand;
 use oxiflipper_theme::Shelf;
 
 use crate::{
@@ -113,8 +114,11 @@ pub fn look(page: oxiflipper_rescue::Page, from: usize, into: &mut [u8]) -> Resu
 #[derive(Clone, Copy)]
 pub struct KeptPages;
 
-/// The same, with the right to write them.
-pub struct KeptWriter<'f>(pub Writer<'f>);
+/// The same, with the right to write them, for plain code that stands here meanwhile.
+pub struct KeptWriter<'w, 'f> {
+    pub writer: &'w mut Writer<'f>,
+    pub here: Stand<'w>,
+}
 
 /// The pages of the theme, to read them and to draw from them. They are where they are for the same reasons.
 #[derive(Clone, Copy)]
@@ -125,7 +129,8 @@ pub struct ThemeWriter<'f>(pub Writer<'f>);
 
 /// One of these pages, by its place among them.
 fn one_of(pages: Range<u8>, at: usize) -> Result<Page, NotWritten> {
-    pages.map(Page).nth(at).ok_or(NotWritten)
+    let page = usize::from(pages.start) + at;
+    if page < pages.end.into() { Ok(Page(page as u8)) } else { Err(NotWritten) }
 }
 
 impl KeptPages {
@@ -156,7 +161,7 @@ impl Shelf for ThemePages {
     }
 }
 
-impl oxiflipper_kept::Writer for ThemeWriter<'_> {
+impl oxiflipper_theme::Writer for ThemeWriter<'_> {
     type Pages = ThemePages;
 
     fn pages(&self) -> &ThemePages {
@@ -181,20 +186,23 @@ impl Pages for KeptPages {
     }
 }
 
-impl oxiflipper_kept::Writer for KeptWriter<'_> {
+impl oxiflipper_kept::Writer for KeptWriter<'_, '_> {
     type Pages = KeptPages;
 
     fn pages(&self) -> &KeptPages {
         &KeptPages
     }
 
-    async fn erase(&mut self, page: usize) -> Result<(), NotWritten> {
-        self.0.erase([one_of(KeptPages::ALL, page)?]).await.map_err(|_| NotWritten)
+    fn erase(&mut self, page: usize) -> Result<(), NotWritten> {
+        let page = one_of(KeptPages::ALL, page)?;
+        self.here.wait(self.writer.erase([page])).ok().and_then(Result::ok).ok_or(NotWritten)
     }
 
-    async fn write(&mut self, piece: usize, bytes: &Piece) -> Result<(), NotWritten> {
+    fn write(&mut self, piece: usize, bytes: &Piece) -> Result<(), NotWritten> {
         let page = one_of(KeptPages::ALL, piece / PIECES)?;
-        self.0.write(page, (piece % PIECES) as u32, &[*bytes]).await.map_err(|_| NotWritten)
+        let pieces = [*bytes];
+        let written = self.writer.write(page, (piece % PIECES) as u32, &pieces);
+        self.here.wait(written).ok().and_then(Result::ok).ok_or(NotWritten)
     }
 }
 

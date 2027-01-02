@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::{marker::PhantomData, mem};
+use core::mem;
 
-use embassy_futures::yield_now;
-use oxiflipper_rescue::{Crc, NotWritten, PAGE, Piece, Torn};
+use oxiflipper_rescue::{Crc, NotWritten, PAGE, Piece};
 
 use crate::{
-    Bytes, Changed, Key, LONGEST_NAME, Pages, Writer,
-    pages::{PIECE, is_blank, is_erased, piece, set, wipe},
-    record::{Record, Source, Walk, size},
+    Key, Pages, Writer,
+    key::{SMALL, room},
+    pages::{BLANK, PIECE, is_erased, piece, set, wipe},
+    part::{Head, MOST, Part, first, size},
 };
 
 /// Why a value is not kept. The one of before still counts.
@@ -30,19 +30,6 @@ impl From<NotWritten> for Unkept {
     }
 }
 
-/// What was to be copied cannot be read.
-impl From<Torn> for Unkept {
-    fn from(_: Torn) -> Self {
-        Self::NotWritten
-    }
-}
-
-impl From<Changed> for Unkept {
-    fn from(_: Changed) -> Self {
-        Self::Changed
-    }
-}
-
 /// Why a value that has to be there says nothing: see [`Store::insist`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Unusable {
@@ -52,85 +39,128 @@ pub enum Unusable {
     Foreign,
 }
 
-/// The store, as far as it has to be remembered: which half counts, and where the next change goes. All the rest is in
-/// the flash, so every call is given the same [`Pages`].
-///
-/// There is one only when it has its first value, which [`Store::begin`] asks for. So no other value can come before that
-/// one, and when it is not there it was lost.
-#[derive(Debug)]
-pub struct Store {
-    now: Half,
-}
+/// Gives the bytes of a value from this one on, as many as there is place for. It says no when there is another value in its
+/// place by now: others have their turn while it is written.
+pub type Source<'s> = &'s dyn Fn(usize, &mut [u8]) -> bool;
 
 /// A value that a store begins with.
 #[derive(Clone, Copy, Debug)]
 pub struct First<'a> {
-    pub key: Key<'a>,
+    pub key: Key,
     pub version: u8,
     pub value: &'a [u8],
 }
 
 /// A value as it is there. A change can move it, so it does not outlive one.
-#[derive(Clone, Copy, Debug)]
-pub struct Value<'s> {
-    from: usize,
-    length: usize,
-    version: u8,
-    store: PhantomData<&'s Store>,
+#[derive(Clone, Copy)]
+pub struct Value {
+    last: Head,
+    pub version: u8,
 }
 
-/// The half that counts. It starts with its number, twice, and the changes come after that.
-#[derive(Clone, Copy, Debug)]
-struct Half {
-    start: usize,
-    number: u32,
-    /// Whether the store began with it, or began again, so that nothing of the other half was to stay.
-    begins: bool,
-    /// Where the next change goes.
+impl Value {
+    pub const fn length(self) -> usize {
+        self.last.end() - 1
+    }
+}
+
+/// The store, as far as it has to be remembered. All the rest is in the flash, so every call is given the same [`Pages`].
+///
+/// Places are counted on from the first page that there ever was: page after page, each of them in the place of the one that
+/// was so many before it as there are pages.
+///
+/// There is a store only when it has its first value, which [`Store::begin`] asks for. So no other value can come before that
+/// one, and when it is not there it was lost.
+#[derive(Clone, Debug)]
+pub struct Store {
+    /// The number of the page where the next part goes.
+    page: u32,
+    /// How many before it count too.
+    back: u32,
+    /// Where in that page.
     end: usize,
-    /// Its number is there, and nothing is missing that could still be written of it.
-    is_sealed: bool,
+    /// Of what was written before the last start, the last part can read as right and be lost later, when the power went right
+    /// there. So nothing relies on it until it is there once more. `None` when that is so.
+    doubt: Option<(u32, usize)>,
 }
 
-const MARK: &[u8; 4] = b"OXK1";
-/// For a half that begins.
-const BEGINS: &[u8; 4] = b"OXK0";
-/// The two numbers.
+/// Where the next part is looked for, in pages and in bytes.
+type Place = (u32, usize);
+
+const MARK: u32 = u32::from_le_bytes(*b"OXK2");
+/// A page starts with its number, twice, and how many before it count.
 const HEAD: usize = 2 * PIECE;
+/// What a page has room for at least, because a part is only made shorter when enough of it goes here.
+const FULL: usize = PAGE - HEAD - PIECE - SMALL;
+/// How often a part is tried in another place, because one was cut there or is worn out.
+const TRIES: usize = 3;
 
-const fn half<P: Pages>() -> usize {
-    const { assert!(P::COUNT >= 2 && P::COUNT.is_multiple_of(2), "the store has two halves") };
-    P::COUNT / 2 * PAGE
+/// What a page starts with.
+fn name(page: u32, back: u32) -> Piece {
+    let mut sum = Crc::new();
+    let word = (page << 8 | back).to_le_bytes();
+    sum.add(&MARK.to_le_bytes());
+    sum.add(&word);
+    let ([a, b, c, d], [e, f, g, h]) = (word, sum.sum().to_le_bytes());
+    [a, b, c, d, e, f, g, h]
 }
+
+const fn start<P: Pages>(page: u32) -> usize {
+    page as usize % P::COUNT * PAGE
+}
+
+type Newest = [usize; MOST + 1];
 
 impl Store {
-    /// What all values together can take, each with its [`Key::room`].
+    /// How many pages count at most. The one that is left is where the next one goes.
+    const fn most<P: Pages>() -> usize {
+        const { assert!(P::COUNT >= 3, "one page is always free, and one is what goes there") };
+        P::COUNT - 1
+    }
+
+    /// What all values together can take, each with its [`Key::room`], beside one more that is written in the place of the
+    /// one before.
     pub const fn room<P: Pages>() -> usize {
-        half::<P>() - HEAD
+        Self::most::<P>() * FULL
     }
 
     /// Looks at what is there, and finds none when nothing was ever kept here, also when the power went as a store began.
     /// What another firmware left in the pages is no store either, and is only taken for room.
     pub fn open<P: Pages>(pages: &P) -> Option<Self> {
-        let halves = [0, half::<P>()];
-        let numbered = halves.into_iter().filter_map(|start| {
-            let (number, begins) = Half::number_at(pages, start)?;
-            Some((number, start, begins))
-        });
-        if let Some((number, start, begins)) = numbered.max() {
-            return Some(Self { now: Half::open(pages, start, number, begins) });
+        let (mut newest, mut without_number) = ((0, 0), None);
+        for at in 0..P::COUNT {
+            for place in [at * PAGE, at * PAGE + PIECE] {
+                let Some(there) = piece(pages, place) else { continue };
+                let [back, a, b, c, ..] = there;
+                let (page, back) = (u32::from_le_bytes([a, b, c, 0]), u32::from(back));
+                if there == name(page, back) && page as usize % P::COUNT == at {
+                    newest = newest.max((page, back));
+                }
+            }
+            // Both its numbers were damaged since. A page that was cut before it counted has nothing yet in the second place.
+            let one = Self { page: (P::COUNT + at) as u32, back: 0, end: PAGE, doubt: None };
+            if piece(pages, at * PAGE + PIECE) != Some(BLANK) && one.next(pages, &mut one.first()).is_some_and(|part| part.is_whole) {
+                without_number = without_number.or(Some((one.page, 0)));
+            }
         }
-        // Both its numbers were damaged since. A half that was cut before it counted has nothing yet in the second place.
-        let had_number = |start: &usize| !is_blank(pages, start + PIECE);
-        let has_values = |start: &usize| Walk { at: start + HEAD, end: start + PAGE }.next(pages).is_some();
-        let start = halves.into_iter().filter(had_number).find(has_values)?;
-        Some(Self { now: Half::open(pages, start, 0, true) })
+        let (page, back) = Some(newest).filter(|(page, _)| *page > 0).or(without_number)?;
+        let (from, mut store) = (start::<P>(page), Self { page, back, end: PAGE, doubt: None });
+        // What was cut is there too, and nothing can be written over it. A value can end in pieces that are as after an erase.
+        let used = |at: &usize| piece(pages, from + at) != Some(BLANK);
+        let mut end = (HEAD..PAGE).step_by(PIECE).rev().find(used).map_or(HEAD, |at| at + PIECE);
+        let mut place = (page, HEAD);
+        while let Some(part) = store.next(pages, &mut place) {
+            end = if part.is_whole { end.max(place.1) } else { end };
+        }
+        store.end = end;
+        store.doubt = Some((page, end));
+        Some(store)
     }
 
     /// Makes one that has this value. It is for pages where [`Store::open`] finds no store.
-    pub async fn begin<W: Writer>(pages: &mut W, first: First<'_>) -> Result<Self, Unkept> {
-        let mut store = Self { now: Half::filled(pages, 0, 1, &[first]).await? };
-        store.now.seal(pages).await?;
+    pub fn begin(pages: &mut impl Writer, first: First<'_>) -> Result<Self, Unkept> {
+        let mut store = Self { page: 0, back: 0, end: PAGE, doubt: None };
+        store.turn(pages, Some(&[first]))?;
         Ok(store)
     }
 
@@ -139,84 +169,181 @@ impl Store {
     ///
     /// What there was is erased after that. When that could not be done, or the power went meanwhile, [`Store::tidy`] does
     /// it.
-    pub async fn begin_again<W: Writer>(&mut self, pages: &mut W, first: &[First<'_>]) -> Result<(), Unkept> {
-        self.settle(pages).await;
-        let next = Half::filled(pages, self.now.other::<W::Pages>(), self.now.number + 1, first).await?;
-        self.go_on_with(pages, next).await?;
-        _ = self.tidy(pages).await;
+    pub fn begin_again(&mut self, pages: &mut impl Writer, first: &[First<'_>]) -> Result<(), Unkept> {
+        self.turn(pages, Some(first))?;
+        _ = self.tidy(pages);
         Ok(())
     }
 
-    /// Ends what the power can have cut: the numbers of the half that counts, and the erase of what is left of before the
-    /// store began. It is for each start of the device.
-    pub async fn tidy<W: Writer>(&mut self, pages: &mut W) -> Result<(), NotWritten> {
-        self.now.seal(pages).await?;
-        if !self.now.begins {
-            return Ok(());
-        }
-        let first = self.now.other::<W::Pages>() / PAGE;
-        for page in first..first + W::Pages::COUNT / 2 {
-            if !is_erased(pages.pages(), page) {
-                wipe(pages, page).await?;
+    /// Erases what is left of before the store began. It is for each start of the device.
+    pub fn tidy<W: Writer>(&self, pages: &mut W) -> Result<(), NotWritten> {
+        // Only a store that is younger than its pages has some that never counted.
+        for more in 1..(W::Pages::COUNT as u32).saturating_sub(self.back) {
+            let page = start::<W::Pages>(self.page + more) / PAGE;
+            if self.back as usize + 1 < Self::most::<W::Pages>() && !is_erased(pages.pages(), page) {
+                wipe(pages, page)?;
             }
         }
         Ok(())
+    }
+
+    const fn first(&self) -> Place {
+        (self.page - self.back, HEAD)
+    }
+
+    /// Goes from one part to the next, from the oldest on. What is damaged is passed over piece by piece, so it takes nothing
+    /// with it. Of that it only gives what may have been the start of a part.
+    fn next<P: Pages>(&self, pages: &P, place: &mut Place) -> Option<Part> {
+        loop {
+            let (page, at) = *place;
+            let end = if page == self.page { self.end } else { PAGE };
+            if at >= end {
+                if page >= self.page {
+                    return None;
+                }
+                *place = (page + 1, HEAD);
+                continue;
+            }
+            let from = start::<P>(page);
+            place.1 += PIECE;
+            if let Some(part) = Part::read(pages, from + at, from + end) {
+                if part.is_whole {
+                    place.1 = at + size(part.head.count());
+                }
+                return Some(part);
+            }
+        }
+    }
+
+    /// Where the part is that ends each value, which is what makes it count. 0 is for a number without one.
+    fn newest(&self, pages: &impl Pages, without: Option<Place>) -> Newest {
+        let (mut newest, mut turns, mut place) = ([0; MOST + 1], [0; MOST + 1], self.first());
+        while let Some(part) = self.next(pages, &mut place) {
+            let (number, turn) = (usize::from(part.head.number()), part.head.turn());
+            // The value right before another one can be behind it: see `Store::turn`.
+            let is_before = newest[number] > 0 && turns[number] == (turn + 1) & 7;
+            if part.is_whole && part.head.is_last() && without != Some(place) && !is_before {
+                (newest[number], turns[number]) = (part.at, turn);
+            }
+        }
+        newest
+    }
+
+    /// The last part of a value. One that was taken away has one that ends at 0.
+    fn ending(&self, pages: &impl Pages, number: u8) -> Option<Part> {
+        ending(pages, *self.newest(pages, None).get(usize::from(number))?)
+    }
+
+    /// The part of this value that has this byte. It goes back from the end of the value, because a part can be there once more
+    /// in two, and the second of these comes last: as long as that is not there, the whole one counts.
+    fn part(&self, pages: &impl Pages, last: Head, byte: usize) -> Option<Part> {
+        let mut end = last.end();
+        loop {
+            let (mut found, mut place) = (None, self.first());
+            while let Some(part) = self.next(pages, &mut place) {
+                if part.is_whole && part.head.is_of(last, end) {
+                    found = Some(part);
+                }
+            }
+            let part = found?;
+            if part.head.from() <= byte {
+                return Some(part);
+            }
+            end = part.head.from();
+        }
+    }
+
+    /// Gives all bytes of a value, and says whether they could be read.
+    fn each(&self, pages: &impl Pages, last: Head, take: &mut dyn FnMut(&[u8])) -> bool {
+        let (mut from, mut bytes) = (0, [0; 64]);
+        while from < last.end() {
+            let Some(part) = self.part(pages, last, from) else { return false };
+            while from < part.head.end() {
+                let bytes = &mut bytes[..(part.head.end() - from).min(64)];
+                if !part.read_at(pages, from, bytes) {
+                    return false;
+                }
+                take(bytes);
+                from += bytes.len();
+            }
+        }
+        true
+    }
+
+    pub fn find(&self, pages: &impl Pages, number: u8) -> Option<Value> {
+        let last = self.ending(pages, number).map(|last| last.head).filter(|last| last.end() > 0)?;
+        let mut version = [0];
+        self.part(pages, last, 0)?.read_at(pages, 0, &mut version).then_some(Value { last, version: version[0] })
+    }
+
+    /// Gives all its bytes, in several goes, and says whether they could be read.
+    pub fn show(&self, pages: &impl Pages, value: Value, take: &mut dyn FnMut(&[u8])) -> bool {
+        let mut version = 1;
+        self.each(pages, value.last, &mut |bytes| take(&bytes[mem::take(&mut version)..]))
     }
 
     /// For a value that every store begins with, and whose reader can do neither with none nor with the one from before.
-    /// It has at most `most` bytes.
-    pub fn insist(&self, pages: &impl Pages, key: &Key<'_>, version: u8, most: usize) -> Result<Value<'_>, Unusable> {
-        if self.is_damaged(pages, key, version) {
+    /// It has at most `most` bytes, and is [`Key::twice`].
+    pub fn insist(&self, pages: &impl Pages, key: Key, version: u8, most: usize) -> Result<Value, Unusable> {
+        if self.is_damaged(pages, key) {
             return Err(Unusable::Lost);
         }
-        let value = self.find(pages, key).ok_or(Unusable::Lost)?;
-        if value.version == version && value.length <= most { Ok(value) } else { Err(Unusable::Foreign) }
+        let value = self.find(pages, key.number).ok_or(Unusable::Lost)?;
+        if value.version == version && value.length() <= most { Ok(value) } else { Err(Unusable::Foreign) }
     }
 
-    pub fn find(&self, pages: &impl Pages, key: &Key<'_>) -> Option<Value<'_>> {
-        let mut walk = self.now.walk();
-        let mut newest = None;
-        while let Some(record) = walk.next(pages) {
-            if record.name() == key.name().as_bytes() {
-                newest = Some(record);
+    /// Whether the newest value of this number was there and is damaged by now, for whoever cannot do with the one from
+    /// before, which [`Store::find`] gives then. One that was cut while it was written is not damaged: its first piece comes
+    /// last, so it never counted. A damage to that piece is taken for a cut, because it looks the same. A [`Key::twice`] is
+    /// for whoever cannot have that. Only what fits in one part can be asked for.
+    pub fn is_damaged(&self, pages: &impl Pages, key: Key) -> bool {
+        let (mut is_damaged, mut last, mut place) = (false, None, self.first());
+        while let Some(part) = self.next(pages, &mut place) {
+            if part.head.is_all_of(key.number) && part.head.end() <= key.longest() {
+                let first = piece(pages, part.at);
+                // Nothing is lost when the one right before it is the same.
+                is_damaged = !part.is_whole && first != last;
+                last = first;
             }
         }
-        Value::of(&newest?)
+        is_damaged
     }
 
-    /// Whether the newest value of this name was there and is damaged by now, for whoever cannot do with the one from
-    /// before, which [`Store::find`] gives then. One that was cut while it was written is not damaged: it never counted.
-    /// A damage to its first eight bytes is taken for a cut, because it looks the same. A [`Key::twice`] is for whoever
-    /// cannot have that.
-    pub fn is_damaged(&self, pages: &impl Pages, key: &Key<'_>, version: u8) -> bool {
-        self.now.walk().ends_damaged(pages, key, version)
-    }
-
-    /// Keeps a value in the place of the one before. One that is there already is not written again.
-    pub async fn keep<W: Writer>(
+    /// Keeps a value in the place of the one before. One that is there already is not written again. The first byte of it is
+    /// its version, and counts for its length.
+    pub fn keep(
         &mut self,
-        pages: &mut W,
-        key: &Key<'_>,
-        version: u8,
-        value: impl Bytes,
+        pages: &mut impl Writer,
+        key: Key,
+        length: usize,
+        source: Source<'_>,
     ) -> Result<(), Unkept> {
-        if value.length() > key.limit() {
+        if length > key.longest() {
             return Err(Unkept::TooLong);
         }
-        for _ in self.copies(pages.pages(), key, version, &value)..key.copies() {
-            self.change(pages, Source::New { name: key.name().as_bytes(), version, value: Some(&value) }).await?;
+        let last = self.ending(pages.pages(), key.number).map_or(Head::default(), |last| last.head);
+        let (mut from, mut differs) = (0, false);
+        let is_same = last.end() == length
+            && self.each(pages.pages(), last, &mut |bytes| {
+                let mut new = [0; 64];
+                let new = &mut new[..bytes.len()];
+                differs |= !source(from, new) || new != bytes;
+                from += bytes.len();
+            })
+            && !differs;
+        let (there, turn) = if is_same { (self.copies(pages.pages(), last), 0) } else { (0, 1) };
+        for _ in there..key.copies() {
+            self.change(pages, Head::new(key.number, last.turn() + turn, length), source)?;
         }
         Ok(())
     }
 
-    /// How often this is there, one after the other, behind every other value of its name.
-    fn copies(&self, pages: &impl Pages, key: &Key<'_>, version: u8, value: &impl Bytes) -> usize {
-        let mut walk = self.now.walk();
-        let mut copies = 0;
-        while let Some(record) = walk.next(pages) {
-            if record.name() == key.name().as_bytes() {
-                let there = Value::of(&record).filter(|there| there.version == version);
-                copies = if there.is_some_and(|there| there.is(pages, value)) { copies + 1 } else { 0 };
+    /// How often this one is there, one after the other, behind every other value of its number.
+    fn copies(&self, pages: &impl Pages, last: Head) -> usize {
+        let (mut copies, mut place) = (0, self.first());
+        while let Some(part) = self.next(pages, &mut place) {
+            if part.is_whole && part.head.number() == last.number() {
+                copies = if part.head == last { copies + 1 } else { 0 };
             }
         }
         copies
@@ -224,272 +351,173 @@ impl Store {
 
     /// The value does not count anymore. Its bytes stay in the flash until the erases that come later, or until
     /// [`Store::begin_again`].
-    pub async fn forget<W: Writer>(&mut self, pages: &mut W, key: &Key<'_>) -> Result<(), Unkept> {
-        if self.find(pages.pages(), key).is_none() {
-            return Ok(());
-        }
-        self.change(pages, Source::New { name: key.name().as_bytes(), version: 0, value: None }).await
+    pub fn forget(&mut self, pages: &mut impl Writer, number: u8) -> Result<(), Unkept> {
+        let Some(last) = self.ending(pages.pages(), number).filter(|last| last.head.end() > 0) else { return Ok(()) };
+        self.change(pages, Head::new(number, last.head.turn() + 1, 0), &|_, _| true)
     }
 
-    /// Whether to keep this, as long as it can be, has to erase pages first. The chip stands still for some 22 ms for
-    /// each, so whoever counts time calls [`Store::make_room`] before that.
-    pub fn needs_erase<P: Pages>(&self, key: &Key<'_>) -> bool {
-        self.now.end + key.room() > self.now.start + half::<P>()
+    /// Whether to keep a value with so many bytes may have to erase a page first. The chip stands still for some 22 ms for
+    /// that.
+    pub const fn needs_erase(&self, length: usize) -> bool {
+        self.doubt.is_some() || self.end + size(length) > PAGE
     }
 
-    /// Erases now what [`Store::needs_erase`] asks for, if that is of use.
-    pub async fn make_room<W: Writer>(&mut self, pages: &mut W, key: &Key<'_>) -> Result<(), Unkept> {
-        self.settle(pages).await;
-        if !self.needs_erase::<W::Pages>(key)
-            || self.live(pages.pages(), None).await + key.room() > Self::room::<W::Pages>()
-        {
-            return Ok(());
-        }
-        self.renew(pages, None).await
-    }
-
-    /// How many bytes nobody uses once `changes` are written too: names, each with the length of its new value, or with
-    /// none when it is to be gone. Many more values than any firmware keeps are counted with all that they ever were.
-    /// `there` is what [`Store::open`] found.
-    pub fn free<'n, P: Pages>(
+    /// How many bytes nobody uses once `changes` are written too: each has a number and the length of its new value, which is
+    /// 0 when it is to be gone. `there` is what [`Store::open`] found.
+    pub fn free<P: Pages>(
         there: Option<&Self>,
         pages: &P,
-        changes: impl Iterator<Item = (&'n str, Option<usize>)>,
+        changes: impl Iterator<Item = (u8, usize)>,
     ) -> usize {
-        const MOST: usize = 24;
-        let mut sizes = [([0; LONGEST_NAME], 0); MOST];
-        let mut others = 0;
-        let mut count = |name: &[u8], size: usize| {
-            let mut whole = [0; LONGEST_NAME];
-            whole[..name.len()].copy_from_slice(name);
-            match sizes.iter_mut().find(|(there, _)| *there == whole || there[0] == 0) {
-                Some(place) => *place = (whole, size),
-                None => others += size,
+        let mut rooms = there.map_or([0; MOST + 1], |there| there.rooms(pages));
+        for (number, length) in changes {
+            rooms[usize::from(number)] = room(length);
+        }
+        Self::room::<P>().saturating_sub(rooms.iter().sum())
+    }
+
+    /// What each value takes.
+    fn rooms(&self, pages: &impl Pages) -> [usize; MOST + 1] {
+        self.newest(pages, None).map(|at| ending(pages, at).map_or(0, |last| room(last.head.end())))
+    }
+
+    fn change<W: Writer>(&mut self, pages: &mut W, head: Head, source: Source<'_>) -> Result<(), Unkept> {
+        self.settle(pages)?;
+        if self.needs_erase(head.end()) {
+            let all = size(head.end()).max(room(head.end())) + self.rooms(pages.pages()).iter().sum::<usize>();
+            if all > Self::room::<W::Pages>() {
+                return Err(Unkept::NoRoom);
             }
-        };
-        if let Some(there) = there {
-            let mut walk = there.now.walk();
-            while let Some(record) = walk.next(pages) {
-                count(record.name(), record.length.map_or(0, |_| record.size));
+            // This page may have less left than it has of values that do not count, and the next ones have to do then.
+            if all > Self::room::<W::Pages>() - FULL {
+                self.turn(pages, None)?;
             }
         }
-        for (name, length) in changes {
-            count(name.as_bytes(), length.map_or(0, |length| size(name.len(), length)));
-        }
-        let taken = sizes.iter().map(|(_, size)| size).sum::<usize>() + others;
-        Self::room::<P>().saturating_sub(taken)
+        self.append(pages, head, Bytes::New(source))
     }
 
-    /// A call that was dropped halfway can leave another half than the one that counts, and the flash knows which it is.
-    async fn settle(&mut self, pages: &mut impl Writer) {
-        if self.now.seal(pages).await.is_err()
-            && let Some(there) = Self::open(pages.pages())
-        {
-            *self = there;
+    /// Makes sure what the power can have cut right before the last start: the number of the page, and the last part.
+    fn settle<W: Writer>(&mut self, pages: &mut W) -> Result<(), Unkept> {
+        let Some(end) = self.doubt else { return Ok(()) };
+        let second = start::<W::Pages>(self.page) + PIECE;
+        if piece(pages.pages(), second) == Some(BLANK) {
+            _ = set(pages, second, &name(self.page, self.back));
         }
-    }
-
-    async fn change<W: Writer>(&mut self, pages: &mut W, change: Source<'_>) -> Result<(), Unkept> {
-        self.settle(pages).await;
-        match self.now.append(pages, &change).await {
-            Err(Unkept::NotWritten) => {}
-            done => return done,
+        let (mut last, mut place) = (None, self.first());
+        while let Some(part) = self.next(pages.pages(), &mut place) {
+            last = (part.is_whole && place == end).then_some(part);
         }
-        if self.live(pages.pages(), Some(&change)).await > Self::room::<W::Pages>() {
-            return Err(Unkept::NoRoom);
+        if let Some(part) = last {
+            self.append(pages, part.head, Bytes::There(part))?;
         }
-        self.renew(pages, Some(&change)).await
-    }
-
-    /// What everything that counts takes, with this change.
-    async fn live(&self, pages: &impl Pages, change: Option<&Source<'_>>) -> usize {
-        let mut room = change.filter(|change| change.is_value()).map_or(0, Source::size);
-        let mut walk = self.now.walk();
-        while let Some(record) = next_live(&mut walk, pages, change).await {
-            room += record.size;
-        }
-        room
-    }
-
-    /// Writes everything that counts to the other half, with this change, and then that half counts.
-    async fn renew<W: Writer>(&mut self, pages: &mut W, change: Option<&Source<'_>>) -> Result<(), Unkept> {
-        let mut next = Half::empty(pages, self.now.other::<W::Pages>(), self.now.number + 1, false).await?;
-        let mut walk = self.now.walk();
-        while let Some(record) = next_live(&mut walk, pages.pages(), change).await {
-            next.append(pages, &Source::Copy(&record)).await?;
-        }
-        if let Some(change) = change.filter(|change| change.is_value()) {
-            next.append(pages, change).await?;
-        }
-        self.go_on_with(pages, next).await
-    }
-
-    /// From its first number on this half counts, also when this is dropped then.
-    async fn go_on_with(&mut self, pages: &mut impl Writer, next: Half) -> Result<(), Unkept> {
-        let before = mem::replace(&mut self.now, next);
-        if self.now.seal(pages).await.is_err() {
-            self.now = before;
-            // It must not count later, when the half of before has got more changes.
-            _ = pages.erase(next.start / PAGE).await;
-            return Err(Unkept::NotWritten);
-        }
+        self.doubt = None;
         Ok(())
     }
-}
 
-/// The next one that has a value, that no later one replaces, and that this change does not replace either.
-async fn next_live(walk: &mut Walk, pages: &impl Pages, change: Option<&Source<'_>>) -> Option<Record> {
-    while let Some(record) = walk.next(pages) {
-        // To look for a later one takes a while, and others have their turn in between.
-        yield_now().await;
-        let is_same = |name: &[u8]| name == record.name();
-        if record.length.is_none() || change.is_some_and(|change| is_same(change.name())) {
-            continue;
-        }
-        let mut later = *walk;
-        let mut is_replaced = false;
-        while !is_replaced && let Some(other) = later.next(pages) {
-            is_replaced = is_same(other.name());
-        }
-        if !is_replaced {
-            return Some(record);
-        }
-    }
-    None
-}
-
-impl Half {
-    /// Its pages are erased, and nothing is there yet.
-    async fn empty<W: Writer>(pages: &mut W, start: usize, number: u32, begins: bool) -> Result<Self, NotWritten> {
-        for page in 0..W::Pages::COUNT / 2 {
-            wipe(pages, start / PAGE + page).await?;
-        }
-        Ok(Self { start, number, begins, end: start + HEAD, is_sealed: false })
-    }
-
-    /// One that begins, with these values and without its number.
-    async fn filled<W: Writer>(pages: &mut W, start: usize, number: u32, first: &[First<'_>]) -> Result<Self, Unkept> {
-        let mut half = Self::empty(pages, start, number, true).await?;
-        for First { key, version, value } in first {
-            if value.len() > key.limit() {
-                return Err(Unkept::TooLong);
-            }
-            let name = key.name().as_bytes();
-            half.append(pages, &Source::New { name, version: *version, value: Some(value) }).await?;
-        }
-        Ok(half)
-    }
-
-    /// Where the other one starts.
-    const fn other<P: Pages>(&self) -> usize {
-        half::<P>() - self.start
-    }
-
-    fn open<P: Pages>(pages: &P, start: usize, number: u32, begins: bool) -> Self {
-        let all = start + half::<P>();
-        let mut walk = Walk { at: start + HEAD, end: all };
-        let mut end = walk.at;
-        while walk.next(pages).is_some() {
-            end = walk.at;
-        }
-        // What was cut is there too, and nothing can be written over it.
-        let last = (end..all).step_by(PIECE).rev().find(|at| !is_blank(pages, *at));
-        let end = last.map_or(end, |at| at + PIECE);
-        Self { start, number, begins, end, is_sealed: false }
-    }
-
-    /// With whether it begins.
-    fn number_at(pages: &impl Pages, start: usize) -> Option<(u32, bool)> {
-        [start, start + PIECE].into_iter().find_map(|at| {
-            let there = piece(pages, at).ok()?;
-            let [a, b, c, d, ..] = there;
-            let number = u32::from_le_bytes([a, b, c, d]);
-            [true, false].into_iter().find(|begins| there == head(number, *begins)).map(|begins| (number, begins))
-        })
-    }
-
-    const fn walk(&self) -> Walk {
-        Walk { at: self.start + HEAD, end: self.end }
-    }
-
-    /// When the power went while the number was written, that one can read as right and be lost later. So the other one
-    /// is written before anything else that relies on it. One of them is enough.
-    async fn seal(&mut self, pages: &mut impl Writer) -> Result<(), NotWritten> {
-        if self.is_sealed {
-            return Ok(());
-        }
-        for at in [self.start, self.start + PIECE] {
-            if is_blank(pages.pages(), at) {
-                _ = set(pages, at, &head(self.number, self.begins)).await;
+    /// Writes this behind all others, in more than one part when the page ends in the middle of it.
+    fn append<W: Writer>(&mut self, pages: &mut W, mut head: Head, bytes: Bytes<'_>) -> Result<(), Unkept> {
+        let (mut turns, mut tries) = (1, 1);
+        loop {
+            let room = PAGE.saturating_sub(self.end + PIECE);
+            let (now, later) = match head.count() {
+                count if count <= room => (head, None),
+                _ if room >= SMALL => {
+                    let (now, later) = head.split(room);
+                    (now, Some(later))
+                }
+                // With one more, the page where this began would not count any more.
+                _ if turns == Self::most::<W::Pages>() => return Err(Unkept::NotWritten),
+                _ => {
+                    turns += 1;
+                    self.turn(pages, None)?;
+                    continue;
+                }
+            };
+            match (self.put(pages, now, bytes), later) {
+                (Ok(()), None) => return Ok(()),
+                (Ok(()), Some(later)) => head = later,
+                (Err(Unkept::NotWritten), _) if tries < TRIES => tries += 1,
+                (Err(why), _) => return Err(why),
             }
         }
-        self.is_sealed = Self::number_at(pages.pages(), self.start) == Some((self.number, self.begins));
-        if self.is_sealed { Ok(()) } else { Err(NotWritten) }
     }
 
-    /// A place that does not take it, because it was cut there or is worn out, is left behind.
-    async fn append<W: Writer>(&mut self, pages: &mut W, change: &Source<'_>) -> Result<(), Unkept> {
-        const TRIES: usize = 3;
-        for _ in 0..TRIES {
-            let at = self.end;
-            if at + change.size() > self.start + half::<W::Pages>() {
-                break;
+    /// Writes one part. Its first piece comes last, so nothing counts before all of it is there. A place that does not take
+    /// it is left behind.
+    fn put<W: Writer>(&mut self, pages: &mut W, head: Head, bytes: Bytes<'_>) -> Result<(), Unkept> {
+        let (page, at) = (start::<W::Pages>(self.page), self.end);
+        let mut sum = Crc::new();
+        sum.add(&head.bytes());
+        self.end += PIECE;
+        for from in (head.from()..head.end()).step_by(PIECE) {
+            let mut piece = [0; PIECE];
+            let into = &mut piece[..(head.end() - from).min(PIECE)];
+            match bytes {
+                Bytes::New(source) if !source(from, into) => return Err(Unkept::Changed),
+                Bytes::There(part) if !part.read_at(pages.pages(), from, into) => return Err(Unkept::NotWritten),
+                _ => {}
             }
-            self.end += change.size();
-            match change.write(pages, at).await {
-                Err(Unkept::NotWritten) => {}
-                done => return done,
+            sum.add(&piece);
+            self.end += PIECE;
+            set(pages, page + self.end - PIECE, &piece)?;
+        }
+        Ok(set(pages, page + at, &first(&sum, head))?)
+    }
+
+    /// Goes on with the next page, which takes the place of the oldest one. What still counts of that is written there
+    /// first, and its number last, which is what makes it count. So when the power goes, all is as it was. With values to begin
+    /// with, these are all there is then.
+    fn turn<W: Writer>(&mut self, pages: &mut W, begins: Option<&[First<'_>]>) -> Result<(), Unkept> {
+        let back = if begins.is_some() { 0 } else { (self.back + 1).min(Self::most::<W::Pages>() as u32 - 1) };
+        let mut next = Self { page: self.page + 1, back, end: HEAD, doubt: None };
+        let start = start::<W::Pages>(next.page);
+        wipe(pages, start / PAGE)?;
+        for First { key, version, value } in begins.unwrap_or_default() {
+            let source = |from: usize, into: &mut [u8]| {
+                let all = [*version].into_iter().chain(value.iter().copied());
+                into.iter_mut().zip(all.skip(from)).for_each(|(place, byte)| *place = byte);
+                true
+            };
+            next.put(pages, Head::new(key.number, 0, 1 + value.len()), Bytes::New(&source))?;
+        }
+        if begins.is_none() && back == self.back {
+            // Without the part that is in doubt, the one from before it counts, and it is not certain yet which it will be.
+            let newest = [None, self.doubt].map(|without| self.newest(pages.pages(), without));
+            let mut place = self.first();
+            while let Some(part) = self.next(pages.pages(), &mut place)
+                && place.0 == self.page - back
+            {
+                let number = usize::from(part.head.number());
+                if part.is_whole && newest.iter().any(|newest| self.counts(pages.pages(), part, newest[number])) {
+                    next.put(pages, part.head, Bytes::There(part))?;
+                }
             }
         }
-        Err(Unkept::NotWritten)
+        let name = name(next.page, back);
+        let is_there = [start, start + PIECE].map(|at| set(pages, at, &name).is_ok());
+        if is_there == [false; 2] {
+            // It must not count later, when this page has got more values.
+            _ = pages.erase(start / PAGE);
+            return Err(Unkept::NotWritten);
+        }
+        *self = Self { doubt: self.doubt, ..next };
+        Ok(())
+    }
+
+    /// Whether it is a part of the value that ends there.
+    fn counts(&self, pages: &impl Pages, part: Part, end: usize) -> bool {
+        let Some(last) = ending(pages, end) else { return false };
+        self.part(pages, last.head, part.head.from()).is_some_and(|there| there.at == part.at)
     }
 }
 
-/// How a half says that it counts, and which of the two is the newer one.
-fn head(number: u32, begins: bool) -> Piece {
-    let number = number.to_le_bytes();
-    let mut sum = Crc::new();
-    sum.add(if begins { BEGINS } else { MARK });
-    sum.add(&number);
-    let mut head = [0; PIECE];
-    head[..4].copy_from_slice(&number);
-    head[4..].copy_from_slice(&sum.sum().to_le_bytes());
-    head
+fn ending(pages: &impl Pages, at: usize) -> Option<Part> {
+    Part::read(pages, at, usize::MAX).filter(|_| at > 0)
 }
 
-impl Value<'_> {
-    fn of(record: &Record) -> Option<Self> {
-        Some(Self { from: record.value(), length: record.length?, version: record.version, store: PhantomData })
-    }
-
-    /// How the bytes are meant, as whoever kept it said.
-    pub const fn version(&self) -> u8 {
-        self.version
-    }
-
-    pub const fn len(&self) -> usize {
-        self.length
-    }
-
-    pub const fn is_empty(&self) -> bool {
-        self.length == 0
-    }
-
-    /// Reads from this byte of the value on, and says how many there were for `into`. It is 0 at the end.
-    pub fn read(&self, pages: &impl Pages, from: usize, into: &mut [u8]) -> Result<usize, Torn> {
-        let count = self.length.saturating_sub(from).min(into.len());
-        pages.read(self.from + from, &mut into[..count])?;
-        Ok(count)
-    }
-
-    fn is(&self, pages: &impl Pages, value: &impl Bytes) -> bool {
-        const PART: usize = 64;
-        let (mut there, mut new) = ([0; PART], [0; PART]);
-        self.length == value.length()
-            && (0..self.length).step_by(PART).all(|from| {
-                let count = PART.min(self.length - from);
-                let (there, new) = (&mut there[..count], &mut new[..count]);
-                self.read(pages, from, there).is_ok() && value.read(from, new).is_ok() && there == new
-            })
-    }
+#[derive(Clone, Copy)]
+enum Bytes<'s> {
+    New(Source<'s>),
+    /// As they are in another place.
+    There(Part),
 }

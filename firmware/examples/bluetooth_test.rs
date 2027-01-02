@@ -48,7 +48,10 @@ mod bluetooth;
 #[expect(dead_code, reason = "it has no date to put back")]
 mod clock;
 #[expect(dead_code, reason = "it does not try all that there is")]
+#[path = "../src/errand.rs"]
+mod errand;
 #[path = "../src/flash.rs"]
+#[expect(dead_code, reason = "only the store writes it here")]
 mod flash;
 #[path = "../src/held.rs"]
 #[expect(dead_code, reason = "nobody asks who holds it here")]
@@ -85,6 +88,9 @@ mod sleep {
         AWAKE.hold()
     }
 }
+#[path = "../src/stand.rs"]
+#[expect(dead_code, reason = "only the one stack is used here")]
+mod stand;
 #[path = "../src/time.rs"]
 mod time;
 #[expect(dead_code, reason = "only one part rests here")]

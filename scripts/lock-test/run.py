@@ -18,38 +18,26 @@ It ends with 0 when all is right, 1 when something is not, and 4 when the emulat
 
 import argparse
 import random
-import re
 import shutil
 import struct
 import subprocess
 import sys
 import tempfile
 import time
-import zlib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "emulator"))
+import store
 from trial import PATIENCE, NoEmulator, Trial
 
 MARK = b"oxi lock test 01"
 REPORT = struct.Struct("<8I32s")
-MEMORY = (Path(__file__).resolve().parents[2] / "firmware/memory.x").read_text()
-
-
-def pages(name: str) -> tuple[int, int]:
-    """Where they start in the flash, and how many bytes they have."""
-    found = re.search(rf"^ *{name} *: *ORIGIN = 0x08(\w+), LENGTH = (\d+)K$", MEMORY, re.MULTILINE)
-    assert found, name
-    return int(found[1], 16), int(found[2]) * 1024
-
-
-PAGE = 4096
-STEP = pages("THEME")[0]
+STEP = store.region("THEME").start
 """Where the program reads what to do."""
-STORE, HALF = pages("STORE")[0], pages("STORE")[1] // 2
-"""Where the store is. It has two halves."""
+LOCK, NOBODY = 2, 30
+"""The number of its value, as in firmware/src/ports/store/table.rs, and one that no value has."""
 LOOKS, SETS, UNWRITTEN, UNTOLD, GIVES, GIVES_ALL, OPENS, THIRTEEN, TEN, TRIES_ALL, DELETES, READS, RESETS = range(13)
 """As in the program."""
 NOTHING, RECORD, LOST, FOREIGN = range(4)
@@ -142,28 +130,10 @@ class Device:
         return last
 
 
-def records(flash: bytes) -> Iterator[tuple[int, int]]:
-    """Where each whole change starts and how long it is, in the half that counts, which is the one with the larger
-    number."""
-    numbers = [struct.unpack_from("<I", flash, STORE + half)[0] + 1 & 0xFFFF_FFFF for half in (0, HALF)]
-    at = STORE + (HALF if numbers[1] > numbers[0] else 0)
-    end = at + HALF
-    while at < end:
-        total, length, _, name = struct.unpack_from("<IHBB", flash, at)
-        size = 8 + -(-(name + (0 if length == 0xFFFF else length)) // 8) * 8
-        if at + size <= end and zlib.crc32(flash[at + 4 : at + size]) == total:
-            yield at, size
-            at += size
-        else:
-            at += 8
-
-
-def changed(flash: bytes, at: int, size: int, offset: int, to: bytes) -> bytes:
-    """With other bytes in a change, which is as whole as before."""
-    record = bytearray(flash[at : at + size])
-    record[offset : offset + len(to)] = to
-    record[:4] = struct.pack("<I", zlib.crc32(record[4:]))
-    return flash[:at] + record + flash[at + size :]
+def changed(flash: bytes, one: store.Part, offset: int, to: bytes, number: int = LOCK) -> bytes:
+    """With other bytes in a value, which is as whole as before."""
+    value = one.bytes[:offset] + to + one.bytes[offset + len(to) :]
+    return flash[: one.at] + store.whole(number, value) + flash[one.end :]
 
 
 def flipped(flash: bytes, at: int) -> bytes:
@@ -286,16 +256,16 @@ def unreadable(device: Device) -> None:
     whole = device.flash
     assert whole
     # It is there twice.
-    (first, size), (last, _) = list(records(whole))[-2:]
-    if whole[first : first + size] != whole[last : last + size]:
+    first, last = store.parts(whole)[-2:]
+    if (first.number, first.bytes) != (LOCK, last.bytes):
         raise Wrong("the lock is there only once")
-    begin = first - first % PAGE
+    begin = store.counting(whole)[-1]
     numbers = flipped(flipped(whole, begin), begin + 8)
     for what, flash, torn in [
-        ("one of the two cannot be read", whole, (last + 16, 8)),
-        ("another bit in the first one", flipped(whole, first + 16), None),
-        ("another bit in the last one", flipped(whole, last + 16), None),
-        ("another bit in both numbers of the store", numbers, None),
+        ("one of the two cannot be read", whole, (last.at + 8, 8)),
+        ("another bit in the first one", flipped(whole, first.at + 12), None),
+        ("another bit in the last one", flipped(whole, last.at + 12), None),
+        ("another bit in both numbers of its page", numbers, None),
     ]:
         device.flash = flash
         is_there = {"found": RECORD, "is_locked": 1, "screen": "lock.passcode"}
@@ -303,17 +273,17 @@ def unreadable(device: Device) -> None:
         holds(device.run(OPENS), "which opens it", is_locked=0)
 
     without = whole
-    for other, its_size in records(whole):
-        without = changed(without, other, its_size, 8, b"cool")
+    for one in store.parts(whole):
+        without = changed(without, one, 0, b"", NOBODY)
 
     def both(offset: int, to: bytes) -> bytes:
-        return changed(changed(whole, first, size, offset, to), last, size, offset, to)
+        return changed(changed(whole, first, offset, to), last, offset, to)
 
     for what, flash, torn, found, later in [
-        ("two that cannot be read", whole, (first + 16, last + size - first - 16), LOST, RECORD),
-        ("another bit in the value of both", flipped(flipped(whole, first + 16), last + 16), None, LOST, RECORD),
-        ("bytes that say nothing", both(12, b"\x7f"), None, RECORD, RECORD),
-        ("one of another firmware", both(6, b"\x02"), None, FOREIGN, FOREIGN),
+        ("two that cannot be read", whole, (first.at + 8, last.end - first.at - 8), LOST, RECORD),
+        ("another bit in the value of both", flipped(flipped(whole, first.at + 12), last.at + 12), None, LOST, RECORD),
+        ("bytes that say nothing", both(1, b"\x7f"), None, RECORD, RECORD),
+        ("one of another firmware", both(0, b"\x02"), None, FOREIGN, FOREIGN),
         ("a store that lost only this", without, None, LOST, RECORD),
     ]:
         device.flash = flash

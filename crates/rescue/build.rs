@@ -20,7 +20,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// The numbers of the pages in a line such as `THEME : ORIGIN = 0x080CC000, LENGTH = 20K`.
+/// The numbers of the pages in a line such as `THEME : ORIGIN = 0x080CD000, LENGTH = 20K`.
 fn region(map: &str, name: &str) -> Option<Range<usize>> {
     let start = format!("{name} : ORIGIN = 0x");
     let (origin, length) = map.lines().find_map(|line| line.trim().strip_prefix(&start))?.split_once(", LENGTH = ")?;

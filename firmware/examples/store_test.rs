@@ -28,6 +28,9 @@ use panic_probe as _;
 #[path = "../src/clock.rs"]
 #[expect(dead_code, reason = "it has no date to put back")]
 mod clock;
+#[path = "../src/errand.rs"]
+#[expect(dead_code, reason = "nothing here asks what is left of it")]
+mod errand;
 #[path = "../src/flash.rs"]
 #[expect(dead_code, reason = "only the pages of the store are on trial")]
 mod flash;
@@ -47,6 +50,9 @@ mod ports {
 mod second_core;
 #[path = "../src/semaphore.rs"]
 mod semaphore;
+#[path = "../src/stand.rs"]
+#[expect(dead_code, reason = "only the one stack is used here")]
+mod stand;
 #[path = "../src/time.rs"]
 mod time;
 
@@ -131,7 +137,7 @@ async fn begin(part: Peri<'static, FLASH>) {
 /// The value at this place of the table after this change. Each has another length, from almost nothing to all that it can
 /// be.
 fn value(at: usize, change: u32, room: &mut [u8; HELD]) -> &[u8] {
-    let limit = ALL[at].key.limit();
+    let limit = usize::from(ALL[at].key.limit);
     let length = 4 + change as usize * 397 % (limit - 3);
     let value = &mut room[..length];
     value.iter_mut().enumerate().for_each(|(place, byte)| *byte = (place as u32 * 7 + change * 13) as u8);
@@ -210,8 +216,8 @@ async fn try_the_port(store: &Store) {
     drop(timed);
     // The settings came first, and the store has a lock all the same.
     let first = kept::Store::open(&KeptPages);
-    let first = first.as_ref().and_then(|store| store.find(&KeptPages, &LOCK.key));
-    check!(first.is_some_and(|value| value.len() == LockRecord::SIZE));
+    let first = first.as_ref().and_then(|store| store.find(&KeptPages, LOCK.key.number));
+    check!(first.is_some_and(|value| value.length() == LockRecord::SIZE));
     check!(store.is_written(&LOCK, LONG).await && matches!(store.look_for(&LOCK), Found::Written));
     check!(store.find_lock(&mut room) == Ok(Some(10)));
     check!(store.find_lock(&mut room[..9]) == Err(Unusable::Foreign));
@@ -219,7 +225,7 @@ async fn try_the_port(store: &Store) {
 
     check!(store.forget(&LOCK).is_ok() && store.read(&LOCK, &mut room).is_none());
     check!(store.all_written(LONG).await && store.find_lock(&mut room) == Err(Unusable::Lost));
-    check!(!give(store, &[b'#'; SETTINGS.key.limit() + 1]) && is_there(b"dark: true\n"));
+    check!(!give(store, &[b'#'; SETTINGS.key.limit as usize + 1]) && is_there(b"dark: true\n"));
     check!(store.forget(&SETTINGS).is_ok() && store.all_written(LONG).await);
     check!(store.read(&SETTINGS, &mut room).is_none());
 }
