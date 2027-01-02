@@ -1,86 +1,37 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::{cell::RefCell, convert::Infallible, future::poll_fn, mem, task::Poll};
+use core::{
+    cell::RefCell,
+    mem,
+    task::{Context, Poll},
+};
 
-use embassy_futures::select::{Either3, select3};
+use oxiflipper_calls::OnAir;
 use oxiflipper_design::Text;
-use oxiflipper_infrared::{Message, Raw, Signal};
-use oxiflipper_kit::{Buttons, Ending, Lasts, MADE, News, Part, Radio, Refusal, Sent, Tuning};
-use oxiflipper_ports::codes::{Code, Key, Quality, Settings, Step, Strength};
-use oxiflipper_ports::{Antenna, Clock, Path, WakerSlot};
-use oxiflipper_sandbox::{Act, Window, serve};
-use oxiflipper_signal::{Carrier, Pulse};
+use oxiflipper_infrared::Message;
+use oxiflipper_kit::{Buttons, Ending, Lasts, Part, Radio, Refusal, Sent, Tuning};
+use oxiflipper_ports::codes::{Code, Key, Quality, Step, Strength};
+use oxiflipper_ports::{Antenna, Path, WakerSlot};
+use oxiflipper_sandbox::Can;
+use oxiflipper_signal::Carrier;
 
-use crate::{Hand, Rules, hand::stretched, parts::antenna};
+use crate::{budget::Budget, parts::antenna};
 
-/// The receiver takes the carrier away, so nobody knows which one it was. This is what most remotes have.
-const CARRIER: Carrier = Carrier { frequency: 38_000, duty: 330_000 };
-/// How many pulses the app hears of at once at most, which is what one row has.
-pub(crate) const ROW: usize = 128;
+/// How long a silence is at least, in microseconds. A shorter one is a pause inside of every signal.
+const LEAST_SILENCE: u32 = 100;
 
 pub(crate) type Name = Text<{ Path::LONGEST }>;
 pub(crate) type Packet = [u8; Sent::LONGEST_PACKET];
 
-/// All that one app has of the infrared light and the radio.
-pub struct AppAir<'a> {
-    pub(crate) rules: &'a dyn Rules,
-    pub(crate) clock: &'a dyn Clock,
-    state: RefCell<State<'a>>,
-    /// Who waits: the one with the hardware, the app, and its host.
+/// All that one app has going on with the light and the radio, whichever driver is in memory. It leads to nothing in any of
+/// them, and nothing of what was in it before counts for another app.
+pub struct Air {
+    state: RefCell<State>,
+    /// Who waits: the one with the hardware, the app, its host, and whoever brings the drivers.
     pub(crate) runner: WakerSlot,
     pub(crate) hand: WakerSlot,
-    host: WakerSlot,
-}
-
-/// What is too large to be made on a stack: the room for a signal, and what there is to choose from. Whoever opens the app
-/// has a place for it, and lends it to [`AppAir::new`]. Nothing of what was in it before counts.
-pub struct Space {
-    lengths: [u32; Raw::MOST],
-    row: [Pulse; ROW],
-    given: [Pulse; MADE],
-    settings: Settings,
-}
-
-impl Space {
-    pub const fn new() -> Self {
-        Self { lengths: [0; _], row: [Pulse::low(0); _], given: [Pulse::low(0); _], settings: Settings::new() }
-    }
-}
-
-impl Default for Space {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-/// What the host does next.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Next<'r> {
-    /// Tell the app.
-    Heard(News<'r>),
-    /// Ask the app for so many pulses of the signal that it makes, and give them to [`AppAir::gave`].
-    Pulses { part: Part, count: usize },
-}
-
-/// Where [`AppAir::next`] puts what is longer than a few bytes. The app may answer with a signal that takes all the room of
-/// [`AppAir`], so what it hears of is not there.
-#[expect(clippy::large_enum_variant, reason = "it is as large as the longest, and there is one")]
-pub enum Room {
-    Empty,
-    Lengths([u32; Raw::MOST]),
-    Pulses([Pulse; ROW]),
-    Packet([u8; Sent::LONGEST_PACKET]),
-    Code(Code),
-}
-
-impl Room {
-    /// They are copied in place, as all of them on the stack in between is more than a task has.
-    fn take_lengths(&mut self, from: &[u32; Raw::MOST]) {
-        *self = Self::Lengths([0; _]);
-        if let Self::Lengths(lengths) = self {
-            lengths.copy_from_slice(from);
-        }
-    }
+    pub(crate) host: WakerSlot,
+    bringer: WakerSlot,
 }
 
 /// What the app waits for, and only the one with the hardware or the files can do.
@@ -93,7 +44,7 @@ pub(crate) enum Order {
     Buttons(Name),
 }
 
-/// What goes out as light. The lengths are in [`State::lengths`], and this is how many.
+/// What goes out as light. The lengths are in the room of the driver, and this is how many.
 #[derive(Clone, Copy)]
 pub(crate) enum OnLight {
     Message(Message),
@@ -104,7 +55,7 @@ pub(crate) enum OnLight {
 /// What goes out of the radio.
 pub(crate) enum OnRadio {
     Code(Code, Tuning),
-    /// They are in [`State::lengths`], and this is how many.
+    /// They are in the room of the driver, and this is how many.
     Pulses(usize, Tuning),
     Packet {
         bytes: Packet,
@@ -154,9 +105,9 @@ pub(crate) enum Cut {
 /// with the driver, which says when it was too much.
 pub(crate) enum Fresh {
     Message(Message),
-    /// So many of [`State::lengths`].
+    /// So many lengths of the room of the driver.
     Lengths(usize),
-    /// So many of [`State::row`].
+    /// So many pulses of its row.
     Pulses(Part, usize),
     Silence(Part),
     Code(Code, Strength),
@@ -169,12 +120,19 @@ pub(crate) enum Fresh {
     Broken(Part),
 }
 
+/// How something ended that the app began.
+#[derive(Clone, Copy)]
+pub(crate) enum Over {
+    Ended(Part, Ending),
+    Lost(Part, Refusal),
+}
+
 /// Who has the room for a long signal.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Use {
     Nobody,
-    /// A signal comes from the app in pieces, and so many are there.
-    Gathers(Part, usize),
+    /// A signal comes from the app in pieces, and so many lengths are there.
+    Gathers(usize),
     /// All of it is there, and goes out.
     Sends,
     /// Light that maybe nobody knows.
@@ -191,15 +149,15 @@ pub(crate) enum Hunger {
     Given(usize),
 }
 
-pub(crate) struct State<'a> {
-    /// What there is to choose from. None until it was read.
-    pub settings: Option<&'a mut Settings>,
-    /// Where it is read to.
-    pub unread: Option<&'a mut Settings>,
+pub(crate) struct State {
     pub order: Option<Order>,
     /// The app waits for this answer.
     pub is_asked: bool,
     pub answer: Option<Result<Answer, Refusal>>,
+    /// A driver is at work for the app.
+    pub is_serving: bool,
+    /// What the app wants is for another driver, and nothing is in its way any more.
+    pub is_passed_on: bool,
     pub ears: Option<Ears>,
     pub sending: Option<Out>,
     /// Which part goes on from one signal to the next without a key.
@@ -212,16 +170,14 @@ pub(crate) struct State<'a> {
     pub is_over: bool,
     /// Whether the radio outside answered when it was last looked for.
     pub has_module: bool,
-    pub lengths: &'a mut [u32; Raw::MOST],
     pub lengths_are: Use,
     pub fresh: Option<Fresh>,
-    pub row: &'a mut [Pulse; ROW],
     /// How signals ended, in that order.
-    ended: [Option<News<'static>>; 2],
+    pub ended: [Option<Over>; 2],
     pub hunger: Hunger,
     /// A remote changes one bit from one press to the next, so that the receiver knows them apart.
     pub is_toggled: bool,
-    pub given: &'a mut [Pulse; MADE],
+    pub budget: Budget,
 }
 
 /// What the one with the hardware does next.
@@ -232,11 +188,18 @@ pub(crate) enum Task {
     Leave,
 }
 
-/// What the one with the hardware needs for it.
-#[expect(clippy::large_enum_variant, reason = "there is one of it")]
-pub(crate) enum Wish {
-    Files(Name),
-    Open(Part, Antenna),
+/// Which driver has to come.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Comes {
+    /// For what the app listens to, now that nothing goes out.
+    ToListen(Can),
+    /// For what the app asked for, which waits for the next one.
+    ToAnswer,
+}
+
+/// The part that a driver is for.
+pub const fn part_of(can: Can) -> Part {
+    if can.has(Can::LIGHT) { Part::Infrared } else { Part::SubGhz }
 }
 
 impl Order {
@@ -249,40 +212,63 @@ impl Order {
         }
     }
 
-    /// None is that it takes no hardware.
-    const fn place(&self) -> Option<(Part, Radio)> {
-        let radio = match self {
-            Self::Light(..) => return Some((Part::Infrared, Radio::Chosen)),
-            Self::Listen(ears) => return Some(ears.place()),
+    /// The radio that it is for. None is that it takes no hardware.
+    const fn radio(&self) -> Option<Radio> {
+        Some(match self {
+            Self::Light(..) => Radio::Chosen,
+            Self::Listen(ears) => ears.radio(),
             Self::Buttons(_) => return None,
             Self::Radio(OnRadio::Code(_, on) | OnRadio::Pulses(_, on) | OnRadio::Made(on), _)
             | Self::Radio(OnRadio::Packet { on, .. }, _)
             | Self::Strength(on) => on.radio,
             Self::Radio(OnRadio::File { radio, .. }, _) => *radio,
             Self::HasModule => Radio::Outside,
-        };
-        Some((Part::SubGhz, radio))
+        })
     }
 }
 
 impl Ears {
-    pub const fn place(&self) -> (Part, Radio) {
+    /// None is that it asks for something else than to listen.
+    pub fn of(ask: &OnAir<'_>) -> Option<Self> {
+        Some(match *ask {
+            OnAir::ListenInfrared => Self::Light,
+            OnAir::ListenInfraredRaw { silence } => Self::RawLight { silence: silence.max(LEAST_SILENCE) },
+            OnAir::Listen { on } => Self::Codes(on),
+            OnAir::ListenRaw { on, silence } => Self::Raw { on, silence: silence.max(LEAST_SILENCE) },
+            OnAir::ListenForPackets { on } => Self::Packets(on),
+            _ => return None,
+        })
+    }
+
+    pub const fn radio(&self) -> Radio {
         match self {
-            Self::Light | Self::RawLight { .. } => (Part::Infrared, Radio::Chosen),
-            Self::Codes(on) | Self::Raw { on, .. } | Self::Packets(on) => (Part::SubGhz, on.radio),
+            Self::Light | Self::RawLight { .. } => Radio::Chosen,
+            Self::Codes(on) | Self::Raw { on, .. } | Self::Packets(on) => on.radio,
         }
+    }
+
+    /// Who hears it.
+    pub const fn can(&self) -> Can {
+        match self {
+            Self::Light | Self::RawLight { .. } => Can::LIGHT,
+            Self::Codes(_) | Self::Raw { .. } => Can::HEARS,
+            Self::Packets(_) => Can::PACKETS,
+        }
+    }
+
+    pub const fn part(&self) -> Part {
+        part_of(self.can())
     }
 }
 
-impl<'a> State<'a> {
-    const fn new(space: &'a mut Space) -> Self {
-        let Space { lengths, row, given, settings } = space;
+impl State {
+    const fn new() -> Self {
         Self {
-            settings: None,
-            unread: Some(settings),
             order: None,
             is_asked: false,
             answer: None,
+            is_serving: false,
+            is_passed_on: false,
             ears: None,
             sending: None,
             keeps_light: false,
@@ -291,58 +277,63 @@ impl<'a> State<'a> {
             is_locked: false,
             is_over: false,
             has_module: false,
-            lengths,
             lengths_are: Use::Nobody,
             fresh: None,
-            row,
             ended: [None; _],
             hunger: Hunger::None,
             is_toggled: false,
-            given,
+            budget: Budget::new(),
         }
     }
 
     /// Another part that the app has right now. The two share a timer, so there is only one of them at a time.
     pub fn other(&self, part: Part) -> Option<Part> {
         let sends = self.sending.as_ref().map(|out| out.part);
-        let hears = self.ears.as_ref().map(|ears| ears.place().0);
+        let hears = self.ears.as_ref().map(Ears::part);
         [sends, hears].into_iter().flatten().find(|other| *other != part)
     }
 
-    pub fn wish(&self, chosen: Antenna) -> Option<Wish> {
-        let place = match &self.order {
-            Some(Order::Buttons(name)) => return Some(Wish::Files(name.clone())),
-            Some(order) => order.place(),
-            None => self.ears.as_ref().filter(|_| !self.is_locked).map(Ears::place),
+    /// What there is to do for this driver, and the radio for it. None of the radio is that it takes the files alone.
+    pub fn wish(&self, can: Can, chosen: Antenna) -> Option<Option<Antenna>> {
+        let radio = match &self.order {
+            Some(order) => order.radio(),
+            None => Some(self.ears.as_ref().filter(|ears| !self.is_locked && ears.can() == can)?.radio()),
         };
-        place.map(|(part, radio)| Wish::Open(part, antenna(radio, chosen)))
+        Some(radio.map(|radio| antenna(radio, chosen)))
     }
 
-    /// What there is to do for who has the hardware for `part`, and the radio `from`.
-    pub fn task(&mut self, part: Part, from: Antenna, chosen: Antenna) -> Option<Task> {
-        let is_here = |(other, radio)| {
-            let wanted = antenna(radio, chosen);
-            other == part && (part == Part::Infrared || wanted == from || wanted == Antenna::Inside)
+    /// The same for who has the hardware, with the radio `from`.
+    pub fn task(&mut self, can: Can, from: Antenna, chosen: Antenna) -> Option<Task> {
+        let is_here = |wanted| {
+            let wanted = antenna(wanted, chosen);
+            can == Can::LIGHT || wanted == from || wanted == Antenna::Inside
         };
         if let Some(order) = &self.order {
-            let is_here = order.place().is_some_and(is_here);
+            let is_here = order.radio().is_some_and(is_here);
             return if is_here { self.order.take().map(Task::Do) } else { Some(Task::Leave) };
         }
         match self.ears {
             _ if self.is_locked => Some(Task::Leave),
-            Some(ears) if is_here(ears.place()) => Some(Task::Listen(ears)),
+            Some(ears) if ears.can() == can && is_here(ears.radio()) => Some(Task::Listen(ears)),
             Some(_) => Some(Task::Leave),
             None => None,
         }
     }
 
     /// The oldest one goes when there is no room, so that the app always hears how the last one ended.
-    pub fn end(&mut self, heard: News<'static>) {
+    pub const fn end(&mut self, over: Over) {
         if self.ended[1].is_some() {
-            self.ended.rotate_left(1);
-            self.ended[1] = None;
+            self.ended[0] = self.ended[1].take();
         }
-        self.ended[usize::from(self.ended[0].is_some())] = Some(heard);
+        let free = self.ended[0].is_some() as usize;
+        self.ended[free] = Some(over);
+    }
+
+    /// What the app hears next of how something ended.
+    pub const fn next_end(&mut self) -> Option<Over> {
+        let first = self.ended[0].take();
+        self.ended.swap(0, 1);
+        first
     }
 
     pub const fn keep(&mut self, part: Part) {
@@ -361,12 +352,17 @@ impl<'a> State<'a> {
         }
     }
 
+    /// Nobody has the room for a long signal any more, when it was for this.
+    pub fn free(&mut self, which: impl FnOnce(Use) -> bool) {
+        if which(self.lengths_are) {
+            self.lengths_are = Use::Nobody;
+        }
+    }
+
     /// The person ends all that a key began. It says whether there was anything.
     fn stop_sending(&mut self) -> bool {
         (self.is_over, self.is_down) = (true, false);
-        if let Use::Gathers(..) = self.lengths_are {
-            self.lengths_are = Use::Nobody;
-        }
+        self.free(|is| matches!(is, Use::Gathers(_)));
         let sends = self.sending.as_ref().map(|out| out.part);
         if let Some(out) = &mut self.sending {
             out.cut = Some(Cut::Person);
@@ -374,7 +370,7 @@ impl<'a> State<'a> {
         let mut was_any = sends.is_some();
         for part in [Part::Infrared, Part::SubGhz] {
             if self.take_kept(part) && sends != Some(part) {
-                self.end(News::Ended(part, Ending::Stopped));
+                self.end(Over::Ended(part, Ending::Stopped));
                 was_any = true;
             }
         }
@@ -384,183 +380,100 @@ impl<'a> State<'a> {
     /// The app ends all that it does with a part.
     pub fn stop(&mut self, part: Part) {
         self.take_kept(part);
-        if self.ears.as_ref().is_some_and(|ears| ears.place().0 == part) {
+        if self.ears.as_ref().is_some_and(|ears| ears.part() == part) {
             (self.ears, self.fresh) = (None, None);
-            if self.lengths_are == Use::Catches {
-                self.lengths_are = Use::Nobody;
-            }
+            self.free(|is| is == Use::Catches);
         }
         if let Some(out) = self.sending.as_mut().filter(|out| out.part == part) {
             out.cut.get_or_insert(Cut::App);
         }
-        if matches!(self.lengths_are, Use::Gathers(gathers, _) if gathers == part) {
-            self.lengths_are = Use::Nobody;
-        }
+        self.free(|is| matches!(is, Use::Gathers(_)));
     }
 
     /// The hardware is not to be had any more, or never was.
     fn lose(&mut self, part: Part, refusal: Refusal) {
+        self.hunger = Hunger::None;
         if self.is_asked {
             (self.order, self.answer, self.sending) = (None, Some(Err(refusal)), None);
         } else if self.sending.take().is_some() || self.ears.is_some() {
             self.stop(part);
-            self.end(News::Lost(part, refusal));
+            self.end(Over::Lost(part, refusal));
         }
     }
 
-    /// Keeps one more length of light, while nobody else has the room.
-    pub fn catch(&mut self, at: usize, length: u32) {
-        if at == 0 && self.lengths_are == Use::Nobody {
-            self.lengths_are = Use::Catches;
-        }
-        if self.lengths_are == Use::Catches
-            && let Some(place) = self.lengths.get_mut(at)
-        {
-            *place = length;
-        }
-    }
-
-    /// The first piece of a long signal comes from the app.
-    pub fn gather(&mut self, part: Part) {
-        if let Some(Fresh::Lengths(_)) = self.fresh {
-            // There is one room, and the app did not hear of what was in it yet.
-            self.fresh = Some(Fresh::Broken(Part::Infrared));
-        }
-        self.lengths_are = Use::Gathers(part, 0);
-    }
-
-    fn poll_next(&mut self, room: &mut Room) -> Poll<Found> {
-        if let Hunger::Wants(part, count) = self.hunger {
-            self.hunger = Hunger::Waits(part);
-            return Poll::Ready(Found::Hunger(part, count));
-        }
-        if let Some(heard) = self.ended[0].take() {
-            self.ended.rotate_left(1);
-            return Poll::Ready(Found::Small(heard));
-        }
-        let Some(fresh) = self.fresh.take() else { return Poll::Pending };
-        Poll::Ready(match fresh {
-            Fresh::Message(message) => Found::Small(News::Infrared(Signal::Known(message))),
-            Fresh::Lengths(count) => {
-                room.take_lengths(self.lengths);
-                self.lengths_are = Use::Nobody;
-                Found::Lengths(count)
-            }
-            Fresh::Pulses(part, count) => {
-                *room = Room::Pulses(*self.row);
-                Found::Pulses(part, count)
-            }
-            Fresh::Silence(part) => Found::Small(News::Silence(part)),
-            Fresh::Code(code, strength) => {
-                *room = Room::Code(code);
-                Found::Code(strength)
-            }
-            Fresh::Packet { bytes, count, strength, quality } => {
-                *room = Room::Packet(bytes);
-                Found::Packet(count, strength, quality)
-            }
-            Fresh::Broken(part) => Found::Small(News::Broken(part, 0)),
-        })
+    /// What the app listens to, when a driver that is not there has to hear it.
+    fn listens(&self, there: Can) -> Option<Can> {
+        let ears = self.ears.as_ref().filter(|_| self.sending.is_none() && !self.is_locked && !self.is_serving)?;
+        Some(ears.can()).filter(|can| !there.has(*can))
     }
 }
 
-/// What is next, with how much of it is in the [`Room`].
-enum Found {
-    Hunger(Part, usize),
-    Small(News<'static>),
-    Lengths(usize),
-    Pulses(Part, usize),
-    Packet(usize, Strength, Quality),
-    Code(Strength),
+impl Default for Air {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
-impl<'a> AppAir<'a> {
-    pub const fn new(rules: &'a dyn Rules, clock: &'a dyn Clock, space: &'a mut Space) -> Self {
+impl Air {
+    pub const fn new() -> Self {
         Self {
-            rules,
-            clock,
-            state: RefCell::new(State::new(space)),
+            state: RefCell::new(State::new()),
             runner: WakerSlot::new(),
             hand: WakerSlot::new(),
             host: WakerSlot::new(),
+            bringer: WakerSlot::new(),
         }
     }
 
-    /// Does what the app behind this window asks for, and tells it what comes of it. It goes on beside [`run`](Self::run),
-    /// for as long as the app is open.
-    pub async fn serve(&self, window: &Window, room: &mut Room) -> Infallible {
-        let mut person = |act| match act {
-            Act::Locks(is_locked) => self.lock(is_locked),
-            Act::Leaves(_) => _ = self.leave(),
-            Act::Key(true) => self.key_down(),
-            Act::Key(false) => self.key_up(),
-        };
-        let news = async {
-            loop {
-                match window.idle(self.next(room)).await {
-                    Some(Next::Heard(news)) => _ = window.tell(&news),
-                    Some(Next::Pulses { part, count }) => {
-                        let mut pulses = [Pulse::low(0); MADE];
-                        if let Some(pulses) = window.pulses(part, &mut pulses[..count.min(MADE)]).await {
-                            self.gave(part, pulses);
-                        }
-                    }
-                    None => {}
-                }
-            }
-        };
-        let mut hand = self.hand();
-        match select3(window.watch(&mut person), serve(window, &mut hand), news).await {
-            Either3::First(never) | Either3::Second(never) | Either3::Third(never) => never,
-        }
-    }
-
-    /// There is one.
-    pub const fn hand(&self) -> Hand<'_, 'a> {
-        Hand(self)
-    }
-
-    /// Waits for what the app hears next, while it is idle. Nothing is lost when this is dropped before.
-    ///
-    /// An app that is asked for pulses has 40 ms, so that comes before anything else.
-    pub async fn next<'r>(&self, room: &'r mut Room) -> Next<'r> {
-        let found = poll_fn(|cx| {
-            self.host.register(cx.waker());
-            self.with(|state| state.poll_next(room))
-        })
-        .await;
-        // There is room for the next one.
-        self.runner.wake();
-        let heard = match (found, &*room) {
-            (Found::Hunger(part, count), _) => return Next::Pulses { part, count },
-            (Found::Small(heard), _) => Some(heard),
-            (Found::Lengths(count), Room::Lengths(lengths)) => {
-                let raw = lengths.get(..count).and_then(|lengths| Raw::new(CARRIER, lengths));
-                raw.map(|raw| News::Infrared(Signal::Raw(raw)))
-            }
-            (Found::Pulses(part, count), Room::Pulses(pulses)) => {
-                pulses.get(..count).map(|pulses| News::Pulses(part, pulses))
-            }
-            (Found::Packet(count, strength, quality), Room::Packet(bytes)) => {
-                bytes.get(..count).map(|bytes| News::Packet(bytes, strength, quality))
-            }
-            (Found::Code(strength), Room::Code(code)) => Some(News::Code(code, strength)),
-            _ => None,
-        };
-        // No more than there is room for ever gets there.
-        Next::Heard(heard.unwrap_or(News::Broken(Part::SubGhz, 0)))
-    }
-
-    /// What the app gave when it was asked. None of them is the end of its signal.
-    pub fn gave(&self, part: Part, pulses: &[Pulse]) {
+    /// Who answers when the app asks for something of `wanted`, while the driver `there` is in memory, or none. What the app
+    /// does now may be in the way, and who does it says so.
+    pub fn answers(&self, wanted: Can, there: Can) -> Can {
         self.with(|state| {
-            // It may be over by now.
-            if state.hunger == Hunger::Waits(part) {
-                let count = state.given.iter_mut().zip(pulses).map(|(place, pulse)| *place = stretched(*pulse)).count();
-                state.hunger = Hunger::Given(count);
+            let hears = state.ears.as_ref().filter(|ears| ears.part() != part_of(wanted)).map(Ears::can);
+            match (state.sending.is_some(), hears) {
+                (true, _) if there != Can::NOTHING => there,
+                (false, Some(hears)) => {
+                    if there == Can::NOTHING {
+                        hears
+                    } else {
+                        there
+                    }
+                }
+                _ => wanted,
             }
+        })
+    }
+
+    /// Ready when another driver has to be there than this one, for a reason that is not a new wish of the app.
+    pub fn poll_comes(&self, cx: &Context<'_>, there: Can) -> Poll<Comes> {
+        self.bringer.register(cx.waker());
+        self.with(|state| match state.listens(there) {
+            _ if mem::take(&mut state.is_passed_on) => Poll::Ready(Comes::ToAnswer),
+            Some(can) => Poll::Ready(Comes::ToListen(can)),
+            None => Poll::Pending,
+        })
+    }
+
+    /// How something ended, for an app that hears of it from nobody, as no driver is there.
+    pub fn take_end(&self) -> Option<(Part, Result<Ending, Refusal>)> {
+        self.with(|state| state.next_end()).map(|over| match over {
+            Over::Ended(part, ending) => (part, Ok(ending)),
+            Over::Lost(part, refusal) => (part, Err(refusal)),
+        })
+    }
+
+    /// The driver that was there is gone, and with it what was in its room.
+    pub fn is_gone(&self) {
+        self.with(|state| {
+            (state.order, state.answer, state.is_asked, state.is_serving) = (None, None, false, false);
+            (state.hunger, state.lengths_are) = (Hunger::None, Use::Nobody);
+            let broken = match state.fresh {
+                Some(Fresh::Pulses(part, _)) => part,
+                Some(Fresh::Lengths(_)) => Part::Infrared,
+                _ => return,
+            };
+            state.fresh = Some(Fresh::Broken(broken));
         });
-        self.runner.wake();
     }
 
     /// The next thing that the app hears is a key that is down. Whether it may send with it is for the sandbox to say.
@@ -591,31 +504,21 @@ impl<'a> AppAir<'a> {
             if is_locked {
                 state.stop_sending();
                 state.fresh = None;
-                if state.lengths_are == Use::Catches {
-                    state.lengths_are = Use::Nobody;
-                }
+                state.free(|is| is == Use::Catches);
             }
         });
         self.runner.wake();
         self.host.wake();
+        self.bringer.wake();
     }
 
-    /// Whether a signal of the app goes out, or is about to, for whoever shows that the device sends.
+    /// Whether a signal goes out, or is about to.
     pub fn is_sending(&self) -> bool {
         self.with(|state| state.sending.is_some())
     }
 
-    pub(crate) fn with<R>(&self, act: impl FnOnce(&mut State<'a>) -> R) -> R {
+    pub(crate) fn with<R>(&self, act: impl FnOnce(&mut State) -> R) -> R {
         act(&mut self.state.borrow_mut())
-    }
-
-    /// Looks each time that this one is woken, until there is something.
-    pub(crate) async fn wait<T>(&self, slot: &WakerSlot, mut look: impl FnMut(&mut State<'a>) -> Option<T>) -> T {
-        poll_fn(|cx| {
-            slot.register(cx.waker());
-            self.with(&mut look).map_or(Poll::Pending, Poll::Ready)
-        })
-        .await
     }
 
     pub(crate) fn answer(&self, answer: Result<Answer, Refusal>) {
@@ -638,25 +541,41 @@ impl<'a> AppAir<'a> {
         self.host.wake();
     }
 
-    pub(crate) fn lose(&self, part: Part, refusal: Refusal) {
-        self.with(|state| {
-            state.hunger = Hunger::None;
-            state.lose(part, refusal);
-        });
+    /// The hardware for it is not to be had any more, or never was, or its driver is not.
+    pub fn lose(&self, part: Part, refusal: Refusal) {
+        self.with(|state| state.lose(part, refusal));
         self.hand.wake();
         self.host.wake();
+        self.bringer.wake();
     }
 
     /// The signal is over. None is that the app knows it.
-    pub(crate) fn finish(&self, end: Option<News<'static>>) {
+    pub(crate) fn finish(&self, end: Option<Over>) {
         self.with(|state| {
             (state.sending, state.hunger) = (None, Hunger::None);
-            if state.lengths_are == Use::Sends {
-                state.lengths_are = Use::Nobody;
+            state.free(|is| is == Use::Sends);
+            if let Some(end) = end {
+                state.end(end);
             }
-            end.into_iter().for_each(|end| state.end(end));
         });
         self.hand.wake();
         self.host.wake();
+        self.bringer.wake();
+    }
+
+    /// The app asked for something else before the last piece of its signal.
+    pub(crate) fn forget_pieces(&self) {
+        self.with(|state| state.free(|is| matches!(is, Use::Gathers(_))));
+    }
+
+    /// A driver begins to do something for the app, or did it.
+    pub(crate) fn serves(&self, is_serving: bool) {
+        self.with(|state| state.is_serving = is_serving);
+        self.bringer.wake();
+    }
+
+    pub(crate) fn pass_on(&self) {
+        self.with(|state| state.is_passed_on = true);
+        self.bringer.wake();
     }
 }

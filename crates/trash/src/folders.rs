@@ -65,16 +65,21 @@ pub async fn is_taken(files: &mut Files<'_>, path: &str, parts: &[&str]) -> Resu
 pub async fn find_free(files: &mut Files<'_>, folder: &str, wanted: &str, parts: &[&str]) -> Result<Line, Error> {
     let mut taken = 0_u32;
     loop {
-        // The card cannot be asked in there, so it gives one candidate more each time.
-        let left = Cell::new(taken);
-        let is_known = |_: &str| left.replace(left.get().saturating_sub(1)) > 0;
-        let name = free_name(wanted, is_known).ok_or(Error::BadName)?;
-        let path = join(folder, name.as_str()).ok_or(Error::BadName)?;
+        let path = candidate(folder, wanted, taken)?;
         if !is_taken(files, path.as_str(), parts).await? {
             return Ok(path);
         }
         taken += 1;
     }
+}
+
+/// The path that it gets there when as many names before that are taken.
+#[inline(never)]
+pub(crate) fn candidate(folder: &str, wanted: &str, taken: u32) -> Result<Line, Error> {
+    // The card cannot be asked in there, so it gives one candidate more each time.
+    let left = Cell::new(taken);
+    let is_known = |_: &str| left.replace(left.get().saturating_sub(1)) > 0;
+    free_name(wanted, is_known).and_then(|name| join(folder, name.as_str())).ok_or(Error::BadName)
 }
 
 /// Makes a folder and those that it is in, as far as they are missing.
@@ -90,7 +95,8 @@ pub async fn make_way(files: &mut Files<'_>, folder: &str) -> Result<(), Error> 
     Ok(())
 }
 
-pub(crate) struct First {
+/// What is in a folder.
+pub struct First {
     pub name: Line,
     pub is_cut: bool,
     pub info: Info,

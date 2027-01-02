@@ -5,16 +5,25 @@ use core::cell::Cell;
 use oxiflipper_design::{DELAY, Key, REPEAT, Touch};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
 use oxiflipper_ui::{
-    App, Arrival, Backdrop, Beside as Lasting, Change, Device, Favorites, Groups, Guest as Card, Loading, Nature,
-    Place, SdCard, Settings, Shell, Shown, Spot, Told, Written,
+    App, Arrival, Backdrop, Beside as Lasting, Change, Device, Favorites, Groups, Guest as Card, Loading, MemoryIs,
+    Nature, Place, SdCard, Settings, Shell, Shown, Spot, Told, Written,
 };
 
-use crate::visit::{News, Visit};
+use crate::{
+    Passage,
+    passage::Step,
+    visit::{News, Visit},
+};
 
 /// The way to the app that is open. The firmware has the app, and the shell only comes to it through this.
 pub trait Door {
     /// None is that no app is open.
     fn with<T>(&self, act: impl FnOnce(&Visit<'_>) -> T) -> Option<T>;
+
+    /// Where the memory of the screens goes to the app. None is that there is enough for both.
+    fn passage(&self) -> Option<&Passage> {
+        None
+    }
 }
 
 /// The system, with the app that is open over it. The app is over the screen that opened it, and nothing else: a person who
@@ -41,9 +50,30 @@ impl<A: App, D: Door> Beside<A, D> {
         is_there.then(|| self.door.with(act)).flatten()
     }
 
+    fn goes_to(&self, step: Step) -> Change {
+        if let Some(passage) = self.door.passage() {
+            passage.goes_to(step);
+        }
+        Change::Stay
+    }
+
     /// What happened on the screen of the system, which the person does not see while the app is over it.
     fn unless_under(&self, change: Change) -> Change {
         if self.front(|_| ()).is_some() { Change::Stay } else { change }
+    }
+
+    /// The memory may be there again with this, or something that opens needs it. Then the app closes.
+    fn look_at_memory(&self, now: u32) {
+        match self.system.memory_is() {
+            MemoryIs::Here
+                if let Some(passage) = self.door.passage()
+                    && passage.step() == Step::OnItsWay =>
+            {
+                passage.goes_to(Step::Screens);
+            }
+            MemoryIs::Wanted => _ = self.door.with(|visit| visit.close(now)),
+            _ => {}
+        }
     }
 
     /// Whether each key goes to a game as it is pressed.
@@ -62,6 +92,8 @@ pub fn catch_up<A: App, D: Door>(shell: &mut Shell<Beside<A, D>>) {
     let is_locked = shell.is_locked();
     let beside = shell.app();
     beside.door.with(|visit| visit.window().lock(is_locked));
+    pass_memory(shell);
+    let beside = shell.app();
     let Some(News { change, is_answer, is_first, said }) = beside.door.with(|visit| visit.take_news()) else {
         if beside.at.take().is_some() {
             shell.went_on(|_| Change::Returned);
@@ -80,6 +112,26 @@ pub fn catch_up<A: App, D: Door>(shell: &mut Shell<Beside<A, D>>) {
     if let Some(signal) = said {
         shell.went_on(|_| Change::Heard(signal));
     }
+}
+
+fn pass_memory<A: App, D: Door>(shell: &mut Shell<Beside<A, D>>) {
+    let step = shell.app().door.passage().map(Passage::step);
+    let now = shell.now();
+    match step {
+        Some(Step::Wanted) => shell.went_on(|beside| {
+            beside.system.gives_memory();
+            beside.goes_to(Step::Given)
+        }),
+        Some(Step::Back) => {
+            shell.went_on(|beside| {
+                beside.system.gets_memory_back(now);
+                beside.goes_to(Step::OnItsWay)
+            });
+            shell.arrived(Ok(()));
+        }
+        _ => {}
+    }
+    shell.app().look_at_memory(now);
 }
 
 impl<A: App, D: Door> App for Beside<A, D> {
@@ -103,10 +155,12 @@ impl<A: App, D: Door> App for Beside<A, D> {
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, device: &mut Device<'_>) -> Change {
-        match self.front(|visit| visit.touch(touch, is_ok, device)) {
-            Some(change) => change,
-            None => self.system.touch(touch, is_ok, device),
+        if let Some(change) = self.front(|visit| visit.touch(touch, is_ok, device)) {
+            return change;
         }
+        let change = self.system.touch(touch, is_ok, device);
+        self.look_at_memory(device.now);
+        change
     }
 
     fn end(&mut self, device: &mut Device<'_>) -> Change {
@@ -202,6 +256,7 @@ impl<A: App, D: Door> App for Beside<A, D> {
     fn sd_card(&mut self, card: SdCard, device: &mut Device<'_>) -> Change {
         self.door.with(|visit| visit.card_changed());
         let change = self.system.sd_card(card, device);
+        self.look_at_memory(device.now);
         self.unless_under(change)
     }
 
@@ -231,15 +286,21 @@ impl<A: App, D: Door> App for Beside<A, D> {
     }
 
     fn ask(&mut self, request: &Request<'_>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
-        self.system.ask(request, device)
+        let change = self.system.ask(request, device);
+        self.look_at_memory(device.now);
+        change
     }
 
     fn open(&mut self, screen: &str, file: Option<&str>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
-        self.system.open(screen, file, device)
+        let change = self.system.open(screen, file, device);
+        self.look_at_memory(device.now);
+        change
     }
 
     fn open_spot(&mut self, spot: &Spot, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
-        self.system.open_spot(spot, device)
+        let change = self.system.open_spot(spot, device);
+        self.look_at_memory(device.now);
+        change
     }
 
     fn keep(&mut self) {
@@ -259,11 +320,15 @@ impl<A: App, D: Door> App for Beside<A, D> {
     }
 
     fn arrived(&mut self, how: Result<(), ProblemCode>, is_let: bool, device: &mut Device<'_>) -> Change {
-        self.system.arrived(how, is_let, device)
+        let change = self.system.arrived(how, is_let, device);
+        self.look_at_memory(device.now);
+        change
     }
 
     fn go(&mut self, spot: &Spot, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
-        self.system.go(spot, device)
+        let change = self.system.go(spot, device);
+        self.look_at_memory(device.now);
+        change
     }
 
     fn has(&self, area: &str) -> bool {

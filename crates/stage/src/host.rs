@@ -373,7 +373,7 @@ impl Host {
 
     pub fn wake(&mut self) -> Shown {
         let change = self.call(|app, with| app.wake(with));
-        self.follow_unseen(change.by_itself())
+        self.follow_itself(change)
     }
 
     /// One stroke more is typed, when the shell says that anything may be sent.
@@ -448,7 +448,7 @@ impl Host {
             return Shown::Stay;
         }
         let change = self.call(|app, with| app.news(news, with));
-        self.follow_unseen(change.by_itself())
+        self.follow_itself(change)
     }
 
     pub fn set_clock(&mut self, change: impl FnOnce(&mut Clock)) -> Shown {
@@ -456,7 +456,7 @@ impl Host {
         change(&mut clock);
         (self.world.clock, self.world.set) = (clock, self.world.now);
         let change = self.call(|app, with| app.clock_set(with));
-        self.follow_unseen(change.by_itself())
+        self.follow_itself(change)
     }
 
     /// The card is this one now.
@@ -464,7 +464,7 @@ impl Host {
         self.world.slot = slot;
         self.world.slot.give_to(self.app.folder());
         let change = self.call(|app, with| app.card_changed(with));
-        self.follow_unseen(change.by_itself())
+        self.follow_itself(change)
     }
 
     /// Asks for the samples that the speaker needs by now.
@@ -553,6 +553,12 @@ impl Host {
             self.world.bench.give_back(self.world.age());
         }
         Shown::Returned
+    }
+
+    /// What the app did, and not because of a key.
+    fn follow_itself(&mut self, mut change: Change) -> Shown {
+        change.by_itself();
+        self.follow_unseen(change)
     }
 
     /// What the app did while something else may be on the screen. There only what it says gets to the person.

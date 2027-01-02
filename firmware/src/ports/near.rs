@@ -29,23 +29,30 @@ pub struct Parts<'b> {
     pub random: &'b dyn Random,
 }
 
+/// What of the bench the chip is on.
+macro_rules! chip {
+    ($bench:ident) => {
+        nfc::Parts {
+            wires: spi::Wires {
+                spi: $bench.spi.reborrow(),
+                clock: $bench.spi_clock.reborrow(),
+                input: $bench.spi_in.reborrow(),
+                output: $bench.spi_out.reborrow(),
+            },
+            select: &mut $bench.nfc_select,
+            interrupt: $bench.nfc_or_rfid.reborrow(),
+            line: $bench.line_2.reborrow(),
+            line_interrupt: &mut $bench.line_2_interrupt,
+            rise: &$bench.line_2_rise,
+        }
+    };
+}
+
 impl<'b> Parts<'b> {
     /// For as long as somebody has the bench.
     pub fn new(bench: &'b mut Bench, rings: Rings<'b>, random: &'b dyn Random) -> Self {
         Self {
-            chip: nfc::Parts {
-                wires: spi::Wires {
-                    spi: bench.spi.reborrow(),
-                    clock: bench.spi_clock.reborrow(),
-                    input: bench.spi_in.reborrow(),
-                    output: bench.spi_out.reborrow(),
-                },
-                select: &mut bench.nfc_select,
-                interrupt: bench.nfc_or_rfid.reborrow(),
-                line: bench.line_2.reborrow(),
-                line_interrupt: &mut bench.line_2_interrupt,
-                rise: &bench.line_2_rise,
-            },
+            chip: chip!(bench),
             wires: nfc_card::Parts {
                 timer: bench.timer_2.reborrow(),
                 dma: Dma { first: bench.dma2_channel_1.reborrow(), second: bench.dma2_channel_2.reborrow(), rings },
@@ -99,19 +106,29 @@ impl Near for Antenna<'_> {
     }
 }
 
-impl<'b> Reach for Antenna<'b> {
+/// The same radio for one that is never a card.
+pub struct Reads<'b>(Nfc<'b>);
+
+impl<'b> Reads<'b> {
+    /// For as long as somebody has the bench.
+    pub fn new(bench: &'b mut Bench) -> Self {
+        Self(nfc(chip!(bench), Clock::new()))
+    }
+}
+
+impl<'b> Reach for Reads<'b> {
     type Field<'a>
         = Lit<'a, 'b>
     where
         Self: 'a;
 
     fn field(&mut self) -> Lit<'_, 'b> {
-        Lit(self.nfc.reading())
+        Lit(self.0.reading())
     }
 
     async fn watch(&mut self, hear: &mut dyn FnMut(bool)) -> NearFault {
         let watch = async {
-            let mut watching = self.nfc.watch().await?;
+            let mut watching = self.0.watch().await?;
             loop {
                 hear(watching.change().await?);
             }

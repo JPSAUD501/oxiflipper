@@ -4,10 +4,11 @@ use core::convert::Infallible;
 use core::future::Future;
 
 use oxiflipper_files as files;
-use oxiflipper_kit::{Ban, Missing, Radio as Wanted, Refusal};
-pub use oxiflipper_ports::Air;
+use oxiflipper_kit::{Ban, Missing, Radio as Wanted, Refusal, Tuning};
+pub(crate) use oxiflipper_ports::Air;
 use oxiflipper_ports::codes;
-use oxiflipper_ports::{Antenna, Barred, Ear, Emitter, Limits, Permit, Region, Untuned};
+use oxiflipper_ports::{self as ports, Antenna, Barred, Ear, Emitter, Limits, Permit, Region, Untuned};
+use oxiflipper_signal::Pulse;
 use oxiflipper_storage as storage;
 
 /// The hardware, which is only lent. Each of these takes it, does the work with it, and leaves it at rest.
@@ -67,6 +68,24 @@ pub(crate) const fn antenna(wanted: Wanted, chosen: Antenna) -> Antenna {
         Wanted::Inside => Antenna::Inside,
         Wanted::Outside => Antenna::Outside,
     }
+}
+
+pub(crate) fn tuning(on: &Tuning, chosen: Antenna) -> ports::Tuning<'_> {
+    ports::Tuning {
+        hertz: on.frequency,
+        registers: on.preset.registers().bytes(),
+        from: antenna(on.radio, chosen),
+        is_isolated: false,
+        copies: ports::Copies::default(),
+    }
+}
+
+/// The shortest pulse of an app, in microseconds. Neither the radio nor the light makes much of a shorter one, and one of
+/// no length at all would never be over.
+pub(crate) const SHORTEST: u32 = 10;
+
+pub(crate) fn stretched(pulse: Pulse) -> Pulse {
+    Pulse::new(pulse.level(), pulse.length().max(SHORTEST))
 }
 
 /// Why something is not done, for the app.

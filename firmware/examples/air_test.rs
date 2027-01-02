@@ -13,6 +13,7 @@
 use core::{
     alloc::Layout,
     cell::Cell,
+    convert::Infallible,
     future::{Future, poll_fn},
     pin::{Pin, pin},
     sync::atomic::AtomicU32,
@@ -21,21 +22,21 @@ use core::{
 
 use defmt_rtt as _;
 use embassy_executor::{InterruptExecutor, Spawner};
-use embassy_futures::select::{Either4, select, select3, select4};
+use embassy_futures::select::{Either, Either4, select, select3, select4};
 use embassy_stm32::{Peri, interrupt, interrupt::InterruptExt, peripherals::IPCC};
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_app_air::{AppAir, Opens as _, Room, Space, Vault};
+use oxiflipper_app_air::{
+    Air, Comes, Desk, Hears, Knows, Light, Long, Opens as _, Packets, Sends, Short, Tools, Vault,
+};
 use oxiflipper_calls::{Event, LONGEST_CARD};
 use oxiflipper_design::{Content, Key, Line, Touch, Turn};
 use oxiflipper_kit::{
     self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, Language, Leaves, LogLevel, Naming, NoRandom, Note,
     Order, Rgb, Sound, Units, bluetooth::Name,
 };
-use oxiflipper_modules::Bytes;
 use oxiflipper_parts::{identity, keys::Contacts};
-use oxiflipper_ports::{Antenna, Card, Files, Folder, Limits};
-use oxiflipper_sandbox::{Checked, End, Guest, Home, Now, Screen, Slots, Window, load};
-use oxiflipper_storage::{Error, File};
+use oxiflipper_ports::{Antenna, Card, Files, Limits, codes::Settings};
+use oxiflipper_sandbox::{Can, End, Guest, Home, Now, Screen, Slots, Window};
 
 #[path = "../src/arena.rs"]
 mod arena;
@@ -59,6 +60,8 @@ mod clock;
 mod crash;
 #[path = "../src/display.rs"]
 mod display;
+#[path = "../src/errand.rs"]
+mod errand;
 #[path = "../src/feedback.rs"]
 mod feedback;
 #[path = "../src/flash.rs"]
@@ -77,6 +80,8 @@ mod keys;
 mod light;
 #[path = "../src/log.rs"]
 mod log;
+#[path = "trial/on_card.rs"]
+mod on_card;
 #[path = "../src/platform"]
 mod platform {
     pub mod card;
@@ -119,8 +124,12 @@ mod signals;
 mod sleep;
 #[path = "../src/speaker.rs"]
 mod speaker;
+#[path = "../src/stand.rs"]
+mod stand;
 #[path = "../src/strip.rs"]
 mod strip;
+#[path = "trial/app.rs"]
+mod talk;
 #[path = "../src/time.rs"]
 mod time;
 #[path = "../src/turns.rs"]
@@ -154,7 +163,6 @@ const REGION: [u8; 22] = [
     0x0A, 0x02, b'B', b'R', 0x12, 0x10, 0x08, 0x90, 0xA3, 0xBF, 0xCE, 0x01, 0x10, 0xF0, 0xBC, 0xA9, 0xCF, 0x01, 0x18,
     0x0A, 0x20, 0x64,
 ];
-const APPS: Folder = Folder::new("apps");
 const PACKAGE: &str = "radios.oxi";
 /// How long a signal may go on after the person ended it, and how long others may wait for their turn, in milliseconds.
 const AT_ONCE: u32 = 10;
@@ -222,8 +230,7 @@ struct Place<'a> {
     /// One for the app and its package, one for the signals.
     cards: [&'a dyn Card; 2],
     found: Findings,
-    room: &'a mut Room,
-    space: &'a mut Space,
+    long: &'a mut Long,
 }
 
 type RingMemory = [[AtomicU32; 512]; 2];
@@ -295,8 +302,7 @@ async fn run(parts: Parts) {
         limits: Limits::Region,
     };
     let mut screen = defmt::unwrap!(arena.block(Layout::new::<Screen>()));
-    let mut room = defmt::unwrap!(arena.block(Layout::new::<Room>()));
-    let mut space = defmt::unwrap!(arena.block(Layout::new::<Space>()));
+    let mut long = defmt::unwrap!(arena.block(Layout::new::<Long>()));
     let mut place = Place {
         shared,
         arena,
@@ -308,8 +314,7 @@ async fn run(parts: Parts) {
         asked: Asked { law, choices: &choices },
         cards: [guest.card(), asked.card()],
         found: Findings,
-        room: keep(&mut room, || Room::Empty),
-        space: keep(&mut space, Space::new),
+        long: keep(&mut long, || Long::EMPTY),
     };
 
     let longest = Cell::new(0);
@@ -444,73 +449,103 @@ async fn try_all(place: &mut Place<'_>) {
 
 impl Place<'_> {
     /// Opens the app for one deed, and has the hardware beside it for as long.
-    async fn open(&mut self, deed: &'static str, trial: impl AsyncFnOnce(&mut Host<'_, '_>)) {
-        let Self { shared, arena, seat, screen, keys, contacts, for_apps, asked, cards, found, room, space } = self;
+    async fn open(&mut self, deed: &'static str, trial: impl AsyncFnOnce(&mut Host<'_>)) {
+        let Self { shared, arena, seat, screen, keys, contacts, for_apps, asked, cards, found, long } = self;
         let [card, other_card] = *cards;
         let mut head = [0; LONGEST_CARD];
-        let checked = defmt::unwrap!(Checked::new(&mut Package::open(card).await, &mut head).await.ok());
+        let checked = defmt::unwrap!(on_card::check(card, PACKAGE, &mut head).await.ok());
         let mut block = defmt::unwrap!(arena.block(checked.package().memory()));
         let base = block.start().addr().get() as u32;
         let rights = checked.package().card.rights;
         let allowed = checked.allow(rights, None);
-        let placed = defmt::unwrap!(load(&mut Package::open(card).await, &allowed, block.bytes(), base).await.ok());
+        let placed = defmt::unwrap!(on_card::bring(card, PACKAGE, &allowed, block.bytes(), base).await.ok());
         let cage = defmt::unwrap!(Cage::new(seat, block, &placed));
-        let home = defmt::unwrap!(Home::new(Files::new(card), "radios", rights, None));
+        let home = defmt::unwrap!(Home::new(card, "radios", rights, None));
 
-        let air = &AppAir::new(&*asked, &Ticking, space);
+        let air = &Air::new();
         let window = &Window::new(rights, rights);
-        let guest = Guest::new(cage, home, Mute, Mute, screen, window);
+        let guest = Guest::new(cage, home, &errand::Worker, Mute, Mute, screen, window);
         let since = Instant::now();
-        let mut codes = oxiflipper_subghz::Engine::default();
         let mut host =
             Host { guest, air, window, screen, keys, contacts, found, shared, since, pressed: None, end: None };
+        let air_driver = Driver { air, window, for_apps, asked, card: other_card, shared, long };
         select3(
-            air.serve(window, room),
+            air_driver.drives(),
             async {
                 host.tell(Event::Open { file: Some(deed), random: 0 }).await;
                 trial(&mut host).await;
             },
-            air.run(for_apps, Files::new(other_card), &MakersKey(shared), &mut codes),
+            async {
+                let (mut settings, files) = (Settings::default(), Files::new(other_card));
+                Knows::new(air, &*asked, files, &mut settings).serve(window).await
+            },
         )
         .await;
     }
 }
 
-/// The file of the app, from its start to its end.
-struct Package<'a> {
-    files: Files<'a>,
-    file: File,
-    at: u64,
+/// What the app has of the light and the radio, which is one driver at a time. In the firmware each comes from the card.
+struct Driver<'h, 'a> {
+    air: &'h Air,
+    window: &'h Window,
+    for_apps: &'h mut ForApps<'a>,
+    asked: &'h Asked<'a>,
+    card: &'a dyn Card,
+    shared: &'static Shared,
+    long: &'h mut Long,
 }
 
-impl<'a> Package<'a> {
-    async fn open(card: &'a dyn Card) -> Self {
-        let mut files = Files::new(card);
-        let path = defmt::unwrap!(APPS.path(PACKAGE).ok());
+impl Driver<'_, '_> {
+    async fn drives(mut self) -> Infallible {
+        let (air, window) = (self.air, self.window);
+        let mut there = Can::NOTHING;
         loop {
-            // The card takes a moment when the device starts.
-            match files.open(path).await {
-                Ok(file) => return Self { files, file, at: 0 },
-                Err(_) => Timer::after_millis(20).await,
+            let next = poll_fn(|cx| {
+                if let Poll::Ready(comes) = air.poll_comes(cx, there) {
+                    return Poll::Ready(match comes {
+                        Comes::ToAnswer => Can::NOTHING,
+                        Comes::ToListen(can) => can,
+                    });
+                }
+                let wanted = match window.poll_lacks(cx, Can::LIGHT.or(Can::RADIO)) {
+                    Poll::Ready(wanted) => air.answers(wanted, there),
+                    Poll::Pending => return Poll::Pending,
+                };
+                if wanted != there {
+                    return Poll::Ready(wanted);
+                }
+                window.gives_to(there);
+                Poll::Pending
+            });
+            let Either::Second(next) = select(self.drive(there), next).await;
+            window.close(there);
+            air.is_gone();
+            there = next;
+        }
+    }
+
+    async fn drive(&mut self, can: Can) -> Infallible {
+        let Self { air, window, for_apps, asked, card, shared, long } = self;
+        let (mut short, mut codes) = (Short::EMPTY, oxiflipper_subghz::Engine::default());
+        let desk = &Desk::new(air, &Ticking, Some(long), Some(&mut short));
+        match can {
+            Can::LIGHT => Light::serve(desk, window, *for_apps).await,
+            Can::HEARS => Hears::serve(desk, window, *for_apps, &mut codes).await,
+            Can::PACKETS => Packets::serve(desk, window, *for_apps, *asked).await,
+            Can::SENDS => {
+                let vault = MakersKey(shared);
+                let tools = Tools { files: Files::new(*card), vault, codes: &mut codes, rules: *asked };
+                Sends::serve(desk, window, *for_apps, tools).await
             }
+            _ => core::future::pending().await,
         }
     }
 }
 
-impl Bytes for Package<'_> {
-    type Error = Error;
-
-    async fn read(&mut self, into: &mut [u8]) -> Result<usize, Error> {
-        let count = self.files.read(&mut self.file, self.at, into).await?;
-        self.at += count as u64;
-        Ok(count)
-    }
-}
-
 /// What is between the person and the app.
-struct Host<'h, 'a> {
-    guest: Guest<'h, Cage<'h>, Home<'h>, Mute, Mute>,
-    air: &'h AppAir<'a>,
+struct Host<'h> {
+    guest: talk::App<'h, Mute, Mute>,
+    air: &'h Air,
     window: &'h Window,
     screen: &'h Screen,
     keys: &'h mut Keys,
@@ -523,7 +558,7 @@ struct Host<'h, 'a> {
     end: Option<End>,
 }
 
-impl Host<'_, '_> {
+impl Host<'_> {
     /// One turn: a key, something that the app hears, or something that it waits for. An app that is asked for something is
     /// over when nobody waits for its answer, so the time only ends the wait before that.
     async fn turn(&mut self, until: Instant) {
@@ -535,8 +570,8 @@ impl Host<'_, '_> {
             }
         };
         let key = next_key(self.keys, self.contacts);
-        match select4(self.window.comes(), key, wake, Timer::at(until)).await {
-            Either4::First(()) => self.end = apart(|| self.guest.come(at(now()), |_| ())).await.err(),
+        match select4(talk::comes(self.window), key, wake, Timer::at(until)).await {
+            Either4::First(()) => self.end = apart(|| talk::come(&mut self.guest, at(now()), |_| ())).await.err(),
             Either4::Second((Key::Back, true)) => {
                 (self.since, self.pressed) = (Instant::now(), Some(Key::Back));
                 self.window.leaves(Leaves::Back);
@@ -553,7 +588,7 @@ impl Host<'_, '_> {
     }
 
     async fn tell(&mut self, event: Event<'_>) {
-        self.end = apart(|| self.guest.tell(event, at(now()), |_| ())).await.err();
+        self.end = apart(|| talk::tell(&mut self.guest, event, at(now()), |_| ())).await.err();
     }
 
     fn says(&self, words: &str) -> bool {

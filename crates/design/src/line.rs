@@ -60,6 +60,10 @@ impl<const BYTES: usize> Clone for Text<BYTES> {
 /// house. Only what says the type of a file comes after it, so that it still does: "gate 2.sub". When it makes the name
 /// longer than [`LONGEST`], the name loses its last letters. There is none when it does not fit in a [`Line`] as it is.
 pub fn free_name(wanted: &str, is_taken: impl Fn(&str) -> bool) -> Option<Line> {
+    free(wanted, &is_taken)
+}
+
+fn free(wanted: &str, is_taken: &dyn Fn(&str) -> bool) -> Option<Line> {
     let mut name = Line::default();
     if !wanted.chars().all(|letter| name.push(letter)) {
         return None;

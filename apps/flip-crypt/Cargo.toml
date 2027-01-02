@@ -14,7 +14,6 @@ oxiflipper-hash.workspace = true
 oxiflipper-kit.workspace = true
 oxiflipper-ndef = { path = "../../protocols/ndef" }
 oxiflipper-qr.workspace = true
-rc4 = { version = "0.2", default-features = false, features = ["zeroize"] }
 zeroize = { version = "1.9", default-features = false }
 
 [dev-dependencies]
@@ -22,6 +21,7 @@ aes = { version = "0.9", default-features = false }
 oxiflipper-golden.workspace = true
 oxiflipper-stage.workspace = true
 proptest.workspace = true
+rc4 = { version = "0.2", default-features = false }
 
 [lints]
 workspace = true

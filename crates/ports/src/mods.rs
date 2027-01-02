@@ -9,8 +9,9 @@ use oxiflipper_stays::Stays;
 
 use oxiflipper_design::{Drawing, Fact, Line, Text};
 use oxiflipper_nfc::Protocol;
+use oxiflipper_storage::Error;
 
-use crate::Permit;
+use crate::{Missed, Permit};
 
 /// Whoever has the mods. It keeps one list of all of them, with their names in the language of the device, makes it
 /// again only for a file that changed, and does one thing at a time. A work uses it through [`Mods`].
@@ -285,6 +286,27 @@ pub enum Trouble {
     /// The code for it is not on the card, or is of another version.
     PartMissing,
     Failed,
+}
+
+impl From<Error> for Trouble {
+    fn from(error: Error) -> Self {
+        match error {
+            Error::Gone | Error::Unknown => Self::NoCard,
+            Error::NotFound => Self::NotFound,
+            Error::Full | Error::FolderFull | Error::TooLarge | Error::NoLog => Self::Full,
+            Error::InUse => Self::Busy,
+            _ => Self::Failed,
+        }
+    }
+}
+
+impl From<Missed> for Trouble {
+    fn from(missed: Missed) -> Self {
+        match missed {
+            Missed::Stopped => Self::Failed,
+            Missed::Card(error) => error.into(),
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]

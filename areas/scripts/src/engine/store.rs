@@ -10,11 +10,11 @@
 //! - **A file that takes the place of another one is written beside it.** The one that was there stays until the script
 //!   closes the new one.
 
-use oxiflipper_design::Line;
+use oxiflipper_design::{Line, Text};
 use oxiflipper_ports::{Card, Clock, Images, Missed, Path, PlainFiles, Stand, Stop, Stopped, but};
 use oxiflipper_storage::{BLOCK, Error, File, Info, Space, Stamp};
 use oxiflipper_trash::plain::{Gone, Ways, clear, copy, make_way, put, weigh};
-use oxiflipper_trash::room;
+use oxiflipper_trash::{Who, room};
 
 use super::Ports;
 use super::paths::{BESIDE, On, Paths, Where};
@@ -648,7 +648,8 @@ impl Store {
             clear(files, path)?;
         } else {
             let bytes = if info.is_folder { weigh(files, path)? } else { info.size };
-            let gone = Gone { path, who: cards.name, when: cards.clock.date(), bytes };
+            let who = Who::Program(Text::of(cards.name));
+            let gone = Gone { path, with: None, who: &who, when: cards.clock.date(), bytes };
             put(files, gone, room(files.space()?.total)).map_err(|missed| match missed {
                 Missed::Card(Error::TooLarge) => Why::TooBigForTrash,
                 missed => missed.into(),

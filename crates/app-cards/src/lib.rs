@@ -30,6 +30,7 @@ use embassy_sync::{
     blocking_mutex::raw::NoopRawMutex,
     mutex::{Mutex, MutexGuard},
 };
+use oxiflipper_calls::{REQUEST, put_pin_news};
 use oxiflipper_kit::{By, Ending, Lasts, Leaves, News, Part, Refusal};
 use oxiflipper_ports::{Heard as Pulses, Permit, WakerSlot};
 use oxiflipper_sandbox::{Act, Window, serve};
@@ -98,12 +99,12 @@ impl<'m, H: Host> AppCards<'m, H> {
         let news = async {
             loop {
                 if let Some(news) = window.idle(self.next(room)).await {
-                    window.tell(&news);
+                    window.tell(&news, put_pin_news);
                 }
             }
         };
-        let mut hand = self.hand();
-        match select3(window.watch(&mut person), serve(window, &mut hand), news).await {
+        let (mut hand, mut answer) = (self.hand(), [0; REQUEST]);
+        match select3(window.watch(&mut person), serve(window, &mut hand, &mut answer), news).await {
             Either3::First(never) | Either3::Second(never) | Either3::Third(never) => never,
         }
     }

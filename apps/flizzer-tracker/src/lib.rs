@@ -24,14 +24,14 @@ use oxiflipper_design::{
 };
 use oxiflipper_files::{Error, Fault as Wrong};
 use oxiflipper_kit::{
-    About, Answer, App, Ask, Both, Change, Fault, Group as Apps, Language, License, Origin, Over, Scene, Shipped,
-    Trouble, With, file_named, name_of,
+    About, Answer, App, Both, Change, Fault, Group as Apps, Language, License, Origin, Over, Scene, Shipped, Trouble,
+    With, file_named, name_of,
 };
 use oxiflipper_synth::RATE;
 
 use grid::{Cursor, Field, Grid};
 use help::Help;
-use list::{line, signs};
+use list::{Short, line, signs};
 use param::{Group, Param};
 use player::{Player, Plays};
 use song::{HIGHEST, Instrument, MIDDLE, Note, Song, named};
@@ -144,6 +144,18 @@ enum Notice {
     LoopTooShort,
 }
 
+impl From<Fault> for Notice {
+    fn from(fault: Fault) -> Self {
+        Self::File(fault)
+    }
+}
+
+impl From<Trouble> for Notice {
+    fn from(trouble: Trouble) -> Self {
+        Self::File(trouble.into())
+    }
+}
+
 /// What the answer of the person is for.
 #[derive(Clone, Copy)]
 enum Wish {
@@ -208,10 +220,9 @@ impl FlizzerTracker {
     }
 
     #[inline(never)]
-    fn wish(&mut self, wish: Wish, ask: Ask) -> Change {
+    fn wish(&mut self, wish: Wish) {
         self.player.stop();
         self.wish = Some(wish);
-        Change::Ask(ask)
     }
 
     fn changed(&mut self) {
@@ -250,9 +261,9 @@ impl FlizzerTracker {
     }
 
     /// Everything that belongs to the song that was there is as new.
-    fn begin_song(&mut self, file: Option<Line>) {
+    fn begin_song(&mut self) {
         self.player = Player::NEW;
-        self.file = file;
+        self.file = None;
         (self.has_changed, self.is_kept) = (false, false);
         (self.cursor, self.is_editing, self.clipboard) = (Cursor::START, false, None);
         (self.note, self.instrument, self.volume) = (MIDDLE, 0, NEW_VOLUME);
@@ -261,84 +272,158 @@ impl FlizzerTracker {
 
     /// Asks before changes are lost.
     fn replace_song(&mut self, by: Doubt, with: &mut With<'_>) -> Change {
-        if self.has_changed { self.ask(by) } else { self.go_on(by, with) }
+        if self.has_changed { self.ask(by) } else { self.go_on(&by, with) }
     }
 
     /// The person is sure.
-    fn go_on(&mut self, doubt: Doubt, with: &mut With<'_>) -> Change {
-        match doubt {
-            Doubt::New | Doubt::Example => {
-                if let Err(trouble) = file::forget_kept(with.files)
-                    && trouble != Trouble::NoCard
-                {
-                    return self.tell(Notice::File(trouble.into()));
-                }
-                self.song.clear();
-                self.begin_song(None);
-                if matches!(doubt, Doubt::Example)
-                    && let Err(fault) = file::load_song(with.files, EXAMPLE, &mut self.song)
-                {
-                    return self.tell(Notice::File(fault));
-                }
-                Change::Returned
-            }
-            Doubt::Open(file) => self.load_song(file, with),
+    #[inline(never)]
+    fn go_on(&mut self, doubt: &Doubt, with: &mut With<'_>) -> Change {
+        let done = match doubt {
+            Doubt::New => self.new_song(with),
+            Doubt::Example => self.load_example(with),
+            Doubt::Open(file) => self.load_song(file.as_str(), with),
+            Doubt::Replace(file) => self.load_instrument(file.as_str(), with),
             Doubt::Clear => {
                 self.song.clear_pattern(self.pattern());
                 self.changed();
                 self.place = Place::Grid;
-                Change::Returned
+                Ok(())
             }
-            Doubt::Paste => self.paste(),
-            Doubt::Rows(rows) => match self.cut_rows(rows) {
-                Change::Moved => Change::Returned,
-                change => change,
-            },
-            Doubt::Replace(file) => self.load_instrument(&file, with),
-        }
+            Doubt::Paste => {
+                self.paste();
+                Ok(())
+            }
+            Doubt::Rows(rows) => self.cut_rows(*rows),
+        };
+        self.came_of(done)
     }
 
-    #[inline(never)]
-    fn load_song(&mut self, file: Line, with: &mut With<'_>) -> Change {
-        // The song that is open stays when there is nothing to open.
-        if let Err(fault) = file::check_song(with.files, file.as_str()) {
-            return self.tell(Notice::File(fault));
-        }
-        if let Err(fault) = file::load_song(with.files, file.as_str(), &mut self.song) {
-            self.begin_song(None);
-            return self.tell(Notice::File(fault));
-        }
-        self.begin_song(own(file));
-        match file::forget_kept(with.files) {
+    /// What the person sees after something with files.
+    fn came_of(&mut self, done: Result<(), Notice>) -> Change {
+        match done {
             Ok(()) => Change::Returned,
-            Err(trouble) => self.tell(Notice::File(trouble.into())),
+            Err(notice) => self.tell(notice),
         }
     }
 
-    fn save_song(&mut self, file: Line, over: Over, with: &mut With<'_>) -> Change {
-        if let Err(trouble) = file::save_song(with.files, file.as_str(), over, &self.song) {
-            return self.tell(Notice::File(trouble.into()));
-        }
-        self.file = Some(file);
-        (self.has_changed, self.is_kept) = (false, false);
-        match file::forget_kept(with.files) {
-            Ok(()) => self.tell(Notice::Saved),
-            Err(trouble) => self.tell(Notice::File(trouble.into())),
+    /// Apart, because it is the last that happens, and none of the question is on the stack any more.
+    #[inline(never)]
+    fn is_sure(&mut self, with: &mut With<'_>) -> Change {
+        match self.over.take() {
+            Some(Cover::Sure { doubt, selected: 1 }) => self.go_on(&doubt, with),
+            _ => Change::Returned,
         }
     }
 
     #[inline(never)]
-    fn load_instrument(&mut self, file: &Line, with: &mut With<'_>) -> Change {
-        match file::read_instrument(with.files, file.as_str()) {
-            Ok(new) => {
-                if let Some(place) = self.song.instrument_mut(self.instrument) {
-                    *place = new;
-                }
-                self.changed();
-                Change::Returned
+    fn ask_about(&mut self, file: &str, doubt: fn(Line) -> Doubt) {
+        self.over = Some(Cover::Sure { doubt: doubt(Line::of(file)), selected: 0 });
+    }
+
+    /// What was not saved the last time.
+    fn begin_kept(&mut self, with: &mut With<'_>) {
+        let notice = match file::read_kept(with.files, &mut self.song, &mut self.file) {
+            Ok(()) => {
+                (self.has_changed, self.is_kept) = (true, true);
+                Notice::Kept
             }
-            Err(fault) => self.tell(Notice::File(fault)),
+            Err(fault) => Notice::File(fault),
+        };
+        self.over = Some(Cover::Told(notice));
+    }
+
+    fn begin_instrument(&mut self, file: &str, with: &mut With<'_>) -> Result<(), Notice> {
+        self.over = None;
+        // It takes no place of another one.
+        let new = self.song.new_instrument().ok_or(Notice::InstrumentsFull)?;
+        (self.instrument, self.place) = (new, Place::Instrument);
+        self.load_instrument(file, with)
+    }
+
+    fn open_song(&mut self, file: &str, with: &mut With<'_>) -> Result<(), Notice> {
+        if self.has_changed {
+            self.ask_about(file, Doubt::Open);
+            return Ok(());
         }
+        self.load_song(file, with)
+    }
+
+    fn open_instrument_of(&mut self, file: &str, with: &mut With<'_>) -> Result<(), Notice> {
+        if self.shown_instrument() == Some(&Instrument::NEW) {
+            return self.load_instrument(file, with);
+        }
+        self.ask_about(file, Doubt::Replace);
+        Ok(())
+    }
+
+    #[inline(never)]
+    fn save_song_as(&mut self, name: &str, with: &mut With<'_>) -> Result<(), Notice> {
+        let file = file_named(name, file::SONG, None)?;
+        file::save_song(with.files, file.as_str(), Over::Nothing, &self.song)?;
+        self.file = Some(file);
+        self.saved(with)
+    }
+
+    fn save_song(&mut self, with: &mut With<'_>) -> Result<(), Notice> {
+        let file = self.file.as_ref().map_or("", Line::as_str);
+        file::save_song(with.files, file, Over::Itself, &self.song)?;
+        self.saved(with)
+    }
+
+    fn saved(&mut self, with: &mut With<'_>) -> Result<(), Notice> {
+        (self.has_changed, self.is_kept) = (false, false);
+        file::forget_kept(with.files)?;
+        Err(Notice::Saved)
+    }
+
+    #[inline(never)]
+    fn save_instrument_as(&mut self, name: &str, with: &mut With<'_>) -> Result<(), Notice> {
+        let Some(own) = self.shown_instrument() else { return Ok(()) };
+        let folder = Line::of(file::INSTRUMENTS);
+        let file = file_named(name, file::INSTRUMENT, Some(&folder))?;
+        file::save_instrument(with.files, file.as_str(), Over::Nothing, own)?;
+        Err(Notice::Saved)
+    }
+
+    fn new_song(&mut self, with: &mut With<'_>) -> Result<(), Notice> {
+        match file::forget_kept(with.files) {
+            Ok(()) | Err(Trouble::NoCard) => {}
+            Err(trouble) => return Err(trouble.into()),
+        }
+        self.song.clear();
+        self.begin_song();
+        Ok(())
+    }
+
+    fn load_example(&mut self, with: &mut With<'_>) -> Result<(), Notice> {
+        self.new_song(with)?;
+        Ok(file::load_song(with.files, EXAMPLE, &mut self.song)?)
+    }
+
+    fn load_song(&mut self, file: &str, with: &mut With<'_>) -> Result<(), Notice> {
+        // The song that is open stays when there is nothing to open.
+        file::check_song(with.files, file)?;
+        let loaded = file::load_song(with.files, file, &mut self.song);
+        self.begin_song();
+        loaded?;
+        self.belongs_to(file);
+        Ok(file::forget_kept(with.files)?)
+    }
+
+    /// A song from elsewhere on the card is saved among the songs of the app, with a name that the person gives.
+    #[inline(never)]
+    fn belongs_to(&mut self, file: &str) {
+        let file = file.strip_prefix(FOLDER).unwrap_or(file);
+        self.file = if file.starts_with('/') { None } else { Some(Line::of(file)) };
+    }
+
+    fn load_instrument(&mut self, file: &str, with: &mut With<'_>) -> Result<(), Notice> {
+        let new = file::read_instrument(with.files, file)?;
+        if let Some(place) = self.song.instrument_mut(self.instrument) {
+            *place = new;
+        }
+        self.changed();
+        Ok(())
     }
 
     /// What was not saved is there again the next time. When the card does not take it, it is still here for now.
@@ -354,7 +439,7 @@ impl FlizzerTracker {
         Change::Returned
     }
 
-    fn paste(&mut self) -> Change {
+    fn paste(&mut self) {
         if let Some(Copied { pattern, is_cut }) = self.clipboard {
             self.song.copy_pattern(pattern, self.pattern());
             if is_cut {
@@ -364,7 +449,6 @@ impl FlizzerTracker {
             self.changed();
         }
         self.place = Place::Grid;
-        Change::Returned
     }
 
     fn touch_grid(&mut self, touch: Touch, with: &mut With<'_>) -> Change {
@@ -526,7 +610,7 @@ impl FlizzerTracker {
         }
     }
 
-    fn pattern_label(&self, words: &Words) -> Line {
+    fn pattern_label(&self, words: &Words) -> Short {
         line(format_args!("{} {}", words.pattern, u32::from(self.pattern())))
     }
 
@@ -566,14 +650,6 @@ impl FlizzerTracker {
     }
 }
 
-/// A song from elsewhere on the card is saved among the songs of the app, with a name that the person gives.
-fn own(file: Line) -> Option<Line> {
-    match file.as_str().strip_prefix(FOLDER) {
-        Some(name) => Some(Line::of(name)),
-        None => Some(file).filter(|file| !file.as_str().starts_with('/')),
-    }
-}
-
 /// The loudest that a step can say.
 const LOUDEST: u8 = 30;
 const NEW_VOLUME: u8 = LOUDEST;
@@ -601,7 +677,6 @@ impl App for FlizzerTracker {
     const OPENS: &'static [&'static str] = &[file::SONG, file::INSTRUMENT];
 
     const SCENES: &'static [Scene] = scenes::ALL;
-    const HAS_LINKS: bool = false;
     const FILES: &'static [Shipped] = &[
         Shipped::new("example.fzt", include_bytes!("example.fzt")),
         Shipped::new("help.en.txt", help::ENGLISH.as_bytes()),
@@ -636,29 +711,16 @@ impl App for FlizzerTracker {
 
     fn begin(&mut self, file: Option<&str>, with: &mut With<'_>) {
         if file::has_kept(with.files) {
-            match file::read_kept(with.files, &mut self.song) {
-                Ok(from) => {
-                    (self.file, self.has_changed, self.is_kept) = (from, true, true);
-                    self.tell(Notice::Kept);
-                }
-                Err(fault) => {
-                    self.tell(Notice::File(fault));
-                }
-            }
+            self.begin_kept(with);
         }
-        let Some(file) = file.map(Line::of) else { return };
-        if name_of(file.as_str(), file::INSTRUMENT) == name_of(file.as_str(), "") {
-            self.replace_song(Doubt::Open(file), with);
-            return;
-        }
-        self.over = None;
-        // It takes no place of another one.
-        let Some(new) = self.song.new_instrument() else {
-            self.tell(Notice::InstrumentsFull);
-            return;
+        let done = match file {
+            None => return,
+            Some(file) if name_of(file, file::INSTRUMENT) == name_of(file, "") => self.open_song(file, with),
+            Some(file) => self.begin_instrument(file, with),
         };
-        (self.instrument, self.place) = (new, Place::Instrument);
-        self.load_instrument(&file, with);
+        if let Err(notice) = done {
+            self.over = Some(Cover::Told(notice));
+        }
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
@@ -690,14 +752,10 @@ impl App for FlizzerTracker {
                     Change::Stay
                 };
             }
-            Some(Cover::Sure { doubt, selected }) => {
-                if !is_ok {
-                    *selected = step(*selected, 2, touch);
-                    return Change::Moved;
-                }
-                let doubt = (*selected == 1).then(|| doubt.clone());
-                self.over = None;
-                return doubt.map_or(Change::Returned, |doubt| self.go_on(doubt, with));
+            Some(Cover::Sure { .. }) if is_ok => return self.is_sure(with),
+            Some(Cover::Sure { selected, .. }) => {
+                *selected = step(*selected, 2, touch);
+                return Change::Moved;
             }
             None => {}
         }
@@ -744,24 +802,21 @@ impl App for FlizzerTracker {
     fn answered(&mut self, answer: Answer<'_>, with: &mut With<'_>) -> Change {
         let Some(wish) = self.wish.take() else { return Change::Returned };
         let change = match (wish, answer) {
-            (Wish::OpenSong, Answer::File(file)) => return self.replace_song(Doubt::Open(file.clone()), with),
+            (Wish::OpenSong, Answer::File(file)) => {
+                let done = self.open_song(file.as_str(), with);
+                return self.came_of(done);
+            }
             (Wish::SaveSong, Answer::Name(name)) => {
-                return match file_named(name, file::SONG, None) {
-                    Ok(file) => self.save_song(file, Over::Nothing, with),
-                    Err(trouble) => self.tell(Notice::File(trouble.into())),
-                };
+                let done = self.save_song_as(name, with);
+                return self.came_of(done);
             }
             (Wish::OpenInstrument, Answer::File(file)) => {
-                let is_new = self.shown_instrument() == Some(&Instrument::NEW);
-                let doubt = Doubt::Replace(file.clone());
-                return if is_new { self.go_on(doubt, with) } else { self.ask(doubt) };
+                let done = self.open_instrument_of(file.as_str(), with);
+                return self.came_of(done);
             }
             (Wish::SaveInstrument, Answer::Name(name)) => {
-                let Some(own) = self.shown_instrument() else { return Change::Returned };
-                let folder = Line::of(file::INSTRUMENTS);
-                let saved = file_named(name, file::INSTRUMENT, Some(&folder))
-                    .and_then(|file| file::save_instrument(with.files, file.as_str(), Over::Nothing, own));
-                return self.tell(saved.map_or_else(|trouble| Notice::File(trouble.into()), |()| Notice::Saved));
+                let done = self.save_instrument_as(name, with);
+                return self.came_of(done);
             }
             (Wish::SongName, Answer::Text(name)) => {
                 self.song.name = named(name);
@@ -802,7 +857,7 @@ impl App for FlizzerTracker {
             _ => Change::Moved,
         };
         // The screen that asked is on again, or what came of it is.
-        if change == Change::Moved { Change::Returned } else { change }
+        if matches!(change, Change::Moved) { Change::Returned } else { change }
     }
 
     fn wakes(&self) -> Option<u32> {

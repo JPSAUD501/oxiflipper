@@ -41,6 +41,11 @@ impl Stop {
         self.ask(Asked::ToStop);
     }
 
+    /// For the next job, once the last one is over.
+    pub fn again(&self) {
+        self.asked.set(Asked::Nothing);
+    }
+
     fn ask(&self, asked: Asked) {
         // Whoever runs the job may say it again each time it looks, so only something new wakes.
         if asked > self.asked.get() {

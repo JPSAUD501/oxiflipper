@@ -5,7 +5,9 @@
 use core::{
     cell::{Ref, RefCell},
     convert::Infallible,
+    pin::pin,
     sync::atomic::AtomicU16,
+    task::{Context, Poll},
 };
 
 use embassy_futures::select::select;
@@ -88,9 +90,9 @@ impl Voice {
         }
     }
 
-    /// Comes back when a stream needs a piece, with the number of that stream. Each piece is asked for once.
-    pub async fn hungry(&self) -> u32 {
-        self.hungry.wait().await
+    /// Ready when a stream needs a piece, with the number of that stream. Each piece is asked for once.
+    pub fn poll_hungry(&self, cx: &mut Context<'_>) -> Poll<u32> {
+        pin!(self.hungry.wait()).poll(cx)
     }
 
     /// What the app gave for that stream: less than [`SAMPLES`] is the end. The app may have begun another one meanwhile.

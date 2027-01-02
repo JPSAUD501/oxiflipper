@@ -2,7 +2,7 @@
 
 //! What an app from the card may do with a computer. The app here says anything.
 
-use oxiflipper_calls::{Computer, Request, Rest, UsbRoleBytes};
+use oxiflipper_calls::{Computer, Request, Rest, UsbRoleBytes, put_computer_news};
 use oxiflipper_kit::{
     Ban, Button, DiskIdentity, Endpoint, EndpointKind, Led, News, Refusal, Right, Rights, UsbClass, UsbInterface,
     UsbRole, Way, hid::UsbIdentity,
@@ -81,9 +81,9 @@ fn the_program_that_leads_an_app_presses_for_the_person() {
     let room = Room::new();
     let steps = [opens(no(Ban::Key)), opens(Ok(()))].into_iter().flatten().collect();
     let window = &Window::new(all, all);
-    let mut guest = Guest::new(script(steps), room.home(), Mute, Mute, &screen, window);
+    let mut guest = Guest::new(script(steps), room.home(), &room.served, Mute, Mute, &screen, window);
     for led in [Led::Bytes(b"oi"), Led::Press(Button::Named("Power"))] {
-        let tells = comes(&mut guest, async { window.tell(&News::Led(led)) });
+        let tells = comes(&mut guest, async { window.tell(&News::Led(led), put_computer_news) });
         assert_eq!(room.run(with(window, Driver(&done), tells)), (Ok(Some(())), true));
     }
     assert_eq!(done.take(), ["OpenSession"]);

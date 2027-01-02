@@ -31,14 +31,14 @@ use oxiflipper_design::{
 };
 use oxiflipper_kit::{
     About, Answer, App, Ask, Both, Change, End, Fault, Group, Language, License, NoKey, NoRandom, Note, Origin,
-    OtherKey, Pitch, Rgb, Right, Rights, Scene, Stroke, Through, Trouble, With,
+    OtherKey, Part, Pitch, Rgb, Right, Rights, Scene, Stroke, Through, Trouble, With,
 };
 use oxiflipper_qr::Code as Qr;
 use zeroize::Zeroizing;
 
 use codes::Code;
 use command::Session;
-use config::{Account, Backup, Book, Counts, Job, Settings};
+use config::{Account, Backup, Book, Counts, Job, New, Plan, Settings};
 use draw::{Arrows, Home, Under};
 use editor::{Asked, Draft};
 use keys::Slot;
@@ -390,8 +390,9 @@ impl Authenticator {
         }
         let backup = if book.version < config::VERSION { Some(self.backup(with)?) } else { None };
         self.typed = Pin::default();
-        let job = Job::lock(book, self.settings.clone(), [lock.clone(), lock.clone()], backup);
-        Ok(self.run(job, After::Open(lock, backup.map(|_| Done::Renewed)), Way::Close))
+        let (plan, settings) = (Plan::lock(book, backup), self.settings.clone());
+        let after = After::Open(lock.clone(), backup.map(|_| Done::Renewed));
+        Ok(self.run(plan, &New::Locks(&settings, &lock, &lock), after, Way::Close))
     }
 
     /// To the screen from before the PIN, or to the first code.
@@ -431,11 +432,8 @@ impl Authenticator {
         (self.typed, self.first) = (Pin::default(), Pin::default());
         // With no lock from before no secret is locked, only written.
         let old = self.lock.clone().unwrap_or_else(|| new.clone());
-        let job = match &self.book {
-            Some(book) => Job::lock(book, settings, [old, new.clone()], backup),
-            None => Job::begin(settings),
-        };
-        Ok(self.run(job, After::Open(new, done), way_back))
+        let plan = self.book.as_ref().map_or(Plan::FIRST, |book| Plan::lock(book, backup));
+        Ok(self.run(plan, &New::Locks(&settings, &old, &new), After::Open(new.clone(), done), way_back))
     }
 
     /// The key for new secrets. With the one that Momentum's app made in this device they open there too.
@@ -463,8 +461,11 @@ impl Authenticator {
 
     // The file.
 
-    fn run(&mut self, job: Job, after: After, way_back: Way) -> Change {
-        self.work = Some(Work { job, after, way_back });
+    /// The one place that makes a job: it is a kilobyte, and is not on the stack for anything else.
+    #[inline(never)]
+    fn run(&mut self, plan: Plan, new: &New<'_>, after: After, way_back: Way) -> Change {
+        let settings = self.book.as_ref().map_or(&self.settings, |book| &book.settings);
+        self.work = Some(Work { job: Job::new(plan, new, settings), after, way_back });
         self.go(Screen::Working)
     }
 
@@ -512,12 +513,18 @@ impl Authenticator {
 
     /// Brings the account in this place on the screen.
     fn load(&mut self, with: &mut With<'_>) -> Result<(), Wrong> {
-        self.shown = Shown::default();
-        if let Some(book) = self.book.as_ref().filter(|book| book.count > 0) {
-            self.shown.account = book.account(with.files, self.index)?;
+        if self.look_up(with)? {
             self.refresh(with)?;
         }
         Ok(())
+    }
+
+    #[inline(never)] // An account is not on the stack while its code is made.
+    fn look_up(&mut self, with: &mut With<'_>) -> Result<bool, Wrong> {
+        self.shown = Shown::default();
+        let Some(book) = self.book.as_ref().filter(|book| book.count > 0) else { return Ok(false) };
+        self.shown.account = book.account(with.files, self.index)?;
+        Ok(true)
     }
 
     /// Says whether there is a new code.
@@ -625,30 +632,26 @@ impl Authenticator {
         }
     }
 
-    // What makes a job is not a part of what calls it: a job is a kilobyte, and it would be on the stack for every key.
-
     /// The next code of an account that counts its uses.
     #[inline(never)]
     fn count_on(&mut self, with: &mut With<'_>) -> Result<Change, Wrong> {
         let Some(book) = &self.book else { return Ok(Change::Stay) };
         let mut account = self.shown.account.clone();
         account.counter = account.counter.wrapping_add(1);
-        let job = Job::replace(with.files, book, self.index, account)?;
-        Ok(self.run(job, After::Show(self.index), Way::Home))
+        let plan = Plan::replace(with.files, book, self.index)?;
+        Ok(self.run(plan, &New::Account(&account), After::Show(self.index), Way::Home))
     }
 
-    #[inline(never)]
     fn shift(&mut self, after: After, with: &mut With<'_>) -> Result<Change, Wrong> {
         let Some(book) = &self.book else { return Ok(Change::Stay) };
-        let job = Job::shift(with.files, book, self.index, self.place)?;
-        Ok(self.run(job, after, Way::Home))
+        let plan = Plan::shift(with.files, book, self.index, self.place)?;
+        Ok(self.run(plan, &New::Nothing, after, Way::Home))
     }
 
-    #[inline(never)]
     fn delete(&mut self, index: usize, with: &mut With<'_>) -> Result<Change, Wrong> {
         let Some(book) = &self.book else { return Ok(Change::Stay) };
-        let job = Job::delete(with.files, book, index)?;
-        Ok(self.run(job, After::Deleted, Way::Home))
+        let plan = Plan::delete(with.files, book, index)?;
+        Ok(self.run(plan, &New::Nothing, After::Deleted, Way::Home))
     }
 
     fn give_strokes(&self, give: &mut dyn FnMut(Stroke)) {
@@ -974,7 +977,7 @@ impl App for Authenticator {
     /// The lock of the secrets has the number of the chip in it.
     const RIGHTS: Rights = Rights::NONE.with(Right::Keyboard).with(Right::Identity);
 
-    const HAS_LINKS: bool = false;
+    const UNUSED: &'static [Part] = &[Part::Usb, Part::Bluetooth];
 
     const SCENES: &'static [Scene] = scenes::SCENES;
 
@@ -1042,10 +1045,11 @@ impl App for Authenticator {
             Screen::Qr => {
                 let picture = |canvas: &mut Canvas<'_>| {
                     if let Some(code) = &self.qr {
-                        code.draw(self.name(words), "", canvas);
+                        code.draw(canvas);
                     }
                 };
-                show(&View::new(Name(self.name(words)), Content::Drawing(&picture)));
+                let note = Some("".into());
+                show(&View { note, ..View::new(Name(self.name(words)), Content::Drawing(&picture)) });
             }
             Screen::Working => self.show_work(words, show),
             Screen::Done(done) => Self::show_done(done, words, show),
@@ -1148,13 +1152,14 @@ impl App for Authenticator {
                 Change::Returned
             }
             Screen::Working => {
-                let work = self.work.take();
-                if let Some(work) = &work {
+                let way_back = self.work.as_ref().map_or(Way::Home, |work| {
                     work.job.cancel(with.files);
-                }
+                    work.way_back
+                });
+                self.work = None;
                 self.stop_session();
                 self.place = self.index;
-                self.return_to(work.map_or(Way::Home, |work| work.way_back), with)?
+                self.return_to(way_back, with)?
             }
             Screen::Problem(_, way) => self.return_to(way, with)?,
             Screen::Menu(_) | Screen::More(_) | Screen::Editor(_) | Screen::Warning | Screen::Qr | Screen::Done(_) => {

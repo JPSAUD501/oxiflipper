@@ -99,8 +99,13 @@ impl<'a> Rest<'a> {
     /// Whoever writes the message puts it right after this.
     pub const FOLLOWS: Self = Self(&[]);
 
+    /// To take one thing after the other. Whoever does says at the end that there is no more.
+    pub const fn reader(self) -> Reader<'a> {
+        Reader::new(self.0)
+    }
+
     pub fn open<T: Crosses<'a>>(self) -> Result<T, Bad> {
-        let mut from = Reader::new(self.0);
+        let mut from = self.reader();
         let value = from.take()?;
         from.finish()?;
         Ok(value)

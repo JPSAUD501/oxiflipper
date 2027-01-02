@@ -27,6 +27,13 @@ impl<T> Kept<T> {
         Self::inside(arena.block(Layout::new::<T>())?, make)
     }
 
+    /// As [`new`](Self::new), for what is there while something else may need the widest gap. It is at the far end, where it
+    /// leaves that gap in one piece.
+    #[allow(dead_code, reason = "only the apps leave room for something else")]
+    pub fn beside(arena: &'static Arena, make: impl FnOnce() -> T) -> Option<Self> {
+        Self::inside(arena.block_beside(Layout::new::<T>())?, make)
+    }
+
     /// None when the block is not made for one. It is a call of its own, so what it takes of the stack meanwhile is free
     /// again after it.
     #[inline(never)]

@@ -66,11 +66,10 @@ const TRIALS: [Trial; 7] = [
     Trial { example: "wires_test", own: &["greedy", "rows", "wires"], others: &[] },
 ];
 /// How many functions that are only called through a pointer can be on the stack at a time. A screen goes through two: the
-/// one that it is given to, and the drawing or the row that is in it. Whichever is the deepest one counts this often.
-const SCREEN: u64 = 2;
+/// one that it is given to, and the drawing or the row that is in it.
+const SCREEN: u32 = 2;
 /// Over what is counted: the 108 bytes that the core leaves there when an interrupt comes, and small things that are called
-/// through a third pointer, such as a number that is put into a text. When all scenes of all apps ran on an emulated core,
-/// even the one that came closest stayed 752 bytes under the count without this.
+/// through a third pointer, such as what a row is given to, or a number that is put into a text.
 const SPARE: u64 = 1_024;
 
 /// What an app takes, in bytes.
@@ -315,14 +314,12 @@ fn stack_of(id: &str, program: &built::Program) -> Result<u32, Box<dyn Error>> {
     let is_panic = |function: &built::Function| function.name.ends_with("core::panicking::panic_fmt");
     let is_start = |function: &built::Function| function.name.ends_with(END);
     let stack = Stack::of(program, is_panic);
-    let deepest = |is_one: &dyn Fn(&built::Function) -> bool| {
-        let depths =
-            program.functions.iter().filter(|function| is_one(function)).map(|one| stack.from(one.address).bytes);
-        depths.max()
-    };
-    let start = deepest(&is_start).ok_or("it has no start")?;
-    let pointed = deepest(&|function| !stack.is_called(function.address) && !is_start(function)).unwrap_or(0);
+    let is_pointed = |function: &&built::Function| !stack.is_called(function.address) && !is_start(function);
+    let pointed: Vec<u64> = program.functions.iter().filter(is_pointed).map(|function| function.address).collect();
+    let start = program.functions.iter().find(|function| is_start(function)).ok_or("it has no start")?;
+    let start = Stack::through(program, is_panic, start.address, &pointed, SCREEN);
     // A panic is at the deepest place.
-    let panic = deepest(&is_panic).unwrap_or(0);
-    Ok(u32::try_from(start + SCREEN * pointed + panic + SPARE)?.next_multiple_of(8))
+    let panic = program.functions.iter().filter(|function| is_panic(function));
+    let panic = panic.map(|function| stack.from(function.address).bytes).max().unwrap_or(0);
+    Ok(u32::try_from(start + panic + SPARE)?.next_multiple_of(8))
 }

@@ -105,7 +105,7 @@ fn an_app_gives_pulses_and_nothing_else_for_them() {
     let screen = Screen::new();
     let play = |step| {
         let window = &Window::shut();
-        let mut guest = Guest::new(script(vec![step]), room.home(), Mute, Mute, &screen, window);
+        let mut guest = Guest::new(script(vec![step]), room.home(), &room.served, Mute, Mute, &screen, window);
         let mut into = [Pulse::low(0); 8];
         let (end, pulses) = room.run(comes(&mut guest, window.pulses(Part::SubGhz, &mut into)));
         end.map(|_| pulses.map(<[Pulse]>::to_vec))

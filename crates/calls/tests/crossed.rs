@@ -20,9 +20,10 @@ mod nfc;
 mod wires;
 
 use oxiflipper_calls::{
-    Answer as Known, Called, Crosses, DESK, Did, Ends, Event, Firmware, Inside, NO_MORE, REQUEST, Reader, Request,
-    Rest, Said, Tune, Wish, Writer, answer_bluetooth, answer_computer, put_answer, put_entry, put_news, put_reply,
-    read_facts, read_pulses, read_samples, read_strokes, show,
+    Answer as Known, Asks, Called, Crosses, DESK, Did, Ends, Event, Firmware, Inside, NO_MORE, PutOwn, REQUEST, Reader,
+    Request, Rest, Said, Tune, Wish, Writer, answer_bluetooth, answer_computer, put_air_news, put_answer,
+    put_computer_news, put_entry, put_news, put_nfc_news, put_pin_news, put_reply, read_facts, read_pulses,
+    read_samples, read_strokes, show,
 };
 use oxiflipper_design::{Action, Content, Drawing, Fact, Key, Line, Message, Picture, Scroll, Touch, Turn, View};
 use oxiflipper_kit::{
@@ -31,6 +32,11 @@ use oxiflipper_kit::{
     Step, Stroke, Trouble, With, file_named, signal::Pulse,
 };
 use oxiflipper_stage::{Slot, Stage};
+
+/// From whichever part it is.
+fn put_any(news: News<'_>, to: &mut Writer<'_>) -> bool {
+    [put_air_news, put_nfc_news, put_pin_news, put_computer_news].into_iter().any(|put: PutOwn| put(news, to))
+}
 
 /// An app behind the wall, for whoever takes an app.
 struct Crossed<A> {
@@ -268,7 +274,7 @@ impl<A: App + 'static> Crossed<A> {
         };
         let mut to = Writer::new(desk);
         to.put(called);
-        assert!(news.is_none_or(|news| put_news(news, &mut to)), "news that cross");
+        assert!(news.is_none_or(|news| put_news(news, put_any, &mut to)), "news that cross");
         let length = to.finish().expect("an event is short");
         let With { files, sound, device, hardware, room, .. } = with;
         let begun = &mut self.begun;
@@ -325,43 +331,28 @@ fn asked(wish: Wish<'_>) -> Ask {
     // Only an app built into the firmware has words that stay.
     let stays = |text: &str| -> &'static str { text.to_owned().leak() };
     let all = |ends: Ends<'_>| &*ends.as_slice().iter().map(|end| stays(end)).collect::<Vec<_>>().leak();
-    match wish {
-        Wish::Text { title, longest, text } => {
-            Ask::Text { title: stays(title), longest: longest.into(), text: line(text) }
+    let Wish { kind, text, ends, at, bytes, numbers, .. } = wish;
+    let (title, empty, [least, most, number]) = (stays(wish.title), stays(wish.empty), numbers);
+    let (longest, at) = (most as usize, at.map(line));
+    match kind {
+        Asks::Text => Ask::Text { title, longest, text: line(text) },
+        Asks::Exact => Ask::Exact { title, longest, text: line(text) },
+        Asks::Secret => Ask::Secret { title, longest },
+        Asks::Optional => Ask::Optional { title, longest, text: line(text) },
+        Asks::Date => Ask::Date { title, date: numbers.map(|number| number as u16) },
+        Asks::Time => Ask::Time { title, time: [least as u8, most as u8] },
+        Asks::Type(through) => Ask::Type { title, through, count: number.cast_unsigned() },
+        Asks::Files => Ask::Several { title, ends: all(ends), empty, top: stays(text), most: longest },
+        Asks::Name => Ask::Name { title, ends: all(ends)[0], name: line(text), own: at },
+        Asks::File if text.is_empty() => {
+            Ask::File { title, ends: all(ends).first().copied().unwrap_or_default(), empty }
         }
-        Wish::Exact { title, longest, text } => {
-            Ask::Exact { title: stays(title), longest: longest.into(), text: line(text) }
+        Asks::File => Ask::Browse { title, ends: all(ends), empty, top: stays(text), at },
+        Asks::Hex => {
+            let bytes = Bytes::new(bytes).expect("they were counted");
+            Ask::Hex { title, least: least as usize, most: longest, bytes }
         }
-        Wish::Secret { title, longest } => Ask::Secret { title: stays(title), longest: longest.into() },
-        Wish::Optional { title, longest, text } => {
-            Ask::Optional { title: stays(title), longest: longest.into(), text: line(text) }
-        }
-        Wish::Date { title, date } => Ask::Date { title: stays(title), date },
-        Wish::Time { title, time } => Ask::Time { title: stays(title), time },
-        Wish::Type { title, through, count } => Ask::Type { title: stays(title), through, count },
-        Wish::Several { title, ends, empty, top, most } => Ask::Several {
-            title: stays(title),
-            ends: all(ends),
-            empty: stays(empty),
-            top: stays(top),
-            most: most.into(),
-        },
-        Wish::Name { title, ends, name, own } => {
-            Ask::Name { title: stays(title), ends: stays(ends), name: line(name), own: own.map(line) }
-        }
-        Wish::File { title, ends, empty } => Ask::File { title: stays(title), ends: stays(ends), empty: stays(empty) },
-        Wish::Browse { title, ends, empty, top, at } => {
-            Ask::Browse { title: stays(title), ends: all(ends), empty: stays(empty), top: stays(top), at: at.map(line) }
-        }
-        Wish::Hex { title, least, most, bytes } => Ask::Hex {
-            title: stays(title),
-            least: least.into(),
-            most: most.into(),
-            bytes: Bytes::new(bytes).expect("they were counted"),
-        },
-        Wish::Number { title, least, most, number, unit } => {
-            Ask::Number { title: stays(title), least, most, number, unit: stays(unit) }
-        }
+        Asks::Number => Ask::Number { title, least, most, number, unit: stays(text) },
     }
 }
 

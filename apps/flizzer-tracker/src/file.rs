@@ -372,9 +372,14 @@ pub fn has_kept(files: &mut dyn Files) -> bool {
     files.size(KEPT).is_ok()
 }
 
-/// The song that was kept, if there is one, and the file that it is a change of.
-pub fn read_kept(files: &mut dyn Files, song: &mut Song) -> Result<Option<Line>, Fault> {
+/// The song that was kept, and the file that it is a change of, if it has one.
+pub fn read_kept(files: &mut dyn Files, song: &mut Song, file: &mut Option<Line>) -> Result<(), Fault> {
     load_song(files, KEPT, song)?;
+    name_kept(files, file)
+}
+
+#[inline(never)] // So that the name is not on the stack while the song is read.
+fn name_kept(files: &mut dyn Files, file: &mut Option<Line>) -> Result<(), Fault> {
     let mut read = |from, into: &mut [u8]| files.read(KEPT, from, into);
     let mut source = Source::open(&mut read, SONG_MARK)?;
     source.song(None)?;
@@ -382,9 +387,13 @@ pub fn read_kept(files: &mut dyn Files, song: &mut Song) -> Result<Option<Line>,
     let name = &mut name[..usize::from(source.byte())];
     source.fill(name);
     source.done()?;
-    let mut file = Line::default();
-    let is_whole = str::from_utf8(name).is_ok_and(|name| name.chars().all(|letter| file.push(letter)));
-    Ok((is_whole && !name.is_empty()).then_some(file))
+    *file = None;
+    if let Ok(name) = str::from_utf8(name)
+        && !name.is_empty()
+    {
+        *file = Line::whole(name);
+    }
+    Ok(())
 }
 
 pub fn forget_kept(files: &mut dyn Files) -> Result<(), Trouble> {

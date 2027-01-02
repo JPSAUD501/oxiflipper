@@ -25,7 +25,7 @@ use cortex_m::{
 use embassy_futures::select::{Either, select};
 use embassy_sync::blocking_mutex::CriticalSectionMutex;
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_sandbox::{Access, Cage as Runs, Fault, Left, Placed, Region};
+use oxiflipper_sandbox::{Access, Cage as Runs, Fault, Gets, Left, Placed, REGIONS, Region};
 
 use crate::arena::Block;
 
@@ -182,54 +182,37 @@ impl<'a> Cage<'a> {
         // What the loader wrote has to be there before the core fetches it as code.
         asm::dsb();
         seat.protect(regions);
+        let mut frame = [0; _];
+        (frame[AT], frame[STATUS]) = (base + placed.entry, 1 << 24);
         Some(Self {
             memory,
             desk: placed.desk.start as usize..placed.desk.end as usize,
-            frame: Frame { at: base + placed.entry, status: 1 << 24, ..Frame::EMPTY },
+            frame,
             stack: (placed.stack.end & !7) as usize - size_of::<Frame>(),
             left: Duration::MIN,
             seat,
         })
     }
 
-    async fn run(&mut self, length: usize) -> Left {
-        self.frame.registers[0] = length as u32;
-        if self.give_back().is_none() {
-            return Left::Broke(Fault::Stack);
-        }
-        let start = Instant::now();
-        let out = match select(In::go(), Timer::after(self.left)).await {
-            Either::First(out) => out,
-            Either::Second(()) => return Left::Hung,
-        };
-        self.left = self.left.checked_sub(start.elapsed() + PRICE).unwrap_or(Duration::MIN);
-        match out {
-            Out::Called => match self.keep() {
-                Some(Frame { registers: [number, length, ..], .. }) => Left::Called { number, length },
-                None => Left::Broke(Fault::Stack),
-            },
-            Out::Broke(fault) => Left::Broke(fault),
-            Out::Taken => Left::Hung,
-        }
-    }
-
     /// Copies what the core put on the stack of the app as it came out, before anything else is written there.
     ///
     /// The app decides where its stack is, and may have it on the desk, under the answer that it asks for. The core believes
     /// what it takes back: with another number of an exception in its status, the fault would be one of the firmware.
-    fn keep(&mut self) -> Option<Frame> {
+    fn keep(&mut self) -> Option<()> {
         // SAFETY: the app is out.
         let stack = unsafe { (*CONTEXT.0.get()).stack } as usize;
         self.stack = stack.checked_sub(self.memory.start().addr().get())?;
-        let bytes = self.memory.bytes().get(self.stack..)?.first_chunk::<{ size_of::<Frame>() }>()?;
-        self.frame = Frame::from_words(bytes.as_chunks().0.iter().map(|word| u32::from_le_bytes(*word)));
-        Some(self.frame)
+        let (words, _) = self.memory.bytes().get(self.stack..)?.first_chunk::<{ size_of::<Frame>() }>()?.as_chunks();
+        for (word, bytes) in self.frame.iter_mut().zip(words) {
+            *word = u32::from_le_bytes(*bytes);
+        }
+        Some(())
     }
 
     /// Puts it back, as the last thing that is written there before the app goes on.
     fn give_back(&mut self) -> Option<()> {
         let place = self.memory.bytes().get_mut(self.stack..)?.first_chunk_mut::<{ size_of::<Frame>() }>()?;
-        for (place, word) in place.as_chunks_mut().0.iter_mut().zip(self.frame.words()) {
+        for (place, word) in place.as_chunks_mut().0.iter_mut().zip(&self.frame) {
             *place = word.to_le_bytes();
         }
         // SAFETY: the app is out.
@@ -243,52 +226,44 @@ impl Runs for Cage<'_> {
         &mut self.memory.bytes()[self.desk.clone()]
     }
 
-    async fn call(&mut self, length: usize) -> Left {
-        self.left = PATIENCE;
-        self.run(length).await
-    }
-
-    async fn go_on(&mut self, length: usize) -> Left {
-        self.run(length).await
+    async fn run(&mut self, with: Gets, length: usize) -> Left {
+        if let Gets::Event = with {
+            self.left = PATIENCE;
+        }
+        self.frame[0] = length as u32;
+        if self.give_back().is_none() {
+            return Left::Broke(Fault::Stack);
+        }
+        let start = Instant::now();
+        let out = match select(In::go(), Timer::after(self.left)).await {
+            Either::First(out) => out,
+            Either::Second(()) => return Left::Hung,
+        };
+        self.left = self.left.checked_sub(start.elapsed() + PRICE).unwrap_or(Duration::MIN);
+        match out {
+            Out::Called => match self.keep() {
+                Some(()) => Left::Called { number: self.frame[0], length: self.frame[1] },
+                None => Left::Broke(Fault::Stack),
+            },
+            Out::Broke(fault) => Left::Broke(fault),
+            Out::Taken => Left::Hung,
+        }
     }
 }
 
 impl Drop for Cage<'_> {
     fn drop(&mut self) {
         // Whoever waited for it was dropped before this, so the app does not run any more. The memory goes after it.
-        self.seat.protect([None; _]);
+        self.seat.protect([Region::NOTHING; _]);
     }
 }
 
-/// What the core puts on the stack as the app comes out, and takes from there as it goes in.
-#[derive(Clone, Copy)]
-struct Frame {
-    /// R0 to R3, R12, and who called.
-    registers: [u32; 6],
-    at: u32,
-    status: u32,
-    /// S0 to S15, their status, and one that is not used. The app always has them, or it would find what the firmware last
-    /// calculated.
-    floats: [u32; 18],
-}
-
-impl Frame {
-    const EMPTY: Self = Self { registers: [0; _], at: 0, status: 0, floats: [0; _] };
-
-    fn words(self) -> impl Iterator<Item = u32> {
-        self.registers.into_iter().chain([self.at, self.status]).chain(self.floats)
-    }
-
-    fn from_words(mut words: impl Iterator<Item = u32>) -> Self {
-        let mut next = || words.next().unwrap_or_default();
-        Self {
-            registers: core::array::from_fn(|_| next()),
-            at: next(),
-            status: next(),
-            floats: core::array::from_fn(|_| next()),
-        }
-    }
-}
+/// What the core puts on the stack as the app comes out, and takes from there as it goes in, in words: R0 to R3, R12, who
+/// called, [where it is](AT) and its [status](STATUS). Then come S0 to S15, their status, and one that is not used. The app
+/// always has those, or it would find what the firmware last calculated.
+type Frame = [u32; 26];
+const AT: usize = 6;
+const STATUS: usize = 7;
 
 /// The app is in for as long as this is there.
 struct In {
@@ -354,7 +329,7 @@ pub fn start(core: &mut SCB, protection: MPU) -> Seat {
 
 impl Seat {
     /// Gives the regions to the chip. The other two are left for the firmware itself.
-    fn protect(&mut self, regions: [Option<(Region, Access)>; 6]) {
+    fn protect(&mut self, regions: [Region; 2 * REGIONS]) {
         const VALID: u32 = 1 << 4;
         /// Normal memory that is inside of the chip.
         const INSIDE: u32 = 0b110 << 16;
@@ -364,16 +339,13 @@ impl Seat {
         const ON: u32 = 0b101;
         asm::dmb();
         for (number, region) in (0..).zip(regions) {
-            let (start, attributes) = match region {
-                None => (0, 0),
-                Some((Region { start, size, left_out }, access)) => {
-                    let access = match access {
-                        Access::Data => READ_AND_WRITE,
-                        Access::Code => READ_AND_RUN,
-                    };
-                    (start, access | INSIDE | u32::from(left_out) << 8 | (size.ilog2() - 1) << 1 | 1)
-                }
+            let Region { start, size, left_out, access } = region;
+            let access = match access {
+                Access::Data => READ_AND_WRITE,
+                Access::Code => READ_AND_RUN,
             };
+            let on = u32::from(!region.is_empty());
+            let attributes = access | INSIDE | u32::from(left_out) << 8 | (size.ilog2() - 1) << 1 | on;
             // SAFETY: a region only takes something from the firmware that it does not do: to run what is data, and to write
             // code. Its memory belongs to the app until they are gone again.
             unsafe {

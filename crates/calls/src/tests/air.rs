@@ -10,7 +10,7 @@ use oxiflipper_kit::{
 };
 
 use super::{as_bytes, news_as_bytes};
-use crate::{AirNews, DESK, OnAir, Reader, Request, Rest, Row, Told, Writer, put_news};
+use crate::{AirNews, DESK, OnAir, Reader, Request, Rest, Row, Told, Writer, put_air_news, put_news};
 
 pub fn each_request() -> Vec<Vec<u8>> {
     let (carrier, lasts) = (Carrier { frequency: 38_000, duty: 330_000 }, Lasts::Times(3));
@@ -89,7 +89,7 @@ fn raw() -> Vec<u8> {
     let news = News::Infrared(infrared::Signal::Raw(raw));
     let mut desk = vec![0; DESK];
     let mut to = Writer::new(&mut desk);
-    assert!(put_news(&news, &mut to));
+    assert!(put_news(&news, put_air_news, &mut to));
     let length = to.finish().expect("it is short");
     desk.truncate(length);
     let Ok(Told::Air(told)) = Reader::new(&desk).take() else { panic!("it was just written") };

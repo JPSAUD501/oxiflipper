@@ -4,15 +4,15 @@
 
 use std::cell::RefCell;
 
-use oxiflipper_calls::{Call, Did, Event, NfcRequest, Reader, Request, Rest, Wave, Writer, read_answer};
+use oxiflipper_calls::{Call, Did, Event, NfcRequest, Reader, Request, Rest, Wave, Writer, read_answer, read_facts};
 use oxiflipper_design::{Action, Fact};
 use oxiflipper_kit::{
     Ban, Came, Refusal, Right, Rights,
-    nfc::{self, Cycles, Frame, Receive, Step as Does, Technology},
+    nfc::{self, Cycles, Frame, Receive, Technology},
 };
 use oxiflipper_sandbox::{Drivers, End, Guest, Screen, Window};
 
-use super::{Mute, NOW, OK, Room, Step, left, offers, says, script, with, write};
+use super::{Mute, NOW, OK, Room, Step, left, offers, says, script, tell, with, write};
 
 const CARD: Rights = Rights::NONE.with(Right::Card);
 const NO_RIGHT: Refusal = Refusal::NotAllowed(Ban::Right(Right::Card));
@@ -30,11 +30,17 @@ impl Drivers for Echo<'_> {
         Ok(())
     }
 
-    async fn nfc_step(&mut self, step: Does<'_>, into: &mut Frame) -> Result<Came, Refusal> {
+    async fn nfc_step(&mut self, ask: NfcRequest<'_>, then: &mut dyn FnMut(Came, &Frame)) -> Result<(), Refusal> {
         self.0.borrow_mut().push("step");
-        let Does::Send(send) = step else { return Ok(Came::Silence) };
-        into.clone_from(send.frame);
-        Ok(Came::Collision { at: 3 })
+        let mut said = Frame::new();
+        let came = if let NfcRequest::Send { frame, .. } = ask {
+            frame.put_in(&mut said);
+            Came::Collision { at: 3 }
+        } else {
+            Came::Silence
+        };
+        then(came, &said);
+        Ok(())
     }
 }
 
@@ -79,9 +85,9 @@ fn a_driver_only_hears_what_an_app_may_and_what_can_be_done() {
         let (screen, heard) = (Screen::new(), RefCell::new(Vec::new()));
         let steps = [offers(action)].into_iter().chain(steps).collect();
         let window = &Window::new(named, given);
-        let mut guest = Guest::new(script(steps), room.home(), Mute, Mute, &screen, window);
+        let mut guest = Guest::new(script(steps), room.home(), &room.served, Mute, Mute, &screen, window);
         for event in [Event::Look, OK] {
-            assert_eq!(room.run(with(window, Echo(&heard), guest.tell(event, NOW, |_| ()))), Ok(()));
+            assert_eq!(room.run(with(window, Echo(&heard), tell(&mut guest, event, NOW, |_| ()))), Ok(()));
         }
         heard.take()
     };
@@ -141,17 +147,19 @@ fn an_app_that_is_not_open_only_says_what_is_on_a_card() {
         |bytes: Vec<u8>| -> Step { Box::new(move |desk, _| left(Call::Next, write(desk, |to| to.raw(&bytes)))) };
     let mut bytes = [0; 64];
     let length = write(&mut bytes, |to| to.put(Fact::new("Saldo", "R$ 4,30")));
-    for (answer, end, facts) in [
-        (bytes[..length].to_vec(), Ok(()), vec!["R$ 4,30".to_owned()]),
-        (bytes[..length - 1].to_vec(), Err(End::Nonsense), vec![]),
-    ] {
+    for (answer, facts) in
+        [(bytes[..length].to_vec(), Ok(vec!["R$ 4,30".to_owned()])), (bytes[..length - 1].to_vec(), Err(End::Nonsense))]
+    {
         let (screen, heard) = (Screen::new(), RefCell::new(Vec::new()));
         let window = &Window::new(CARD, CARD);
         let steps = vec![look(), hears(Some(NO_RIGHT), gives(answer))];
-        let mut guest = Guest::new(script(steps), room.home(), Mute, Mute, &screen, window);
-        let mut found = Vec::new();
-        let mut hear = |fact: Fact<'_>| found.push(fact.value.to_owned());
-        assert_eq!(room.run(with(window, Echo(&heard), guest.explain(NOW, "/ext/nfc/Casa.nfc", &mut hear))), end);
+        let mut guest = Guest::new(script(steps), room.home(), &room.served, Mute, Mute, &screen, window);
+        let said = room.run(with(window, Echo(&heard), guest.explain(&NOW, "/ext/nfc/Casa.nfc")));
+        let found = said.map(|said| {
+            let mut found = Vec::new();
+            read_facts(said, &mut |fact| found.push(fact.value.to_owned())).expect("it was looked at");
+            found
+        });
         assert_eq!((found, heard.take().is_empty()), (facts, true));
     }
 }
