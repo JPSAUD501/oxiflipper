@@ -535,7 +535,11 @@ impl<R: Registry, M: Memory> System<R, M> {
         if self.is_under_mod() {
             return false;
         }
-        let Err(lack) = self.wake(device) else { return true };
+        let Err(lack) = self.wake(device) else {
+            let place = self.place();
+            self.aside.take_if(|aside| aside.place == place);
+            return true;
+        };
         self.waits_for(self.top_part(), Awaited::GoesOn(came), lack, device.now);
         false
     }
@@ -553,7 +557,6 @@ impl<R: Registry, M: Memory> System<R, M> {
                 Err(lack) => return Err(lack),
             }
         }
-        self.aside.take_if(|aside| aside.place == place);
         if let Some(card) = self.card
             && self.seat_mut(place).is_some_and(Seat::had_card_news)
         {
