@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What a program does to a folder with all that is in it, and how it puts a thing in the trash, as plain code. It is for
+//! What is done to a folder with all that is in it, and how a thing gets in the trash, as plain code. It is for
 //! code that comes from the card when it is wanted, where each byte takes memory. The trash is the same one, so what is in
 //! here knows its folder and its records from the other half of this crate.
 
@@ -11,21 +11,24 @@ use oxiflipper_ports::{Missed, Path, PlainFiles, PlainSaving, but};
 use oxiflipper_storage::{Error, Place, Stamp};
 
 use crate::copy::{HALF, KEPT, PIECE};
-use crate::folders::{First, Seen, is_in, is_ours, join, split};
-use crate::trash::{Entry, FOLDER, MOST};
+pub use crate::folders::First;
+use crate::folders::{Seen, candidate, is_in, is_ours, join, split};
+use crate::trash::{Entry, FOLDER, MOST, Who};
 
-/// What a program puts in the trash.
+/// What goes to the trash.
 #[derive(Clone, Copy)]
 pub struct Gone<'a> {
     pub path: &'a str,
-    /// The name of the program.
-    pub who: &'a str,
+    /// A file or a folder from another place that goes with it, such as the files that a mod keeps.
+    pub with: Option<&'a str>,
+    pub who: &'a Who,
     pub when: Stamp,
-    /// With all that is in it.
+    /// With all that is in it, and in what goes with it.
     pub bytes: u64,
 }
 
-fn first(files: PlainFiles<'_>, folder: &str, from: Place) -> Result<(Option<First>, Option<Place>), Missed> {
+/// The first thing in a folder from this place on, and where it goes on after that.
+pub fn first(files: PlainFiles<'_>, folder: &str, from: Place) -> Result<(Option<First>, Option<Place>), Missed> {
     let mut found = None;
     let next = files.list(Path::named(folder)?, from, &mut |listed| {
         if found.is_some() {
@@ -101,6 +104,18 @@ pub fn weigh(files: PlainFiles<'_>, folder: &str) -> Result<u64, Missed> {
         Ok(())
     })?;
     Ok(bytes)
+}
+
+/// The path that a thing gets in this folder when it wants this name: the same, or with a number when it is taken.
+pub fn find_free(files: PlainFiles<'_>, folder: &str, wanted: &str) -> Result<Line, Missed> {
+    let mut taken = 0;
+    loop {
+        let path = candidate(folder, wanted, taken)?;
+        if files.find(Path::named(path.as_str())?)?.is_none() {
+            return Ok(path);
+        }
+        taken += 1;
+    }
 }
 
 /// Deletes a file, or a folder with all that is in it, for good. That there is none is no error.
@@ -235,10 +250,12 @@ fn scan(files: PlainFiles<'_>, each: &mut dyn FnMut(Entry)) -> Result<(), Missed
     end.map(drop).or_else(but(Error::NotFound))
 }
 
-/// As [`put`](crate::put), for one thing that has no other files.
-pub fn put(files: PlainFiles<'_>, gone: Gone<'_>, room: u64) -> Result<(), Missed> {
-    if is_in(gone.path, FOLDER) || Path::named(gone.path)?.rest().is_empty() {
-        return Err(Error::Protected.into());
+/// As [`put`](crate::put), for a thing that has no other files beside it.
+pub fn put(files: PlainFiles<'_>, gone: Gone<'_>, room: u64) -> Result<u32, Missed> {
+    for path in [Some(gone.path), gone.with].into_iter().flatten() {
+        if is_in(path, FOLDER) || Path::named(path)?.rest().is_empty() {
+            return Err(Error::Protected.into());
+        }
     }
     if gone.bytes > room {
         return Err(Error::TooLarge.into());
@@ -251,17 +268,28 @@ pub fn put(files: PlainFiles<'_>, gone: Gone<'_>, room: u64) -> Result<(), Misse
     let (record, place) = (Entry::Record { id, bytes: gone.bytes }.path(), Entry::Thing(id).path());
     let (record, folder) = (Path::named(record.as_str())?, Path::named(place.as_str())?);
     files.save(record, &mut |saving| write(saving, &gone))?;
-    let to = join(place.as_str(), split(gone.path).1).ok_or(Error::BadName)?;
-    let done =
-        files.make_folder(folder).and_then(|()| files.rename(Path::named(gone.path)?, Path::named(to.as_str())?));
-    if done.is_err() {
+    if let Err(missed) = carry(files, &gone, folder, place.as_str()) {
         _ = files.delete(folder);
         _ = files.delete(record);
-        return done;
+        return Err(missed);
     }
     // It is in the trash, so what goes wrong from here on is for the next one to do again.
     _ = trim(files, room, id);
-    Ok(())
+    Ok(id)
+}
+
+/// Takes it there with what goes with it, or nothing.
+fn carry(files: PlainFiles<'_>, gone: &Gone<'_>, folder: Path<'_>, place: &str) -> Result<(), Missed> {
+    let inside = |from: &str| join(place, split(from).1).ok_or(Error::BadName);
+    files.make_folder(folder)?;
+    let to = inside(gone.path)?;
+    files.rename(Path::named(gone.path)?, Path::named(to.as_str())?)?;
+    let Some(with) = gone.with else { return Ok(()) };
+    let done =
+        inside(with).map_err(Missed::from).and_then(|to| files.rename(Path::named(with)?, Path::named(to.as_str())?));
+    done.or_else(but(Error::NotFound)).inspect_err(|_| {
+        _ = Path::named(to.as_str()).map(|to| files.rename(to, Path::named(gone.path)?));
+    })
 }
 
 /// The record, as the other half of this crate writes it.
@@ -272,16 +300,25 @@ fn write(saving: &mut PlainSaving<'_>, gone: &Gone<'_>) -> Result<(), Missed> {
     for number in [year.into(), month.into(), day.into(), hour.into(), minute.into(), second.into()] {
         _ = (when.as_str().is_empty() || when.push(' ')) && when.push_number(number);
     }
+    let (by, who) = match gone.who {
+        Who::Person => ("person", ""),
+        Who::Program(name) => ("program", name.as_str()),
+        Who::Unknown => ("", ""),
+    };
+    let with = gone.with.map(|path| ("With: ", path));
     for (key, value) in [
         ("Filetype: ", "Oxiflipper trash"),
         ("Version: ", "1"),
         ("Name: ", name),
         ("Was in: ", folder),
         ("Deleted: ", when.as_str()),
-        ("By: ", "program"),
-        ("Who: ", gone.who),
+        ("By: ", by),
+        ("Who: ", who),
         ("Parts: ", ""),
-    ] {
+    ]
+    .into_iter()
+    .chain(with)
+    {
         for piece in [key, value, "\n"] {
             saving.write(piece.as_bytes())?;
         }
