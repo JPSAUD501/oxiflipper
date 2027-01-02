@@ -60,6 +60,8 @@ mod areas {
 }
 #[path = "../src/arena.rs"]
 mod arena;
+#[path = "trial/asks.rs"]
+mod asks;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/beside.rs"]
@@ -78,7 +80,7 @@ mod card;
 mod clock;
 #[path = "../src/display.rs"]
 mod display;
-#[path = "trial/errand.rs"]
+#[path = "../src/errand.rs"]
 mod errand;
 #[path = "../src/feedback.rs"]
 mod feedback;
@@ -158,6 +160,8 @@ mod sleep;
 mod slips;
 #[path = "../src/speaker.rs"]
 mod speaker;
+#[path = "../src/stand.rs"]
+mod stand;
 #[path = "../src/strip.rs"]
 mod strip;
 #[path = "../src/time.rs"]
@@ -386,7 +390,7 @@ fn updates(
 const NO_PARTS: Manifest = Manifest { build: Build([0; 16]), lent: &[], modules: &[] };
 
 struct Errand;
-piece!(Errand, "trial.piece", owns "firmware/examples/trial/errand.rs");
+piece!(Errand, "trial.piece", owns "firmware/examples/trial/asks.rs");
 
 // SAFETY: it leaves nothing behind but a number.
 unsafe impl Piece for Errand {
@@ -394,7 +398,7 @@ unsafe impl Piece for Errand {
     type Done = u32;
 
     async fn perform(asked: Self::Job<'_>) -> u32 {
-        errand::answer(asked)
+        asks::answer(asked)
     }
 }
 

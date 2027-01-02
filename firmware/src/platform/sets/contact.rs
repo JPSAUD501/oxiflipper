@@ -6,10 +6,11 @@ use core::marker::PhantomData;
 
 use oxiflipper_ports::Stop;
 
-use super::{Done, Ibutton, Lacks, PLACES, Sets, WithIbutton, dma};
+use super::{Done, Ibutton, Lacks, PLACES, Sets, WithIbutton, dma, find_room};
 use crate::{
     ports::{contact::IButton, key_pins::KeyPins, power::Given},
     signals::{Ear, ibutton::Wire},
+    wait_room::WaitRoom,
 };
 
 pub async fn drive(sets: Sets, stop: &Stop, does: WithIbutton<'_>) -> Done {
@@ -30,7 +31,8 @@ pub async fn drive(sets: Sets, stop: &Stop, does: WithIbutton<'_>) -> Done {
         alarm: &mut bench.timer_1_round,
         pull: bench.nfc_or_rfid.reborrow(),
     };
-    let mut contact = KeyPins::new(IButton::new(wire, ear), sets.arena).ok_or(Lacks::Room)?;
+    let room = find_room(sets.shelves, || WaitRoom::new(sets.arena)).ok_or(Lacks::Room)?;
+    let mut contact = KeyPins::new(IButton::new(wire, ear), room);
     let mut power = Given::to_person(sets.shared);
     let does = does(Ibutton { contact: &mut contact, power: &mut power, longer: PhantomData });
     Ok(does.ok_or(Lacks::Room)?.await)

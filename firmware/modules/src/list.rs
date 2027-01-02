@@ -1,24 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-/// One part, for whoever looks for its file.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// An area whose parts are on the card.
 pub struct Listed {
-    /// The name on the card of its area.
     pub area: &'static str,
-    /// Which part of that area it is.
-    pub number: u8,
-    pub file: &'static str,
+    /// The file of each part, by its number.
+    pub files: &'static [&'static str],
 }
 
 impl Listed {
-    /// This part of the area with this name, or none when its code is in the flash.
-    pub fn of(area: &str, number: u8) -> Option<&'static Self> {
-        crate::LIST.iter().find(|part| part.area == area && part.number == number)
+    /// The files of the area with this name.
+    pub fn files_of(area: &str) -> &'static [&'static str] {
+        crate::LIST.iter().find(|one| one.area == area).map_or(&[], |one| one.files)
     }
 
-    /// The part that has this file.
-    pub fn by_file(file: &str) -> Option<&'static Self> {
-        crate::LIST.iter().find(|part| part.file == file)
+    /// The file of this part of an area, or none when its code is in the flash.
+    pub fn file_of(area: &str, number: u8) -> Option<&'static str> {
+        Self::files_of(area).get(usize::from(number)).copied()
     }
 }
 
@@ -78,9 +75,9 @@ macro_rules! parts {
         )+];
 
         /// All parts that are on the card.
-        pub const LIST: &[Listed] = &[$($(
+        pub const LIST: &[Listed] = &[$(
             #[cfg(any(not(feature = "code"), feature = $feature))]
-            Listed { area: <$area as oxiflipper_ui::Area>::CARD.name, number: $number, file: $file },
-        )+)+];
+            Listed { area: <$area as oxiflipper_ui::Area>::CARD.name, files: &[$($file),+] },
+        )+];
     };
 }

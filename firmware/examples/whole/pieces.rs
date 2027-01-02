@@ -12,7 +12,7 @@ use crate::{
     card::Keeper,
     kept::Kept,
     piece::{Piece, load, piece},
-    platform::commands::{self, Asked, Code, Drivers, Served, in_parts},
+    platform::commands::{self, Asked, Code, Drivers, INSTALLS_ON, Served, in_parts},
     ports::device::{self, Files, Own},
 };
 
@@ -27,7 +27,7 @@ unsafe impl Piece for Update {
     type Done = ();
 
     async fn perform((calls, drivers): Self::Job<'_>) {
-        serve_updates(calls, drivers).await
+        serve_updates(calls, drivers, &INSTALLS_ON).await
     }
 }
 

@@ -127,22 +127,15 @@ impl Pieces {
         .into()
     }
 
-    /// Links one of them as if it started there.
-    pub fn link(
-        &self,
-        workspace: &Workspace,
-        name: &str,
-        at: u32,
-        into: &Path,
-        more: &[&str],
-    ) -> Result<(), Box<dyn Error>> {
+    /// Links one of them with this linker, as if it started there.
+    pub fn link(&self, linker: PathBuf, name: &str, at: u32, into: &Path, more: &[&str]) -> Result<(), Box<dyn Error>> {
         let mut libraries: Vec<_> =
             fs::read_dir(self.folder.join(LIBRARIES))?.map(|file| Ok(file?.path())).collect::<io::Result<_>>()?;
         libraries.sort();
         let libraries =
             libraries.iter().map(|path| path.to_str().ok_or("a path is no text")).collect::<Result<Vec<_>, _>>()?;
         let more = [more, &libraries].concat();
-        Linker::find(workspace, SCRIPT)?.link(name, &self.folder.join(OBJECT), &[(START, at)], into, &more)
+        Linker::new(linker, SCRIPT).link(name, &self.folder.join(OBJECT), &[(START, at)], into, &more)
     }
 
     /// The program of a piece, with what the compiler wrote for a debugger. It is as large as that of the firmware, so it is
@@ -151,7 +144,7 @@ impl Pieces {
         let build = build_of(firmware)?.ok_or("this firmware has no pieces")?;
         let file = self.file(name, build)?;
         let into = workspace.parts_folder().join("described").join(name);
-        self.link(workspace, name, 0, &into, &NOWHERE)?;
+        self.link(Linker::program(workspace)?, name, 0, &into, &NOWHERE)?;
         let image = Program::read(&fs::read(&into)?, &[0])?.place(&[0], 0)?.image;
         if !file[HEADER..].starts_with(&image) {
             return Err(format!("{name} did not come from {}", self.folder.display()).into());

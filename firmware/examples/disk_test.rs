@@ -52,6 +52,8 @@ mod card;
 mod clock;
 #[path = "../src/display.rs"]
 mod display;
+#[path = "../src/errand.rs"]
+mod errand;
 #[path = "../src/feedback.rs"]
 mod feedback;
 #[path = "../src/flash.rs"]
@@ -110,6 +112,8 @@ mod shared;
 mod sleep;
 #[path = "../src/speaker.rs"]
 mod speaker;
+#[path = "../src/stand.rs"]
+mod stand;
 #[path = "../src/strip.rs"]
 mod strip;
 #[path = "../src/time.rs"]

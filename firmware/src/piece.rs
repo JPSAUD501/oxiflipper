@@ -20,15 +20,16 @@ use core::{
 };
 
 use oxiflipper_firmware_modules::Begun;
-use oxiflipper_modules::{ALIGN, Build, Manifest, Needed, Record, Refusal};
+use oxiflipper_modules::{ALIGN, Build, FOLDER, Manifest, Needed, Record, Refusal};
+use oxiflipper_ports::Stand;
 use oxiflipper_stays::Stays;
 use oxiflipper_storage::Error;
 
 use crate::{
     arena::{Arena, Block, Noted},
     card::Keeper,
-    from_card::FromCard,
-    kept::Kept,
+    errand::errand,
+    from_card::OnCard,
     loader::read_code,
 };
 
@@ -201,15 +202,18 @@ pub async fn bring(
     arena: &'static Arena,
     keeper: &'static Keeper,
 ) -> Result<Brought, Refusal<Error>> {
-    // What it takes meanwhile is in the arena too, or each task with a piece would always have room for it.
-    let mut comes = Kept::new(arena, || read(record, arena, keeper)).ok_or(Refusal::NoRoom)?;
-    let code = comes.pinned().await?;
+    let code = errand(|here| read(record, arena, keeper, here)).await?;
     Ok(Brought { record, code })
 }
 
-async fn read(record: &'static Record, arena: &'static Arena, keeper: &'static Keeper) -> Result<Code, Refusal<Error>> {
+fn read(
+    record: &'static Record,
+    arena: &'static Arena,
+    keeper: &'static Keeper,
+    here: Stand<'_>,
+) -> Result<Code, Refusal<Error>> {
     let Record { listed, work } = as_it_is(record);
-    if listed.image == 0 {
+    if listed.image() == 0 {
         return Err(Refusal::Unknown);
     }
     let code = Layout::from_size_align(listed.room(), ALIGN);
@@ -217,13 +221,13 @@ async fn read(record: &'static Record, arena: &'static Arena, keeper: &'static K
     let whole = code.and_then(|code| code.extend(work?));
     let (whole, place) = whole.map_err(|_| Refusal::NoRoom)?;
 
-    let mut files = keeper.files().await;
-    let mut file = FromCard::open(&mut files, listed.name).await.map_err(Refusal::Unread)?;
+    let mut card = OnCard::take(keeper, here).map_err(Refusal::Unread)?;
+    let mut file = card.open(FOLDER, listed.name).map_err(Refusal::Unread)?;
     let mut block = arena.block_beside(whole).ok_or(Refusal::NoRoom)?;
-    let start = block.start();
+    let start = block.start().addr().get() as u32;
     let manifest = Manifest { build: *as_it_is(&BUILD), lent: &[], modules: &[] };
-    read_code(&manifest, listed, &mut file, block.bytes(), start).await?;
-    let noted = Noted::new(listed, start.addr().get() as u32);
+    read_code(&manifest, listed, &mut file, block.bytes(), start)?;
+    let noted = Noted::new(listed, start);
     Ok(Code { _noted: noted, block, place })
 }
 

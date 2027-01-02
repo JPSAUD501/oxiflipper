@@ -9,6 +9,7 @@
 pub mod built;
 mod engine;
 mod linker;
+#[cfg(feature = "apps")]
 pub mod packages;
 mod parts;
 mod pieces;
@@ -276,7 +277,9 @@ impl Placed {
     /// The image as the loader leaves it at this address, but for the functions of the firmware, whose numbers stay.
     pub fn moved(&self, base: u32) -> Result<Vec<u8>, String> {
         let mut image = self.image.clone();
-        let mut mover = Mover::new(base, Some);
+        // More than the firmware lends, each with its number in the place of its address.
+        let numbers: Vec<u32> = (0..1024).collect();
+        let mut mover = Mover::new(base, &numbers);
         for word in self.moves.as_chunks().0 {
             mover
                 .feed(u16::from_le_bytes(*word), &mut image)
@@ -379,32 +382,15 @@ impl Workspace {
         cargo.args(["--release", "--package", package]);
         cargo
     }
-
-    /// Links all programs of this package by a script that names its starts like `starts` does, and says where they are.
-    pub fn link(
-        &self,
-        package: &str,
-        script: &Path,
-        into: &Path,
-        starts: &[(&str, u32)],
-        more: &[&str],
-    ) -> Result<PathBuf, Box<dyn Error>> {
-        let target = into.join(format!("at-{:x}", starts[0].1));
-        // These take the place of the ones in .cargo/config.toml, which are for the firmware.
-        let script = format!("-T{}", self.root.join(script).display());
-        let starts = starts.iter().map(|(name, start)| format!("--defsym={name}={start}"));
-        let flags = [script, "--emit-relocs".to_owned()].into_iter().chain(starts);
-        let flags = flags.map(|flag| format!("-Clink-arg={flag}")).chain(SMALL.map(|name| format!("--cfg={name}")));
-        let flags = flags.collect::<Vec<_>>().join("\x1f");
-        let mut build = self.build(package);
-        run(build.env("CARGO_ENCODED_RUSTFLAGS", flags).arg("--target-dir").arg(&target).args(more))?;
-        Ok(target.join(TARGET).join("release"))
-    }
 }
 
 /// The smaller one of the two ways in which these libraries are written. For SHA-2 the firmware has it too, from
 /// .cargo/config.toml. AES is only small here: an app has to fit, and nothing in one waits for it in the middle of a frame.
-const SMALL: [&str; 3] = ["sha2_backend=\"soft\"", "sha2_backend_soft=\"compact\"", "aes_backend_soft=\"compact\""];
+/// The last one says that numbers are counted in 32 bits, as the chip does. With the unstable part of rustc these libraries
+/// are told that it is an ARMv7, and take it for one that is quick with 64: that makes FlipBIP 41 KB larger.
+#[cfg(feature = "apps")]
+const SMALL: [&str; 4] =
+    ["sha2_backend=\"soft\"", "sha2_backend_soft=\"compact\"", "aes_backend_soft=\"compact\"", "cpubits=\"32\""];
 
 pub fn run(command: &mut Command) -> Result<(), Box<dyn Error>> {
     let status = command.status()?;

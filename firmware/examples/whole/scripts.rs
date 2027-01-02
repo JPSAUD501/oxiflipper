@@ -3,27 +3,25 @@
 //! The scripts: the engine of the area, over the arena and the parts on the card. The two halves that read and run a
 //! script are parts too, so nothing of them is counted here.
 
-use core::fmt::Write as _;
-
 use embassy_futures::select::{Either3, select3};
-use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
-use oxiflipper_app::{Changes, Tell};
+use oxiflipper_app::Tell;
 use oxiflipper_area_scripts::{
-    Found, Scripts,
-    engine::{Console, Drivers, Engine, PATHS, Ports},
+    Scripts,
+    engine::{Console, Drivers, Engine, PATHS, Ports, Standing},
 };
-use oxiflipper_card::Files as OnCard;
-use oxiflipper_design::Text;
-use oxiflipper_modules::{Bytes, FOLDER, Listed};
-use oxiflipper_ports::{Card, Files, ImageSlot, Permit as Allows, Sheet, Stand, Stop};
+use oxiflipper_firmware_modules::ScriptsPorts;
+use oxiflipper_modules::{FOLDER, Listed, Source};
+use oxiflipper_ports::{Card, Files, ImageSlot, Permit as Allows, Sheet, Stand};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_script::Device;
-use oxiflipper_storage::{Error, File};
-use oxiflipper_ui::{Ending, Order, Permit};
+use oxiflipper_storage::Error;
+use oxiflipper_ui::{Ending, Order};
 
 use crate::{
-    card::{Keeper, Socket},
+    areas::Running,
+    card::Keeper,
     engine::{InArena, Shelf},
+    from_card::OnCard,
     handed,
     made::MANIFEST,
     people::World,
@@ -33,7 +31,7 @@ use crate::{
     },
     slips::Work,
     stand::Stack,
-    works::{Makers, NO_ROOM, disk_of, lasting, later},
+    works::{Doing, Makers, NO_ROOM, disk_of, lasting, later},
 };
 
 /// How much of what a script prints is kept.
@@ -48,53 +46,63 @@ static DEVICE: Device = Device { random: handed, now: handed, ahead: |_| handed(
 /// The files of the engine and of the library, on the card.
 struct Parts(&'static Keeper);
 
-struct OnePart {
-    files: OnCard<'static, CriticalSectionRawMutex, Socket>,
-    file: File,
-    at: u64,
-}
-
-impl Bytes for OnePart {
+impl Shelf for Parts {
     type Error = Error;
 
-    async fn read(&mut self, into: &mut [u8]) -> Result<usize, Error> {
-        let count = self.files.read(&mut self.file, self.at, into).await?;
-        self.at += count as u64;
-        Ok(count)
+    fn open<T>(
+        &self,
+        here: Stand<'_>,
+        listed: &'static Listed,
+        reads: impl FnOnce(&mut dyn Source<Error = Error>) -> T,
+    ) -> Result<T, ProblemCode> {
+        let mut card = OnCard::take(self.0, here).map_err(|_| ProblemCode::Busy)?;
+        let mut file = card.open(FOLDER, listed.name).map_err(|_| ProblemCode::NotFound)?;
+        Ok(reads(&mut file))
     }
 }
 
-impl Shelf for Parts {
-    type File = OnePart;
+/// What stays between two works. Nobody has a place for it yet.
+struct Host {
+    stack: &'static mut Stack<STACK>,
+    engine: &'static mut Engine<'static, InArena<Parts>>,
+    console: &'static Console,
+    standing: &'static mut Standing,
+}
 
-    async fn open(&self, listed: &'static Listed) -> Result<OnePart, ProblemCode> {
-        let mut path = Text::<48>::default();
-        _ = path.write_str(FOLDER).and_then(|()| path.write_char('/')).and_then(|()| path.write_str(listed.name));
-        let mut files = self.0.files().await;
-        let file = files.open(path.as_str()).await.map_err(|_| ProblemCode::NotFound)?;
-        Ok(OnePart { files, file, at: 0 })
+impl Host {
+    fn of(&World { arena, keeper, .. }: &World) -> Option<Self> {
+        let printed = lasting(arena, || [0; PRINTED])?;
+        let machine = InArena::new(arena, &MANIFEST, Parts(keeper));
+        Some(Self {
+            stack: lasting(arena, Stack::new)?,
+            engine: lasting(arena, || Engine::new(machine, &DEVICE, printed))?,
+            console: lasting(arena, Console::default)?,
+            standing: lasting(arena, Standing::default)?,
+        })
     }
 }
 
-/// A job of the area. The engine stays between two of them, and nobody has a place for it yet.
-#[allow(clippy::too_many_arguments, reason = "each of them is of the order or of the place")]
-pub async fn work(
-    work: &oxiflipper_area_scripts::Work,
-    permit: Option<&Permit>,
-    changes: &Changes<'_, Order<Work>>,
-    stop: &Stop,
-    tell: Tell<'_, Found>,
-    world: &'static World,
-    card: &dyn Card,
-) -> Ending {
+/// Does a work of the area. What is read of the card without running anything is done by the part that has those screens, and
+/// stands on the stack of the engine, which has nothing to do meanwhile.
+pub async fn work(doing: Doing<'_>, running: &Running<'_>, order: &Order<Work>, card: &dyn Card) -> Ending {
+    let (world, stop) = (doing.world, running.stop());
+    let Some(work) = doing.work::<Scripts>() else { return Ending::Failed(ProblemCode::Failed) };
+    let Some(Host { stack, engine, console, standing }) = Host::of(world) else { return NO_ROOM };
+    if work.looks() {
+        let looks = stack.run(|here| {
+            let here = Stand::new(here, stop);
+            here.end(doing.go::<Scripts>(ScriptsPorts { files: Files::new(card), standing: &mut *standing, here }))
+        });
+        let ending = looks.await.unwrap_or(Ending::Stopped);
+        if ending != Ending::Done || !work.runs() {
+            return ending;
+        }
+    }
+
     let World { arena, shared, random, roles, keeper, .. } = *world;
-    let Some(printed) = lasting(arena, || [0; PRINTED]) else { return NO_ROOM };
-    let Some(stack) = lasting(arena, Stack::<STACK>::new) else { return NO_ROOM };
-    let machine = InArena::new(arena, &MANIFEST, Parts(keeper));
-    let Some(engine) = lasting(arena, || Engine::new(machine, &DEVICE, printed)) else { return NO_ROOM };
-    let Some(console) = lasting(arena, Console::default) else { return NO_ROOM };
-
-    let permit = permit.map(|permit| permit as &dyn Allows);
+    let telling = order.work.telling::<Scripts>(running.tell());
+    let (tell, changes) = (Tell::new(&telling), running.changes());
+    let permit = order.permit.as_ref().map(|permit| permit as &dyn Allows);
     let kept = Kept::new("Script", None);
     let mut pins = &kept;
     let mut serial = serial_ear::Ear::default();
@@ -107,7 +115,7 @@ pub async fn work(
     let (mut cipher, mut codes) = (Makers::open(shared).await, Codes::default());
     let (slot, sheet) = (ImageSlot::new(), Sheet::new());
     let person = Person::new();
-    let later = later::<Scripts>(changes);
+    let later = later::<Scripts>(&changes);
     let served = async {
         match disk_of(arena, &slot, &sheet, keeper) {
             Some(disk) => disk.await,
@@ -126,6 +134,7 @@ pub async fn work(
             name: handed(),
             language: handed(),
             console,
+            standing,
             here: Stand::new(here, stop),
             drivers: Drivers {
                 permit,

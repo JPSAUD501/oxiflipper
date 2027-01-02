@@ -78,7 +78,7 @@ impl Card for CardDoor<'_, '_> {
     async fn unpack(&mut self, archive: &str, folder: &str) -> Result<(), NotOpen> {
         let mut work = Box::new(Workspace::new());
         let storage = &mut *self.room.storage.lock().await;
-        let open = Extraction::new(storage, archive, folder, &mut work).await;
+        let open = Extraction::new(storage, archive, folder, &mut work);
         let open = open.map_err(|_| NotOpen::NoArchive)?;
         *self.room.unpacking.lock().await = Some((open, work));
         Ok(())
@@ -88,7 +88,7 @@ impl Card for CardDoor<'_, '_> {
         let mut open = self.room.unpacking.lock().await;
         let Some((extraction, work)) = &mut *open else { return Unpacked::Failed };
         let storage = &mut *self.room.storage.lock().await;
-        let (is_file, text) = match extraction.step(storage, work).await {
+        let (is_file, text) = match extraction.step(storage, work) {
             Ok(Found::Nothing) => return Unpacked::More,
             Ok(Found::Folder(name)) => (false, name),
             Ok(Found::File(name)) => (true, name),
@@ -103,7 +103,7 @@ impl Card for CardDoor<'_, '_> {
     async fn stop_unpacking(&mut self) {
         if let Some((mut extraction, _)) = self.room.unpacking.lock().await.take() {
             // Without a card there is no half file to delete.
-            let _ = extraction.stop(&mut *self.room.storage.lock().await).await;
+            let _ = extraction.stop(&mut *self.room.storage.lock().await);
         }
     }
 }

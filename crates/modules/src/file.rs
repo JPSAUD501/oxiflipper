@@ -48,22 +48,52 @@ pub struct Manifest {
     pub modules: &'static [Listed],
 }
 
-/// One module. All lengths are in bytes. The file is a header, the image and the [moves](crate::Moves). What else the
-/// module needs in memory is not in the file, because it starts as zeros.
+/// One module. The file is a header, the image and the [moves](crate::Moves). What else the module needs in memory is not
+/// in the file, because it starts as zeros.
 ///
-/// `cargo firmware` writes the numbers of a piece into the finished firmware, so they are in this order.
+/// The flash has one for each of some two hundred files, so it is as short as it can be.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(C)]
 pub struct Listed {
     pub name: &'static str,
-    /// Of the whole file, by SHA-256.
-    pub hash: [u8; 32],
-    pub image: u32,
-    /// How much of the image, from its start, is only there for when something is wrong: its head, and the functions that
-    /// are marked as cold. A panic is where one of them was called from.
-    pub cold: u32,
-    pub zeros: u32,
-    pub moves: u32,
+    sum: Sum,
+    lengths: Lengths,
+}
+
+/// The first half of a SHA-256. Nobody makes another file with the same one by chance, nor with all the computers there
+/// are.
+type Sum = [u8; 16];
+
+/// What a [`Listed`] says of a file, in the bytes that it has for that. All in its file begins at a multiple of four bytes,
+/// so what can be long counts those.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(C)]
+pub struct Lengths {
+    image: u16,
+    cold: u16,
+    zeros: u16,
+    moves: u16,
+}
+
+impl Lengths {
+    const NONE: Self = Self { image: 0, cold: 0, zeros: 0, moves: 0 };
+
+    /// From bytes. There is none for a file that this has no room for.
+    ///
+    /// `cold` is how much of the image, from its start, is only there for when something is wrong: its head, and the
+    /// functions that are marked as cold. A panic is where one of them was called from.
+    pub const fn new(image: usize, cold: u32, zeros: u32, moves: usize) -> Option<Self> {
+        const fn short(length: usize) -> Option<u16> {
+            if length <= u16::MAX as usize { Some(length as u16) } else { None }
+        }
+        if !(image.is_multiple_of(4) && zeros.is_multiple_of(4)) {
+            return None;
+        }
+        match (short(image / 4), short(cold as usize), short(zeros as usize / 4), short(moves)) {
+            (Some(image), Some(cold), Some(zeros), Some(moves)) => Some(Self { image, cold, zeros, moves }),
+            _ => None,
+        }
+    }
 }
 
 impl Manifest {
@@ -84,7 +114,19 @@ pub struct Record {
 
 impl Record {
     pub const fn empty(name: &'static str) -> Self {
-        Self { listed: Listed { name, hash: [0; 32], image: 0, cold: 0, zeros: 0, moves: 0 }, work: 0 }
+        Self { listed: Listed { name, sum: [0; 16], lengths: Lengths::NONE }, work: 0 }
+    }
+
+    /// What `cargo firmware` writes into the finished firmware behind the name, in the order of the fields.
+    pub fn filled(hash: &[u8; 32], lengths: Lengths, work: u32) -> [u8; 28] {
+        let Lengths { image, cold, zeros, moves } = lengths;
+        let mut bytes = [0; 28];
+        let (sum, numbers) = bytes.split_at_mut(size_of::<Sum>());
+        sum.copy_from_slice(&hash[..size_of::<Sum>()]);
+        let places = numbers.as_chunks_mut().0;
+        places.iter_mut().zip([image, cold, zeros, moves]).for_each(|(place, number)| *place = number.to_le_bytes());
+        numbers[size_of::<Lengths>()..].copy_from_slice(&work.to_le_bytes());
+        bytes
     }
 }
 
@@ -114,14 +156,43 @@ impl Needed {
 }
 
 impl Listed {
+    /// The hash is the SHA-256 of the whole file.
+    pub const fn new(name: &'static str, hash: &[u8; 32], lengths: Lengths) -> Self {
+        let [sum, _] = hash.as_chunks().0 else { return Record::empty(name).listed };
+        Self { name, sum: *sum, lengths }
+    }
+
+    /// Whether a file with this SHA-256 is the one that this firmware was made with.
+    pub fn is(&self, hash: &[u8; 32]) -> bool {
+        hash.starts_with(&self.sum)
+    }
+
+    /// How much of it there is in the file, before the [moves](Listed::moves). All of these are in bytes.
+    pub const fn image(&self) -> usize {
+        self.lengths.image as usize * 4
+    }
+
+    /// As [`Lengths::new`] has it.
+    pub const fn cold(&self) -> u32 {
+        self.lengths.cold as u32
+    }
+
+    pub const fn zeros(&self) -> usize {
+        self.lengths.zeros as usize * 4
+    }
+
+    pub const fn moves(&self) -> usize {
+        self.lengths.moves as usize
+    }
+
     /// How long its file is.
     pub const fn size(&self) -> u64 {
-        HEADER as u64 + self.image as u64 + self.moves as u64
+        (HEADER + self.image() + self.moves()) as u64
     }
 
     /// How much memory it takes to load it.
     pub const fn room(&self) -> usize {
-        self.image as usize + self.zeros as usize
+        self.image() + self.zeros()
     }
 }
 

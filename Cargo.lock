@@ -2508,9 +2508,9 @@ dependencies = [
 name = "oxiflipper-budget"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-modules",
  "oxiflipper-pack",
  "oxiflipper-rescue",
- "oxiflipper-services",
  "serde",
  "serde_json",
 ]
@@ -3369,6 +3369,7 @@ dependencies = [
  "oxiflipper-area-look",
  "oxiflipper-area-mods",
  "oxiflipper-area-nfc",
+ "oxiflipper-area-parts",
  "oxiflipper-area-pins",
  "oxiflipper-area-rfid",
  "oxiflipper-area-scripts",
@@ -3399,6 +3400,20 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-modules",
  "oxiflipper-nfc",
+ "oxiflipper-ports",
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-firmware-parts"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "oxiflipper-app",
+ "oxiflipper-area-parts",
+ "oxiflipper-design",
+ "oxiflipper-modules",
+ "oxiflipper-packages",
  "oxiflipper-ports",
  "oxiflipper-ui",
 ]
@@ -3449,6 +3464,7 @@ name = "oxiflipper-firmware-script"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-area-scripts",
+ "oxiflipper-design",
  "oxiflipper-modules",
  "oxiflipper-script",
 ]
@@ -4066,6 +4082,8 @@ version = "0.1.0"
 dependencies = [
  "embassy-futures",
  "oxiflipper-hash",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
  "proptest",
 ]
 

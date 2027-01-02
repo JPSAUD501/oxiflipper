@@ -14,7 +14,7 @@ pub mod world;
 use std::fmt::{self, Write};
 
 use oxiflipper_script::{
-    CallId, Class, ClassId, Classes, Event, Fault, Loaded, Member, Object, PAGE, Part, Script, Text, Value,
+    CallId, Class, ClassId, Classes, Event, Fault, Loaded, Object, PAGE, Part, Script, Text, Value,
 };
 use show::{MOST_TEXT, arguments, show};
 use turns::{Names, Source, Steps};
@@ -22,29 +22,8 @@ use turns::{Names, Source, Steps};
 /// Finds a file by the name that a script gives.
 pub type Files<'f> = &'f dyn Fn(&str) -> Option<Vec<u8>>;
 
-pub static CLASSES: &[Class] = &[
-    Class {
-        name: "",
-        members: &[
-            ("print", Member::Function),
-            ("show", Member::Function),
-            ("delay", Member::Function),
-            ("load", Member::Function),
-            ("require", Member::Function),
-        ],
-        is_owned: false,
-    },
-    Class {
-        name: "console",
-        members: &[
-            ("log", Member::Function),
-            ("warn", Member::Function),
-            ("error", Member::Function),
-            ("debug", Member::Function),
-        ],
-        is_owned: false,
-    },
-];
+pub const CLASSES: &[Class] =
+    &[Class::new(" print show delay load require", &[], false), Class::new("console log warn error debug", &[], false)];
 
 pub fn console() -> ClassId {
     Classes::FIRST.plus(1)
@@ -201,7 +180,7 @@ fn moved<'m>(script: Script<'m>, classes: &'m Classes, spare: &mut Spare<'m>) ->
 
 impl Run<'_> {
     fn whole(mut self, name: &str, source: &[u8], memory: &mut [u8], spare: Spare) -> Outcome {
-        let classes = turns::classes(CLASSES);
+        let classes = turns::classes(&[CLASSES]);
         let started = Script::new(memory, &classes).and_then(|mut script| set_up(&mut script, name).map(|()| script));
         let script = match started {
             Ok(script) => script,
@@ -242,6 +221,7 @@ impl Run<'_> {
                 Event::Paused { .. } => {}
                 Event::Left(call) => self.loading.retain(|loading| loading.1 != call),
                 Event::NeedsCode(_) => classes.bring(Loaded::ALL),
+                Event::NeedsRoom => script.end(Fault::Memory),
                 Event::Needs(part) => {
                     if let Err(fault) = turns::load_part(&mut script, part, &mut Steps(self.pieces.steps)) {
                         script.end(fault);

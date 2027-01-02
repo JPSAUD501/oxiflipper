@@ -24,9 +24,56 @@ pub fn utf8(bytes: &[u8]) -> &str {
     }
 }
 
+/// The letters that these bytes begin with, up to what is no text. What `core` has for that comes with a table, and each file of
+/// code would bring one.
+pub fn letters(mut bytes: &[u8]) -> impl Iterator<Item = char> {
+    core::iter::from_fn(move || {
+        let (first, rest) = bytes.split_first()?;
+        let more = match first {
+            0..0x80 => 0,
+            0xc0..0xe0 => 1,
+            0xe0..0xf0 => 2,
+            0xf0..0xf8 => 3,
+            _ => return None,
+        };
+        let mut number = if more == 0 { u32::from(*first) } else { u32::from(*first) & (0x3f >> more) };
+        let (others, rest) = rest.split_at_checked(more)?;
+        for byte in others {
+            if byte & 0xc0 != 0x80 {
+                return None;
+            }
+            number = number << 6 | u32::from(byte & 0x3f);
+        }
+        // One that is written longer than it has to be is none.
+        let letter = char::from_u32(number).filter(|letter| letter.len_utf8() == more + 1)?;
+        bytes = rest;
+        Some(letter)
+    })
+}
+
+/// What is between these bytes, which are of ASCII. What `core` has for that is made for every alphabet, and each file of code
+/// would bring it.
+pub fn parts(text: &str, between: u8) -> impl Iterator<Item = &str> {
+    let mut rest = Some(text);
+    core::iter::from_fn(move || {
+        let all = rest?;
+        let end = all.bytes().position(|byte| byte == between);
+        rest = end.and_then(|end| all.get(end + 1..));
+        end.map_or(Some(all), |end| all.get(..end))
+    })
+}
+
+/// A path as the folder that it is in and the name there. Without a folder there is none.
+pub fn apart(path: &str) -> Option<(&str, &str)> {
+    let end = path.bytes().rposition(|byte| byte == b'/')?;
+    Some((path.get(..end)?, path.get(end + 1..)?))
+}
+
 /// As much of these bytes as there is room for.
 pub fn cut<const BYTES: usize>(bytes: &[u8]) -> Text<BYTES> {
-    Text::of(utf8(&bytes[..bytes.len().min(BYTES)]))
+    let mut text = Text::default();
+    _ = letters(bytes).all(|letter| text.push(letter));
+    text
 }
 
 /// A long text, wherever it is.

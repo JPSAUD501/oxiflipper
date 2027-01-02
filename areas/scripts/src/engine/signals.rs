@@ -11,9 +11,8 @@ use oxiflipper_script::{Choice, Fault, OneOf, Text, Value, Values};
 
 use super::Ports;
 use super::devices::{Called, Device, Job, State, Which};
-use super::life::Reply;
+use super::life::{Reply, Wait};
 use super::things::things;
-use crate::work::Refusal;
 
 /// What a script can ask for.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -148,23 +147,27 @@ impl Signals {
     }
 }
 
-impl State for Signals {}
+impl State for Signals {
+    fn is_idle(&self) -> bool {
+        self.count == 0 && !self.has_said && self.display.is_none()
+    }
+}
 
 impl Device for Signals {
-    fn module(&mut self, _: &mut dyn Values) -> Result<Value, Fault> {
+    fn module(&mut self, _: &str, _: &mut dyn Values) -> Result<Value, Fault> {
         Ok(Thing::Notification.id().into())
     }
 
     fn call(
         &mut self,
         values: &mut dyn Values,
-        called: Called,
+        called: &Called<'_>,
         _: &mut Option<Job>,
         _: &mut Ports<'_>,
     ) -> Result<Reply, Fault> {
-        let way = find(called.class, called.item).ok_or(Refusal::Later.fault())?;
+        let way = called.does(find)?;
         let saying = Saying::asked(values, way)?;
-        Ok(self.add(saying, called.now).map_or(Reply::Value(Value::UNDEFINED), Reply::At))
+        Ok(self.add(saying, called.now).map_or(Reply::Value(Value::UNDEFINED), |time| Reply::Waits(Wait::Until(time))))
     }
 
     fn passes(&mut self, now: u64, _: Option<&mut Job>, ports: &mut Ports<'_>) -> Option<u64> {

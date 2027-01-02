@@ -182,18 +182,15 @@ fn quoted(rest: &mut &[u8]) -> Vec<u8> {
 
 macro_rules! classes {
     ($($class:literal: $($member:literal),* $(; const $constant:literal = $value:expr)?;)*) => {
-        &[$(Class {
-            name: $class,
-            members: &[
-                $(($member, Member::Function),)*
-                $(($constant, Member::Number($value)),)?
-            ],
-            is_owned: false,
-        },)*]
+        &[$(Class::new(
+            concat!($class, $(" ", $member),*),
+            &[$(($constant, Member::Number($value)),)?],
+            false,
+        ),)*]
     };
 }
 
-static CLASSES: &[Class] = classes! {
+const CLASSES: &[Class] = classes! {
     "": "print", "show", "delay", "load", "require", "checkSdkCompatibility", "checkSdkFeatures", "doesSdkSupport",
         "sdkCompatibilityStatus", "isSdkCompatible";
     "console": "log", "warn", "error", "debug";
@@ -257,7 +254,7 @@ const NOT_AN_EVENT: Fault = Fault::Module(2);
 
 /// The number of a class, by its name.
 fn class(name: &str) -> ClassId {
-    let place = CLASSES.iter().position(|class| class.name == name).expect("there is such a class");
+    let place = CLASSES.iter().position(|class| class.name() == name).expect("there is such a class");
     Classes::FIRST.plus(place as u8)
 }
 
@@ -336,7 +333,7 @@ pub fn run(session: Session, open: &dyn Fn(&str) -> Vec<u8>, memory: &mut [u8], 
     let files = session.files.into_iter().map(|(path, real)| (path, open(&real))).chain(session.texts).collect();
     let Session { answers, events, stop, .. } = session;
     let mut world = World { files, answers, events, stop, ..World::default() };
-    let classes = turns::classes(CLASSES);
+    let classes = turns::classes(&[CLASSES]);
     let started =
         Script::new(memory, &classes).and_then(|mut script| World::set_up(&mut script, &main).map(|()| script));
     let mut script = match started {
@@ -445,6 +442,7 @@ impl World {
                     classes.bring(Loaded::ALL);
                     Ok(())
                 }
+                Event::NeedsRoom => Err(Fault::Memory),
                 Event::Needs(part) => turns::load_part(&mut script, part, pace),
                 Event::Idle if end.is_some() => return (script, end.unwrap_or_default()),
                 Event::Idle => match self.next(&mut script, pace) {
@@ -508,7 +506,7 @@ impl World {
         if let Some(index) = MADE.iter().find_map(|name| values.handle(value, class(name))) {
             return Some(self.made[index as usize].name.clone());
         }
-        CLASSES.iter().find(|module| value == class(module.name).into()).map(|module| module.name.to_owned())
+        CLASSES.iter().find(|module| value == class(module.name()).into()).map(|module| module.name().to_owned())
     }
 
     /// Something that is counted with those of its name: the first dialog is `dialog0`.
@@ -724,7 +722,7 @@ impl World {
             _ if name.strip_prefix("gui/").is_some_and(is_view) => {
                 self.make_named(values, "factory", name.to_owned(), What::Plain)?.into()
             }
-            _ if CLASSES.iter().any(|class| class.name == name) && !MADE.contains(&name) => class(name).into(),
+            _ if CLASSES.iter().any(|class| class.name() == name) && !MADE.contains(&name) => class(name).into(),
             _ => return Err(NO_MODULE),
         };
         self.modules.push((name.to_owned(), values.keep(module)?));

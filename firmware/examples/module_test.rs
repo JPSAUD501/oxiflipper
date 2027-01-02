@@ -10,7 +10,11 @@
 #![no_std]
 #![no_main]
 
-use core::{alloc::Layout, future::Future, mem::MaybeUninit};
+use core::{
+    alloc::Layout,
+    future::{Future, ready},
+    mem::MaybeUninit,
+};
 
 use cortex_m::asm;
 use defmt_rtt as _;
@@ -24,9 +28,9 @@ use embassy_stm32::{
     interrupt::{InterruptExt, Priority},
 };
 use embassy_time::{Duration, Instant};
-use oxiflipper_firmware_modules::{LIST, Listed};
 use oxiflipper_hash::sha256;
-use oxiflipper_modules::{ALIGN, Bytes, Ground, Refusal, read};
+use oxiflipper_modules::{ALIGN, Beside, Ground, Refusal, Source, read};
+use oxiflipper_ports::Stand;
 use oxiflipper_storage::Error;
 use panic_probe as _;
 
@@ -37,6 +41,8 @@ mod arena;
 mod clock;
 #[path = "module_test/device.rs"]
 mod device;
+#[path = "../src/errand.rs"]
+mod errand;
 #[path = "../src/loader.rs"]
 mod loader;
 #[path = "module_test/outside.rs"]
@@ -51,6 +57,8 @@ mod rooms;
 mod semaphore;
 #[path = "../src/slips.rs"]
 mod slips;
+#[path = "../src/stand.rs"]
+mod stand;
 #[path = "module_test/store.rs"]
 mod store;
 #[path = "../src/time.rs"]
@@ -58,6 +66,7 @@ mod time;
 
 use arena::Arena;
 use device::{Bench, Device, Done};
+use errand::errand;
 use loader::Loaded;
 use report::Findings;
 use store::Store;
@@ -88,8 +97,8 @@ const fn file(name: &'static str) -> (&'static str, &'static [u8]) {
     (name, &[])
 }
 
-pub fn opened() -> impl Iterator<Item = &'static Listed> {
-    LIST.iter().filter(|what| FILES.iter().any(|(name, _)| *name == what.file))
+pub fn opened() -> impl Iterator<Item = &'static str> {
+    FILES.iter().map(|(name, _)| *name)
 }
 
 /// The second core does not run here, so what these two take of its memory is more for the stack. With both areas in one
@@ -182,20 +191,20 @@ fn spoil(arena: &Arena) {
 }
 
 /// What the memory of a part has before anybody used it. It is the only one in the arena.
-async fn just_loaded(arena: &'static Arena, what: &'static Listed) -> [u8; 32] {
+async fn just_loaded(arena: &'static Arena, what: &'static str) -> [u8; 32] {
     let part = load(arena, what, &mut Stored::new(what)).await;
-    defmt::unwrap!(part.ok().map(drop), "{} is refused", what.file);
-    let room = defmt::unwrap!(made::MANIFEST.find(what.file).map(oxiflipper_modules::Listed::room));
+    defmt::unwrap!(part.ok().map(drop), "{} is refused", what);
+    let room = defmt::unwrap!(made::MANIFEST.find(what).map(oxiflipper_modules::Listed::room));
     // The first gap is where it was.
     let place = Layout::from_size_align(room, ALIGN).ok().and_then(|room| arena.block(room));
     sha256(&[defmt::unwrap!(place).bytes()])
 }
 
-async fn load(arena: &'static Arena, what: &'static Listed, file: &mut Stored) -> Result<Loaded, Refusal<Error>> {
-    let part = made::MANIFEST.find(what.file).ok_or(Refusal::Unknown)?;
+async fn load(arena: &'static Arena, what: &'static str, file: &mut Stored) -> Result<Loaded, Refusal<Error>> {
+    let part = made::MANIFEST.find(what).ok_or(Refusal::Unknown)?;
     let mut block = arena.block_for(part).ok_or(Refusal::NoRoom)?;
     let (bytes, base) = <&Arena as Ground>::bytes(&mut block);
-    read(&made::MANIFEST, part, file, bytes, base).await?;
+    errand(|here| read(&made::MANIFEST, part, &mut Paced(here, file), bytes, base)).await?;
     Ok(arena.begin(part, block))
 }
 
@@ -210,16 +219,17 @@ pub struct Stored {
 }
 
 impl Stored {
-    pub fn new(what: &Listed) -> Self {
-        let file = FILES.iter().find(|(name, _)| *name == what.file).map_or(&[][..], |(_, file)| file);
+    pub fn new(what: &str) -> Self {
+        let file = FILES.iter().find(|(name, _)| *name == what).map_or(&[][..], |(_, file)| file);
         Self { file, at: 0, end: file.len(), wrong: None }
     }
 }
 
-impl Bytes for Stored {
+impl Source for Stored {
     type Error = Error;
 
-    async fn read(&mut self, into: &mut [u8]) -> Result<usize, Error> {
+    fn read(&mut self, into: &mut [u8], beside: Beside<'_>) -> Result<usize, Error> {
+        while beside() {}
         let count = into.len().min(self.end - self.at);
         let (there, after) = into[..count].split_at_mut(count.min(self.file.len().saturating_sub(self.at)));
         there.copy_from_slice(&self.file[self.at..][..there.len()]);
@@ -232,8 +242,20 @@ impl Bytes for Stored {
     }
 }
 
+/// The same, and the others have a turn as often as with a card.
+struct Paced<'s>(Stand<'s>, &'s mut Stored);
+
+impl Source for Paced<'_> {
+    type Error = Error;
+
+    fn read(&mut self, into: &mut [u8], beside: Beside<'_>) -> Result<usize, Error> {
+        self.0.wait_beside(ready(()), beside).map_err(|_| Error::Gone)?;
+        self.1.read(into, &mut || false)
+    }
+}
+
 /// What a person would be told, or 0 when it is good.
-async fn refusal(arena: &'static Arena, what: &'static Listed, mut file: Stored) -> u32 {
+async fn refusal(arena: &'static Arena, what: &'static str, mut file: Stored) -> u32 {
     match load(arena, what, &mut file).await {
         Ok(_) => 0,
         Err(Refusal::Unknown) => 1,
@@ -246,19 +268,18 @@ async fn refusal(arena: &'static Arena, what: &'static Listed, mut file: Stored)
 }
 
 async fn refuse(arena: &'static Arena, found: &mut Findings) {
-    static NOWHERE: Listed = Listed { area: "badusb", number: 0, file: "nowhere.mod" };
     /// Where the header has the number of the build.
     const BUILD: usize = 8;
 
     let what = defmt::unwrap!(opened().next());
     let file = || Stored::new(what);
     let length = file().file.len();
-    found.check("a part that this build does not have", refusal(arena, &NOWHERE, file()).await, 1);
+    found.check("a part that this build does not have", refusal(arena, "nowhere.mod", file()).await, 1);
     let mut longest = Duration::MIN;
     for what in opened() {
         let mut code = u32::MAX;
         longest = longest.max(longest_wait(async { code = refusal(arena, what, Stored::new(what)).await }).await);
-        found.check(what.file, code, 0);
+        found.check(what, code, 0);
     }
     found.is("while a part loads, all else waits for 1 ms at most", longest <= Duration::from_millis(1));
     let stop = async {

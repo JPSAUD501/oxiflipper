@@ -16,47 +16,31 @@ use oxiflipper_script::{
 };
 use shell::turns::{self, Names, Source, Steps};
 
-const fn class(name: &'static str, members: &'static [(&'static str, Member)]) -> Class {
-    Class { name, members, is_owned: false }
+const fn class(names: &'static str) -> Class {
+    Class::new(names, &[], false)
 }
 
-static CLASSES: &[Class] = &[
-    class(
-        "global",
-        &[
-            ("print", Member::Function),
-            ("require", Member::Function),
-            ("checkSdkCompatibility", Member::Function),
-            ("doesSdkSupport", Member::Function),
-        ],
-    ),
-    class(
-        "event_loop",
-        &[
-            ("timer", Member::Function),
-            ("subscribe", Member::Function),
-            ("run", Member::Function),
-            ("stop", Member::Function),
-        ],
-    ),
-    class("subscription", &[("cancel", Member::Function)]),
-    class("contract", &[]),
-    class("gui", &[]),
-    class("dispatcher", &[("switchTo", Member::Function)]),
+const CLASSES: &[Class] = &[
+    class("global print require checkSdkCompatibility doesSdkSupport"),
+    class("event_loop timer subscribe run stop"),
+    class("subscription cancel"),
+    class("contract"),
+    class("gui"),
+    class("dispatcher switchTo"),
     // `gui/submenu` and its kind. The number of the object says which one.
-    class("factory", &[("make", Member::Function), ("makeWith", Member::Function)]),
-    Class { name: "view", members: &[("set", Member::Function), ("setChildren", Member::Function)], is_owned: true },
-    class("icons", &[("getBuiltin", Member::Function)]),
-    class("icon", &[]),
-    class("file_picker", &[("pickFile", Member::Function)]),
-    class("flipper", &[("getName", Member::Function)]),
-    class("math", &[("floor", Member::Function), ("PI", Member::Number(core::f64::consts::PI))]),
-    class("serial", &[("setup", Member::Function), ("write", Member::Function), ("readBytes", Member::Function)]),
+    class("factory make makeWith"),
+    Class::new("view set setChildren", &[], true),
+    class("icons getBuiltin"),
+    class("icon"),
+    class("file_picker pickFile"),
+    class("flipper getName"),
+    Class::new("math floor", &[("PI", Member::Number(core::f64::consts::PI))], false),
+    class("serial setup write readBytes"),
 ];
 
 /// The number of a class.
 fn id(name: &str) -> ClassId {
-    let place = CLASSES.iter().position(|class| class.name == name).expect("there is such a class");
+    let place = CLASSES.iter().position(|class| class.name() == name).expect("there is such a class");
     Classes::FIRST.plus(place as u8)
 }
 
@@ -202,7 +186,7 @@ impl<'m> Bench<'m> {
                 Event::Call(call, class, item) => {
                     self.make_room();
                     let class = &CLASSES[Classes::FIRST.places_to(class).expect("a class") as usize];
-                    match self.call(call, class.name, class.members[item as usize].0) {
+                    match self.call(call, class.name(), class.name_of(item).expect("a member")) {
                         Ok(Some(value)) => self.answer(call, value),
                         Ok(None) => {}
                         Err(fault) => {
@@ -224,6 +208,7 @@ impl<'m> Bench<'m> {
                     Some(index) => drop(self.waiting.remove(index)),
                     None => self.running = None,
                 },
+                Event::NeedsRoom => self.script.end(Fault::Memory),
                 event @ (Event::Failed(_) | Event::Needs(_) | Event::NeedsCode(_)) => return event,
             }
         }
@@ -576,7 +561,7 @@ fn example(name: &str) -> Vec<u8> {
 /// Runs a script until the given time, and gives what it left behind.
 fn on_bench<T>(source: &[u8], acts: &[(u32, Act)], until: u32, look: impl FnOnce(&mut Bench, Event) -> T) -> T {
     let mut memory = vec![0; 48 * 1024];
-    let classes = turns::classes(CLASSES);
+    let classes = turns::classes(&[CLASSES]);
     let mut script = Script::new(&mut memory, &classes).expect("there is memory");
     for part in Part::ALL {
         script.offer(part, true);

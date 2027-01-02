@@ -67,6 +67,7 @@ unsafe impl Piece for Changes {
             Does::Errand(errand) => errand.run(files).await,
             Does::Report => {
                 let Some((record, when)) = crash::waiting() else { return Ok(()) };
+                record.tell(&mut |line| log::say!(Level::Error, "crash", "{line}"));
                 Errand::Crash(&record, when).run(files).await?;
                 crash::is_written();
                 Ok(())

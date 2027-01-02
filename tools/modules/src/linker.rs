@@ -40,8 +40,12 @@ pub struct Linker {
 
 impl Linker {
     /// The script has NAME wherever the name of the program goes.
+    pub fn new(program: PathBuf, script: &'static str) -> Self {
+        Self { program, script }
+    }
+
     pub fn find(workspace: &Workspace, script: &'static str) -> Result<Self, Box<dyn Error>> {
-        Ok(Self { program: Self::program(workspace)?, script })
+        Ok(Self::new(Self::program(workspace)?, script))
     }
 
     /// Where it is.

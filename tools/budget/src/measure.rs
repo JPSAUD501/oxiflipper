@@ -9,13 +9,13 @@ use std::fs;
 use std::ops::Range;
 use std::path::Path;
 
+use oxiflipper_modules::guard;
 use oxiflipper_pack::{
     Parts, TARGET, Workspace,
     built::{Function, MEMORY, Program},
     run,
     stack::{Depth, Stack},
 };
-use oxiflipper_services::record::guard;
 use serde::{Deserialize, Serialize};
 
 /// What the core puts on the stack before a handler runs: 26 words with the ones of the FPU, and one to align them.
@@ -34,6 +34,14 @@ const ALONE: &str = "::make_first";
 const WAITS: &str = "::fiber::leave";
 const CARD: &str = "::fiber::enter";
 const CARD_STACK: &str = "::fiber::STACK";
+/// What is on the stack for all that is short, from `firmware/src/errand.rs`, and what starts it there.
+const ERRAND: &str = "::errand::Worker as ";
+const ERRANDS: &str = "::stand::work";
+const ERRAND_STACK: &str = "::errand::PLACE";
+/// What plain code goes through when it asks the card, which then waits, and what it waits for, from
+/// `crates/ports/src/here.rs`. Each is on the same stack, and gets there through a pointer.
+const ON_THE_WAY: [&str; 2] = ["::here::Here>::ask", "::here::Here>::stand"];
+const WAITED_FOR: &str = "::here::Stand>::wait";
 /// Where a call of a disk image goes on to the card, and what it goes to there, through a pointer. Both are from
 /// `crates/ports/src/card/image.rs`.
 const IMAGE: [(&str, &str); 3] = [("start", "open"), ("read", "read"), ("write", "write")];
@@ -73,6 +81,9 @@ pub struct Image {
     /// that the stack ran over, and still who called whom.
     #[serde(default)]
     pub card: (Depth, u64),
+    /// The same for the stack of the errands, with the deepest of all that plain code waits for.
+    #[serde(default)]
+    pub errands: (Depth, u64),
     /// How much there is for what comes and goes.
     pub arena: u64,
     /// The most that an `async` function or block keeps while it waits.
@@ -133,6 +144,8 @@ pub struct Ways {
     pub room: Option<u64>,
     /// Of the stack of the card, and how much there is. None for a part.
     pub card: Option<(Depth, u64)>,
+    /// The same of the stack of the errands.
+    pub errands: Option<(Depth, u64)>,
     pub groups: Vec<(&'static str, Vec<Way>)>,
 }
 
@@ -195,6 +208,7 @@ impl Ways {
                 stack: None,
                 room: None,
                 card: None,
+                errands: None,
                 groups: vec![("Into the part", all(&stack, &doors))],
             });
         }
@@ -203,6 +217,7 @@ impl Ways {
             stack: has_start(&program).then(|| stacks.layers(&program).all()),
             room: Some(room(&program)?),
             card: Some(stacks.card(&program)),
+            errands: Some(stacks.errands(&program)),
             groups: vec![
                 ("Before any task runs", all(&stacks.starting, &[stacks.main])),
                 ("The same without interrupts", all(&stacks.alone, &[stacks.main])),
@@ -210,6 +225,8 @@ impl Ways {
                 ("The deepest tasks", all(&stacks.running, &stacks.deepest_tasks)),
                 ("The deepest interrupts", all(&stacks.running, &stacks.deepest_interrupts)),
                 ("The deepest calls of the card, on its own stack", all(&stacks.running, &stacks.deepest_on_card)),
+                ("The deepest errands, on their stack", all(&stacks.running, &stacks.deepest_errands)),
+                ("The deepest that plain code waits for", all(&stacks.running, &stacks.deepest_waits)),
                 ("The same for a disk image", stacks.deepest_of_images.iter().map(|way| named(way)).collect()),
             ],
         })
@@ -246,6 +263,7 @@ fn image(program: &Program) -> Result<Image, Box<dyn Error>> {
         stack: stacks.layers(program),
         room: room(program)?,
         card: stacks.card(program),
+        errands: stacks.errands(program),
         arena: arena.end.saturating_sub(arena.start),
         future: program.largest_future,
         quotes: program.functions.iter().any(|function| function.name.contains(QUOTES)),
@@ -350,6 +368,9 @@ struct Stacks {
     deepest_interrupts: Vec<u64>,
     /// What is on the stack of the card and not on this one, the deepest first.
     deepest_on_card: Vec<u64>,
+    /// The same for the stack of the errands.
+    deepest_errands: Vec<u64>,
+    deepest_waits: Vec<u64>,
     /// The ways of those that are about a disk image, with a call of the card on top.
     deepest_of_images: Vec<Vec<(u64, u64)>>,
 }
@@ -374,13 +395,17 @@ impl Stacks {
             addresses
         };
         let waits = program.functions.iter().find(|function| function.name.ends_with(WAITS)).map(|one| one.address);
-        let (deepest_on_card, deepest_tasks) = program
+        let (deepest_on_card, others) = program
             .functions
             .iter()
             .filter(is_task)
             .map(|task| task.address)
-            .partition(|task| waits.is_some_and(|waits| running.between(*task, waits, &[]).is_some()));
-        let (deepest_on_card, deepest_tasks) = (sorted(deepest_on_card), sorted(deepest_tasks));
+            .partition::<Vec<_>, _>(|task| waits.is_some_and(|waits| running.between(*task, waits, &[]).is_some()));
+        let is_named = |address: &u64, part: &str| program.name_of(*address).contains(part);
+        let (errands, others) = others.into_iter().partition::<Vec<_>, _>(|one| is_named(one, ERRAND));
+        let (waits, tasks_alone) = others.into_iter().partition::<Vec<_>, _>(|one| is_named(one, WAITED_FOR));
+        let (deepest_on_card, deepest_tasks) = (sorted(deepest_on_card), sorted(tasks_alone));
+        let (deepest_errands, deepest_waits) = (sorted(errands), sorted(waits));
         let deepest_of_images = of_images(program, &running, &deepest_on_card);
         let deepest_interrupts = sorted(program.functions.iter().filter(is_interrupt).map(|one| one.address).collect());
         let main = program.handlers.first().copied().unwrap_or_default();
@@ -395,6 +420,8 @@ impl Stacks {
             deepest_tasks,
             deepest_interrupts,
             deepest_on_card,
+            deepest_errands,
+            deepest_waits,
             deepest_of_images,
         })
     }
@@ -421,6 +448,21 @@ impl Stacks {
         let image = self.deepest_of_images.first().map(|way| taken(way)).unwrap_or_default();
         let call = call.or(Depth { bytes: image, is_open: true });
         (self.interrupts().on(call).on(self.running.from(enter.address)), stack.size)
+    }
+
+    /// The deepest errand, standing at the deepest that plain code waits for, as if one did both.
+    fn errands(&self, program: &Program) -> (Depth, u64) {
+        let start = program.functions.iter().find(|function| function.name.ends_with(ERRANDS));
+        let stack = program.values.iter().find(|value| value.name.ends_with(ERRAND_STACK));
+        let Some((start, stack)) = start.zip(stack) else { return (Depth::default(), 0) };
+        let deepest = |all: &[u64]| all.first().map(|address| self.running.from(*address)).unwrap_or_default();
+        let ways = |name: &str| {
+            let named = program.functions.iter().filter(|function| function.name.ends_with(name));
+            Depth::deepest(named.map(|function| self.running.from(function.address)))
+        };
+        let call = ON_THE_WAY.iter().fold(deepest(&self.deepest_errands), |call, name| ways(name).on(call));
+        let call = deepest(&self.deepest_waits).on(call);
+        (self.interrupts().on(call).on(self.running.from(start.address)), stack.size)
     }
 
     fn interrupts(&self) -> Depth {

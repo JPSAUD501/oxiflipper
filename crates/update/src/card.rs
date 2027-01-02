@@ -2,53 +2,55 @@
 
 use core::ops::ControlFlow;
 
+use oxiflipper_rescue::finish;
 use oxiflipper_storage::{Blocks, Entry, Error, File, Info, Place, Storage};
 
-/// What all of this asks of a card. The updater has the card for itself, and in the firmware it is behind a desk that
-/// serves everybody.
-#[allow(async_fn_in_trait, reason = "the device has one core and one executor, so no future is ever sent")]
+/// What all of this asks of a card. The updater has the card for itself. In the firmware it is behind a desk that serves
+/// everybody, and whoever asks waits
+/// where it stands until it is its turn.
 pub trait Files {
-    async fn open(&mut self, path: &str) -> Result<File, Error>;
-    async fn create(&mut self, path: &str) -> Result<File, Error>;
-    async fn stat(&mut self, path: &str) -> Result<Info, Error>;
-    async fn read(&mut self, file: &mut File, at: u64, into: &mut [u8]) -> Result<usize, Error>;
+    fn open(&mut self, path: &str) -> Result<File, Error>;
+    fn create(&mut self, path: &str) -> Result<File, Error>;
+    fn stat(&mut self, path: &str) -> Result<Info, Error>;
+    fn read(&mut self, file: &mut File, at: u64, into: &mut [u8]) -> Result<usize, Error>;
     /// Gives how much of it was written, which is less than all when something went wrong on the way.
-    async fn write(&mut self, file: &mut File, at: u64, bytes: &[u8]) -> Result<usize, Error>;
+    fn write(&mut self, file: &mut File, at: u64, bytes: &[u8]) -> Result<usize, Error>;
     /// As [`Storage::list`]. A name that no path can have comes as an empty one.
-    async fn list(
+    fn list(
         &mut self,
         folder: &str,
         from: Place,
         each: &mut dyn FnMut(&str, Info) -> ControlFlow<()>,
     ) -> Result<Option<Place>, Error>;
-    async fn make_folder(&mut self, path: &str) -> Result<(), Error>;
-    async fn delete(&mut self, path: &str) -> Result<(), Error>;
-    async fn rename(&mut self, from: &str, to: &str) -> Result<(), Error>;
-    async fn replace(&mut self, from: &str, to: &str) -> Result<(), Error>;
+    fn make_folder(&mut self, path: &str) -> Result<(), Error>;
+    fn delete(&mut self, path: &str) -> Result<(), Error>;
+    fn rename(&mut self, from: &str, to: &str) -> Result<(), Error>;
+    fn replace(&mut self, from: &str, to: &str) -> Result<(), Error>;
 }
 
+/// For a program that has the card for itself: its [`Blocks`] never make anybody wait.
 impl<B: Blocks> Files for Storage<B> {
-    async fn open(&mut self, path: &str) -> Result<File, Error> {
-        self.open(path).await
+    fn open(&mut self, path: &str) -> Result<File, Error> {
+        finish(self.open(path))
     }
 
-    async fn create(&mut self, path: &str) -> Result<File, Error> {
-        self.create(path).await
+    fn create(&mut self, path: &str) -> Result<File, Error> {
+        finish(self.create(path))
     }
 
-    async fn stat(&mut self, path: &str) -> Result<Info, Error> {
-        self.stat(path).await
+    fn stat(&mut self, path: &str) -> Result<Info, Error> {
+        finish(self.stat(path))
     }
 
-    async fn read(&mut self, file: &mut File, at: u64, into: &mut [u8]) -> Result<usize, Error> {
-        self.read(file, at, into).await
+    fn read(&mut self, file: &mut File, at: u64, into: &mut [u8]) -> Result<usize, Error> {
+        finish(self.read(file, at, into))
     }
 
-    async fn write(&mut self, file: &mut File, at: u64, bytes: &[u8]) -> Result<usize, Error> {
-        self.write(file, at, bytes).await
+    fn write(&mut self, file: &mut File, at: u64, bytes: &[u8]) -> Result<usize, Error> {
+        finish(self.write(file, at, bytes))
     }
 
-    async fn list(
+    fn list(
         &mut self,
         folder: &str,
         from: Place,
@@ -58,22 +60,22 @@ impl<B: Blocks> Files for Storage<B> {
             let mut text = [0; 255];
             each(entry.name.text(&mut text).unwrap_or_default(), entry.info)
         };
-        self.list(folder, from, &mut one).await
+        finish(self.list(folder, from, &mut one))
     }
 
-    async fn make_folder(&mut self, path: &str) -> Result<(), Error> {
-        self.make_folder(path).await
+    fn make_folder(&mut self, path: &str) -> Result<(), Error> {
+        finish(self.make_folder(path))
     }
 
-    async fn delete(&mut self, path: &str) -> Result<(), Error> {
-        self.delete(path).await
+    fn delete(&mut self, path: &str) -> Result<(), Error> {
+        finish(self.delete(path))
     }
 
-    async fn rename(&mut self, from: &str, to: &str) -> Result<(), Error> {
-        self.rename(from, to).await
+    fn rename(&mut self, from: &str, to: &str) -> Result<(), Error> {
+        finish(self.rename(from, to))
     }
 
-    async fn replace(&mut self, from: &str, to: &str) -> Result<(), Error> {
-        self.replace(from, to).await
+    fn replace(&mut self, from: &str, to: &str) -> Result<(), Error> {
+        finish(self.replace(from, to))
     }
 }

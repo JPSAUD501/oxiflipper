@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_rescue::{Flash, Journal, NotWritten, PAGE, Page, Path, Piece, State, finish};
+use oxiflipper_rescue::{Flash, Journal, NotWritten, PAGE, Page, Path, Piece, State};
 
 use crate::{Checked, Files, Part, Problem, Reason, Step};
 
@@ -139,8 +139,8 @@ impl Iterator for Install {
 }
 
 /// Does all that an [`Install`] says.
-pub fn write<C: Files, F: Flash>(
-    files: &mut C,
+pub fn write<F: Flash>(
+    files: &mut dyn Files,
     package: &Checked,
     flash: &mut F,
     journal: &mut Journal,
@@ -155,7 +155,7 @@ pub fn write<C: Files, F: Flash>(
     let no_firmware = |reason| Step::Write.problem(reason).with(Part::Firmware);
     let Some(image) = &package.image else { return Ok(()) };
     let name = package.path(&package.package.firmware).map_err(no_firmware)?;
-    let file = &mut finish(files.open(&name)).map_err(|error| no_firmware(Reason::reading(error)))?;
+    let file = &mut files.open(&name).map_err(|error| no_firmware(Reason::reading(error)))?;
     let mut note = |flash: &mut F, state| journal.note(flash, state).map_err(|NotWritten| Reason::NotWritten);
     loop {
         let (step, percent) = install.progress();
@@ -167,7 +167,7 @@ pub fn write<C: Files, F: Flash>(
             Act::NoteFiles => note(flash, State::Files(install.path)).map_err(failed)?,
             Act::Clear(page) => flash.erase(page).map_err(|NotWritten| failed(Reason::NotWritten))?,
             Act::Put(page) => {
-                if !finish(image.page(files, file, page, bytes)).map_err(no_firmware)? {
+                if !image.page(files, file, page, bytes).map_err(no_firmware)? {
                     continue;
                 }
                 if is(flash, page, bytes) {
@@ -175,9 +175,9 @@ pub fn write<C: Files, F: Flash>(
                     continue;
                 }
                 if is_suspect && let Some(before) = before.take().filter(|before| before.number() >= Page::FIRMWARE) {
-                    finish(image.page(files, file, before, bytes)).map_err(no_firmware)?;
+                    image.page(files, file, before, bytes).map_err(no_firmware)?;
                     put(flash, before, bytes).map_err(failed)?;
-                    finish(image.page(files, file, page, bytes)).map_err(no_firmware)?;
+                    image.page(files, file, page, bytes).map_err(no_firmware)?;
                 }
                 is_suspect = false;
                 put(flash, page, bytes).map_err(failed)?;
@@ -185,11 +185,11 @@ pub fn write<C: Files, F: Flash>(
             Act::Compare(page) => {
                 // Nothing was wrong, so it was the last one.
                 if let Some(before) = before.take().filter(|before| is_suspect && before.number() >= Page::FIRMWARE) {
-                    finish(image.page(files, file, before, bytes)).map_err(no_firmware)?;
+                    image.page(files, file, before, bytes).map_err(no_firmware)?;
                     put(flash, before, bytes).map_err(failed)?;
                 }
                 is_suspect = false;
-                let has_page = finish(image.page(files, file, page, bytes)).map_err(no_firmware)?;
+                let has_page = image.page(files, file, page, bytes).map_err(no_firmware)?;
                 if has_page && !is(flash, page, bytes) {
                     return Err(failed(Reason::NotEqual));
                 }

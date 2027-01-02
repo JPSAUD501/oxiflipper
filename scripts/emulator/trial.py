@@ -37,7 +37,10 @@ class NoEmulator(Exception):
 
 
 def more_flash(elf: bytes) -> bytes | None:
-    """The code that has no room in the flash of the chip, as firmware/build.rs puts it with OXIFLIPPER_LARGE_EXAMPLE."""
+    """The code that has no room in the flash of the chip, as firmware/build.rs puts it with OXIFLIPPER_LARGE_EXAMPLE,
+    and for every program that is made with --quick."""
+    if not elf.startswith(b"\x7fELF"):
+        return None
     (start,), (size, count) = struct.unpack_from("<I", elf, 28), struct.unpack_from("<HH", elf, 42)
     for at in range(start, start + size * count, size):
         kind, offset, _, address, length = struct.unpack_from("<5I", elf, at)

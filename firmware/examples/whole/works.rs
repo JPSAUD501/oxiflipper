@@ -15,11 +15,12 @@ use embassy_futures::select::{Either, select};
 use oxiflipper_app::{Changes, Tell};
 use oxiflipper_area_ibutton::Shelf as KeyShelf;
 use oxiflipper_area_infrared::Out;
+use oxiflipper_area_parts as mend;
 use oxiflipper_area_pins::Does;
 use oxiflipper_firmware_modules::{
     BadusbPorts, ComputerPorts, ConnectionPorts, Curve as Signer, Errand, FilesPorts, FindPorts, IbuttonPorts,
-    InfraredPorts, LoginChip, LoginPorts, LookPorts, Marked, MinePorts, ModsPorts, NfcPorts, PinsPorts, RfidPorts,
-    SettingsPorts, SubghzPorts, UpdatePorts, Works,
+    InfraredPorts, LoginChip, LoginPorts, LookPorts, Marked, MinePorts, ModsPorts, NfcPorts, PartsPorts, PinsPorts,
+    RfidPorts, SettingsPorts, SubghzPorts, UpdatePorts, Works,
 };
 use oxiflipper_packages::Asker;
 use oxiflipper_ports::{
@@ -37,6 +38,7 @@ use crate::{
     arena::Arena,
     at_cable::BridgeDriver,
     card::{Keeper, Socket},
+    errand::Worker,
     handed,
     header::owner::Brings,
     loader::{self, why_not},
@@ -112,11 +114,19 @@ impl<'o> Doing<'o> {
         world.shelves.begin::<A>(part, errand, ports)
     }
 
-    fn go<'j, A: Works>(self, ports: A::Ports<'j>) -> Going<'j>
+    pub fn go<'j, A: Works>(self, ports: A::Ports<'j>) -> Going<'j>
     where
         'o: 'j,
     {
         Going(self.begin::<A>(ports))
+    }
+
+    /// For ports that are all there already, so nothing has to wait beside the part.
+    fn put<'j, A: Works>(self, ports: A::Ports<'j>) -> Put<'j>
+    where
+        'o: 'j,
+    {
+        self.begin::<A>(ports).map(Goes::There).ok_or(NO_ROOM)
     }
 }
 
@@ -164,20 +174,29 @@ pub async fn work(running: &Running<'_>, order: &Order<Work>, held: Option<&mut 
             let (held, part) = held.zip(order.work.part()).ok_or(Ending::Failed(ProblemCode::Failed))?;
             let (permit, stop) = (order.permit.as_ref(), running.stop());
             let errand = Errand { work, held: held.open().first, permit, stop, line: &line };
-            on_card(Doing { part: part.part, errand, world }, order, card)
+            on_card(Doing { part: part.part, errand, world }, running, order, card)
         }),
     };
     match doing {
-        Ok(doing) => doing.await,
+        Ok(Goes::Here(work)) => work.await,
+        Ok(Goes::There(work)) => work.await,
         Err(ending) => ending,
     }
 }
 
-/// A work in its place, or how it ended before it began.
-type Put<'j> = Result<Placed<'j, Ending>, Ending>;
+/// A work in its place.
+enum Goes<'j> {
+    /// With what has to be there beside it.
+    Here(Placed<'j, Ending>),
+    /// A part does all of it with ports that are there anyway.
+    There(loader::Doing<'j>),
+}
+
+/// Or how it ended before it began.
+type Put<'j> = Result<Goes<'j>, Ending>;
 
 fn placed<'j, F: Future<Output = Ending> + 'j>(arena: &'static Arena, make: impl FnOnce() -> F) -> Put<'j> {
-    Placed::new(arena, make).ok_or(NO_ROOM)
+    Placed::new(arena, make).map(Goes::Here).ok_or(NO_ROOM)
 }
 
 /// What goes on beside the screen for as long as the person wants it.
@@ -210,8 +229,8 @@ fn in_flash<'j>(
 ) -> Option<Put<'j>> {
     let (permit, stop, changes) = (order.permit.as_ref(), running.stop(), running.changes());
     macro_rules! areas {
-        ($($(#[$when:meta])* $Area:ident => |$work:ident, $tell:ident| $does:expr;)*) => {
-            $($(#[$when])* if let Some($work) = order.work.look::<area::$Area>() {
+        ($($Area:ident => |$work:ident, $tell:ident| $does:expr;)*) => {
+            $(if let Some($work) = order.work.look::<area::$Area>() {
                 return Some(placed(world.arena, async move || {
                     let telling = order.work.telling::<area::$Area>(running.tell());
                     let $tell = Tell::new(&telling);
@@ -227,21 +246,42 @@ fn in_flash<'j>(
             restart(*start, stop, Tell::new(&telling), world).await
         }));
     }
+    // What brings a part back is there without the part that says so.
+    if let Some(work @ (mend::Work::Seek { .. } | mend::Work::PutBack { .. })) = order.work.look::<area::Parts>() {
+        return Some(placed(world.arena, async move || {
+            let telling = order.work.telling::<area::Parts>(running.tell());
+            put_back(work, permit, stop, Tell::new(&telling), world, card).await
+        }));
+    }
     areas! {
         Home => |work, tell| home(work, &changes, stop, tell, world, card);
-        Parts => |work, tell| parts(work, permit, stop, tell, world, card);
-        #[cfg(feature = "scripts")]
-        Scripts => |work, tell| crate::scripts::work(work, permit, &changes, stop, tell, world, card);
     }
     None
 }
 
-/// Every work whose code is on the card, with the ports of its area.
-fn on_card<'j>(doing: Doing<'j>, order: &Order<Work>, card: &'j dyn Card) -> Put<'j> {
+/// Every work whose code is on the card, with the ports of its area. For the scripts that is only a part of it.
+fn on_card<'j>(doing: Doing<'j>, running: &'j Running<'_>, order: &'j Order<Work>, card: &'j dyn Card) -> Put<'j> {
     let arena = doing.world.arena;
-    macro_rules! areas {
-        ($($Area:ident => $does:expr;)*) => {
+    macro_rules! ports {
+        ($($Area:ident => $ports:ident($($more:expr),*);)*) => {
             $(if doing.work::<area::$Area>().is_some() {
+                let ports = $ports(doing.world, $($more),*);
+                return doing.put::<area::$Area>(ports);
+            })*
+        };
+    }
+    ports! {
+        Computer => computer(card, order.by);
+        Mine => mine(card);
+        Mods => mods();
+        Find => find(card);
+        Settings => settings(card);
+        Connection => connection();
+        Parts => parts(card);
+    }
+    macro_rules! areas {
+        ($($(#[$when:meta])* $Area:ident => $does:expr;)*) => {
+            $($(#[$when])* if doing.work::<area::$Area>().is_some() {
                 return placed(arena, || $does);
             })*
         };
@@ -254,16 +294,12 @@ fn on_card<'j>(doing: Doing<'j>, order: &Order<Work>, card: &'j dyn Card) -> Put
         Ibutton => ibutton(doing, card, order.place.opening);
         Files => files(doing, card);
         Badusb => badusb(doing, card);
-        Computer => computer(doing, card, order.by);
         Login => login(doing, card);
         Pins => pins(doing, card);
-        Mine => mine(doing, card);
-        Mods => mods(doing);
-        Find => find(doing, card);
         Look => look(doing, card);
         Update => update(doing, card);
-        Settings => settings(doing, card);
-        Connection => connection(doing);
+        #[cfg(feature = "scripts")]
+        Scripts => crate::scripts::work(doing, running, order, card);
         Diagnostics => crate::diagnostics::work(doing, card);
     }
     Err(Ending::Failed(ProblemCode::Unsupported))
@@ -467,10 +503,9 @@ async fn badusb(doing: Doing<'_>, card: &dyn Card) -> Ending {
         .await
 }
 
-async fn computer(doing: Doing<'_>, card: &dyn Card, by: oxiflipper_ui::By) -> Ending {
-    let World { keyboard, random, .. } = *doing.world;
-    let layout = &handed();
-    doing.go::<area::Computer>(ComputerPorts { computer: keyboard, clock: &Ticking, random, layout, card, by }).await
+fn computer<'p>(world: &'static World, card: &'p dyn Card, by: oxiflipper_ui::By) -> ComputerPorts<'p> {
+    let World { keyboard, random, .. } = *world;
+    ComputerPorts { computer: keyboard, clock: &Ticking, random, layout: handed(), card, by }
 }
 
 /// What signs a login. It is large, and nobody else needs it.
@@ -591,9 +626,8 @@ async fn five_volts(
     oxiflipper_area_pins::keep_five_volts(&mut power, permit, stop, &Ticking, &tell).await.into()
 }
 
-async fn mods(doing: Doing<'_>) -> Ending {
-    let shelf = doing.world.mods;
-    doing.go::<area::Mods>(ModsPorts { shelf }).await
+fn mods(world: &'static World) -> ModsPorts<'static> {
+    ModsPorts { shelf: world.mods }
 }
 
 /// The device sends by itself, and whoever has the shell ends it.
@@ -607,9 +641,8 @@ async fn beacon(lasting: &Lasting, permit: Option<&Permit>, stop: &Stop, world: 
     }
 }
 
-async fn find(doing: Doing<'_>, card: &dyn Card) -> Ending {
-    let finding = doing.world.finder;
-    doing.go::<area::Find>(FindPorts { card, clock: &Ticking, finding, who: handed() }).await
+fn find<'p>(world: &'static World, card: &'p dyn Card) -> FindPorts<'p> {
+    FindPorts { card, clock: &Ticking, finding: world.finder, who: handed() }
 }
 
 async fn look(doing: Doing<'_>, card: &dyn Card) -> Ending {
@@ -627,9 +660,8 @@ async fn update(doing: Doing<'_>, card: &dyn Card) -> Ending {
     doing.go::<area::Update>(ports).await
 }
 
-async fn mine(doing: Doing<'_>, card: &dyn Card) -> Ending {
-    let shelf = doing.world.mods;
-    doing.go::<area::Mine>(MinePorts { files: Files::new(card), shelf, has: &catalog_has }).await
+fn mine<'p>(world: &'static World, card: &'p dyn Card) -> MinePorts<'p> {
+    MinePorts { files: Files::new(card), shelf: world.mods, has: &catalog_has }
 }
 
 async fn home(
@@ -656,9 +688,8 @@ fn catalog_has(name: &str) -> bool {
     oxiflipper_shortcuts::find(name).is_some()
 }
 
-async fn settings(doing: Doing<'_>, card: &dyn Card) -> Ending {
-    let machine = doing.world.machine;
-    doing.go::<area::Settings>(SettingsPorts { files: Files::new(card), clock: &Ticking, machine }).await
+fn settings<'p>(world: &'static World, card: &'p dyn Card) -> SettingsPorts<'p> {
+    SettingsPorts { files: Files::new(card), clock: &Ticking, machine: world.machine }
 }
 
 async fn restart(
@@ -680,21 +711,23 @@ async fn restart(
     ending
 }
 
-async fn connection(doing: Doing<'_>) -> Ending {
-    let links = doing.world.links;
-    doing.go::<area::Connection>(ConnectionPorts { links, clock: &Ticking }).await
+fn connection(world: &'static World) -> ConnectionPorts<'static> {
+    ConnectionPorts { links: world.links, clock: &Ticking }
 }
 
-async fn parts(
-    work: &oxiflipper_area_parts::Work,
+async fn put_back(
+    work: &mend::Work,
     permit: Option<&Permit>,
     stop: &Stop,
-    tell: Tell<'_, oxiflipper_area_parts::Found>,
+    tell: Tell<'_, mend::Found>,
     world: &World,
     card: &dyn Card,
 ) -> Ending {
     let asker = Asker { permit: permit.map(|permit| permit as &dyn Allows), program: handed() };
     // Nobody says yet how each part on the card is.
-    let parts = handed::<&'static dyn oxiflipper_ports::parts::Parts>();
-    oxiflipper_area_parts::work(work, world.updates.ports(card), parts, asker, stop, &tell).await
+    mend::mend(work, world.updates.ports(card), handed(), asker, &Worker, stop, &tell).await
+}
+
+fn parts<'p>(world: &'static World, card: &'p dyn Card) -> PartsPorts<'p> {
+    PartsPorts { device: world.updates.ports(card), parts: handed() }
 }
