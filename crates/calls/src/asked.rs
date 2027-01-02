@@ -94,6 +94,15 @@ whats! {
     43 => Computer REST,
 }
 
+impl What {
+    /// For whoever does only what is for the hardware, where the rest is all that there is.
+    pub fn of(bytes: &[u8]) -> Result<(Self, Rest<'_>), Bad> {
+        let mut from = Reader::new(bytes);
+        let (what, _) = *Self::ALL.get(usize::from(from.take::<u8>()?)).ok_or(Bad)?;
+        Ok((what, Rest::read(&mut from)?))
+    }
+}
+
 impl<'a> Asked<'a> {
     /// All of these bytes are one request, or it is none.
     pub fn read(bytes: &'a [u8]) -> Result<Self, Bad> {

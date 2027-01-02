@@ -8,7 +8,7 @@ use core::{
 };
 
 use oxiflipper_calls::{
-    Bad, Computer, NfcRequest, OnAir, OnBluetooth, Reader, Request, UsbRoleBytes, Wave, Ways, WireUse, Wired, Writer,
+    Bad, Computer, NfcRequest, OnAir, OnBluetooth, Rest, UsbRoleBytes, Wave, Ways, What, WireUse, Wired, Writer,
     put_answer,
 };
 use oxiflipper_kit::{
@@ -74,24 +74,24 @@ enum Wanted<'a> {
 
 impl<'a> Wanted<'a> {
     /// What no driver can answer is refused as it came, so that a firmware without that driver has no code that reads it.
-    fn of<H: Drivers>(request: Request<'a>, guard: &Guard) -> Result<Option<Self>, Bad> {
-        Ok(Some(match request {
-            Request::KeepSending(part) if const { H::CAN.has(Can::KEEPS) } => Self::KeepSending(KeepSending(part)),
-            Request::OnAir(ask) if const { H::CAN.has(Can::AIR) } => Self::Air(ask.open()?),
-            Request::Nfc(ask) if const { H::CAN.has(Can::NFC) } => {
+    fn of<H: Drivers>(what: What, ask: Rest<'a>, guard: &Guard) -> Result<Option<Self>, Bad> {
+        Ok(Some(match what {
+            What::KeepSending if const { H::CAN.has(Can::KEEPS) } => Self::KeepSending(KeepSending(ask.open()?)),
+            What::OnAir if const { H::CAN.has(Can::AIR) } => Self::Air(ask.open()?),
+            What::Nfc if const { H::CAN.has(Can::NFC) } => {
                 let ask = ask.open()?;
                 // Who only is a tag says no to each step of a reader, whatever that does to a card.
                 let does = if const { H::CAN.has(Can::NFC_READS) } { weigh(&ask, &guard.tag) } else { Weight::Looks };
                 Self::Nfc(NfcUse { ask, does })
             }
-            Request::Rfid(ask) if const { H::CAN.has(Can::RFID) } => Self::Rfid(CoilUse::new(ask.open()?, guard.gaps)),
-            Request::ContactKey(ask) if const { H::CAN.has(Can::CONTACT_KEY) } => {
+            What::Rfid if const { H::CAN.has(Can::RFID) } => Self::Rfid(CoilUse::new(ask.open()?, guard.gaps)),
+            What::ContactKey if const { H::CAN.has(Can::CONTACT_KEY) } => {
                 Self::ContactKey(ContactUse::new(ask.open()?, guard.key))
             }
-            Request::Wired(ask) if const { H::CAN.has(Can::WIRED) } => Self::Wired(ask.open()?),
-            Request::OneWire(ask) if const { H::CAN.has(Can::ONE_WIRE) } => Self::OneWire(ask.open()?),
-            Request::Bluetooth(ask) if const { H::CAN.has(Can::BLUETOOTH) } => Self::Bluetooth(ask.open()?),
-            Request::Computer(ask) if const { H::CAN.has(Can::COMPUTER) } => Self::Computer(ask.open()?),
+            What::Wired if const { H::CAN.has(Can::WIRED) } => Self::Wired(ask.open()?),
+            What::OneWire if const { H::CAN.has(Can::ONE_WIRE) } => Self::OneWire(ask.open()?),
+            What::Bluetooth if const { H::CAN.has(Can::BLUETOOTH) } => Self::Bluetooth(ask.open()?),
+            What::Computer if const { H::CAN.has(Can::COMPUTER) } => Self::Computer(ask.open()?),
             _ => return Ok(None),
         }))
     }
@@ -139,31 +139,21 @@ impl<'a> Wanted<'a> {
     }
 }
 
-/// What the app asks for, which is all of the message.
-fn asked(message: &[u8]) -> Result<Request<'_>, Bad> {
-    let mut from = Reader::new(message);
-    let request = from.take()?;
-    from.finish()?;
-    Ok(request)
-}
-
 /// How long the answer is. Otherwise what the app said makes no sense.
 #[expect(clippy::await_holding_refcell_ref, reason = "only who has the turn looks at it")]
 async fn act<H: Drivers>(window: &Window, drivers: &mut H, room: &mut [u8]) -> Result<usize, Bad> {
     let message = window.message();
     let mut to = Writer::new(room);
     put_answer(&mut to, Ok(()));
-    let done = match asked(&message)? {
-        Request::Stop(part) => {
-            drivers.stop(part).await;
-            Ok(())
-        }
-        request => {
-            let wanted = Wanted::of::<H>(request, &window.guard())?;
-            match wanted {
-                None => Err(Refusal::NotPossible),
-                Some(wanted) => drive(window, drivers, &wanted, &mut to).await,
-            }
+    let (what, ask) = What::of(&message)?;
+    let done = if what == What::Stop {
+        drivers.stop(ask.open()?).await;
+        Ok(())
+    } else {
+        let wanted = Wanted::of::<H>(what, ask, &window.guard())?;
+        match wanted {
+            None => Err(Refusal::NotPossible),
+            Some(wanted) => drive(window, drivers, &wanted, &mut to).await,
         }
     };
     // What does not fit is a mistake of the driver, and the app is not to blame for it.
