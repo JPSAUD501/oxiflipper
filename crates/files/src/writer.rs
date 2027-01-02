@@ -168,12 +168,12 @@ impl Data<'_> {
             Self::Decimal(Some(number)) => number.write(out),
             Self::Decimal(None) => out.write_str("nan"),
             Self::Switch(is_on) => out.write_str(if *is_on { "true" } else { "false" }),
-            Self::Hex(number) => number.to_be_bytes().into_iter().try_for_each(|byte| hex(byte, out)),
+            Self::Hex(number) => number.to_be_bytes().into_iter().try_for_each(|byte| write_hex(byte, out)),
             Self::Numbers(numbers) => digits(numbers[at].into(), false, 0, out),
             Self::SignedNumbers(numbers) => signed(numbers[at], out),
-            Self::Bytes(bytes) => hex(bytes[at], out),
-            Self::FourBytes(bytes) => hex(bytes[at], out),
-            Self::EightBytes(bytes) => hex(bytes[at], out),
+            Self::Bytes(bytes) => write_hex(bytes[at], out),
+            Self::FourBytes(bytes) => write_hex(bytes[at], out),
+            Self::EightBytes(bytes) => write_hex(bytes[at], out),
             Self::Items(items) => items.write(at, out),
             Self::Item(items, at) => items.write(*at, out),
         }
@@ -184,7 +184,8 @@ fn signed(number: i32, out: &mut Window<'_>) -> fmt::Result {
     digits(number.unsigned_abs().into(), number < 0, 0, out)
 }
 
-fn hex(byte: u8, out: &mut Window<'_>) -> fmt::Result {
+/// A byte as the format has it, with both of its digits.
+pub fn write_hex(byte: u8, out: &mut dyn Write) -> fmt::Result {
     let digit = |four: u8| char::from(b"0123456789ABCDEF"[usize::from(four)]);
     out.write_char(digit(byte >> 4))?;
     out.write_char(digit(byte & 0xf))
