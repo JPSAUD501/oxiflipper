@@ -89,7 +89,7 @@ pub use {
     cases::have_own_marks,
     gate::{About, gate_of, resident_gate_of},
     leads::{PackedCard, Unpacked, are_apart, leads_somewhere, write_area},
-    oxiflipper_packed::packed,
+    oxiflipper_packed::{Rows, packed},
     oxiflipper_protocol::oxi,
     seat::{Front, Seat},
     system::{Make, Registry, Scene, Scenes, With, does_in, gave_in, is_name, lasting_in},

@@ -42,6 +42,7 @@ impl Both {
 
     /// Into a table of [`Rows`], where what is the same in both languages is there once.
     pub const fn write<const ROOM: usize>(self, to: &mut Pack<ROOM>) {
+        assert!(!self.1.is_empty() || self.0.is_empty(), "nothing for the second would be read as the first");
         to.text(self.0);
         to.text(if is_same(self) { "" } else { self.1 });
     }
@@ -88,13 +89,15 @@ impl Words {
     }
 }
 
-/// The words of a [`words!`](crate::words!) list, one after the other in one text.
+/// The words of a [`words!`](crate::words!) list.
 #[doc(hidden)]
 pub struct Packed {
-    pub text: &'static str,
-    /// Where each of them begins, and at the end where the last one ends.
+    pub rows: Rows,
+    /// Where every one of [`STEP`] begins. The others are a few texts from there.
     pub starts: &'static [u16],
 }
+
+const STEP: usize = 8;
 
 /// What is the same in both languages is there once.
 const fn is_same(both: Both) -> bool {
@@ -106,51 +109,34 @@ const fn is_same(both: Both) -> bool {
     at == one.len() && at == other.len()
 }
 
-/// As it is in the list, from `at`, which counts the languages too.
-const fn part(all: &[Both], at: usize) -> &'static str {
-    let both = all[at / 2];
-    if at.is_multiple_of(2) {
-        both.0
-    } else if is_same(both) {
-        ""
-    } else {
-        both.1
-    }
-}
-
 impl Packed {
+    #[inline(never)]
     pub fn get(&self, at: usize, language: Language) -> &'static str {
-        let Some(&[english, portuguese, end]) = self.starts.get(at * 2..at * 2 + 3) else { return "" };
-        let is_second = language == Language::Portuguese && portuguese < end;
-        let (start, end) = if is_second { (portuguese, end) } else { (english, portuguese) };
-        self.text.get(start.into()..end.into()).unwrap_or_default()
-    }
-
-    pub const fn length(all: &[Both]) -> usize {
-        let (mut length, mut at) = (0, 0);
-        while at < all.len() * 2 {
-            length += part(all, at).len();
-            at += 1;
+        let start = self.starts.get(at / STEP).copied().unwrap_or(u16::MAX);
+        let mut rows = self.rows.from(start.into());
+        for _ in 0..at % STEP {
+            Both::read(&mut rows);
         }
-        assert!(length <= u16::MAX as usize, "the list is too long, so make two of it");
-        length
+        Both::read(&mut rows).of(language)
     }
 
-    pub const fn letters<const LENGTH: usize>(all: &[Both]) -> [u8; LENGTH] {
-        let (mut letters, mut end, mut at) = ([0; LENGTH], 0, 0);
-        while at < all.len() * 2 {
-            let words = part(all, at).as_bytes();
-            letters.split_at_mut(end).1.split_at_mut(words.len()).0.copy_from_slice(words);
-            end += words.len();
-            at += 1;
-        }
-        letters
+    pub const fn write<const ROOM: usize>(words: &Both, to: &mut Pack<ROOM>) {
+        words.write(to);
     }
 
-    pub const fn starts<const COUNT: usize>(all: &[Both]) -> [u16; COUNT] {
-        let (mut starts, mut at) = ([0; COUNT], 1);
-        while at < COUNT {
-            starts[at] = starts[at - 1] + part(all, at - 1).len() as u16;
+    pub const fn count(words: usize) -> usize {
+        words.div_ceil(STEP)
+    }
+
+    pub const fn starts<const COUNT: usize>(all: Rows) -> [u16; COUNT] {
+        let (mut starts, mut rows, mut at) = ([0; COUNT], all, 0);
+        while !rows.is_over() {
+            if at % STEP == 0 {
+                let start = all.left() - rows.left();
+                assert!(start < u16::MAX as usize, "the list is too long, so make two of it");
+                starts[at / STEP] = start as u16;
+            }
+            Both::read(&mut rows);
             at += 1;
         }
         starts
@@ -158,7 +144,8 @@ impl Packed {
 }
 
 /// Makes a list of what an area says, each with a name of its own. A [`Both`] takes 16 bytes wherever it is used, before
-/// its letters. A name from a list takes one or two, and 4 in the list, so an area with many words is KBs smaller. What
+/// its letters. A name from a list takes one or two, and a little more
+/// than 2 in the list, so an area with many words is KBs smaller. What
 /// says one of them has the whole list with it: what stays in the firmware and what comes from the card have lists of
 /// their own.
 ///
@@ -192,15 +179,10 @@ macro_rules! words {
             #[inline(never)]
             $vis fn of(self, language: $crate::Language) -> &'static str {
                 use $crate::words::Packed;
-                const TEXT: &str = {
-                    const LETTERS: [u8; Packed::length($Word::ALL)] = Packed::letters($Word::ALL);
-                    match core::str::from_utf8(&LETTERS) {
-                        Ok(text) => text,
-                        Err(_) => panic!(),
-                    }
-                };
-                static STARTS: [u16; $Word::ALL.len() * 2 + 1] = Packed::starts($Word::ALL);
-                Packed { text: TEXT, starts: &STARTS }.get(self as usize, language)
+                const ROWS: $crate::Rows = $crate::packed!(Packed::write, $Word::ALL);
+                static WORDS: Packed =
+                    Packed { rows: ROWS, starts: &Packed::starts::<{ Packed::count($Word::ALL.len()) }>(ROWS) };
+                WORDS.get(self as usize, language)
             }
 
             /// For what wants a [`Both`], and only in a constant: elsewhere it brings a second list with it.

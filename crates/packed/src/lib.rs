@@ -120,6 +120,17 @@ impl Rows {
         }
     }
 
+    /// How many bytes are left.
+    pub const fn left(&self) -> usize {
+        self.0.len()
+    }
+
+    /// Without so many bytes, for whoever knows where a row begins.
+    pub const fn from(mut self, start: usize) -> Self {
+        self.take(start);
+        self
+    }
+
     pub const fn is_over(&self) -> bool {
         self.0.is_empty()
     }
