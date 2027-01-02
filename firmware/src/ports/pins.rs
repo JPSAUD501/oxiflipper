@@ -3,6 +3,7 @@
 use core::{
     cell::{Cell, RefCell},
     future::poll_fn,
+    hint::black_box,
     task::{Context, Poll, Waker, ready},
 };
 
@@ -133,35 +134,53 @@ struct Seen {
     changes: u32,
 }
 
-/// What the interrupts hear.
-struct Ears {
-    /// For each line, and how many edges it may still have until the next look.
-    lines: [Option<(Trace, u16)>; Parts::LINES.len()],
-    /// Of the pin that somebody listened to last. The others are only counted.
-    stays: Option<(Wired, Stays<ROOM>)>,
-}
+/// What the interrupts hear: for each line, and how many edges it may still have until the next look.
+struct Ears([Option<(Trace, u16)>; Parts::LINES.len()]);
 
 static EARS: CriticalSectionMutex<RefCell<Ears>> =
-    CriticalSectionMutex::new(RefCell::new(Ears { lines: [None; Parts::LINES.len()], stays: None }));
+    CriticalSectionMutex::new(RefCell::new(Ears([None; Parts::LINES.len()])));
+
+/// Of the pin that somebody listened to last. The others are only counted. It is apart from them and a list of one, because
+/// the flash keeps what a `static` has at first, and of an empty list that is nothing.
+type Last = heapless::Vec<(Wired, Stays<ROOM>), 1>;
+
+static LAST: CriticalSectionMutex<RefCell<Last>> = CriticalSectionMutex::new(RefCell::new(Last::new()));
+
+/// For whoever starts an app. An interrupt writes to these, so they are in the firmware even where all that hears is in a
+/// [piece](crate::piece).
+#[allow(dead_code, reason = "only what drives the pins for an app comes in a piece")]
+pub fn stays() {
+    black_box(&EARS);
+}
 
 fn with_ears<R>(act: impl FnOnce(&mut Ears) -> R) -> R {
     EARS.lock(|ears| act(&mut ears.borrow_mut()))
+}
+
+/// When somebody listened to this pin last.
+fn with_stays<R>(pin: Wired, act: impl FnOnce(&mut Stays<ROOM>) -> R) -> Option<R> {
+    LAST.lock(|last| last.borrow_mut().iter_mut().find(|(of, _)| *of == pin).map(|(_, stays)| act(stays)))
 }
 
 impl Ears {
     fn line(&mut self, pin: Wired) -> Option<&mut (Trace, u16)> {
         let line = pin.line()?;
         let place = Parts::LINES.into_iter().position(|other| other == line)?;
-        self.lines.get_mut(place)?.as_mut()
+        self.0.get_mut(place)?.as_mut()
     }
 
     fn start(&mut self, pin: Wired) {
         let is_high = edges::is_high(pin);
         let place = Parts::LINES.into_iter().position(|line| pin.line() == Some(line));
-        if let Some(slot) = place.and_then(|place| self.lines.get_mut(place)) {
+        if let Some(slot) = place.and_then(|place| self.0.get_mut(place)) {
             *slot = Some((Trace::new(is_high, edges::now()), MOST_EDGES));
         }
-        self.stays = Some((pin, Stays::new(is_high)));
+        LAST.lock(|last| {
+            let mut last = last.borrow_mut();
+            last.clear();
+            // There is room, as it is empty.
+            _ = last.push((pin, Stays::new(is_high)));
+        });
     }
 }
 
@@ -169,19 +188,15 @@ impl Ears {
 fn on_edge(pin: Wired, is_high: bool) {
     let now = edges::now();
     with_ears(|ears| {
-        let mut stays = ears.stays.take();
         if let Some((heard, left)) = ears.line(pin) {
             heard.edge(is_high, now, |is_high, stay| {
-                if let Some((_, stays)) = stays.as_mut().filter(|(of, _)| *of == pin) {
-                    stays.add(is_high, stay);
-                }
+                with_stays(pin, |stays| stays.add(is_high, stay));
             });
             *left = left.saturating_sub(1);
             if *left == 0 {
                 close(pin.line().map(usize::from));
             }
         }
-        ears.stays = stays;
     });
 }
 
@@ -494,10 +509,7 @@ impl Pins for &Kept<'_> {
             if !matches!(now.does.get(pin as usize), Some(Does::Listens { line: Some(_), .. })) {
                 return 0;
             }
-            with_ears(|ears| {
-                let stays = ears.stays.as_mut().filter(|(of, _)| *of == wired(pin));
-                stays.map_or(0, |(_, stays)| stays.take(into))
-            })
+            with_stays(wired(pin), |stays| stays.take(into)).unwrap_or(0)
         })
     }
 

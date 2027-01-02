@@ -33,7 +33,7 @@ spec.loader.exec_module(bridge)
 
 KEYS = {"up": "up", "down": "down", "left": "left", "right": "right", "ok": "ret", "back": "backspace"}
 MARK = b"oxi pins test 1\0"
-HEAD = struct.Struct("<III3II")
+HEAD = struct.Struct("<III4II")
 PAGES = {"screen": 2048, "answer": 256, "gave": 2560}
 """How much each page has room for, in the order of the memory. A length of four bytes is before each."""
 SIZE = HEAD.size + sum(4 + room for room in PAGES.values())
@@ -173,9 +173,9 @@ def control(trial: Bench) -> None:
         trial.emu("gpio", "PA7", level)
     trial.shows("each change counts", "Changes: 3")
     trial.shows("the level", "Level: High")
-    trial.shows("the end of the scale", r"Voltage: 2\.5\+ V")
+    trial.shows("the end of the scale", r"Voltage: 2\.5\+\s?V")
     trial.emu("gpio", "PA7", "1.25V")
-    trial.shows("its volts", r"Voltage: 1\.2[45] V|Voltage: 1\.25 V")
+    trial.shows("its volts", r"Voltage: 1\.2[45]\s?V")
     trial.emu("gpio", "free")
     trial.press("back")
     trial.rests("Back", "PA7")
@@ -196,7 +196,8 @@ def control(trial: Bench) -> None:
 
 def asked(trial: Bench) -> None:
     print("What a program asks for")
-    trial.program("B2 for a second", 243, (1, 6), (3, 1000))
+    # Long enough for three orders to the emulator, each of which takes up to half a second on a busy computer.
+    trial.program("B2 for a while", 243, (1, 6), (3, 4000))
     for level in ("high", "low", "high"):
         trial.emu("gpio", "PB2", level)
     trial.gives("each stay is there", r"Ok\(\(\)\) .*changes: 3.*us: \d+.*us: \d+.*us: \d+.*")
@@ -227,7 +228,7 @@ def chips(trial: Bench) -> None:
 def monitor(trial: Bench) -> None:
     print("The serial monitor")
     trial.open("pins.monitor")
-    trial.shows("it waits", "Nothing yet")
+    trial.shows("it waits", "13 RX")
     trial.usart.forget()
     trial.usart.say(b"hello\r\n")
     trial.shows("what came", "hello")
@@ -246,7 +247,8 @@ def monitor(trial: Bench) -> None:
 def door(trial: Bench) -> None:
     print("A reader of doors")
     trial.open("pins.door")
-    trial.shows("it waits", "Show it a card")
+    # Where the wires go, until there are 5 V, which a cable gives too.
+    trial.shows("it waits", "2 D1|Show it a card")
     trial.expect("card 216611E 26", "ok")
     trial.shows("a card", "216611E")
     trial.expect("card 216611E 26 without 7", "ok")
@@ -265,7 +267,7 @@ def five_volts(trial: Bench) -> None:
     print("5 V")
     trial.open("pins")
     trial.shows("off before a key", "5 V output: off")
-    trial.press("down", "down", "ok")
+    trial.press("down", "down", "down", "ok")
     trial.shows("on", "5 V output: on")
     trial.expect("short", "ok")
     trial.shows("too much is drawn", "What is plugged in asks for too much")
@@ -295,7 +297,8 @@ def adapter(trial: Bench) -> None:
 def depth(trial: Bench) -> None:
     print("How large")
     sizes = trial.report()["sizes"]
-    print(f"      a job of the pins takes {sizes[0]} bytes, one of what is wired {sizes[1]}, and 5 V {sizes[2]}")
+    print(f"      a job of the pins takes {sizes[0]} bytes, one of what is wired {sizes[1]}, one of a serial port "
+          f"{sizes[2]}, and 5 V {sizes[3]}")
     print(f"      {trial.stack_left} bytes of the stack were never used")
     trial.judge("faults", trial.fault(), "")
 

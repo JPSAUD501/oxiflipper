@@ -61,6 +61,8 @@ mod display;
 mod feedback;
 #[path = "../src/flash.rs"]
 mod flash;
+#[path = "../src/from_card.rs"]
+mod from_card;
 #[path = "../src/gauge.rs"]
 mod gauge;
 #[path = "../src/header/mod.rs"]
@@ -69,16 +71,23 @@ mod header;
 mod held;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
+#[path = "../src/kept.rs"]
+mod kept;
 #[path = "../src/keys.rs"]
 mod keys;
 #[path = "../src/light.rs"]
 mod light;
+#[path = "../src/loader.rs"]
+mod loader;
 #[path = "../src/log.rs"]
 mod log;
+#[path = "../src/piece.rs"]
+mod piece;
 #[path = "../src/placed.rs"]
 mod placed;
 #[path = "../src/platform"]
 mod platform {
+    pub mod at_cable;
     pub mod cable;
     pub mod card;
 }
@@ -125,9 +134,12 @@ mod watch;
 use arena::Arena;
 use board::Board;
 use placed::Placed;
-use platform::cable::{CommandLine, Guest, Role, Stage, Users};
+use platform::{
+    at_cable::{AtCable, at_cable},
+    cable::{CommandLine, Guest, Role, Stage, Users},
+};
 use ports::{
-    app_cable::{self, AppCableRole, Desks},
+    app_cable::{self, AppAtCable, Desks, Roles},
     card_reader::CardRole,
     clock::Ticking,
     disk::DiskRole,
@@ -139,6 +151,13 @@ const NAME: Option<&str> = Some("usbmom-1");
 const FOLDER: Folder = Folder::new("apps_data/cable_test");
 const SIZE: u64 = 4 << 20;
 const STARTING: &str = "starting";
+
+at_cable! {
+    Controls, "app-controls.piece", AppAtCable<Console> as app_cable::Controls, owns;
+    Ports, "app-ports.piece", AppAtCable<Console> as app_cable::Ports, owns;
+    Class, "app-class.piece", AppAtCable<Console> as app_cable::Class, owns;
+    Card, "app-card.piece", AppAtCable<Console> as app_cable::Card, owns;
+}
 
 /// An instrument of the app's own: what comes in goes out turned round.
 const PARTS: [UsbInterface<'static>; 1] = [UsbInterface {
@@ -158,7 +177,7 @@ type Commands = AppCommands<app_cable::Shared<TerminalDesk>>;
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 
 /// What all of it shares.
-struct Bench {
+pub struct Bench {
     users: Users,
     desks: Desks,
     wish: Signal<NoopRawMutex, u8>,
@@ -171,7 +190,7 @@ struct Bench {
 
 /// The console, alone and on the first of two ports.
 #[derive(Clone, Copy)]
-struct Console(&'static Bench);
+pub struct Console(&'static Bench);
 
 struct Parts {
     shared: &'static Shared,
@@ -228,9 +247,16 @@ async fn begin(parts: Parts) {
     let disk: &DiskRole = defmt::unwrap!(singleton!(: DiskRole = DiskRole::new(keeper, NAME)));
     let rooms = defmt::unwrap!(singleton!(: CardRooms = CardRooms::new()));
     let card: &CardRole = defmt::unwrap!(singleton!(: CardRole = CardRole::new(rooms)));
-    let role: &AppCableRole<Console> = defmt::unwrap!(singleton!(
-        : AppCableRole<Console> = AppCableRole::new(&bench.users, arena, disk, card, NAME, Console(bench))
+    let app: &AppAtCable<Console> = defmt::unwrap!(singleton!(
+        : AppAtCable<Console> = AppAtCable::new(&bench.users, arena, disk, card, NAME, Console(bench))
     ));
+    macro_rules! role {
+        ($Piece:ident) => {
+            &defmt::unwrap!(singleton!(: AtCable<$Piece, AppAtCable<Console>> = AtCable::new(app, keeper))).role
+        };
+    }
+    let (controls, ports, class, card) = (role!(Controls), role!(Ports), role!(Class), role!(Card));
+    let roles = Roles { controls, ports, class, card, disk };
 
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
@@ -242,7 +268,7 @@ async fn begin(parts: Parts) {
     if keeper.files().await.system().is_none() {
         defmt::unwrap!(keeper.format(&mut |_| {}).await.ok());
     }
-    tasks.spawn(defmt::unwrap!(apps(bench, role, desks.front, arena)));
+    tasks.spawn(defmt::unwrap!(apps(bench, (app, roles), desks.front, arena)));
 }
 
 #[embassy_executor::task]
@@ -372,7 +398,13 @@ async fn answers(bench: &'static Bench, arena: &Arena) {
 
 /// Each letter is an app that opens, has one role and is over.
 #[embassy_executor::task]
-async fn apps(bench: &'static Bench, role: &'static AppCableRole<Console>, mut desk: OwnDesk, arena: &'static Arena) {
+async fn apps(
+    bench: &'static Bench,
+    at_cable: (&'static AppAtCable<Console>, Roles),
+    mut desk: OwnDesk,
+    arena: &'static Arena,
+) {
+    let (cable, roles) = at_cable;
     let name = |name| -> Path<'_> { defmt::unwrap!(FOLDER.path(name).ok()) };
     let made = Files::new(desk.card()).create_image(name("a.img"), SIZE, 0x1234_5678).await;
     defmt::info!("the image: {}", defmt::Debug2Format(&made));
@@ -384,7 +416,7 @@ async fn apps(bench: &'static Bench, role: &'static AppCableRole<Console>, mut d
             answers(bench, arena).await;
             continue;
         }
-        let mut app = role.open("Cable test");
+        let mut app = cable.open(roles, "Cable test");
         let log = |what: core::fmt::Arguments<'_>| {
             let _: core::fmt::Result = bench.log.borrow_mut().write_fmt(what);
         };

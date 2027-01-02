@@ -215,6 +215,7 @@ macro_rules! chip {
             interrupt: $bench.nfc_or_rfid.reborrow(),
             line: $bench.line_2.reborrow(),
             line_interrupt: &mut $bench.line_2_interrupt,
+            rise: &$bench.line_2_rise,
         }
     };
 }
@@ -229,6 +230,7 @@ macro_rules! wires {
                 second: $bench.dma2_channel_2.reborrow(),
                 rings: $rings.reborrow(),
             },
+            rise: &$bench.line_2_rise,
         }
     };
 }

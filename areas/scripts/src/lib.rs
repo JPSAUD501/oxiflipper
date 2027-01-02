@@ -234,7 +234,7 @@ const ITEM: [(ItemRow, Both); 9] = [
 /// Screens of other areas.
 const REPAIR: &str = "update.repair";
 const KEYBOARD: &str = "badusb.layout";
-const FAVORITES: &str = "home.edit.favorites";
+const FAVORITES: &str = "mine.edit.favorites";
 
 /// The name of a file without its folders.
 fn name_of(path: &str) -> &str {

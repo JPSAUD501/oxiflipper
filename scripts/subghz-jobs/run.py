@@ -3,7 +3,7 @@
 """Runs firmware/examples/subghz_jobs.rs in the emulator with a card, and uses the Sub-GHz area as a person does: it
 reads the screen, presses the keys, puts what Momentum's captures have on the air, and looks at what the chip does.
 
-    cargo firmware --example subghz_jobs
+    OXIFLIPPER_LARGE_EXAMPLE=1 cargo firmware --example subghz_jobs
     run.py target/thumbv7em-none-eabihf/release/examples/subghz_jobs EMULATOR [PART...]
 
 The area, all in one program, is larger than the flash of the chip, so this links only when FLASH in memory.x is moved to

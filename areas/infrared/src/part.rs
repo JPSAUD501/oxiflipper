@@ -11,7 +11,7 @@ use oxiflipper_protocol::oxi::{
     Operation, ProblemCode, Request, SignalSendResult,
 };
 use oxiflipper_ui::{
-    Answer, Around, At, Change, Door, End, Ending, Language, Nature, NewNames, Returned, Says, Shown, Sight, Spot,
+    Answer, Around, At, Change, Door, End, Ending, Language, Nature, NewNames, Of, Returned, Says, Shown, Sight, Spot,
     Step, To as Opens, Told, Wrong, words::common,
 };
 
@@ -196,7 +196,7 @@ impl<S: Scenes> Door<Infrared> for Part<S> {
     ) -> Result<(), ProblemCode> {
         Self::is_on(area);
         area.goes_by(around.options);
-        area.gave.operation = request.operation();
+        area.gave.operation = request.operation_for::<Of<Infrared>>();
         S::ask(area, request).map_err(|wrong| around.refuses(wrong))
     }
 

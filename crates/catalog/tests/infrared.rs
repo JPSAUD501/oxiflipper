@@ -324,8 +324,8 @@ impl World {
             // Where a person who uses remotes begins.
             Work::Home(_) => {
                 let target = Target::Place(Text::of("infrared"));
-                for found in [home::Found::Row { index: 0, target, is_there: true }, home::Found::Count(1)] {
-                    device.shell.tell(number, Told::Found(Found::Home(found)));
+                for seen in [home::Seen::Row { index: 0, target, is_there: true }, home::Seen::Count(1)] {
+                    device.shell.tell(number, Told::Found(Found::Home(home::Found::Row(seen))));
                 }
                 device.shell.tell(number, Told::Over(Ending::Done));
                 return;
@@ -839,7 +839,7 @@ fn a_program_uses_the_same_remote() {
     assert!(port.ask(TV, "Vol_up", 2).is_ok());
     assert_eq!(port.device.screen(), "infrared.sending");
     port.wait(600);
-    assert_eq!(port.device.shell.found(), JobFound::SignalSend(SignalSendResult { sent: 2 }));
+    assert_eq!(port.device.shell.found().message, JobFound::SignalSend(SignalSendResult { sent: 2 }));
     assert_eq!((port.messages(), port.world.senders()), (vec![nec(2); 2], vec![By::Agent]));
     assert_eq!(port.device.screen(), "infrared.sent");
     port.wait(2000);
@@ -855,7 +855,7 @@ fn a_program_uses_the_same_remote() {
 fn facts(port: &mut Port, path: &str, button: &str, from: u32) -> (Vec<String>, u32) {
     port.ask_for(&Request::InfraredFacts(InfraredFacts { path, button, from })).expect("nothing goes on");
     port.wait(500);
-    let JobFound::InfraredFacts(InfraredSignals { rows, next, .. }) = port.device.shell.found() else {
+    let JobFound::InfraredFacts(InfraredSignals { rows, next, .. }) = port.device.shell.found().message else {
         panic!("{}", port.read())
     };
     let found = (rows.lines().map(str::to_owned).collect(), next);
@@ -931,7 +931,7 @@ fn a_program_sends_what_is_not_saved_and_tries_a_library() {
     port.run();
     // It is told that the TV went on.
     assert!(port.device.shell.stop(number));
-    assert_eq!(port.device.shell.found(), JobFound::InfraredTry(InfraredTryResult { last: 1 }));
+    assert_eq!(port.device.shell.found().message, JobFound::InfraredTry(InfraredTryResult { last: 1 }));
     port.wait(1000);
     // The person can send that one again, and look at the rest of the library.
     assert_eq!(port.device.screen(), "infrared.tried");
@@ -1004,7 +1004,7 @@ fn a_program_knows_the_libraries_and_tries_a_part_of_one() {
     port.wait(500);
     let rows = "/ext/infrared/assets/tv.ir TV\n2 Power\n1 Vol_up\n1 Mute";
     let found = InfraredLibrariesResult { rows, next: 0 };
-    assert_eq!(port.device.shell.found(), JobFound::InfraredLibraries(found));
+    assert_eq!(port.device.shell.found().message, JobFound::InfraredLibraries(found));
     port.wait(2000);
 
     let tries =
@@ -1012,7 +1012,7 @@ fn a_program_knows_the_libraries_and_tries_a_part_of_one() {
     assert_eq!(port.ask_for(&tries(2, 1)), Err(ProblemCode::Invalid));
     port.ask_for(&tries(1, 1)).expect("nothing goes on");
     port.wait(1500);
-    assert_eq!(port.device.shell.found(), JobFound::InfraredTry(InfraredTryResult { last: 1 }));
+    assert_eq!(port.device.shell.found().message, JobFound::InfraredTry(InfraredTryResult { last: 1 }));
     let power = Message::new(Protocol::Nec, 1, 1).expect("it fits");
     assert!(port.messages().iter().all(|message| *message == power) && port.device.screen() == "infrared.tried");
 }
@@ -1024,7 +1024,7 @@ fn a_program_changes_only_the_remote_that_it_read() {
     let read = |port: &mut Port, request: &Request<'_>| {
         port.ask_for(request).expect("nothing goes on");
         port.wait(500);
-        let found = match port.device.shell.found() {
+        let found = match port.device.shell.found().message {
             JobFound::InfraredFacts(found) | JobFound::InfraredEdit(found) => (found.rows.to_owned(), found.revision),
             _ => panic!("{}", port.read()),
         };
@@ -1056,7 +1056,10 @@ fn a_program_hears_a_remote_and_the_person_can_save_it() {
         port.hear(&format!("test_kaseikyo {case}"));
     }
     let rows = "1 Kaseikyo 0x325441 0x1B - - Kaseikyo 1B\n2 Kaseikyo 0x325441 0x1C - - Kaseikyo 1C";
-    assert_eq!(port.device.shell.found(), JobFound::InfraredListen(InfraredSignals { rows, next: 0, revision: 0 }));
+    assert_eq!(
+        port.device.shell.found().message,
+        JobFound::InfraredListen(InfraredSignals { rows, next: 0, revision: 0 })
+    );
     assert!(port.device.screen() == "infrared.learned" && port.world.going.is_none());
     assert!(port.world.plays().is_empty());
 }
@@ -1070,7 +1073,7 @@ fn a_program_adds_a_button_and_changes_one() {
     let does = |port: &mut Port, request: &Request<'_>| {
         port.ask_for(request).expect("nothing goes on");
         port.wait(100);
-        let name = match port.device.shell.found() {
+        let name = match port.device.shell.found().message {
             JobFound::InfraredSave(InfraredSaveResult { button, position }) => (button.to_owned(), position),
             _ => Default::default(),
         };
@@ -1121,7 +1124,7 @@ fn a_program_replaces_a_signal_and_recognizes_recordings() {
     let does = |port: &mut Port, request: &Request<'_>| {
         port.ask_for(request).expect("nothing goes on");
         port.wait(100);
-        let rows = match port.device.shell.found() {
+        let rows = match port.device.shell.found().message {
             JobFound::InfraredEdit(InfraredSignals { rows, .. }) => rows.to_owned(),
             JobFound::InfraredSave(_) => String::new(),
             _ => panic!("{}", port.read()),
@@ -1502,7 +1505,7 @@ fn the_end_of_a_library_is_as_near_as_its_start() {
         let tries = Request::InfraredTry(InfraredTry { path, button: "Power", from, to: 0 });
         let number = port.ask_for(&tries).expect("nothing goes on");
         port.run();
-        let JobFound::InfraredTry(InfraredTryResult { last }) = port.device.shell.found() else { panic!() };
+        let JobFound::InfraredTry(InfraredTryResult { last }) = port.device.shell.found().message else { panic!() };
         let steps = port.world.steps - steps;
         assert!(port.device.shell.stop(number));
         port.wait(5000);
@@ -1805,7 +1808,9 @@ fn back_says_how_often_it_was_sent() {
     port.ask(TV, "Power", 1000).expect("nothing goes on");
     port.wait(700);
     port.press(&[Key::Back]);
-    let JobFound::SignalSend(SignalSendResult { sent }) = port.device.shell.found() else { panic!("{}", port.read()) };
+    let JobFound::SignalSend(SignalSendResult { sent }) = port.device.shell.found().message else {
+        panic!("{}", port.read())
+    };
     // What was on its way counts too.
     assert_eq!(sent as usize, port.messages().len());
     assert!(sent > 1 && port.read().contains(&format!("Sent {sent} times")), "{sent} {}", port.read());
@@ -1994,7 +1999,7 @@ fn to_go_home_by_name_leaves_nothing_open_under_it() {
         assert_eq!((port.device.screen().as_str(), port.device.shell.app().place().opening), (screen, 0));
         port.wait(3000);
         port.press(&[Key::Back]);
-        let below = if screen == "home.more" { "home.favorites" } else { "home.arrows" };
+        let below = if screen == "home.more" { "home.favorites" } else { "mine.arrows" };
         assert_eq!(port.device.screen(), below);
     }
 }

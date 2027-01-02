@@ -48,6 +48,7 @@ embassy-time-driver.workspace = true
 embassy-time-queue-utils.workspace = true
 embedded-hal = "1.0.0"
 embedded-hal-async = "1.0.0"
+heapless = "0.9.4"
 oxiflipper-animations.workspace = true
 oxiflipper-app.workspace = true
 oxiflipper-app-air.workspace = true
@@ -58,11 +59,13 @@ oxiflipper-app-nfc.workspace = true
 oxiflipper-archive.workspace = true
 oxiflipper-area-diagnostics = { path = "../areas/diagnostics" }
 oxiflipper-area-files = { path = "../areas/files" }
+oxiflipper-area-home = { path = "../areas/home" }
 oxiflipper-area-infrared = { path = "../areas/infrared" }
 oxiflipper-area-login = { path = "../areas/login" }
 oxiflipper-area-look = { path = "../areas/look" }
 oxiflipper-area-nfc = { path = "../areas/nfc" }
 oxiflipper-area-rfid = { path = "../areas/rfid" }
+oxiflipper-area-settings = { path = "../areas/settings" }
 oxiflipper-area-update = { path = "../areas/update" }
 oxiflipper-bluetooth = { path = "../protocols/bluetooth" }
 oxiflipper-bridge.workspace = true
@@ -121,20 +124,17 @@ oxiflipper-whole.workspace = true
 defmt-rtt = "1.3.1"
 ecdsa = { version = "0.17", default-features = false, features = ["algorithm"] }
 embedded-hal = "1.0.0"
-heapless = "0.9.4"
 oxiflipper-app.workspace = true
 oxiflipper-area-badusb = { path = "../areas/badusb" }
 oxiflipper-area-computer = { path = "../areas/computer" }
 oxiflipper-area-connection = { path = "../areas/connection" }
 oxiflipper-area-files = { path = "../areas/files" }
 oxiflipper-area-find = { path = "../areas/find" }
-oxiflipper-area-home = { path = "../areas/home" }
 oxiflipper-area-ibutton = { path = "../areas/ibutton" }
 oxiflipper-area-mods = { path = "../areas/mods" }
 oxiflipper-area-parts = { path = "../areas/parts" }
 oxiflipper-area-pins = { path = "../areas/pins" }
 oxiflipper-area-scripts = { path = "../areas/scripts" }
-oxiflipper-area-settings = { path = "../areas/settings" }
 oxiflipper-area-subghz = { path = "../areas/subghz" }
 oxiflipper-badusb = { path = "../protocols/badusb" }
 oxiflipper-barcode = { path = "../apps/barcode" }

@@ -324,7 +324,13 @@ fn explained_code(code: &str) -> Option<&'static str> {
             "If you did not start what goes on, ask the person before you stop it. Something that is not saved is theirs to \
              save or to leave."
         }
-        "TOO_MANY_OPEN" => "Go back with the key Back, one screen at a time, until it opens.",
+        "PART_MISSING" => {
+            "Tell the person. Call `update.repair` only if they want that: it takes the missing files from a package on the card."
+        }
+        "TOO_MANY_OPEN" => {
+            "What is open leaves no room for this. Close the app that is open, or go back with the key Back, one screen at a \
+             time, and then ask again."
+        }
         _ => return None,
     })
 }

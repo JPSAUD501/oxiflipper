@@ -5,13 +5,15 @@
     cargo firmware --example disk_test
     disk.py target/thumbv7em-none-eabihf/release/examples/disk_test
 
-The card is a new one, which the firmware formats. The disk ends in every way that there is, and each time this looks
-whether the file has all that the computer was told that it wrote. It ends with 0 when all of that held, and 1 when it
-did not. The emulator is the one of scripts/emulator/setup.sh, or the one that OXIFLIPPER_EMULATOR names.
+The card is a new one, with the code of the disk, which is not in the program but beside it. The disk ends in every way
+that there is, and each time this looks whether the file has all that the computer was told that it wrote. It ends with 0
+when all of that held, and 1 when it did not. The emulator is the one of scripts/emulator/setup.sh, or the one that
+OXIFLIPPER_EMULATOR names.
 """
 
 import os
 import random
+import shutil
 import socket
 import struct
 import subprocess
@@ -225,6 +227,19 @@ STEPS: dict[str, Callable[[Device, Disk], None]] = {
 }
 
 
+def fill(folder: Path, firmware: Path) -> Path:
+    """A card with the code that `cargo firmware` put beside the program."""
+    card, files = folder / "card.img", folder / "files"
+    parts = files / "oxiflipper/parts"
+    parts.mkdir(parents=True)
+    for piece in Path(f"{firmware}.pieces").glob("*.piece"):
+        shutil.copy(piece, parts)
+    maker = boot.EMULATOR / "scripts/make_sdcard.py"
+    call = [sys.executable, maker, card, "--resources", files, "--size", f"{CARD >> 20}M"]
+    subprocess.run(call, check=True, stdout=subprocess.DEVNULL)
+    return card
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print(__doc__, file=sys.stderr)
@@ -232,10 +247,8 @@ def main() -> int:
     random.seed(1)
     held = True
     with tempfile.TemporaryDirectory(prefix="oxiflipper-card-") as folder:
-        card = Path(folder) / "card.img"
-        with card.open("wb") as image:
-            image.truncate(CARD)
-        device = Device(Path(sys.argv[1]).absolute(), card)
+        firmware = Path(sys.argv[1]).absolute()
+        device = Device(firmware, fill(Path(folder), firmware))
         try:
             disk = Disk()
             for name, step in STEPS.items():

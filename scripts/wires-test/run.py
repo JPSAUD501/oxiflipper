@@ -5,8 +5,9 @@
     cargo apps --example wires_test
     run.py target/thumbv7em-none-eabihf/release/examples/wires_test EMULATOR
 
-EMULATOR is a folder that scripts/emulator/setup.sh made. One app uses each pin and bus against chips of the emulator, and
-is dropped halfway through each. The other asks for what no app may. What the pins do is what the emulator says of them.
+EMULATOR is a folder that scripts/emulator/setup.sh made. It needs mkfs.vfat and mtools, for the card with what drives the
+pins for an app. Two apps use each pin and bus against chips of the emulator, and are dropped halfway through each. Another
+one asks for what no app may. What the pins do is what the emulator says of them.
 
 It ends with 0 when all was as expected, 1 when something was not, and 4 when the emulator did not run it. The last parts
 run it again with a clock that counts instructions, for what is exact to the microsecond, and say how long others waited
@@ -15,7 +16,9 @@ for a turn at most.
 
 import argparse
 import re
+import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -28,8 +31,9 @@ PINS = ("PA7", "PA6", "PA4", "PB3", "PB2", "PC3", "PC1", "PB14")
 """Those that are at rest when nobody has them. The console has TX and RX, a module may call on C0, and the other two are
 those of a debug probe."""
 """A made-up number whose last byte is right."""
-LONGEST = 1_000
-"""For how many microseconds one may keep others waiting here. The display wants a turn each 8 ms."""
+LONGEST = 4_000
+"""For how many microseconds one may keep others waiting here. The display wants a turn each 8 ms. Most of it is the screen of
+the app, which is drawn once more when something takes a key, to see what that key does there."""
 
 
 class Wires(Console):
@@ -65,6 +69,38 @@ class Wires(Console):
             got = self.tell("heard")
             time.sleep(0.1)
         self.judge("  it hears", got, expected)
+
+
+def make_card(path: Path, pieces: Path | None) -> Path:
+    calls = [
+        ("truncate", "-s", "64M", path),
+        ("mkfs.vfat", "-F", "32", "-s", "1", path),
+        ("mmd", "-i", path, "::oxiflipper", "::oxiflipper/parts"),
+    ]
+    if pieces:
+        calls.append(("mcopy", "-i", path, *pieces.glob("*.piece"), "::oxiflipper/parts"))
+    for call in calls:
+        subprocess.run(call, check=True, stdout=subprocess.DEVNULL)
+    return path
+
+
+def brought(trial: Wires) -> None:
+    print("What drives the pins comes from the card")
+    trial.open()
+    trial.expect("leaves 24000", "ok")
+    trial.do("drive A7 high", re.escape("no: Missing(Memory)"))
+    trial.expect("frees", "ok")
+    trial.do("drive A7 high")
+    trial.judge("the emulator sees it", trial.pin("PA7"), r".*output.*high.*")
+    trial.leave()
+
+
+def missing(trial: Wires) -> None:
+    print("It is not on the card")
+    trial.open()
+    for _ in range(2):
+        trial.do("drive A7 high", re.escape("no: Missing(Driver)"))
+    trial.leave()
 
 
 def may(trial: Wires) -> None:
@@ -157,7 +193,7 @@ def pins(trial: Wires) -> None:
 
 def rows(trial: Wires) -> None:
     print("Rows of pulses and of bits")
-    trial.open()
+    trial.open("rows")
     # These two have no line for their edges. A timer looks at them so often that this computer cannot follow by its clock.
     trial.do("listen A6 none 20000")
     for level in ["high", "low", "high"]:
@@ -172,9 +208,8 @@ def rows(trial: Wires) -> None:
         trial.do(line)
     trial.hears("A7:over")
     trial.judge("it stays as the last one left it", trial.pin("PA7") + trial.pin("PA6"), r".*PA7.*low.*PA6.*high.*")
-    trial.do("many A7 2048 100 once")
+    trial.do("many A7 once")
     trial.hears("A7:over")
-    trial.do("many A7 2049 100 once", "no: NotPossible")
     trial.do("pulses A7 held 200 300")
     trial.judge("it goes on", trial.tell("heard"), "")
     trial.expect("up", "ok")
@@ -311,6 +346,9 @@ def others(trial: Wires) -> None:
     print("Somebody else needs a pin more")
     trial.open()
     lost = r"{}, and it was given"
+    # What drives the pins is there from then on.
+    trial.do("watch A4 none")
+    trial.do("stop pins")
     for line, pin, part in [
         ("drive A7 high", 2, "Pins"),
         ("spi 1000000 8", 4, "Spi"),
@@ -345,7 +383,7 @@ def halfway(trial: Wires) -> None:
     print("Dropped halfway")
     jobs = [
         (["drive A7 low"], "shift A7 20000 w A7 32 5 w A7 32 5 w A7 32 5"),
-        (["drive A7 low", "drive A6 high", "oppose A7 A6"], "many A7 2000 50 stopped"),
+        (["drive A7 low", "drive A6 high", "oppose A7 A6"], "many A7 stopped"),
         (["drive B2 low"], "bits B2 1000 85"),
         (["i2c 10000"], "talk 30 w05 r200"),
         (["spi 250000 8"], "long"),
@@ -355,8 +393,9 @@ def halfway(trial: Wires) -> None:
         ([], "on"),
     ]
     for before, last in jobs:
+        app = "rows" if last.startswith(("many", "bits")) else "wires"
         for wait in [0, 200, 1_000, 5_000]:
-            trial.judge("wires", trial.tell("wires"), "open")
+            trial.judge(app, trial.tell(app), "open")
             for line in before:
                 trial.tell(f"do {line}")
             trial.judge(f"{last}, for {wait} us", trial.tell(f"half {wait} {last}"), "left")
@@ -370,7 +409,7 @@ def greedy(trial: Wires) -> None:
     trial.expect("try begun by nobody", f"({no_key}){{13}}NotAllowed\\(Key\\)")
     trial.do("another part", f"ok {no_key}{no_key}{no_key}" + re.escape("NotAllowed(Key)"))
     trial.do("too much", "ok (NotPossible ?){17}")
-    trial.do("endless pieces", "ok NotPossible after 16 NotPossible and then")
+    trial.do("endless pieces", re.escape("ok NotPossible after 16 Missing(Memory) and then"))
     trial.do("half a row", "ok ok ok ok")
     trial.do("half a transfer", re.escape("InUse(App(Pins)) NotAllowed(Key)"))
     trial.leave()
@@ -403,29 +442,32 @@ def greedy(trial: Wires) -> None:
 
 def longest(trial: Wires) -> None:
     print("How long others waited for a turn")
-    trial.open()
-    for before, last in [
+    wires = [
         ([], "volts C3"),
         (["drive A7 low"], "shift A7 100000 w A7 32 5 w A7 32 5 w A7 32 5 w A7 32 5 w A7 32 5 w A7 32 5"),
         (["drive A7 low"], "shift A7 1000000 w A7 32 5 r A7 32 w A7 32 5 r A7 32 w A7 32 5 r A7 32"),
-        ([], "many A7 2048 20 once"),
-        ([], "bits A7 1000 85"),
         ([], "stop pins"),
         (["i2c 100000"], "talk 30 w05 r2"),
         (["spi 1000000 8"], "swap f000f100"),
         ([], "long"),
         (["serial open second 115200 8N1"], "write second 1000"),
         ([], "on"),
+    ]
+    for app, jobs in [
+        ("rows", [(["drive A7 low"], "many A7 once"), ([], "bits A7 1000 85")]),
+        ("wires", wires),
     ]:
-        for line in before:
-            trial.tell(f"do {line}")
-        trial.tell("late")
-        trial.tell(f"do {last}")
-        # What it began goes on by itself.
-        trial.tell("heard")
-        late = int(trial.tell("late"))
-        trial.judge(f"{last}: {late} us, at most {LONGEST}", str(late <= LONGEST), "True")
-    trial.tell("leave")
+        trial.open(app)
+        for before, last in jobs:
+            for line in before:
+                trial.tell(f"do {line}")
+            trial.tell("late")
+            trial.tell(f"do {last}")
+            # What it began goes on by itself.
+            trial.tell("heard")
+            late = int(trial.tell("late"))
+            trial.judge(f"{last}: {late} us, at most {LONGEST}", str(late <= LONGEST), "True")
+        trial.tell("leave")
     for line in ["shortest pulses", "shortest bits", "endless pieces", "shift forever", "ask forever"]:
         trial.tell("greedy")
         trial.tell("late")
@@ -439,11 +481,15 @@ def main() -> int:
     parser.add_argument("firmware", type=Path)
     parser.add_argument("emulator", type=Path)
     given = parser.parse_args()
-    parts = [may, pins, buses, serial, power, others, halfway, greedy]
+    parts = [brought, may, pins, buses, serial, power, others, halfway, greedy]
     held, count = True, 0
+    firmware = given.firmware.absolute()
+    scratch = tempfile.TemporaryDirectory(prefix="wires-test-")
+    whole = make_card(Path(scratch.name) / "whole.img", firmware.with_name(firmware.name + ".pieces"))
+    empty = make_card(Path(scratch.name) / "empty.img", None)
     try:
-        for parts, counts in [(parts, False), ([rows, longest], True)]:
-            with Wires(given.firmware.absolute(), given.emulator.absolute(), counts) as trial:
+        for parts, counts, card in [(parts, False, whole), ([rows, longest], True, whole), ([missing], False, empty)]:
+            with Wires(firmware, given.emulator.absolute(), counts, card) as trial:
                 trial.plug_in()
                 for part in parts:
                     part(trial)

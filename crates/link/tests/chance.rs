@@ -16,9 +16,10 @@ use oxiflipper_link::{
     Area, Areas, Asked, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Order, Room, SessionId, Ticket, Who,
 };
 use oxiflipper_protocol::{
+    Written,
     app::AppState,
     gui::{InputKey, InputType, ScreenFrame},
-    oxi::{ActorWay, JobFound, Request},
+    oxi::{ActorWay, Request},
     pb::{CommandStatus, HeardMainContent as Heard, SaidMainContent},
 };
 use prost::Message as _;
@@ -557,7 +558,7 @@ impl<'r> World<'r> {
             }
             _ => {
                 if let Some(job) = self.jobs.pop() {
-                    self.link.end(job.number, End::Stopped, JobFound::Unknown);
+                    self.link.end(job.number, End::Stopped, Written::default());
                 } else if let Some(ticket) = self.app {
                     let said = self.link.app_is(ticket, AppState::AppStarted);
                     assert!(matches!(said, Ok(()) | Err(NotSaid::Full)), "{said:?}");

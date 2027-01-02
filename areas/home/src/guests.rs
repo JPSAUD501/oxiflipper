@@ -6,7 +6,7 @@
 use oxiflipper_design::{Act, Drawing, Icon, Line, Picture, Signal, drawing};
 use oxiflipper_ui::{Arrival, Guest, Language, Now, Rank, Shown, Sign, Spot};
 
-use crate::{gifts::First, notes::Note, words::*};
+use crate::{gifts::First, mine::RECORD_PAGE, notes::Note, words::*};
 
 /// At 10%, once until it was charged again, with the percent that is left. It is taken back when a cable is in.
 pub static BATTERY_LOW: Notice =
@@ -209,7 +209,7 @@ impl Guest for Notice {
     }
 
     fn more(&self, arrival: &Arrival) -> Option<Spot> {
-        (self.kind == Kind::Crash && !arrival.number.is_multiple_of(2)).then(|| Spot::new("home.record"))
+        (self.kind == Kind::Crash && !arrival.number.is_multiple_of(2)).then(|| Spot::new(RECORD_PAGE))
     }
 
     fn scene(&'static self) -> Arrival {

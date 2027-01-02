@@ -2,18 +2,24 @@
 
 use core::{
     cell::RefCell,
+    convert::Infallible,
+    future::poll_fn,
     task::{Context, Poll},
 };
 
+use embassy_futures::select::{Either3, select3};
 use oxiflipper_calls::{Computer, Writer, answer_computer};
 use oxiflipper_kit::{
     Bluetooth, ContactKeys, Hardware, I2c, Infrared, Leader, Leaves, News, Nfc, NoHardware, OneWire, Part, Pins, Power,
     Refusal, Rfid, Serial, Session, Spi, SubGhz, Terminal, Usb,
 };
-use oxiflipper_sandbox::Drivers;
+use oxiflipper_sandbox::{Act, Can, Drivers, Window, serve};
 use oxiflipper_usb::User;
 
-use crate::{AppCable, Cable, NEWS, told::Use};
+use crate::{
+    AppCable, Cable, NEWS,
+    told::{Told, Use},
+};
 
 /// All that the app that is open has with a computer. Whoever runs the app keeps it, gives the app the [`port`](Self::port)
 /// and takes the news from here.
@@ -34,6 +40,27 @@ pub struct Port<'c, C: Cable, T: Use, S: Use, L: Use>(&'c AppComputer<C, T, S, L
 impl<C: Cable, T: Terminal + Use, S: Session + Use, L: Leader + Use> AppComputer<C, T, S, L> {
     pub const fn new(cable: AppCable<C>, terminal: T, session: S, leader: L) -> Self {
         Self(RefCell::new(Uses { cable, terminal, session, leader, others: NoHardware }))
+    }
+
+    /// Does what the app behind this window asks for, and tells it what comes of it, for as long as the app is open.
+    pub async fn serve(&self, window: &Window, into: &mut [u8; NEWS]) -> Infallible {
+        let mut person = |act| match act {
+            Act::Locks(true) => self.leave(Leaves::Lock),
+            Act::Leaves(how) => self.leave(how),
+            Act::Locks(false) | Act::Key(_) => {}
+        };
+        let news = async {
+            loop {
+                let told = poll_fn(|cx| self.poll_told(cx, into));
+                if let Some(told) = window.idle(told).await {
+                    window.tell(&told.news(into));
+                }
+            }
+        };
+        let mut port = self.port();
+        match select3(window.watch(&mut person), serve(window, &mut port), news).await {
+            Either3::First(never) | Either3::Second(never) | Either3::Third(never) => never,
+        }
     }
 
     /// For one app at a time.
@@ -61,15 +88,19 @@ impl<C: Cable, T: Terminal + Use, S: Session + Use, L: Leader + Use> AppComputer
         self.0.borrow_mut().each(|part| part.leave(how));
     }
 
-    /// What the app hears next, for [`Guest::news`](oxiflipper_sandbox::Guest::news). Its bytes or its text are in `into`.
+    /// What the app hears next. Its bytes or its text are in `into`.
     pub fn poll_news<'b>(&self, cx: &mut Context<'_>, into: &'b mut [u8; NEWS]) -> Poll<News<'b>> {
+        self.poll_told(cx, into).map(|told| told.news(into))
+    }
+
+    fn poll_told(&self, cx: &mut Context<'_>, into: &mut [u8; NEWS]) -> Poll<Told> {
         let mut told = Poll::Pending;
         self.0.borrow_mut().each(|part| {
             if told.is_pending() {
                 told = part.poll_told(cx, into);
             }
         });
-        told.map(|told| told.news(into))
+        told
     }
 }
 
@@ -83,6 +114,8 @@ impl<C: Cable, T: Use, S: Use, L: Use> Uses<C, T, S, L> {
 }
 
 impl<C: Cable, T: Terminal + Use, S: Session + Use, L: Leader + Use> Drivers for Port<'_, C, T, S, L> {
+    const CAN: Can = Can::COMPUTER;
+
     async fn stop(&mut self, part: Part) {
         self.0.0.borrow_mut().stop(part);
     }

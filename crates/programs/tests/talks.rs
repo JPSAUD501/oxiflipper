@@ -7,6 +7,7 @@ use core::task::{Context, Poll};
 use std::cell::{Cell, RefCell};
 
 use oxiflipper_area_connection as connection;
+use oxiflipper_area_settings::Counter;
 use oxiflipper_client::{
     oxi::{Message as Ours, message::Body},
     pb::{Main, main::Content},
@@ -19,7 +20,7 @@ use oxiflipper_pretend::Heap;
 use oxiflipper_programs::{Known, Programs, Ringer, Taken, Typist, Wants, World};
 use oxiflipper_protocol::{
     gui::InputKey,
-    oxi::{ActorWay, Operation, StatusResult},
+    oxi::{ActorWay, Operation, ProblemCode, StatusResult},
     pb::HeardMainContent,
 };
 use oxiflipper_storage::Stamp;
@@ -187,7 +188,7 @@ impl Flipper {
         let mut flipper = Self {
             link: Link::new(Box::leak(Box::default()), can, known.pairings(), 7),
             shell,
-            programs: Programs::new(),
+            programs: Programs::new(oxiflipper_programs::Answers::Here(oxiflipper_area_settings::answer)),
             known,
             desk: Desk::new(),
             now: 1_000,
@@ -447,6 +448,29 @@ fn a_program_that_reads_nothing_keeps_nobody_else_waiting() {
     flipper.wait(100);
     let again = flipper.connect();
     assert_eq!(problem(&flipper.ask(again, 1, "file.copy", copy())).0, "NOT_PAIRED");
+}
+
+/// In the firmware that code is on the card.
+#[test]
+fn a_question_about_the_settings_waits_for_the_code_that_knows_them() {
+    let counter: &'static Counter<System> = Box::leak(Box::default());
+    let mut flipper = Flipper::new();
+    flipper.programs = Programs::new(oxiflipper_programs::Answers::FromCard(counter));
+    let id = flipper.paired("claude");
+    let get = json!({ "key": "lock.after" });
+    assert_eq!(flipper.ask(id, 2, "settings.get", get.clone()), []);
+    counter.refuse(ProblemCode::NoCard);
+    flipper.wait(10);
+    assert_eq!(problem(&flipper.heard(id)).0, "NO_CARD");
+
+    assert_eq!(flipper.ask(id, 3, "settings.get", get.clone()), []);
+    let open = counter.open(oxiflipper_area_settings::answer);
+    flipper.wait(10);
+    assert_eq!(flipper.heard(id)[0].1["key"], "lock.after");
+    assert!(open.was_used());
+    assert_eq!(flipper.ask(id, 4, "settings.get", get.clone())[0].0, 4);
+    drop(open);
+    assert_eq!(flipper.ask(id, 5, "settings.get", get), []);
 }
 
 #[test]

@@ -116,13 +116,7 @@ impl Kept {
 
     /// Takes what is of our own, and leaves the settings.
     fn take(&mut self, record: Record<'_>) {
-        let (number, value) = match record {
-            Record::Now(number, value) => (number, value),
-            Record::Old(name, value) => {
-                let Ok(sum) = u32::from_str_radix(value, 16) else { return };
-                (Number::of(name), Value::Number(sum.cast_signed()))
-            }
-        };
+        let Record(number, value) = record;
         match value {
             Value::Number(asks) if number == Number::of(ASKS) => self.asks = Some(Asks::of(asks)),
             Value::Number(sum) if number == Number::of(OLD) => self.old = Some(sum.cast_unsigned()),

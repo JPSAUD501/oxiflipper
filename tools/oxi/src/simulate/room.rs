@@ -10,7 +10,7 @@ use oxiflipper_archive::WINDOW;
 use oxiflipper_area_diagnostics as diagnostics;
 use oxiflipper_area_files as files;
 use oxiflipper_area_find as find;
-use oxiflipper_area_home as home;
+use oxiflipper_area_home::{self as home, mine};
 use oxiflipper_area_login as login;
 use oxiflipper_area_mods as mods;
 use oxiflipper_catalog::{Areas, Found, Work};
@@ -223,16 +223,27 @@ impl<'b> Room<'b> {
         let (desk, stop, permit) = (&self.desks[FRONT], running.stop(), order.permit.as_ref());
         let part = self.part.get();
         match (&order.work, held) {
-            (Work::Home(work), _) => {
+            (Work::Home(_) | Work::Mine(_), _) => {
                 let (mut card, mut found) = (Files::new(desk), Vec::new());
                 let mut mods = oxiflipper_ports::mods::Mods::new(&self.body.mods);
-                let mut tell = |one| found.push(one);
-                let done = stop
-                    .race(|| home::run(&mut card, &mut mods, work, &System::has_screen, &mut tell))
-                    .await
-                    .map(|done| done.map_or_else(Ending::Failed, |()| Ending::Done));
+                let does = async || match &order.work {
+                    Work::Home(work) => {
+                        home::run(&mut card, &mut mods, work, &System::has_screen, &mut |one| {
+                            found.push(Found::Home(one))
+                        })
+                        .await
+                    }
+                    Work::Mine(work) => {
+                        mine::run(&mut card, &mut mods, work, &System::has_screen, &mut |one| {
+                            found.push(Found::Mine(one))
+                        })
+                        .await
+                    }
+                    _ => Ok(()),
+                };
+                let done = stop.race(does).await.map(|done| done.map_or_else(Ending::Failed, |()| Ending::Done));
                 for one in found {
-                    running.tell().fact(Found::Home(one)).await;
+                    running.tell().fact(one).await;
                 }
                 done.unwrap_or(Ending::Stopped)
             }

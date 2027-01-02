@@ -5,7 +5,9 @@
 use cortex_m::peripheral::SCB;
 use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_stm32::{Peri, interrupt, interrupt::InterruptExt, peripherals};
+use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
 use oxiflipper_choices::Choices;
+use oxiflipper_design::Text;
 use oxiflipper_header::Line;
 use oxiflipper_parts::identity::{Identity, Region};
 use oxiflipper_ports::{KeyDesk, Pool};
@@ -23,9 +25,19 @@ use crate::{
     header::{modules, serial::Which},
     interface::{self, Around},
     interrupts, keys, light, log,
-    platform::{self, beacon::Finder, cable::Users, chosen::Keepers, jobs, presence, region::Country, roles::Roles},
+    platform::{
+        self,
+        beacon::Finder,
+        cable::Users,
+        chosen::Keepers,
+        jobs, presence,
+        region::Country,
+        roles::Roles,
+        theme::{self, Tools, Wardrobe},
+    },
     ports::{
         self,
+        files::OwnDesk,
         given::{Absent, Given},
         links::Everybody,
         store::Store,
@@ -161,6 +173,9 @@ async fn begin(parts: Parts, first: First) {
     let choices = choices(store, arena);
     platform::settings::start(tasks, keeper, desks.settings, choices, country, arena);
     tasks.spawn(defmt::unwrap!(platform::minutes::run(finder, desks.beacon)));
+    let (wardrobe, desk) = wardrobe(desks.device, arena);
+    let tools = Tools { flash: &shared.flash, core: &shared.second_core, store, desk, arena, keeper };
+    tasks.spawn(defmt::unwrap!(theme::run(wardrobe, tools)));
     let given = Given {
         shared,
         clock: &ports::clock::Ticking,
@@ -179,7 +194,7 @@ async fn begin(parts: Parts, first: First) {
     let wires = interface::Wires { display, panel: identity.panel, bus: &shared.display_and_card, keys };
     let settings = Keepers { store, choices, country };
     let slot = platform::rooms::Slot::new(keeper);
-    let around = Around { shell, foreman, settings, keeper, roles, shelves, slot };
+    let around = Around { shell, foreman, settings, keeper, roles, shelves, slot, wardrobe };
     tasks.spawn(defmt::unwrap!(interface::run(wires, around)));
 }
 
@@ -230,6 +245,14 @@ fn choices(store: &'static Store, arena: &'static Arena) -> &'static Choices {
 #[inline(never)]
 fn country(factory: Option<Region>, arena: &'static Arena) -> &'static Country {
     defmt::unwrap!(beyond!(Country, arena)).write(Country::new(factory))
+}
+
+/// As the owners. The theme that is in the flash counts once the shell knows its settings, which is before its first picture.
+#[inline(never)]
+fn wardrobe(desk: OwnDesk, arena: &'static Arena) -> (&'static Wardrobe, &'static Mutex<NoopRawMutex, OwnDesk>) {
+    // The shell with every area leaves too little beside the second core for it.
+    let wardrobe = defmt::unwrap!(cortex_m::singleton!(: Wardrobe = theme::wardrobe(Text::default())));
+    (wardrobe, defmt::unwrap!(beyond!(Mutex<NoopRawMutex, OwnDesk>, arena)).write(Mutex::new(desk)))
 }
 
 /// What goes on by itself in the second core's radio, and who is there. The beacon that the person left on goes out from

@@ -25,13 +25,14 @@ mod wire;
 
 use core::{cell::RefCell, convert::Infallible, future::Future, future::poll_fn, pin::Pin, pin::pin, task::Poll};
 
-use embassy_futures::select::{Either, select};
+use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_sync::{
     blocking_mutex::raw::NoopRawMutex,
     mutex::{Mutex, MutexGuard},
 };
 use oxiflipper_kit::{By, Ending, Lasts, Leaves, News, Part, Refusal};
 use oxiflipper_ports::{Heard as Pulses, Permit, WakerSlot};
+use oxiflipper_sandbox::{Act, Window, serve};
 use oxiflipper_signal::Pulse;
 
 pub use hand::Hand;
@@ -83,6 +84,28 @@ impl<'m, H: Host> AppCards<'m, H> {
     /// What does the app's work. There is one at a time, and with it goes all that it began.
     pub const fn hand(&self) -> Hand<'_, 'm, H> {
         Hand::new(self)
+    }
+
+    /// Does what the app behind this window asks for, and tells it what comes of it. It goes on beside
+    /// [`keep`](Self::keep), for as long as the app is open.
+    pub async fn serve(&self, window: &Window, room: &mut Room) -> Infallible {
+        let mut person = |act| match act {
+            Act::Locks(is_locked) => self.lock(is_locked),
+            Act::Leaves(how) => self.leave(how),
+            Act::Key(false) => self.key_up(),
+            Act::Key(true) => {}
+        };
+        let news = async {
+            loop {
+                if let Some(news) = window.idle(self.next(room)).await {
+                    window.tell(&news);
+                }
+            }
+        };
+        let mut hand = self.hand();
+        match select3(window.watch(&mut person), serve(window, &mut hand), news).await {
+            Either3::First(never) | Either3::Second(never) | Either3::Third(never) => never,
+        }
     }
 
     /// Under the lock what a key began is over. What the app listens to rests, and goes on after it.

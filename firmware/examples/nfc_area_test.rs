@@ -285,6 +285,8 @@ fn LCD() {
 
 /// How long the stack is, in words.
 const STACK: usize = 12 * 1024;
+// So the other one only has to do until then: see build.rs.
+core::arch::global_asm!(".global _least_stack", ".set _least_stack, 0");
 /// What nobody used of it yet.
 const PAINT: u32 = 0xcccc_cccc;
 

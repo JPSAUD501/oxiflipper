@@ -222,11 +222,7 @@ impl Room {
 
     fn is(&self, name: &str) -> String {
         let mut now = None;
-        self.shell.borrow().each_setting(&mut |group, setting| {
-            if name.split_once('.') == Some((group, setting.key)) {
-                now = Some(setting.now.to_owned());
-            }
-        });
+        self.shell.borrow().find_setting(name, &mut |setting| now = Some(setting.now.to_owned()));
         now.expect(name)
     }
 
@@ -582,32 +578,6 @@ fn after_a_reset_nothing_old_comes_back() {
 }
 
 /// What was kept before the settings had a form of their own.
-#[test]
-fn a_text_from_before_is_still_read() {
-    let old = "Filetype: Oxiflipper settings\nVersion: 1\nold_settings: 0badcafe\nremote_file: 00000000\n\
-               display.dark: on\nspeaker.volume: 35\nlock.after: 10min\n\
-               computer.name: Sofa: remote\nnobody.knows: it";
-    let device = Device::new();
-    device.store.put(NAME, old);
-    let room = Room::with(device);
-    let is_as_it_was = |room: &Room| {
-        let names = ["display.dark", "speaker.volume", "lock.after", "computer.name"];
-        assert_eq!(names.map(|name| room.is(name)), ["on", "35", "10min", "Sofa: remote"]);
-    };
-    is_as_it_was(&room);
-    room.choose("display.dark", "off");
-    room.choose("display.dark", "on");
-    assert!(room.kept().len() < 80, "it is not a text any more");
-    let room = room.restart();
-    is_as_it_was(&room);
-    // A card was taken over already, so nothing of this one comes.
-    card_of_momentum(&room);
-    room.device.store.put(NAME, old.replace("0badcafe", "00000000"));
-    let room = room.restart();
-    room.read(Why::Card);
-    assert_eq!(room.is("files.order"), "folders_first");
-}
-
 #[test]
 fn what_has_no_room_yet_is_kept_a_moment_later() {
     let room = Room::new();

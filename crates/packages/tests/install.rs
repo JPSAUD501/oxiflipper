@@ -86,7 +86,7 @@ impl Room {
                 clock: &self.device.clock,
                 battery: &self.device.battery,
                 machine: &self.machine,
-                parts: &[],
+                needed: oxiflipper_modules::Needed::NOTHING,
                 own: Own { store: &self.device.store, chosen: &self.device.store },
             };
             let done = &done;

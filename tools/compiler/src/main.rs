@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! `cargo firmware`, which takes what `cargo build` does.
+//! `cargo firmware-any-size`, which takes what `cargo build` does. `cargo firmware` is tools/cut.
 
 use std::env;
 use std::error::Error;

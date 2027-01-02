@@ -14,7 +14,7 @@
 #![forbid(unsafe_code)]
 
 use oxiflipper_protocol::{
-    Broken, Detail, Envelope, Frame, Full, Inbox, Kept,
+    Broken, Detail, Envelope, Frame, Full, Inbox, Kept, Knows, Operations, Written,
     app::{AppState, AppStateResponse, DataExchangeRequest},
     gui::{InputKey, InputType, ScreenFrame, SendInputEventRequest},
     oxi::{
@@ -119,7 +119,7 @@ impl PartialEq for Ticket {
 pub enum Asked<'a> {
     /// In the words of every Flipper. Answer with [`Link::say`].
     Old(HeardMainContent<'a>),
-    /// In ours. Answer with [`Link::reply`].
+    /// In ours, for whoever [knows it](Request::read_for) to read. Answer with [`Link::reply`].
     Ours(Request<'a>),
 }
 
@@ -188,13 +188,32 @@ pub enum NotSaid {
     Gone,
 }
 
+/// What is answered here. The rest is only told apart, and goes on to whoever knows it.
+struct Ours;
+
+impl Knows for Ours {
+    const KNOWN: Operations = Operations::of(&[
+        Operation::Hello,
+        Operation::Pair,
+        Operation::JobGet,
+        Operation::JobStop,
+        Operation::EventsFollow,
+        Operation::EventsLeave,
+        Operation::ConnectionLeave,
+        Operation::HistoryRead,
+        // Whether they take the radio that somebody is connected by.
+        Operation::RadioListen,
+        Operation::RadioSend,
+    ]);
+}
+
 /// All the programs that are connected, at most `SESSIONS` at a time.
 pub struct Link<'a, const SESSIONS: usize> {
     inboxes: [&'a mut Inbox; SESSIONS],
     /// The one whose message is in the hands of who asked for the last order.
-    given: Option<(usize, Step)>,
+    given: Option<Step>,
     /// The same for an order that cannot be done yet: see [`Link::put_off`].
-    is_put_off: Option<(usize, Step)>,
+    is_put_off: Option<Step>,
     /// Those whose message stays where it is until it is done, and whether more parts of it come.
     kept: [Option<(Ticket, bool)>; SESSIONS],
     state: State<'a, SESSIONS>,
@@ -280,7 +299,6 @@ impl Actor {
 }
 
 /// What comes of hearing a session.
-#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the order in")]
 enum Heard {
     /// There is nothing to hear, or it cannot be done yet.
     Waits,
@@ -291,16 +309,37 @@ enum Heard {
     Order(Step),
 }
 
-/// An [`Order`], without what is still in the inbox.
+/// An [`Order`], without what the link still has: who asked, and what is in the inbox.
 #[derive(Clone, Copy)]
 enum Step {
-    Do { ticket: Ticket, who: Who, has_more: bool },
-    Start { job: u32, who: Who, index: usize },
+    Do { ticket: Ticket, has_more: bool },
+    Start { job: u32, index: usize },
     Draw { index: usize },
-    Other(Order<'static>),
+    Stop { job: u32, code: ProblemCode },
+    Abandon(Ticket),
+    Ask,
+    AskNoMore,
+    Release(InputKey),
+    LeaveApp,
+    EndDisplay,
+    Close(SessionId),
 }
 
-#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the order in")]
+impl Step {
+    /// Where the message is that it came with.
+    const fn place(&self) -> Option<usize> {
+        match *self {
+            Self::Do { ticket, .. } => Some(ticket.session.index),
+            Self::Start { index, .. } | Self::Draw { index } => Some(index),
+            _ => None,
+        }
+    }
+
+    fn is_of(&self, index: usize) -> bool {
+        self.place() == Some(index)
+    }
+}
+
 enum May {
     Go,
     /// Not before the person answered.
@@ -368,7 +407,7 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
         }
         self.state.serial += 1;
         let opened = self.state.serial;
-        self.is_put_off.take_if(|(other, _)| *other == index);
+        self.is_put_off.take_if(|step| step.is_of(index));
         self.kept[index] = None;
         self.inboxes[index].clear();
         *self.state.sessions[index] = Session::open(opened, way, manners);
@@ -403,12 +442,7 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
         self.release();
         self.state.now = now;
         let step = self.step()?;
-        let index = match step {
-            Step::Do { ticket, .. } => ticket.session.index,
-            Step::Start { index, .. } | Step::Draw { index } => index,
-            Step::Other(order) => return Some(order),
-        };
-        Some(self.give(index, step))
+        self.give(step)
     }
 
     /// The order that [`Link::next`] just gave cannot be done yet, because the code for it comes from the card first. Its
@@ -421,31 +455,45 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
     /// The order that was put off, as it was. None when nobody waits for it any more.
     pub fn again(&mut self) -> Option<Order<'_>> {
         self.release();
-        let (index, step) = self.is_put_off.take()?;
-        Some(self.give(index, step))
+        let step = self.is_put_off.take()?;
+        self.give(step)
     }
 
-    fn give(&mut self, index: usize, step: Step) -> Order<'_> {
-        self.given = Some((index, step));
+    fn give(&mut self, step: Step) -> Option<Order<'_>> {
+        let place = step.place();
+        self.given = place.map(|_| step);
         // It was read a moment ago, to know what to do with it.
-        let asked = asked(&*self.inboxes[index]).unwrap_or(Asked::Ours(Request::Unknown));
-        let ours = if let Asked::Ours(request) = asked { request } else { Request::Unknown };
-        match step {
-            Step::Do { ticket, who, has_more } => Order::Do { ticket, who, asked, has_more },
-            Step::Start { job, who, .. } => Order::Start { job, who, asked: ours },
-            Step::Draw { .. } => match asked {
-                Asked::Old(HeardMainContent::GuiScreenFrame(picture)) => Order::Draw(picture),
-                _ => Order::Draw(ScreenFrame::default()),
-            },
-            Step::Other(order) => order,
-        }
+        let asked = place.and_then(|place| asked(&*self.inboxes[place]));
+        let state = &self.state;
+        Some(match step {
+            Step::Do { ticket, has_more } => {
+                Order::Do { ticket, who: state.who(ticket.session.index), asked: asked?, has_more }
+            }
+            Step::Start { job, .. } => {
+                let Some(Asked::Ours(asked)) = asked else { return None };
+                Order::Start { job, who: state.jobs.get(job)?.by?.who, asked }
+            }
+            Step::Draw { .. } => {
+                let Some(Asked::Old(HeardMainContent::GuiScreenFrame(picture))) = asked else { return None };
+                Order::Draw(picture)
+            }
+            Step::Stop { job, code } => Order::Stop { job, code },
+            Step::Abandon(ticket) => Order::Abandon(ticket),
+            Step::Ask => Order::Ask(state.question.as_ref()?.question),
+            Step::AskNoMore => Order::AskNoMore,
+            Step::Release(key) => Order::Release(key),
+            Step::LeaveApp => Order::LeaveApp,
+            Step::EndDisplay => Order::EndDisplay,
+            Step::Close(session) => Order::Close(session),
+        })
     }
 
     /// Leaves the request of this [`Order::Do`] where it is, for whoever takes a while with it: a file that goes to the
     /// card comes from there, and nobody holds the link meanwhile. [`Link::kept`] reads it, until [`Link::let_go`] or until
     /// nobody waits for it any more. Nothing else of that program is heard before.
     pub fn keep(&mut self, ticket: Ticket, has_more: bool) {
-        if let Some((index, _)) = self.given.take_if(|(index, _)| *index == ticket.session.index) {
+        let index = ticket.session.index;
+        if self.given.take_if(|step| step.is_of(index)).is_some() {
             self.kept[index] = Some((ticket, has_more));
         }
     }
@@ -460,7 +508,11 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
     /// Answers a request of ours that was kept, with all that it carries at hand. `answer` hears who asked, and gives the
     /// answer once. It is not called before there is room for the longest one, so it does what was asked for only once.
     /// True when there was such a request, and then it is over.
-    pub fn answer(&mut self, place: usize, answer: impl FnOnce(Who, &Request<'_>, &mut dyn FnMut(Reply<'_>))) -> bool {
+    pub fn answer(
+        &mut self,
+        place: usize,
+        answer: impl FnOnce(Who, &Request<'_>, &mut dyn FnMut(Written<Reply<'_>>)),
+    ) -> bool {
         let Some((ticket, _)) = self.kept.get(place).copied().flatten() else { return false };
         if !self.waits_for(ticket) || !self.state.sessions[place].outbox.is_empty() {
             return false;
@@ -472,7 +524,7 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
         answer(who, &request, &mut |reply| result = state.reply(ticket, reply));
         if result == Err(NotSaid::TooLong) {
             // What does not fit in any message is a mistake of the device, and its program does not wait for it forever.
-            let _ = self.state.reply(ticket, Reply::Problem(problem(ProblemCode::Failed)));
+            let _ = self.state.reply(ticket, Reply::Problem(problem(ProblemCode::Failed)).by::<Ours>());
         }
         self.let_go(ticket);
         true
@@ -492,7 +544,7 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
     }
 
     fn release(&mut self) {
-        if let Some((index, _)) = self.given.take() {
+        if let Some(index) = self.given.take().and_then(|step| step.place()) {
             self.inboxes[index].clear();
         }
         self.drop_kept();
@@ -500,7 +552,9 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
 
     /// Lets go of the messages that were kept or put off and have their end.
     fn drop_kept(&mut self) {
-        if let Some((index, _)) = self.is_put_off.take_if(|(_, step)| !self.state.is_wanted(step)) {
+        if let Some(step) = self.is_put_off.take_if(|step| !self.state.is_wanted(step))
+            && let Some(index) = step.place()
+        {
             self.inboxes[index].clear();
         }
         for place in 0..SESSIONS {
@@ -514,14 +568,14 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
 
     fn step(&mut self) -> Option<Step> {
         loop {
-            if let Some(order) = self.state.urgent() {
-                return Some(Step::Other(order));
+            if let Some(step) = self.state.urgent() {
+                return Some(step);
             }
             self.drop_kept();
             let mut went_on = false;
             for offset in 0..SESSIONS {
                 let index = (self.state.turn + offset) % SESSIONS;
-                let stays = self.kept[index].is_some() || self.is_put_off.is_some_and(|(other, _)| other == index);
+                let stays = self.kept[index].is_some() || self.is_put_off.is_some_and(|step| step.is_of(index));
                 let frame = if stays { Frame::Coming } else { self.inboxes[index].frame() };
                 let heard = self.state.hear(index, frame).unwrap_or(Heard::Waits);
                 match heard {
@@ -596,7 +650,7 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
     }
 
     /// Answers a request of ours, in any order.
-    pub fn reply(&mut self, ticket: Ticket, reply: Reply<'_>) -> Result<(), NotSaid> {
+    pub fn reply(&mut self, ticket: Ticket, reply: Written<Reply<'_>>) -> Result<(), NotSaid> {
         self.state.reply(ticket, reply)
     }
 
@@ -707,7 +761,7 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
     }
 
     /// A job ended, with what it found until then.
-    pub fn end(&mut self, job: u32, end: End, found: JobFound<'_>) {
+    pub fn end(&mut self, job: u32, end: End, found: Written<JobFound<'_>>) {
         if self.state.jobs.end(job, end, found) {
             self.state.job_changed(job);
             if let Some(job) = self.state.jobs.get(job) {
@@ -985,11 +1039,11 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
         self.sessions.get_mut(id.index).map(|session| &mut **session).filter(|session| session.is(id))
     }
 
-    fn reply(&mut self, ticket: Ticket, mut reply: Reply<'_>) -> Result<(), NotSaid> {
+    fn reply(&mut self, ticket: Ticket, mut reply: Written<Reply<'_>>) -> Result<(), NotSaid> {
         let is_locked = self.is_locked;
         let job = self.jobs.first().map_or(0, |job| job.number);
         let session = self.session(ticket.session).ok_or(NotSaid::Gone)?;
-        if let Reply::Status(status) = &mut reply {
+        if let Reply::Status(status) = &mut reply.message {
             let is_shut_out = session.is_shut_out(is_locked);
             status.is_locked = is_locked;
             status.job = if is_shut_out { 0 } else { job };
@@ -1000,7 +1054,7 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
         }
         session.reply(ticket.command_id, reply).map_err(|full| session.not_said(full))?;
         session.finish(ticket);
-        if let Reply::Problem(problem) = reply {
+        if let Reply::Problem(problem) = reply.message {
             self.history.went_wrong(ticket.entry, problem.code);
         }
         Ok(())
@@ -1027,39 +1081,39 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
         match step {
             Step::Do { ticket, .. } => self.waits_for(*ticket),
             Step::Start { job, .. } => self.jobs.get(*job).is_some_and(|job| job.state == JobState::Running),
-            Step::Draw { .. } | Step::Other(_) => false,
+            _ => false,
         }
     }
 
     /// What the device has to do before anything else is heard.
-    fn urgent(&mut self) -> Option<Order<'static>> {
+    fn urgent(&mut self) -> Option<Step> {
         while let Some(job) = self.jobs.stop_when_too_long(self.now) {
             self.job_changed(job);
         }
         if let Some((job, code)) = self.jobs.next_to_tell() {
-            return Some(Order::Stop { job, code });
+            return Some(Step::Stop { job, code });
         }
         if let Some(ticket) = self.sessions.iter_mut().find_map(|session| session.next_abandoned()) {
-            return Some(Order::Abandon(ticket));
+            return Some(Step::Abandon(ticket));
         }
         if let Some(key) = KEYS.into_iter().find(|key| core::mem::take(&mut self.is_released[*key as usize])) {
-            return Some(Order::Release(key));
+            return Some(Step::Release(key));
         }
         if core::mem::take(&mut self.is_app_over) {
-            return Some(Order::LeaveApp);
+            return Some(Step::LeaveApp);
         }
         if core::mem::take(&mut self.is_display_over) {
-            return Some(Order::EndDisplay);
+            return Some(Step::EndDisplay);
         }
         if self.question.as_ref().is_some_and(|asking| self.now >= asking.until) {
             self.withdraw(ProblemCode::NotAnswered);
         }
         if core::mem::take(&mut self.is_withdrawn) {
-            return Some(Order::AskNoMore);
+            return Some(Step::AskNoMore);
         }
         let asking = self.question.as_mut().filter(|asking| !asking.is_shown)?;
         asking.is_shown = true;
-        Some(Order::Ask(asking.question))
+        Some(Step::Ask)
     }
 
     /// Takes the question away before its answer. An old program did not hear anything yet: its message is still in the
@@ -1087,7 +1141,7 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
                 return Ok(Heard::Waits);
             }
             self.end(id);
-            return Ok(Heard::Order(Step::Other(Order::Close(id))));
+            return Ok(Heard::Order(Step::Close(id)));
         }
         if !session.outbox.has_room_for(ROOM_TO_ANSWER) {
             return Ok(Heard::Waits);
@@ -1201,7 +1255,7 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
                 self.take_back(index, Some(Effect::Open), ProblemCode::Locked);
             }
         }
-        self.stop_jobs(ProblemCode::Locked, |state, job| {
+        self.stop_jobs(ProblemCode::Locked, &|state, job| {
             let works =
                 |id: SessionId| state.sessions[id.index].is(id) && state.sessions[id.index].manners.works_locked;
             job.by.is_some_and(|by| !works(by.session))
@@ -1213,7 +1267,7 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
     fn revoke(&mut self, index: usize, code: ProblemCode) {
         self.take_back(index, Some(Effect::Open), code);
         let id = self.id(index);
-        self.stop_jobs(code, |_, job| job.is_by(id));
+        self.stop_jobs(code, &|_, job| job.is_by(id));
         let session = &mut self.sessions[index];
         (session.paired, session.mirrors, session.follows) = (None, None, None);
     }
@@ -1258,7 +1312,7 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
                 self.sessions[index].is_stopped = self.stops.carry(self.id(index), before, self.place(index), self.now);
             }
         }
-        self.stop_jobs(ProblemCode::NotPaired, |_, job| job.by.is_some_and(|by| by.paired == Some(paired)));
+        self.stop_jobs(ProblemCode::NotPaired, &|_, job| job.by.is_some_and(|by| by.paired == Some(paired)));
         // The next program that is paired can get its place.
         self.stops.clear(Place::of(ActorWay::Usb, Some(paired)));
         self.jobs.forget(paired);
@@ -1268,7 +1322,7 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
     /// Ends what a program does and has, as the person stopped it.
     fn end_all_of(&mut self, place: Place) {
         let code = ProblemCode::StoppedByPerson;
-        self.stop_jobs(code, |_, job| job.by.is_some_and(|by| by.place() == place));
+        self.stop_jobs(code, &|_, job| job.by.is_some_and(|by| by.place() == place));
         for index in 0..SESSIONS {
             if self.sessions[index].is_open && self.place(index) == place {
                 self.take_back(index, Some(Effect::Reads), code);
@@ -1430,7 +1484,7 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
             }
             _ => {}
         }
-        Ok(Heard::Order(Step::Do { ticket, who: self.who(index), has_more: main.has_next }))
+        Ok(Heard::Order(Step::Do { ticket, has_more: main.has_next }))
     }
 
     /// Answers what needs nothing of the device. True when that was all.
@@ -1533,7 +1587,9 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
         // What sends ends with the connection of who asked for it, so nobody can wait for the rest of that.
         let (way, comes_back) = match request {
             // What a computer finds is another device meanwhile, so nobody can count on coming back.
-            Request::UsbSet(_) | Request::CardFollow(_) => (ActorWay::Usb, false),
+            _ if matches!(request.operation(), Some(Operation::UsbSet | Operation::CardFollow)) => {
+                (ActorWay::Usb, false)
+            }
             Request::RadioListen(asked) if asked.radio == RadioUsed::Bluetooth => {
                 (ActorWay::Bluetooth, asked.longest_ms > 0)
             }
@@ -1549,12 +1605,18 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
     }
 
     fn hear_ours(&mut self, index: usize, command_id: u32, request: Request<'_>) -> Result<Heard, Full> {
-        let (Some(meaning), Some(operation)) = (catalog::of_ours(&request), request.operation()) else {
+        let Some(operation) = request.operation() else {
             return self.refuse(index, command_id, ProblemCode::Unsupported);
         };
+        let (request, target) = match (request.read_for::<Ours>(), request.target()) {
+            (Ok(request), Ok(target)) => (request, target),
+            (Err(Broken::Wire), _) | (_, Err(Broken::Wire)) => return self.give_up(index),
+            _ => return self.refuse(index, command_id, ProblemCode::Invalid),
+        };
+        let meaning = catalog::of_ours(operation, target);
         let may = match self.may(index, &meaning, Voice::Ours) {
             // Whoever may act may also end it, whatever the person said since.
-            May::No(ProblemCode::StoppedByPerson) if matches!(request, Request::JobStop(_)) => May::Go,
+            May::No(ProblemCode::StoppedByPerson) if operation == Operation::JobStop => May::Go,
             may => may,
         };
         match may {
@@ -1563,20 +1625,16 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
             May::No(code) => return self.refuse(index, command_id, code),
         }
         // What the person has to say yes to waits for them, and so does the lock.
-        if self.is_locked && (operation.needs_yes() || request == Request::LockOpen) {
+        if self.is_locked && (operation.needs_yes() || operation == Operation::LockOpen) {
             return self.refuse(index, command_id, ProblemCode::Locked);
         }
         if let Some(code) = self.cuts_off(index, &request) {
             return self.refuse(index, command_id, code);
         }
-        // What the person has to say yes to waits for them, and so does the lock.
-        if self.is_locked && (operation.needs_yes() || request == Request::LockOpen) {
-            return self.refuse(index, command_id, ProblemCode::Locked);
-        }
         if operation.longest_ms().is_some() {
             if let Some(job) = self.jobs.in_the_way(operation.effect(), false) {
                 let in_the_way = Problem { job: job.number, ..problem(ProblemCode::Busy) };
-                self.sessions[index].reply(command_id, Reply::Problem(in_the_way))?;
+                self.sessions[index].reply(command_id, Reply::Problem(in_the_way).by::<Ours>())?;
                 return Ok(Heard::Done);
             }
             let entry = self.write_down(index, &meaning);
@@ -1585,10 +1643,12 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
             self.news.lose(lost);
             self.job_changed(job);
             if let Some(started) = self.jobs.get(job) {
-                self.sessions[index]
-                    .reply(command_id, Reply::Job(started.as_message(by.place(), &self.stops, self.now)))?;
+                self.sessions[index].reply(
+                    command_id,
+                    Reply::Job(started.as_message(by.place(), &self.stops, self.now)).by::<Ours>(),
+                )?;
             }
-            return Ok(Heard::Order(Step::Start { job, who: by.who, index }));
+            return Ok(Heard::Order(Step::Start { job, index }));
         }
         match request {
             Request::Hello(hello) => {
@@ -1599,7 +1659,7 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
                 let paired = self.pairings.find(hello.token).filter(|_| is_direct);
                 let is_paired = paired.is_some();
                 let result = HelloResult { version: VERSION, is_paired, is_locked: self.is_locked, boot: self.boot };
-                self.sessions[index].reply(command_id, Reply::Hello(result))?;
+                self.sessions[index].reply(command_id, Reply::Hello(result).by::<Ours>())?;
                 self.sessions[index].program = program;
                 self.becomes(index, paired);
             }
@@ -1608,7 +1668,7 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
                 let Some(program) = program else { return self.refuse(index, command_id, ProblemCode::Invalid) };
                 let session = &mut self.sessions[index];
                 if let Some(pairing) = session.paired.and_then(|paired| self.pairings.get(paired)) {
-                    session.reply(command_id, Reply::Pair(PairResult { token: &pairing.token }))?;
+                    session.reply(command_id, Reply::Pair(PairResult { token: &pairing.token }).by::<Ours>())?;
                     return Ok(Heard::Done);
                 }
                 session.program = program;
@@ -1631,8 +1691,10 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
                 let Some(job) = self.jobs.get(asked.job) else {
                     return self.refuse(index, command_id, ProblemCode::NotFound);
                 };
-                self.sessions[index]
-                    .reply(command_id, Reply::JobGet(job.as_message(self.place(index), &self.stops, self.now)))?;
+                self.sessions[index].reply(
+                    command_id,
+                    Reply::JobGet(job.as_message(self.place(index), &self.stops, self.now)).by::<Ours>(),
+                )?;
             }
             Request::JobStop(asked) => {
                 let Some(job) = self.jobs.get(asked.job) else {
@@ -1640,22 +1702,22 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
                 };
                 if job.state == JobState::Running {
                     self.write_down(index, &meaning);
-                    self.stop_jobs(ProblemCode::Stopped, |_, job| job.number == asked.job);
+                    self.stop_jobs(ProblemCode::Stopped, &|_, job| job.number == asked.job);
                 }
                 let place = self.place(index);
                 let job = self.jobs.get(asked.job).map(|job| job.as_message(place, &self.stops, self.now));
-                self.sessions[index].reply(command_id, Reply::JobStop(job.unwrap_or_default()))?;
+                self.sessions[index].reply(command_id, Reply::JobStop(job.unwrap_or_default()).by::<Ours>())?;
             }
             Request::EventsFollow(asked) => {
                 let newest = self.news.last();
                 let session = &mut self.sessions[index];
-                session.reply(command_id, Reply::EventsFollow(EventsFollowResult { newest }))?;
+                session.reply(command_id, Reply::EventsFollow(EventsFollowResult { newest }).by::<Ours>())?;
                 // One that is not there yet is from before the device started again.
                 session.follows = Some(if asked.after > newest { 0 } else { asked.after });
             }
             Request::EventsLeave => {
                 let session = &mut self.sessions[index];
-                session.reply(command_id, Reply::EventsLeave)?;
+                session.reply(command_id, Reply::EventsLeave.by::<Ours>())?;
                 session.follows = None;
             }
             Request::ConnectionLeave => {
@@ -1663,7 +1725,7 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
                 let Some(pairing) = paired else { return self.refuse(index, command_id, ProblemCode::NotPaired) };
                 self.write_down(index, &meaning);
                 // Before the pairing goes, as all that waits for an answer goes with it.
-                self.sessions[index].reply(command_id, Reply::ConnectionLeave)?;
+                self.sessions[index].reply(command_id, Reply::ConnectionLeave.by::<Ours>())?;
                 self.forget(&pairing.program);
             }
             Request::HistoryRead(asked) => {
@@ -1675,202 +1737,16 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
                     count += 1;
                 }
                 let page = HistoryReadResult { entries: &entries[..count], has_more: older.next().is_some() };
-                self.sessions[index].reply(command_id, Reply::HistoryRead(page))?;
+                self.sessions[index].reply(command_id, Reply::HistoryRead(page).by::<Ours>())?;
             }
-            Request::Unknown
-            | Request::Status
-            | Request::ScreenLook(_)
-            | Request::ScreenImage
-            | Request::ScreenChoose(_)
-            | Request::ScreenPress(_)
-            | Request::ScreenType(_)
-            | Request::TagRead(_)
-            | Request::SignalSend(_)
-            | Request::CardFormat(_)
-            | Request::AppGet(_)
-            | Request::AppInstall(_)
-            | Request::AppDelete(_)
-            | Request::ConnectionList(_)
-            | Request::ConnectionForget(_)
-            | Request::LoginRead
-            | Request::LoginOpen
-            | Request::SettingsList(_)
-            | Request::SettingsGet(_)
-            | Request::SettingsSet(_)
-            | Request::AlarmList
-            | Request::AlarmSave(_)
-            | Request::AlarmDelete(_)
-            | Request::AlarmAnswer(_)
-            | Request::DeviceOff
-            | Request::BatteryRead
-            | Request::CardRead
-            | Request::CardRelease
-            | Request::CardUse
-            | Request::CardMeasure
-            | Request::DeviceReset
-            | Request::DeviceWipe
-            | Request::UpdateList(_)
-            | Request::UpdateCheck(_)
-            | Request::UpdateInstall(_)
-            | Request::UpdateRepair(_)
-            | Request::UpdateLast
-            | Request::SettingsSave(_)
-            | Request::SettingsRestore(_)
-            | Request::DeviceRecovery(_)
-            | Request::PartsList
-            | Request::PartsRepair(_)
-            | Request::FindRead
-            | Request::FindStart
-            | Request::FindStop
-            | Request::FindSave(_)
-            | Request::PinsLook
-            | Request::PinsSet(_)
-            | Request::PinsPower(_)
-            | Request::PinsWatch(_)
-            | Request::SerialOpen(_)
-            | Request::ChipsFind
-            | Request::ChipsRead(_)
-            | Request::ChipsWrite(_)
-            | Request::SfpRead
-            | Request::DoorRead(_)
-            | Request::ModulesLook
-            | Request::SerialWrite(_)
-            | Request::SerialRead(_)
-            | Request::SerialPass(_)
-            | Request::BadusbCheck(_)
-            | Request::BadusbType(_)
-            | Request::BadusbLayouts
-            | Request::BadusbAssign(_)
-            | Request::BadusbShuffle
-            | Request::ScriptRun(_)
-            | Request::ScriptTry(_)
-            | Request::ScriptGoOn(_)
-            | Request::ScriptEnd
-            | Request::ScriptList(_)
-            | Request::ScriptCheck(_)
-            | Request::ScriptOutput
-            | Request::RegistersRead(_)
-            | Request::MemoryRead
-            | Request::TasksRead(_)
-            | Request::LogRead(_)
-            | Request::LightSet(_)
-            | Request::VibrationSet(_)
-            | Request::SoundPlay(_)
-            | Request::KeysFollow(_)
-            | Request::DisplayTest(_)
-            | Request::RadioListen(_)
-            | Request::RadioSend(_)
-            | Request::InfraredTest
-            | Request::FieldSet(_)
-            | Request::UsbLook
-            | Request::UsbSet(_)
-            | Request::CardFollow(_)
-            | Request::FileFind(_)
-            | Request::FileTree(_)
-            | Request::FileCopy(_)
-            | Request::FileMove(_)
-            | Request::FileUnpack(_)
-            | Request::FileDelete(_)
-            | Request::TrashList(_)
-            | Request::TrashRestore(_)
-            | Request::TrashEmpty(_)
-            | Request::FilePack(_)
-            | Request::DiskLend(_)
-            | Request::DiskMake(_)
-            | Request::LookThemes(_)
-            | Request::LookCheck(_)
-            | Request::LookUse(_)
-            | Request::FavoritesList(_)
-            | Request::FavoritesAdd(_)
-            | Request::FavoritesMove(_)
-            | Request::FavoritesRemove(_)
-            | Request::MenuList(_)
-            | Request::MenuAdd(_)
-            | Request::MenuMove(_)
-            | Request::MenuRemove(_)
-            | Request::MenuReset(_)
-            | Request::ArrowsList
-            | Request::ArrowsSet(_)
-            | Request::ArrowsReset
-            | Request::HomeOpen(_)
-            | Request::AppList(_)
-            | Request::AppFind(_)
-            | Request::AppStart(_)
-            | Request::AppStatus
-            | Request::AppExit
-            | Request::AppSignal(_)
-            | Request::LockRead
-            | Request::LockNow(_)
-            | Request::LockOpen
-            | Request::DolphinRead
-            | Request::DolphinSet(_)
-            | Request::DolphinGoUp
-            | Request::NoticeList
-            | Request::CrashList(_)
-            | Request::CrashRead(_)
-            | Request::CrashDelete(_)
-            | Request::ComputerConnect(_)
-            | Request::ComputerPress(_)
-            | Request::ComputerType(_)
-            | Request::ComputerPoint(_)
-            | Request::ComputerClick(_)
-            | Request::ComputerKeepAwake(_)
-            | Request::MeetingPress(_)
-            | Request::ComputerRead
-            | Request::ComputerLeave
-            | Request::TagFacts(_)
-            | Request::TagSave(_)
-            | Request::TagEdit(_)
-            | Request::TagContents(_)
-            | Request::TagUse(_)
-            | Request::TagCopy(_)
-            | Request::IbuttonKinds
-            | Request::IbuttonSearch(_)
-            | Request::RfidKinds(_)
-            | Request::RfidUnlock(_)
-            | Request::RfidRecord(_)
-            | Request::RfidSend(_)
-            | Request::RfidAnalyze(_)
-            | Request::NfcUndo(_)
-            | Request::NfcKinds
-            | Request::NfcEdit(_)
-            | Request::NfcLog
-            | Request::NfcOpen(_)
-            | Request::NfcListen(_)
-            | Request::NfcScan(_)
-            | Request::NfcSend(_)
-            | Request::PageRead(_)
-            | Request::PageWrite(_)
-            | Request::SubghzListen(_)
-            | Request::SubghzFacts(_)
-            | Request::SubghzSave(_)
-            | Request::SubghzEdit(_)
-            | Request::SubghzRecord(_)
-            | Request::SubghzDecode(_)
-            | Request::SubghzFrequencies(_)
-            | Request::InfraredFacts(_)
-            | Request::InfraredSend(_)
-            | Request::InfraredTry(_)
-            | Request::InfraredListen(_)
-            | Request::InfraredSave(_)
-            | Request::InfraredEdit(_)
-            | Request::InfraredLibraries(_)
-            | Request::SubghzFind(_)
-            | Request::SubghzRepeat(_)
-            | Request::SubghzStatus
-            | Request::SubghzKinds(_)
-            | Request::SubghzCreate(_)
-            | Request::SubghzSteps(_)
-            | Request::SubghzRegion
-            | Request::SubghzEncrypt(_)
-            | Request::SubghzKeep(_)
-            | Request::SubghzSend(_) => {
+            // The others are not ours to do.
+            _ => {
                 let Some(place) = self.sessions[index].pending.iter().position(Option::is_none) else {
                     return self.refuse(index, command_id, ProblemCode::Busy);
                 };
                 let ticket = self.ticket(index, command_id, &meaning, Voice::Ours);
                 self.sessions[index].pending[place] = Some(ticket);
-                return Ok(Heard::Order(Step::Do { ticket, who: self.who(index), has_more: false }));
+                return Ok(Heard::Order(Step::Do { ticket, has_more: false }));
             }
         }
         Ok(Heard::Done)
@@ -1881,7 +1757,7 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
         if let Some((id, command_id, outcome)) = self.decided {
             let outcome = outcome.map_err(|code| self.stops.explain(code, self.place(id.index), self.now));
             let said = self.session(id).map_or(Ok(()), |session| match &outcome {
-                Ok(token) => session.reply(command_id, Reply::Pair(PairResult { token })),
+                Ok(token) => session.reply(command_id, Reply::Pair(PairResult { token }).by::<Ours>()),
                 Err(why) => session.refuse(command_id, Voice::Ours, *why),
             });
             if said.is_ok() {
@@ -1952,9 +1828,14 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
                 (self.now < at + SEEN_FOR).then_some((by, false))
             }
             _ => {
-                let is_over = |job| self.is_ending_for_person(job) || job.code == ProblemCode::NotPaired;
-                let ending = self.jobs.running().filter_map(|job| Some((job.by?, is_over(job))));
-                ending.min_by_key(|(_, is_over)| *is_over)
+                let mut ended = None;
+                for job in self.jobs.running().filter(|job| job.by.is_some()) {
+                    if job.code != ProblemCode::NotPaired && !self.is_ending_for_person(job) {
+                        return Some((job.by?, false));
+                    }
+                    ended = ended.or(Some(job));
+                }
+                Some((ended?.by?, true))
             }
         }
     }
@@ -1999,7 +1880,7 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
     }
 
     /// Tells each of these to stop.
-    fn stop_jobs(&mut self, code: ProblemCode, is_it: impl Fn(&Self, &Job) -> bool) {
+    fn stop_jobs(&mut self, code: ProblemCode, is_it: &dyn Fn(&Self, &Job) -> bool) {
         let mut numbers = [0; MOST_JOBS];
         for (place, job) in numbers.iter_mut().zip(self.jobs.running().filter(|job| is_it(self, job))) {
             *place = job.number;
@@ -2028,7 +1909,7 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
         if self.question.as_ref().is_some_and(|asking| asking.session == id) {
             self.withdraw(ProblemCode::LinkLost);
         }
-        self.stop_jobs(ProblemCode::LinkLost, |_, job| job.sends_for(id));
+        self.stop_jobs(ProblemCode::LinkLost, &|_, job| job.sends_for(id));
     }
 }
 
@@ -2082,7 +1963,8 @@ pub const fn problem(code: ProblemCode) -> Problem<'static> {
         | ProblemCode::CardLocked
         | ProblemCode::InTheWay
         | ProblemCode::Damaged
-        | ProblemCode::Silent => ProblemRetry::AfterChange,
+        | ProblemCode::Silent
+        | ProblemCode::PartMissing => ProblemRetry::AfterChange,
     };
     Problem::new(code, retry)
 }

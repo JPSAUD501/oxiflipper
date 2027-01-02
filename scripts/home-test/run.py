@@ -6,8 +6,9 @@ follows a file, and whether a crash, a hang, other hardware and missing keys are
     cargo firmware --example home_test
     run.py target/thumbv7em-none-eabihf/release/examples/home_test CARD
 
-CARD is an image with an empty file system. The test writes to a copy of it. The example says what is to be done with the
-card, such as `do card off`, and this does it. It crashes and hangs once each because that is what it is for.
+CARD is an image with an empty file system. The test writes to a copy of it, which also has the code that `cargo firmware`
+puts beside the program. It needs mmd and mcopy. The example says what is to be done with the card, such as `do card off`,
+and this does it. It crashes and hangs once each because that is what it is for.
 
 It ends with 0 when all of it held, 1 when it did not, and with the other codes of scripts/emulator/boot.py, which it uses.
 """
@@ -15,6 +16,7 @@ It ends with 0 when all of it held, 1 when it did not, and with the other codes 
 import argparse
 import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 import time
@@ -24,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "emulator"))
 from boot import Failure, Flipper
 
 MARK = b"oxi home test 1\0"
+PARTS = "::oxiflipper/parts"
 
 
 def read(flipper: Flipper) -> list[str]:
@@ -64,6 +67,9 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="home-test-") as folder:
         card = Path(folder) / "card.img"
         shutil.copyfile(given.card, card)
+        code = Path(f"{given.firmware}.pieces").glob("*.piece")
+        for call in (["mmd", "-i", card, "::oxiflipper", PARTS], ["mcopy", "-i", card, *code, PARTS]):
+            subprocess.run(call, check=True)
         flipper = Flipper(given.firmware, card, [], 10)
         try:
             said = follow(flipper)

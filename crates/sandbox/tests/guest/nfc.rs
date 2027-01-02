@@ -10,9 +10,9 @@ use oxiflipper_kit::{
     Ban, Came, Refusal, Right, Rights,
     nfc::{self, Cycles, Frame, Receive, Step as Does, Technology},
 };
-use oxiflipper_sandbox::{Drivers, End, Guest, Screen};
+use oxiflipper_sandbox::{Drivers, End, Guest, Screen, Window};
 
-use super::{Mute, NOW, OK, Room, Step, left, offers, says, script, write};
+use super::{Mute, NOW, OK, Room, Step, left, offers, says, script, with, write};
 
 const CARD: Rights = Rights::NONE.with(Right::Card);
 const NO_RIGHT: Refusal = Refusal::NotAllowed(Ban::Right(Right::Card));
@@ -78,10 +78,10 @@ fn a_driver_only_hears_what_an_app_may_and_what_can_be_done() {
     let play = |action: Action<'static>, named, given, steps| {
         let (screen, heard) = (Screen::new(), RefCell::new(Vec::new()));
         let steps = [offers(action)].into_iter().chain(steps).collect();
-        let guest = Guest::new(script(steps), room.home(), Mute, Mute, &screen);
-        let mut guest = guest.with_drivers(Echo(&heard), named, given);
+        let window = &Window::new(named, given);
+        let mut guest = Guest::new(script(steps), room.home(), Mute, Mute, &screen, window);
         for event in [Event::Look, OK] {
-            assert_eq!(room.run(guest.tell(event, NOW, |_| ())), Ok(()));
+            assert_eq!(room.run(with(window, Echo(&heard), guest.tell(event, NOW, |_| ()))), Ok(()));
         }
         heard.take()
     };
@@ -146,12 +146,12 @@ fn an_app_that_is_not_open_only_says_what_is_on_a_card() {
         (bytes[..length - 1].to_vec(), Err(End::Nonsense), vec![]),
     ] {
         let (screen, heard) = (Screen::new(), RefCell::new(Vec::new()));
-        let guest =
-            Guest::new(script(vec![look(), hears(Some(NO_RIGHT), gives(answer))]), room.home(), Mute, Mute, &screen);
-        let mut guest = guest.with_drivers(Echo(&heard), CARD, CARD);
+        let window = &Window::new(CARD, CARD);
+        let steps = vec![look(), hears(Some(NO_RIGHT), gives(answer))];
+        let mut guest = Guest::new(script(steps), room.home(), Mute, Mute, &screen, window);
         let mut found = Vec::new();
         let mut hear = |fact: Fact<'_>| found.push(fact.value.to_owned());
-        assert_eq!(room.run(guest.explain(NOW, "/ext/nfc/Casa.nfc", &mut hear)), end);
+        assert_eq!(room.run(with(window, Echo(&heard), guest.explain(NOW, "/ext/nfc/Casa.nfc", &mut hear))), end);
         assert_eq!((found, heard.take().is_empty()), (facts, true));
     }
 }

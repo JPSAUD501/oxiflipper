@@ -13,7 +13,7 @@ use embassy_stm32::{
 use oxiflipper_parts::identity::{self, Identity};
 
 use crate::{
-    bench::{Bench, Silent},
+    bench::{Bench, Rise, Silent},
     bluetooth::Bluetooth,
     bus::{self, Bus},
     clock, display,
@@ -130,6 +130,7 @@ impl Board {
                     nfc_or_rfid: p.PA2,
                     line_2: p.EXTI2,
                     line_2_interrupt: Direct::new(),
+                    line_2_rise: Rise::new(),
                     rfid_carrier: p.PA15,
                     rfid_out: Silent::new(p.PB13),
                     rfid_in: p.PC5,
@@ -137,7 +138,7 @@ impl Board {
                     ibutton: p.PB14,
                     line_14: p.EXTI14,
                     line_14_interrupt: Direct::new(),
-                    urgent: Urgent::new(),
+                    urgent: Urgent::start(),
                 }),
                 cable: Cable::new(usb::Wires::new(p.USB, p.PA11, p.PA12)),
                 speaker: Turns::new(Speaker { timer: p.TIM16, dma: p.DMA1_CH2, pin: Silent::new(p.PB8) }),

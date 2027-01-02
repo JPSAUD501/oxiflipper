@@ -22,7 +22,7 @@ use oxiflipper_ui::{
 
 use crate::{
     arena::{Arena, Block},
-    loader::{Doing, Loaded},
+    loader::{Doing, Loaded, why_not},
     slips::{Found, Slip, Work},
 };
 
@@ -96,14 +96,7 @@ impl Shelves {
 /// What is said of it to a person or to a program.
 fn code(trouble: Trouble<Error>) -> ProblemCode {
     match trouble {
-        Trouble::Code(refusal) => match refusal {
-            Refusal::Unknown => ProblemCode::NotFound,
-            Refusal::OtherBuild(_) => ProblemCode::Unsupported,
-            Refusal::Cut => ProblemCode::Damaged,
-            Refusal::Changed => ProblemCode::Changed,
-            Refusal::NoRoom => ProblemCode::Failed,
-            Refusal::Unread(error) => card_code(error),
-        },
+        Trouble::Code(refusal) => why_not(refusal),
         // It is no part that is missing or damaged, so nothing can be put back.
         Trouble::Room(Refusal::Unread(error)) => match card_code(error) {
             ProblemCode::NotFound | ProblemCode::Changed | ProblemCode::Exists => ProblemCode::Failed,

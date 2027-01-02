@@ -109,12 +109,18 @@ impl News {
         now: u64,
     ) -> Option<Event<'n>> {
         let Self { screen, lock, card, setting, alarms, .. } = self;
-        let of_jobs = jobs.iter().map(|job| job.event).chain(self.home.numbers());
         let stop = stops.event(place, now);
-        let events =
-            [screen.number, lock.number, card.number, setting.number, alarms.number].into_iter().chain(of_jobs);
-        let events = events.chain(stop.map(|(number, _)| number));
-        let next = events.filter(|event| *event > number).min()?;
+        let mut next = u32::MAX;
+        let mut see = |event: u32| next = if event > number { next.min(event) } else { next };
+        for event in [screen.number, lock.number, card.number, setting.number, alarms.number] {
+            see(event);
+        }
+        jobs.iter().for_each(|job| see(job.event));
+        self.home.numbers().for_each(&mut see);
+        stop.iter().for_each(|(event, _)| see(*event));
+        if next == u32::MAX {
+            return None;
+        }
         let (at, what) = if next == screen.number {
             (screen.at, EventWhat::Screen(EventScreenChanged { revision: screen.to }))
         } else if next == lock.number {

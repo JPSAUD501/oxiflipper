@@ -3,7 +3,7 @@
 """Runs firmware/examples/mods_test.rs in the emulator with our apps on its card, and says whether they open, close and
 stay in their place.
 
-    cargo apps --example mods_test
+    OXIFLIPPER_LARGE_EXAMPLE=1 cargo apps --example mods_test
     run.py [--pictures FOLDER] target/thumbv7em-none-eabihf/release/examples/mods_test EMULATOR
 
 EMULATOR is a folder where scripts/emulator/setup.sh built one. The packages are those that `cargo apps` left in

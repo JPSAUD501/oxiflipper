@@ -3,9 +3,14 @@
 //! The interrupts that more than one driver needs, and how urgent each interrupt is. The others are bound in the file of
 //! their driver. Embassy wants all the ones of a transfer in one type, so these are together.
 
-use core::marker::PhantomData;
+use core::{
+    marker::PhantomData,
+    mem::transmute,
+    ptr::{self, NonNull, null_mut},
+    sync::atomic::{AtomicPtr, Ordering::Relaxed},
+};
 
-use cortex_m::peripheral::NVIC;
+use cortex_m::{interrupt::free, peripheral::NVIC};
 use embassy_stm32::{
     bind_interrupts, dma, exti,
     interrupt::{
@@ -14,7 +19,6 @@ use embassy_stm32::{
     },
     peripherals,
 };
-use embassy_sync::blocking_mutex::CriticalSectionMutex;
 
 use crate::{
     header::{edges::Told, heard::Look, row::Fills},
@@ -84,21 +88,40 @@ pub fn rank(all: &NVIC) {
     TSC::set_priority(URGENT);
 }
 
-type Code = CriticalSectionMutex<Option<fn()>>;
+/// What runs in an interrupt, and what it works on. Both can be in memory that code from the card has, so this is all that
+/// the flash has of it. Whoever put it here takes it back before either of the two goes.
+///
+/// The two change together, with the interrupts off. The interrupt itself looks without that, because a reader of a contact
+/// key gives it no time.
+pub struct Slot {
+    run: AtomicPtr<()>,
+    on: AtomicPtr<()>,
+}
+
+impl Slot {
+    const fn empty() -> Self {
+        Self { run: AtomicPtr::new(null_mut()), on: AtomicPtr::new(null_mut()) }
+    }
+
+    fn set(&self, run: *mut (), on: *mut ()) {
+        self.run.store(run, Relaxed);
+        self.on.store(on, Relaxed);
+    }
+}
 
 /// An interrupt in which whoever has the part runs code of its own. Embassy's handler for the same part is not there
 /// too: it turns off what it finds, which may be what just came for that code.
 pub trait Lent: Interrupt {
-    fn code() -> &'static Code;
+    fn slot() -> &'static Slot;
     fn turn_off();
 }
 
 macro_rules! lend {
     ($($interrupt:ident),* => $turn_off:expr) => {$(
         impl Lent for $interrupt {
-            fn code() -> &'static Code {
-                static CODE: Code = Code::new(None);
-                &CODE
+            fn slot() -> &'static Slot {
+                static SLOT: Slot = Slot::empty();
+                &SLOT
             }
 
             fn turn_off() {
@@ -124,14 +147,21 @@ impl<I: Lent> Direct<I> {
 
     /// Set the part up first, and then what came before is forgotten. The code looks at the flag that it runs for, because
     /// this interrupt can have others, and clears it, or it never stops running.
+    ///
+    /// # Safety
+    /// What this gives is dropped and never forgotten, or the interrupt goes on with what is no longer there.
     #[allow(dead_code, reason = "no radio has a driver yet")]
-    pub fn run(&mut self, code: fn()) -> Running<'_, I> {
-        Self::new().run_alone(code)
+    pub unsafe fn run<'d, T: Sync>(&'d mut self, on: &'d T, code: fn(&T)) -> Running<'d, I> {
+        // SAFETY: the same.
+        unsafe { Self::new().run_alone(on, code) }
     }
 
     /// The same for who has the right itself.
-    pub fn run_alone<'d>(self, code: fn()) -> Running<'d, I> {
-        I::code().lock(|slot| *slot = Some(code));
+    ///
+    /// # Safety
+    /// As for [`run`](Self::run).
+    pub unsafe fn run_alone<'d, T: Sync>(self, on: &'d T, code: fn(&T)) -> Running<'d, I> {
+        free(|_| I::slot().set(code as *mut (), ptr::from_ref(on).cast_mut().cast()));
         // A key that was just pressed stays, because its line still asks.
         I::unpend();
         // SAFETY: its handlers are bound above, and share nothing outside of a critical section.
@@ -142,8 +172,12 @@ impl<I: Lent> Direct<I> {
 
 impl<I: Lent> Handler<I> for Direct<I> {
     unsafe fn on_interrupt() {
-        if let Some(code) = I::code().lock(|slot| *slot) {
-            code();
+        let Slot { run, on } = I::slot();
+        // SAFETY: it is from `run_alone`, which knows that this works on what it was given with it, and that both are there. A
+        // reference and a pointer that is not null are the same for a call.
+        let run = unsafe { transmute::<*mut (), Option<fn(NonNull<()>)>>(run.load(Relaxed)) };
+        if let Some((run, on)) = run.zip(NonNull::new(on.load(Relaxed))) {
+            run(on);
         }
     }
 }
@@ -153,9 +187,9 @@ pub struct Running<'d, I: Lent>(PhantomData<&'d mut I>);
 
 impl<I: Lent> Drop for Running<'_, I> {
     fn drop(&mut self) {
-        I::code().lock(|slot| {
+        free(|_| {
             I::turn_off();
-            *slot = None;
+            I::slot().set(null_mut(), null_mut());
         });
     }
 }

@@ -9,10 +9,12 @@ publish.workspace = true
 
 [dependencies]
 object = { version = "0.40.0", default-features = false, features = ["elf", "read_core", "std"] }
+oxiflipper-compiler = { path = "../compiler" }
 oxiflipper-hash.workspace = true
 oxiflipper-modules.workspace = true
 oxiflipper-pack.workspace = true
 rustc-demangle = "0.1"
+serde_json.workspace = true
 
 [lints]
 workspace = true

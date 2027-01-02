@@ -65,12 +65,11 @@ impl Country {
 
     /// Follows the two switches, at the start and after each change. A build without Sub-GHz has none, and they are off.
     pub fn follow<A: App>(&self, shell: &Shell<A>) {
-        let mut switches = Switches::default();
-        shell.each_setting(&mut |group, setting| match (group, setting.key) {
-            ("subghz", "beyond") => switches.beyond = setting.now == "on",
-            ("subghz", "wider") => switches.wider = setting.now == "on",
-            _ => {}
-        });
-        self.law.switch(switches);
+        let is_on = |name| {
+            let mut is_on = false;
+            shell.find_setting(name, &mut |setting| is_on = setting.now == "on");
+            is_on
+        };
+        self.law.switch(Switches { beyond: is_on("subghz.beyond"), wider: is_on("subghz.wider") });
     }
 }

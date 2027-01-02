@@ -26,7 +26,7 @@ use oxiflipper_kit::{
 };
 use oxiflipper_modules::Bytes;
 use oxiflipper_ports::{Card, Files, Folder, KeyDesk, Keys, Pool};
-use oxiflipper_sandbox::{Allowed, Checked, Guest, Home, Now, Package, Screen, Slots, load};
+use oxiflipper_sandbox::{Allowed, Checked, Guest, Home, Now, Package, Screen, Slots, Window, load};
 use oxiflipper_storage::{Error, File};
 use oxiflipper_ui::Erased;
 
@@ -34,6 +34,8 @@ use oxiflipper_ui::Erased;
 mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
+#[path = "../src/beside.rs"]
+mod beside;
 #[path = "../src/bluetooth.rs"]
 mod bluetooth;
 #[path = "../src/board.rs"]
@@ -115,6 +117,7 @@ mod usb;
 mod watch;
 
 use arena::Arena;
+use beside::beyond;
 use board::Board;
 use cage::{Cage, Seat};
 use ports::{app_secrets::AppSecrets, files::OwnDesk, store::Store};
@@ -170,8 +173,14 @@ fn take_apart() -> (Parts, SCB) {
 
 /// Apart, because it is on the stack for a moment too.
 #[inline(never)]
-fn card_keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
-    defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(card.detect, shared)))
+fn card_keeper(card: board::Card, shared: &'static Shared, arena: &'static Arena) -> &'static card::Keeper {
+    defmt::unwrap!(beyond!(card::Keeper, arena)).write(card::keeper(card.detect, shared))
+}
+
+/// Apart from the first task, as in the firmware.
+#[inline(never)]
+fn store(shared: &'static Shared, arena: &'static Arena) -> &'static Store {
+    defmt::unwrap!(beyond!(Store, arena)).write(Store::new(&shared.flash, &shared.second_core))
 }
 
 /// The first task, which starts the others: what they share is only made for one executor.
@@ -180,8 +189,9 @@ async fn begin(parts: Parts) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
     let Parts { shared, card, mailbox, seat } = parts;
-    let keeper = card_keeper(card, shared);
-    let store: &Store = defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core)));
+    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    let keeper = card_keeper(card, shared, arena);
+    let store = store(shared, arena);
     let pool: &Pool = defmt::unwrap!(cortex_m::singleton!(: Pool = Pool::new()));
     let desk: &KeyDesk = defmt::unwrap!(cortex_m::singleton!(: KeyDesk = KeyDesk::new()));
     let secrets: &AppSecrets = defmt::unwrap!(cortex_m::singleton!(: AppSecrets = AppSecrets::new(store, pool)));
@@ -192,7 +202,7 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(ports::app_secrets::run(secrets)));
     let desks = platform::card::start(tasks, keeper, &ports::clock::Ticking);
     let device = Device { store, secrets, keys: Keys::new(desk), mailbox: Mailbox::new(mailbox, &shared.second_core) };
-    tasks.spawn(defmt::unwrap!(judge(device, desks.front, desks.guest, seat)));
+    tasks.spawn(defmt::unwrap!(judge(device, arena, desks.front, desks.guest, seat)));
 }
 
 struct Device {
@@ -208,16 +218,15 @@ const OTHER: &str = "other.oxi";
 const LONG: Duration = Duration::from_secs(30);
 
 #[embassy_executor::task]
-async fn judge(device: Device, packages: OwnDesk, home: OwnDesk, seat: Seat) {
+async fn judge(device: Device, arena: &'static Arena, packages: OwnDesk, home: OwnDesk, seat: Seat) {
     let mut found = Findings;
     let Device { store, secrets, keys, mut mailbox } = device;
     let is_there_at_once = secrets.list_key().is_ok();
     found.is("the second core starts", mailbox.start().await.is_ok());
 
-    let arena = defmt::unwrap!(Arena::take());
     let screen = defmt::unwrap!(cortex_m::singleton!(: Screen = const { Screen::new() }));
     let (packages, home, seat) = (RefCell::new(packages), RefCell::new(home), RefCell::new(seat));
-    let place = Place { secrets, keys, arena: &arena, screen, packages: &packages, home: &home, seat: &seat };
+    let place = Place { secrets, keys, arena, screen, packages: &packages, home: &home, seat: &seat };
     let Some(locker) = place.allow(LOCKER, None).await else { return found.is("the card has the packages", false) };
     let Some(other) = place.allow(OTHER, None).await else { return found.is("the card has the packages", false) };
     let is_first = !place.has_locked().await;
@@ -304,7 +313,8 @@ impl Place<'_> {
         let Ok(placed) = load(&mut package, allowed, block.bytes(), base).await else { return false };
         let Some(cage) = Cage::new(&mut seat, block, &placed) else { return false };
         let device = Mine { secrets: self.secrets, keys: self.keys, app: *allowed };
-        let mut guest = Guest::new(cage, home, Mute, device, self.screen);
+        let window = Window::shut();
+        let mut guest = Guest::new(cage, home, Mute, device, self.screen, &window);
         if guest.tell(Event::Open { file: Some(deed), random: 0 }, now(), |_| ()).await.is_err() {
             return false;
         }

@@ -1,27 +1,29 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Who is there besides the jobs, for as long as the device is on: what a program on a computer or a phone talks to, the
-//! updater, the theme, the lock and the keyboard. `src/start.rs` starts none of them yet.
+//! updater, the lock and the keyboard. `src/start.rs` starts none of them yet.
 
 use core::cell::RefCell;
 
 use embassy_executor::Spawner;
-use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
 use embassy_time::Instant;
 use oxiflipper_area_home as home;
 use oxiflipper_operations::{Calls, Unpacking};
 use oxiflipper_packages::Own as Chosens;
 use oxiflipper_parts::identity::Identity;
 use oxiflipper_ports::{Asking, KeyDesk, Keys, Links, Pool, disk::Disk, mods::Shelf};
-use oxiflipper_theme::ThemeName;
+use oxiflipper_programs::Answers;
 use oxiflipper_usb::Serial;
 
 use crate::{
     arena::Arena,
+    at_cable::AtCables,
     card::Keeper,
     handed, pieces,
     platform::{
         self,
+        answers::{self, Counter},
+        at_cable::AtCable,
         beacon::Finder,
         cable::{CommandLine, Guest, Role, Users},
         commands::{self, Code, Drivers},
@@ -32,9 +34,11 @@ use crate::{
         notices::Notices,
         region::Country,
         roles::Roles,
-        theme::{self, Tools, Wardrobe},
+        sets::Sets,
+        theme::Wardrobe,
     },
     ports::{
+        app_cable::AppAtCable,
         bench::cable::PlugRole,
         bridge::Adapter,
         card_reader::CardRole,
@@ -82,13 +86,11 @@ pub struct World {
     pub roles: &'static Roles,
     pub links: &'static dyn Links,
     pub keyboard: &'static Keyboard,
-    pub adapter: &'static Adapter<Terminal>,
+    pub at_cable: &'static AtCables,
+    /// For the tests. A piece that made one of these would leave the cable with a table that goes with the piece.
+    pub plug_role: &'static dyn Role,
+    pub reader_role: &'static dyn Role,
     pub lender: &'static RefCell<dyn Disk>,
-    #[cfg(feature = "apps")]
-    pub disk: &'static DiskRole,
-    pub plug: &'static PlugRole,
-    pub reader: &'static CardRole,
-    pub login_key: &'static LoginKey,
     /// Only for the key to log in and for the look at the keys from the factory. The task that answers there is the one that
     /// `src/start.rs` has for the jobs in front, which has one desk.
     pub keys: &'static KeyDesk,
@@ -102,6 +104,8 @@ pub struct World {
     identity: &'static Identity,
     calls: &'static Calls,
     offer: &'static Offer,
+    own: &'static Own,
+    files: &'static Files,
     unpacking: &'static Unpacking,
     sessions: &'static Sessions,
     pub console: &'static Console,
@@ -109,6 +113,12 @@ pub struct World {
 }
 
 impl World {
+    /// Where the drivers of one area come from.
+    pub fn sets(&self) -> Sets {
+        let Self { shared, shelves, arena, keeper, random, .. } = *self;
+        Sets { shared, shelves, arena, keeper, random }
+    }
+
     /// The first of these is of `src/start.rs`, which has all that is handed here. Apart from the task, which would keep the
     /// room for what is made.
     #[inline(never)]
@@ -118,7 +128,8 @@ impl World {
         let identity = lasting!(Identity, handed());
         let machine = lasting!(Machine, Machine::new(*identity, store, keeper, shared.bluetooth, arena, shared));
         let chosens = Chosens { store, chosen: handed() };
-        let updates = lasting!(Updates, Updates::new(machine, chosens, arena, crate::made::MANIFEST.modules));
+        let updates =
+            lasting!(Updates, Updates::new(machine, chosens, arena, crate::piece::needed(crate::made::MANIFEST)));
         let (calls, offer) = (lasting!(Calls, Calls::new()), lasting!(Offer, Offer::new()));
         let unpacking = lasting!(Unpacking, Unpacking::new());
 
@@ -129,7 +140,27 @@ impl World {
 
         let me = platform::guise::put_on(&handed(), identity);
         let place = defmt::unwrap!(cortex_m::singleton!(: Option<Keyboard> = None));
-        let disk: &DiskRole = lasting!(DiskRole, DiskRole::new(keeper, handed()));
+        let keyboard = keyboard::new(place, users, roles, &me);
+        let disk = lasting!(DiskRole, DiskRole::new(keeper, handed()));
+        let reader = lasting!(CardRole, CardRole::new(handed()));
+        let app = AppAtCable::new(users, arena, disk, reader, handed(), Terminal(console));
+        let app = lasting!(AppAtCable<Terminal>, app);
+        let at_cable = lasting!(
+            AtCables,
+            AtCables {
+                disk: AtCable::new(disk, keeper),
+                adapter: AtCable::new(adapter(users, console), keeper),
+                reader: AtCable::new(reader, keeper),
+                login_key: AtCable::new(lasting!(LoginKey, LoginKey::new()), keeper),
+                plug: AtCable::new(lasting!(PlugRole, PlugRole::new()), keeper),
+                keyboard: AtCable::new(keyboard, keeper),
+                app_controls: AtCable::new(app, keeper),
+                app_ports: AtCable::new(app, keeper),
+                app_class: AtCable::new(app, keeper),
+                app_card: AtCable::new(app, keeper),
+            }
+        );
+        keyboard::is_played_by(keyboard, &at_cable.keyboard.role);
         let (mods, _) = mods::shelves();
         let world = lasting!(
             World,
@@ -142,18 +173,15 @@ impl World {
                 users,
                 roles,
                 links,
-                keyboard: keyboard::new(place, users, roles, &me),
-                adapter: lasting!(Adapter<Terminal>, Adapter::new(users, handed(), Terminal(console))),
-                lender: lender(disk, users),
-                #[cfg(feature = "apps")]
-                disk,
-                plug: lasting!(PlugRole, PlugRole::new()),
-                reader: lasting!(CardRole, CardRole::new(handed())),
-                login_key: lasting!(LoginKey, LoginKey::new()),
+                keyboard,
+                at_cable,
+                plug_role: &at_cable.plug.role,
+                reader_role: &at_cable.reader.role,
+                lender: lender(at_cable, users),
                 keys: lasting!(KeyDesk, KeyDesk::new()),
                 asking: lasting!(Asking, Asking::new()),
                 mods: mods.front,
-                wardrobe: lasting!(Wardrobe, theme::wardrobe(handed::<ThemeName>())),
+                wardrobe: handed(),
                 machine,
                 updates,
                 store,
@@ -161,6 +189,8 @@ impl World {
                 identity,
                 calls,
                 offer,
+                own,
+                files,
                 unpacking,
                 sessions,
                 console,
@@ -171,8 +201,12 @@ impl World {
     }
 }
 
-fn lender(disk: &'static DiskRole, users: &'static Users) -> &'static RefCell<dyn Disk> {
-    lasting!(RefCell<oxiflipper_usb::Lender<'static, &'static dyn Role>>, RefCell::new(disk.port(users)))
+fn lender(AtCables { disk, .. }: &'static AtCables, users: &'static Users) -> &'static RefCell<dyn Disk> {
+    lasting!(RefCell<oxiflipper_usb::Lender<'static, &'static dyn Role>>, RefCell::new(disk.of.port(users, &disk.role)))
+}
+
+fn adapter(users: &'static Users, console: &'static Console) -> &'static Adapter<Terminal> {
+    lasting!(Adapter<Terminal>, Adapter::new(users, handed(), Terminal(console)))
 }
 
 /// Apart, because the sessions and the console are large while they are made.
@@ -196,7 +230,6 @@ pub struct Guests {
     pub home: Home,
     pub notices: Notices,
     pub lock: &'static Lock,
-    pub wardrobe: &'static Wardrobe,
     pub calls: &'static Calls,
     pub offer: &'static Offer,
     pub console: &'static Console,
@@ -211,11 +244,11 @@ pub struct Guests {
 #[inline(never)]
 pub fn start(tasks: Spawner, lent: &crate::works::Lent) {
     let world = lent.world;
-    let World { shared, keeper, store, roles, machine, arena, .. } = *world;
+    let World { keeper, store, roles, machine, arena, .. } = *world;
     tasks.spawn(defmt::unwrap!(machine::run(machine)));
     start_commands(tasks, world);
     tasks.spawn(defmt::unwrap!(run_sessions(world.sessions)));
-    tasks.spawn(defmt::unwrap!(pieces::command_line(world.console, arena, keeper)));
+    tasks.spawn(defmt::unwrap!(run_console(world.console)));
     tasks.spawn(defmt::unwrap!(keyboard::run(world.keyboard, roles)));
     // What a computer sees while nobody else wants the cable. `src/start.rs` has nobody there.
     let usual: &'static dyn Role = world.console;
@@ -223,9 +256,6 @@ pub fn start(tasks: Spawner, lent: &crate::works::Lent) {
 
     let lock: &Lock = lasting!(Lock, Lock::new(store, machine));
     tasks.spawn(defmt::unwrap!(lock::run(lock)));
-    let desk = lasting!(Mutex<NoopRawMutex, OwnDesk>, Mutex::new(handed()));
-    let tools = Tools { flash: &shared.flash, core: &shared.second_core, store, desk, arena, keeper };
-    tasks.spawn(defmt::unwrap!(theme::run(world.wardrobe, tools)));
 
     let crash = |why, is_kept| {
         let why = match why {
@@ -236,8 +266,11 @@ pub fn start(tasks: Spawner, lent: &crate::works::Lent) {
     };
     let guests = platform::home::Guests { crash, hardware: &home::OTHER_VERSION, keys: &home::NO_KEYS };
     let home = platform::home::start(tasks, keeper, handed(), Keys::new(world.keys), world.identity, guests, arena);
+    let counter = lasting!(Counter, Counter::new());
+    tasks.spawn(defmt::unwrap!(answers::run(counter, world.sessions.news(), arena, keeper)));
     let host = defmt::unwrap!(cortex_m::singleton!(
-        : Host<crate::areas::App> = Host::new(world.sessions, world.console, world.links, &home::ALARM)
+        : Host<crate::areas::App> =
+            Host::new(world.sessions, world.console, world.links, &home::ALARM, Answers::FromCard(counter))
     ));
     let notices =
         platform::notices::Guests { low: &home::BATTERY_LOW, empty: &home::BATTERY_EMPTY, alarm: &home::ALARM };
@@ -247,7 +280,6 @@ pub fn start(tasks: Spawner, lent: &crate::works::Lent) {
         home,
         notices: Notices::new(notices),
         lock,
-        wardrobe: world.wardrobe,
         calls: world.calls,
         offer: world.offer,
         console: world.console,
@@ -277,6 +309,8 @@ fn start_commands(tasks: Spawner, world: &'static World) {
         choices: handed(),
         updates: world.updates,
         offer: world.offer,
+        own: world.own,
+        files: world.files,
     };
     tasks.spawn(defmt::unwrap!(pieces::commands(code, drivers)));
     tasks.spawn(defmt::unwrap!(commands::keep_pins(calls, shared)));
@@ -286,4 +320,9 @@ fn start_commands(tasks: Spawner, world: &'static World) {
 #[embassy_executor::task]
 async fn run_sessions(sessions: &'static Sessions) {
     sessions.run().await
+}
+
+#[embassy_executor::task]
+async fn run_console(console: &'static Console) {
+    console.run().await
 }

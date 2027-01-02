@@ -5,7 +5,7 @@
 //!
 //! Nothing here writes to the flash. The updater does that, after the device ended as it always does.
 
-use oxiflipper_modules::Listed;
+use oxiflipper_modules::Needed;
 use oxiflipper_packages::{Last, OnCard, Own, Ports, Settings, told, untold};
 use oxiflipper_ports::Card;
 use oxiflipper_rescue::{Journal, Page, Torn};
@@ -20,19 +20,13 @@ pub struct Updates {
     machine: &'static Machine,
     own: Own<'static>,
     arena: &'static Arena,
-    /// The parts of this firmware that are on the card, as its image lists them. There is none while all of it is in the
-    /// flash.
-    parts: &'static [Listed],
+    /// What this firmware loads from the card, as its image lists it.
+    needed: Needed,
 }
 
 impl Updates {
-    pub const fn new(
-        machine: &'static Machine,
-        own: Own<'static>,
-        arena: &'static Arena,
-        parts: &'static [Listed],
-    ) -> Self {
-        Self { machine, own, arena, parts }
+    pub const fn new(machine: &'static Machine, own: Own<'static>, arena: &'static Arena, needed: Needed) -> Self {
+        Self { machine, own, arena, needed }
     }
 
     /// For what `crates/packages` does without the memory, such as finding the packages.
@@ -42,7 +36,7 @@ impl Updates {
             clock: &Ticking,
             battery: &battery::Kept,
             machine: self.machine,
-            parts: self.parts,
+            needed: self.needed,
             own: self.own,
         }
     }

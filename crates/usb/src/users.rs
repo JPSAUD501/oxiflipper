@@ -277,6 +277,16 @@ impl<R: Copy> Users<R> {
         self.change(|table| table.is_seen = is_seen);
     }
 
+    /// Whether there is memory for the role that has to be there, which comes as soon as there is.
+    pub fn has_room(&self, has_room: bool) {
+        self.change(|table| {
+            let claim = table.on.and_then(|act| act.claim);
+            if let Some(holder) = claim.and_then(|claim| table.holder(claim)) {
+                holder.lacks_room = !has_room;
+            }
+        });
+    }
+
     /// For the command line: a program opened it.
     pub fn guest(&self) -> Guest<'_, R> {
         self.change(|table| table.guest = Some(Name::EMPTY));
@@ -387,18 +397,13 @@ impl<R: Copy> Drop for Claim<'_, R> {
 }
 
 impl<R: Copy> Part<'_, R> {
-    /// Whether there was memory for it.
-    pub fn has_room(&self, has_room: bool) {
-        self.change(|holder| holder.lacks_room = !has_room);
-    }
-
     /// It ended by itself, and does not come again.
     pub fn is_over(self) {
-        self.change(|holder| holder.is_over = true);
-    }
-
-    fn change(&self, change: impl FnOnce(&mut Holder<R>)) {
-        self.users.change(|table| table.holder(self.act.claim?).map(change));
+        self.users.change(|table| {
+            if let Some(holder) = self.act.claim.and_then(|claim| table.holder(claim)) {
+                holder.is_over = true;
+            }
+        });
     }
 }
 

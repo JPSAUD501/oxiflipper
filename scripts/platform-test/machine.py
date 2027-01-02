@@ -10,6 +10,7 @@ import re
 import socket
 import struct
 import sys
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
 from typing import NamedTuple
@@ -84,10 +85,11 @@ class Symbols:
                 return "::".join(names_in(name)) or name
         return f"{address:#010x}"
 
-    def ends(self, name: str) -> set[int]:
-        """Where this function returns, or the one that it goes on into at its end."""
+    def ends(self, name: str) -> dict[int, int]:
+        """Where this function returns, or the one that it goes on into at its end, and how much of the stack each of these
+        gives back. Others may go on into the same one, so the stack says who returns there."""
         value, length = self.of[name]
-        ends, functions = set[int](), {(value & ~1, length)}
+        ends, functions = dict[int, int](), {(value & ~1, length)}
         seen = set[tuple[int, int]]()
         while functions:
             seen.add(function := functions.pop())
@@ -98,15 +100,19 @@ class Symbols:
             raise Failure(NO_EMULATOR, f"{name} never returns, so nobody can say when the tasks end.")
         return ends
 
-    def ways_out(self, value: int, length: int) -> tuple[set[int], set[int]]:
-        """Where a function returns, and where it jumps to outside of itself."""
+    def ways_out(self, value: int, length: int) -> tuple[dict[int, int], set[int]]:
+        """Where a function returns, with how much of the stack that gives back, and where it jumps to outside of itself."""
         base, code = next((base, data) for base, data in self.loaded if base <= value < base + len(data))
-        at, returns, goes_on = value, set[int](), set[int]()
+        at, returns, goes_on = value, dict[int, int](), set[int]()
         while at < value + length:
             first, second = struct.unpack_from("<HH", code, at - base)
             # `bx lr`, a `pop` of the program counter, and the long form of that.
-            if first == 0x4770 or first >> 8 == 0xBD or (first == 0xE8BD and second >> 15):
-                returns.add(at)
+            if first == 0x4770:
+                returns[at] = 0
+            elif first >> 8 == 0xBD:
+                returns[at] = 4 * (first & 0x1FF).bit_count()
+            elif first == 0xE8BD and second >> 15:
+                returns[at] = 4 * second.bit_count()
             # `b`, and the long form of that.
             to = None
             if first >> 11 == 0b11100:
@@ -141,7 +147,7 @@ def names_in(mangled: str) -> list[str]:
 class Debugger:
     """As much of GDB's protocol as this needs. It stops the emulator at a few places, and knows where and when."""
 
-    PROGRAM_COUNTER = 15
+    STACK, PROGRAM_COUNTER = 13, 15
     CLOCK = "qRcmd," + b"qom-get /machine clock".hex()
 
     def __init__(self, path: Path, places: set[int]):
@@ -149,7 +155,7 @@ class Debugger:
         self.socket.settimeout(PATIENCE)
         self.socket.connect(str(path))
         self.heard = b""
-        self.places, self.at, self.clock = places, 0, 0
+        self.places, self.at, self.clock, self.stack = places, 0, 0, 0
         self._ask(*(f"Z1,{place:x},2" for place in places))
 
     def close(self) -> None:
@@ -157,19 +163,28 @@ class Debugger:
 
     def go_on(self) -> int:
         """Until it gets to one of its places, and says which. Where it stands does not count until it is left."""
-        # Whoever goes on from a place at which the emulator is to stop does not get away from there.
-        aside = [f"z1,{self.at:x},2"] if self.at in self.places else []
-        *_, stopped = self._ask(*aside, "c")
+        # Whoever goes on from a place at which the emulator is to stop does not get away from there. So that one is aside for
+        # one step, and no longer, because it may be the next one too. The step may also lead to another one.
+        if self.at in self.places:
+            self._run(f"z1,{self.at:x},2", "s", after=f"Z1,{self.at:x},2")
+            if self.at in self.places:
+                return self.at
+        self._run("c")
+        return self.at
+
+    def _run(self, *packets: str, after: str | None = None) -> None:
+        *_, stopped = self._ask(*packets)
         if stopped[:1] in ("W", "X"):
             raise TurnedOff("The power went off.")
-        self._ask(*(packet.replace("z", "Z") for packet in aside))
+        if after:
+            self._ask(after)
         self.look()
-        return self.at
 
     def look(self) -> None:
         """Where it stands, and when, in microseconds of the emulator."""
-        at, clock = self._ask(f"p{self.PROGRAM_COUNTER:x}", self.CLOCK)
-        self.at, self.clock = struct.unpack("<I", bytes.fromhex(at[:8]))[0], int(clock)
+        at, stack, clock = self._ask(f"p{self.PROGRAM_COUNTER:x}", f"p{self.STACK:x}", self.CLOCK)
+        self.at, self.stack = (int.from_bytes(bytes.fromhex(said[:8]), "little") for said in (at, stack))
+        self.clock = int(clock)
 
     def number(self, address: int) -> int:
         """The word that is there."""
@@ -267,26 +282,25 @@ class Machine:
 
     def turn(self) -> Turn:
         """Lets the tasks have their next one."""
-        self._until({self.begin})
-        began = self.clock()
-        self._until(self.ends)
+        assert self.debugger
+        self._until(lambda at: at == self.begin)
+        began, stack = self.clock(), self.debugger.stack
+        self._until(lambda at: at in self.ends and self.debugger.stack + self.ends[at] == stack)
         ended = self.clock()
         if began - self.was_free > AT_ONCE:
             self.busy_since = began
         self.longest = max(self.longest, ended - self.busy_since)
         self.was_free = ended
-        assert self.debugger
         before, self.drawn = self.drawn, self.debugger.number(self.pictures)
         return Turn(began, ended, self.drawn != before)
 
-    def _until(self, places: set[int]) -> int:
+    def _until(self, is_it: Callable[[int], bool]) -> None:
         assert self.debugger
-        at = self.debugger.go_on()
-        if at == self.reset:
-            raise Ended(self.why())
-        if at not in places:
-            raise TurnedOff("It turned the power off.")
-        return at
+        while not is_it(at := self.debugger.go_on()):
+            if at == self.reset:
+                raise Ended(self.why())
+            if at not in self.debugger.places:
+                raise TurnedOff("It turned the power off.")
 
     def why(self) -> str:
         """What the firmware left in its memory before it began anew, in crates/services/src/record.rs."""

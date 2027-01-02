@@ -40,7 +40,7 @@ pub use why::Why;
 use words::{
     ADD, CARD_IN_USE, CODE, COLOR, COLORS, DAMAGED, DIFFERENT, FROM_TO, GETTING_READY, GONE, GOT_IT, HUNDRED, ICONS,
     IN_FOLDER, IN_USE, IS_IT_THERE, LETTERS, LIGHT, LOOKING, MENU, MORE_LEFT, NO_ROOM, NOT_KEPT, NOT_READ, NOT_USED,
-    NOTHING, ORIGINAL, OTHER, PUT_IT, READING, STRENGTH, TAKES_PIN, THEME, THEMES_ON_IT, TURN_ON, UNUSED,
+    NOTHING, ORIGINAL, OTHER, PART_MISSING, PUT_IT, READING, STRENGTH, TAKES_PIN, THEME, THEMES_ON_IT, TURN_ON, UNUSED,
 };
 pub use work::{Found, Tools, Work, work};
 
@@ -178,7 +178,12 @@ struct Report {
 const ORIGINAL_ROW: usize = 0;
 const BEFORE_THEMES: usize = 1;
 /// The main menu, in the style of the settings, for whoever wants to see one: Back comes from there to the list of them.
-const TRY_MENU: &str = "home.more";
+const TRY_MENU: &str = "mine.menu";
+const ITS_AREA: &str = "mine";
+/// It in no style at all: one of the tabs of the first screen.
+const TRY_TAB: &str = "home.more";
+/// Where the parts of the firmware that are not on the card come back.
+const REPAIR: &str = "update.repair";
 /// Two pages of the settings, which say how the device looks and are kept there.
 const DOLPHIN_PAGE: &str = "settings.dolphin";
 const TOP_BAR_PAGE: &str = "settings.line";
@@ -527,9 +532,16 @@ impl Look {
             ProblemCode::Damaged => sight.say(DAMAGED),
             ProblemCode::Failed => sight.say(NOT_KEPT),
             ProblemCode::Busy => sight.say(CARD_IN_USE),
+            ProblemCode::PartMissing => sight.say(PART_MISSING),
+            ProblemCode::TooManyOpen => sight.say(common::TOO_MANY),
             _ => "",
         };
-        let action = Action::press(sight.say(if is_for_good(why) { GOT_IT } else { common::TRY_AGAIN }));
+        let action = match why {
+            ProblemCode::PartMissing if sight.has(REPAIR) => common::PUT_BACK,
+            _ if is_for_good(why) => GOT_IT,
+            _ => common::TRY_AGAIN,
+        };
+        let action = Action::press(sight.say(action));
         let action = if job.is_use && !is_for_good(why) { action.commits() } else { action };
         let heading = if job.is_use { NOT_USED } else { NOT_READ };
         let message =
@@ -624,7 +636,7 @@ fn strength(dial: &Dial) -> Option<Number<1, 255>> {
 
 /// Another try would end the same way.
 const fn is_for_good(why: ProblemCode) -> bool {
-    matches!(why, ProblemCode::Invalid | ProblemCode::NotFound)
+    matches!(why, ProblemCode::Invalid | ProblemCode::NotFound | ProblemCode::PartMissing)
 }
 
 /// The themes are on the card, and it is in their way.
@@ -962,6 +974,8 @@ impl Area for Look {
         give("damaged", failed(true, ProblemCode::Damaged));
         give("not-kept", failed(true, ProblemCode::Failed));
         give("card-in-use", failed(true, ProblemCode::Busy));
+        give("part-missing", failed(true, ProblemCode::PartMissing));
+        give("too-much-open", failed(true, ProblemCode::TooManyOpen));
         give("check", failed(false, ProblemCode::NotFound));
         give("again", failed(true, ProblemCode::Refused));
         give("", parts(report(false, &LEFT, 6, 34)));
@@ -1051,6 +1065,9 @@ impl Look {
                 self.screen = Screen::Parts { scroll: Scroll::default(), is_used: true };
                 Change::Opened.into()
             }
+            Screen::Failed { why: ProblemCode::PartMissing, .. } if is_ok && around.has(REPAIR) => {
+                Step::Go(Route::to(REPAIR))
+            }
             // The list is read again, without what is not there any more.
             Screen::Failed { why, .. } if is_ok && is_for_good(*why) => self.back(&around.settings().look),
             Screen::Failed { job, .. } if is_ok => {
@@ -1065,9 +1082,11 @@ impl Look {
                 if let Some(menu) = Menu::ALL.get(*selected) {
                     around.change_device().look.menu = *menu;
                 }
+                let has_style = around.settings().look.menu.style().is_some();
+                let tries = if has_style && around.has(ITS_AREA) { TRY_MENU } else { TRY_TAB };
                 // Its name says little to who never had one of these, so it is seen at once.
-                if around.has(TRY_MENU) {
-                    Step::Go(Route::Spot(Spot::new(TRY_MENU).about(oxiflipper_design::Line::of("look"))))
+                if tries == TRY_MENU || around.has(TRY_TAB) {
+                    Step::Go(Route::Spot(Spot::new(tries).about(oxiflipper_design::Line::of("look"))))
                 } else {
                     Change::Moved.into()
                 }

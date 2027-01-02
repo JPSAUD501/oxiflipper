@@ -6,7 +6,7 @@ use oxiflipper_design::{DELAY, Key, REPEAT, Touch};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
 use oxiflipper_ui::{
     App, Arrival, Backdrop, Beside as Lasting, Change, Device, Favorites, Groups, Guest as Card, Loading, Nature,
-    Place, SdCard, Settings, Shell, Shown, Spot, Told,
+    Place, SdCard, Settings, Shell, Shown, Spot, Told, Written,
 };
 
 use crate::visit::{News, Visit};
@@ -59,7 +59,9 @@ impl<A: App, D: Door> Beside<A, D> {
 
 /// Takes to the shell what the app did since the last time. Whoever has the shell calls it when the app woke them.
 pub fn catch_up<A: App, D: Door>(shell: &mut Shell<Beside<A, D>>) {
+    let is_locked = shell.is_locked();
     let beside = shell.app();
+    beside.door.with(|visit| visit.window().lock(is_locked));
     let Some(News { change, is_answer, is_first, said }) = beside.door.with(|visit| visit.take_news()) else {
         if beside.at.take().is_some() {
             shell.went_on(|_| Change::Returned);
@@ -220,7 +222,7 @@ impl<A: App, D: Door> App for Beside<A, D> {
         self.system.is_done();
     }
 
-    fn gave<'a>(&self, found: &'a A::Found) -> JobFound<'a> {
+    fn gave<'a>(&self, found: &'a A::Found) -> Written<JobFound<'a>> {
         self.system.gave(found)
     }
 
@@ -284,11 +286,11 @@ impl<A: App, D: Door> App for Beside<A, D> {
         self.system.is_unsaved()
     }
 
-    fn found(&self) -> JobFound<'_> {
+    fn found(&self) -> Written<JobFound<'_>> {
         self.system.found()
     }
 
-    fn answer(&self, request: &Request<'_>, now: u32, give: &mut dyn FnMut(Reply<'_>)) -> bool {
+    fn answer(&self, request: &Request<'_>, now: u32, give: &mut dyn FnMut(Written<Reply<'_>>)) -> bool {
         self.system.answer(request, now, give)
     }
 }

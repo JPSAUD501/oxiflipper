@@ -1,16 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Code that is compiled with the firmware and is not in its flash: it comes from the card for one errand, calls the
-//! functions in the flash directly, and its memory is free again when the errand is over. How `cargo cut` makes the two
+//! functions in the flash directly, and its memory is free again when the errand is over. How `cargo firmware` makes the two
 //! out of one program, and what belongs in a piece, is in docs/architecture/pieces.md.
 //!
-//! Only a [`Loaded`] runs one, and only [`load`] gives that. The firmware leads to a piece in no other way, so the linker
-//! leaves it out.
+//! Only a [`Loaded`] runs one, and only [`load`] and [`Brought::of`] give that. The firmware leads to a piece in no other
+//! way, so the linker leaves it out.
 
-use core::{alloc::Layout, arch::asm, future::Future, marker::PhantomData, mem, ptr::NonNull};
+use core::{
+    alloc::Layout,
+    arch::asm,
+    future::Future,
+    marker::PhantomData,
+    mem,
+    pin::Pin,
+    ptr::{self, NonNull},
+    slice,
+    task::{Context, Poll},
+};
 
 use oxiflipper_firmware_modules::Begun;
-use oxiflipper_modules::{ALIGN, Build, Listed, Manifest, Refusal};
+use oxiflipper_modules::{ALIGN, Build, Manifest, Needed, Record, Refusal};
 use oxiflipper_stays::Stays;
 use oxiflipper_storage::Error;
 
@@ -31,7 +41,7 @@ pub unsafe trait Piece: Cut {
     type Job<'j>;
     type Done: Stays;
 
-    /// Never to be called from the firmware, which would then have all of it: `cargo cut` finds that.
+    /// Never to be called from the firmware, which would then have all of it: `cargo firmware` finds that.
     fn perform(job: Self::Job<'_>) -> impl Future<Output = Self::Done>;
 }
 
@@ -40,27 +50,13 @@ pub trait Cut: 'static {
     fn record() -> &'static Record;
 }
 
-/// What the flash has of a piece. `cargo cut` writes the numbers once the program is linked. Without that they are all 0, and
-/// then nothing is loaded.
-#[repr(C)]
-pub struct Record {
-    listed: Listed,
-    /// How many bytes the errand takes while it goes on.
-    work: u32,
-}
-
-impl Record {
-    pub const fn empty(name: &'static str) -> Self {
-        Self { listed: Listed { name, hash: [0; 32], image: 0, cold: 0, zeros: 0, moves: 0 }, work: 0 }
-    }
-}
-
-/// Which pieces belong to this firmware. `cargo cut` writes it too.
+/// Which pieces belong to this firmware. `cargo firmware` writes it, and the numbers of each [`Record`], once the program is
+/// linked.
 #[unsafe(export_name = "pieces.build")]
 #[unsafe(link_section = ".rodata.pieces.build")]
-static BUILD: Build = Build(*b"cargo cut writes");
+static BUILD: Build = Build(*b"of no pieces yet");
 
-/// The same place, of which the compiler does not know any more what is there: it saw it before `cargo cut` filled it in.
+/// The same place, of which the compiler does not know any more what is there: it saw it before `cargo firmware` filled it in.
 fn as_it_is<T>(place: &'static T) -> &'static T {
     let mut at: *const T = place;
     // SAFETY: it is no instruction at all. The compiler only learns that `at` may be another one now, and it is the same.
@@ -70,10 +66,26 @@ fn as_it_is<T>(place: &'static T) -> &'static T {
     }
 }
 
+/// All that this firmware loads from the card, with the modules that it was built with.
+#[allow(dead_code, reason = "only the one that installs updates puts back what was lost")]
+pub fn needed(modules: Manifest) -> Needed {
+    unsafe extern "C" {
+        #[link_name = "_pieces_start"]
+        static START: u32;
+        #[link_name = "_pieces_end"]
+        static END: u32;
+    }
+    let (start, end) = ((&raw const START).cast::<Record>(), (&raw const END).cast::<Record>());
+    // SAFETY: memory.x puts the records of the pieces there, one after the other, and nothing else. The compiler does not know
+    // what they say, as it never saw these.
+    let pieces = unsafe { slice::from_raw_parts(start, end.offset_from_unsigned(start)) };
+    Needed { modules, build: *as_it_is(&BUILD), pieces }
+}
+
 /// The start of a piece, which is the start of its image too.
 #[repr(C)]
 pub struct Head<P: Piece> {
-    /// How many bytes the errand takes, and what its place has to be a multiple of. `cargo cut` reads both.
+    /// How many bytes the errand takes, and what its place has to be a multiple of. `cargo firmware` reads both.
     size: usize,
     align: usize,
     begin: Begin<P>,
@@ -104,14 +116,14 @@ unsafe fn begin<P: Piece>(place: NonNull<u8>, job: P::Job<'static>) -> NonNull<D
 }
 
 /// Makes a type a [`Piece`] of its own, with the name of its file. What `owns` names is only for it: when something of these
-/// files is in the firmware too, `cargo cut` says which, and who called it.
+/// files is in the firmware too, `cargo firmware` says which, and who called it.
 macro_rules! piece {
-    ($Piece:ty, $name:literal, owns $($file:literal)+) => {
+    ($Piece:ty, $name:literal, owns $($file:literal)*) => {
         impl $crate::piece::Cut for $Piece {
-            fn record() -> &'static $crate::piece::Record {
+            fn record() -> &'static oxiflipper_modules::Record {
                 #[unsafe(export_name = concat!($name, ".record"))]
-                #[unsafe(link_section = concat!(".rodata.", $name, ".record"))]
-                static RECORD: $crate::piece::Record = $crate::piece::Record::empty($name);
+                #[unsafe(link_section = concat!(".rodata.pieces.record.", $name))]
+                static RECORD: oxiflipper_modules::Record = oxiflipper_modules::Record::empty($name);
                 &RECORD
             }
         }
@@ -124,7 +136,7 @@ macro_rules! piece {
                 #[unsafe(link_section = concat!(".rodata.", $name))]
                 static HEAD: $crate::piece::Head<$Piece> = $crate::piece::Head::new();
 
-                const WORDS: &str = concat!($($file, "\n"),+);
+                const WORDS: &str = concat!($($file, "\n"),*);
                 #[unsafe(export_name = concat!($name, ".owns"))]
                 #[unsafe(link_section = concat!(".rodata.", $name, ".owns"))]
                 static OWNS: [u8; WORDS.len()] = *WORDS.as_bytes().first_chunk().unwrap();
@@ -145,11 +157,25 @@ macro_rules! piece {
 }
 pub(crate) use piece;
 
-/// A piece that is in memory, checked and ready to run once.
-pub struct Loaded<P> {
-    code: Code,
-    _piece: PhantomData<fn() -> P>,
+/// Which piece, for whoever brings any of them.
+#[derive(Clone, Copy)]
+pub struct Name(&'static Record);
+
+impl Name {
+    pub fn of<P: Piece>() -> Self {
+        Self(P::record())
+    }
 }
+
+/// A piece that is in memory, checked and ready to run once. It may be any.
+pub struct Brought {
+    #[allow(dead_code, reason = "a program in which each piece is asked for by its type does not look")]
+    record: &'static Record,
+    code: Code,
+}
+
+/// The same, when the compiler knows which one it is.
+pub struct Loaded<P>(Brought, PhantomData<fn() -> P>);
 
 struct Code {
     // It goes before the memory does.
@@ -159,28 +185,30 @@ struct Code {
     place: usize,
 }
 
-/// Brings one from the card. It is at the far end of the arena, beside what is open.
+/// An errand that goes on. When this ends or is dropped, the errand goes first and its code after it.
+pub struct Performs<'j, T> {
+    begun: Begun<'j, T>,
+    _code: Code,
+}
+
 pub async fn load<P: Piece>(arena: &'static Arena, keeper: &'static Keeper) -> Result<Loaded<P>, Refusal<Error>> {
-    let code = begin_to_bring(as_it_is(P::record()), arena, keeper).ok_or(Refusal::NoRoom)?.pinned().await?;
-    Ok(Loaded { code, _piece: PhantomData })
+    Ok(Loaded(bring(Name::of::<P>(), arena, keeper).await?, PhantomData))
 }
 
-/// This is the same for all of them, so the flash has it once. What it takes meanwhile is in the arena too, or each task with
-/// a piece would always have room for it.
-fn begin_to_bring(
-    record: &'static Record,
+/// Brings one from the card. It is at the far end of the arena, beside what is open.
+pub async fn bring(
+    Name(record): Name,
     arena: &'static Arena,
     keeper: &'static Keeper,
-) -> Option<Kept<impl Future<Output = Result<Code, Refusal<Error>>>>> {
-    Kept::new(arena, || bring(record, arena, keeper))
+) -> Result<Brought, Refusal<Error>> {
+    // What it takes meanwhile is in the arena too, or each task with a piece would always have room for it.
+    let mut comes = Kept::new(arena, || read(record, arena, keeper)).ok_or(Refusal::NoRoom)?;
+    let code = comes.pinned().await?;
+    Ok(Brought { record, code })
 }
 
-async fn bring(
-    record: &'static Record,
-    arena: &'static Arena,
-    keeper: &'static Keeper,
-) -> Result<Code, Refusal<Error>> {
-    let Record { listed, work } = record;
+async fn read(record: &'static Record, arena: &'static Arena, keeper: &'static Keeper) -> Result<Code, Refusal<Error>> {
+    let Record { listed, work } = as_it_is(record);
     if listed.image == 0 {
         return Err(Refusal::Unknown);
     }
@@ -199,19 +227,35 @@ async fn bring(
     Ok(Code { _noted: noted, block, place })
 }
 
+impl Brought {
+    /// None when it is another piece.
+    #[allow(dead_code, reason = "as above")]
+    pub fn of<P: Piece>(self) -> Option<Loaded<P>> {
+        ptr::eq(self.record, P::record()).then_some(Loaded(self, PhantomData))
+    }
+}
+
 impl<P: Piece> Loaded<P> {
-    /// Runs it. When this ends or is dropped, the errand goes first and its code after it.
-    pub async fn perform(self, job: P::Job<'_>) -> P::Done {
-        // SAFETY: only the lifetime is another one, and `Begun` has the right one again.
+    pub fn perform(self, job: P::Job<'_>) -> Performs<'_, P::Done> {
+        let Self(Brought { code, .. }, _) = self;
+        // SAFETY: only the lifetime is another one, and `Performs` has the right one again.
         let job = unsafe { extend::<P>(job) };
-        let start = self.code.block.start();
-        // SAFETY: `load` compared all bytes with what `cargo cut` made of this same program, and that puts the head of `P`
-        // first. It stays there for as long as `self`.
+        let start = code.block.start();
+        // SAFETY: `bring` compared all bytes with what `cargo firmware` made of this same program, and that puts the head of `P`
+        // first. It stays there for as long as the code.
         let head = unsafe { start.cast::<Head<P>>().as_ref() };
-        // SAFETY: the record has the size that the head says, and nobody else has that place. Both stay until `self` is
-        // dropped, which is after this.
-        let begun = unsafe { Begun::new((head.begin)(start.add(self.code.place), job)) };
-        begun.await
+        // SAFETY: the record has the size that the head says, and nobody else has that place. Both stay until the errand is
+        // dropped, which is before the code.
+        let begun = unsafe { Begun::new((head.begin)(start.add(code.place), job)) };
+        Performs { begun, _code: code }
+    }
+}
+
+impl<T> Future for Performs<'_, T> {
+    type Output = T;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<T> {
+        Pin::new(&mut self.begun).poll(cx)
     }
 }
 

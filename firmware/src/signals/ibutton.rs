@@ -4,9 +4,8 @@
 //! to be low whenever a key is heard or played there.
 
 use core::{
-    cell::Cell,
+    cell::UnsafeCell,
     future::{pending, poll_fn},
-    ptr::NonNull,
     sync::atomic::{AtomicU32, Ordering::Relaxed},
     task::{Context, Poll},
 };
@@ -21,6 +20,7 @@ use embassy_stm32::{
         self,
         common::Reg,
         exti::regs::Lines,
+        gpio::vals::Idr,
         timer::{
             TimBasicNoCr2,
             vals::{Ocm, Urs},
@@ -29,7 +29,7 @@ use embassy_stm32::{
     peripherals::{EXTI14, PA2, PB14, TIM1},
     timer::{Ch1, Ch2, Dma as TimerDma, UpDma},
 };
-use embassy_sync::{blocking_mutex::CriticalSectionMutex, waitqueue::AtomicWaker};
+use embassy_sync::waitqueue::AtomicWaker;
 use embassy_time::Timer;
 use oxiflipper_edges::{Contact, Key, PER_MICRO, Slot, Tick, Waves, Width};
 use oxiflipper_ports::Heard;
@@ -43,7 +43,7 @@ use super::{
 };
 use crate::{
     header::answer::{Alarm, Device},
-    interrupts::{Direct, Interrupts, Running},
+    interrupts::{Direct, Interrupts},
 };
 
 const TIMER_1: u8 = 1;
@@ -66,15 +66,12 @@ pub struct Host<'b> {
     // They stop before the timer does, and the wire is let go last.
     _let_go: Transfer<'b>,
     _look: Transfer<'b>,
-    _round: Running<'b, TIM1_UP_TIM16>,
     _timer: Clocked<'b, TIM1>,
+    round: &'b mut Direct<TIM1_UP_TIM16>,
     /// The pins of the port at the last look.
     seen: &'b AtomicU32,
     contact: Flex<'b>,
 }
-
-/// The timer stopped.
-static ENDED: AtomicWaker = AtomicWaker::new();
 
 impl<'b> Host<'b> {
     /// It takes the first place of each ring.
@@ -117,11 +114,7 @@ impl<'b> Host<'b> {
                 read(Channel::new(second, Interrupts), look, Reg::from_ptr(pins), seen, options),
             )
         };
-        let round = round.run(|| {
-            pac::TIM1.sr().write(|w| w.0 = !1);
-            ENDED.wake();
-        });
-        Self { _let_go: let_go, _look: look, _round: round, _timer: timer, seen: &seen[0], contact }
+        Self { _let_go: let_go, _look: look, _timer: timer, round, seen: &seen[0], contact }
     }
 
     /// Does this to the wire, and says if it was high at the look. Without a look it says yes. Dropped halfway, it lets go
@@ -136,6 +129,14 @@ impl<'b> Host<'b> {
         timer.egr().write(|w| w.set_ug(true));
         timer.sr().write(|w| w.0 = 0);
         {
+            let ended = AtomicWaker::new();
+            // SAFETY: it is dropped at the end of this, and what goes on is pinned, so nobody forgets it.
+            let _round = unsafe {
+                self.round.run(&ended, |ended| {
+                    pac::TIM1.sr().write(|w| w.0 = !1);
+                    ended.wake();
+                })
+            };
             let asking = Asking(&mut self.contact);
             cortex_m::interrupt::free(|_| {
                 if slot.low > 0 {
@@ -144,7 +145,7 @@ impl<'b> Host<'b> {
                 timer.cr1().modify(|w| w.set_cen(true));
             });
             poll_fn(|cx| {
-                ENDED.register(cx.waker());
+                ended.register(cx.waker());
                 if timer.cr1().read().cen() { Poll::Pending } else { Poll::Ready(()) }
             })
             .await;
@@ -198,21 +199,18 @@ impl Wire<'_> {
 pub async fn be_key(wire: Wire<'_>, key: &mut (dyn Key + Send)) -> ! {
     let Wire { contact, line, edge, timer, alarm, pull } = wire;
     let _pull = Pull::off(pull);
-    let mut device = Device::new(key, Line(open(contact)));
-    let _there = There::put(&mut device);
+    let there = There(UnsafeCell::new(Device::new(key, Line(open(contact)))));
     let _watched = Watched::new(line);
-    let ring = || {
-        if Alarm::has_rung() {
-            There::answer(|device| device.ring());
-        }
-    };
-    let _alarm = Alarm::new(timer, || alarm.run(ring));
-    let _edge = edge.run(|| {
-        // The keys ask for the same interrupt.
-        if pac::EXTI.pr(0).read().line(LINE) {
-            There::answer(|device| device.moved());
-        }
+    // SAFETY: both are dropped here, and what goes on is pinned, so nobody forgets them.
+    let _alarm = Alarm::new(timer, || unsafe {
+        alarm.run(&there, |there| {
+            if Alarm::has_rung() {
+                there.answer(Device::ring);
+            }
+        })
     });
+    // SAFETY: the same. The keys ask for this interrupt too, and then the wire did not move.
+    let _edge = unsafe { edge.run(&there, |there| there.answer(Device::moved)) };
     pending().await
 }
 
@@ -247,7 +245,8 @@ impl Drop for Watched<'_> {
 /// The key can be code of a part from the card, so it is a `dyn`: this is there once, whatever the key is.
 type Answering<'a, 'b> = Device<&'a mut (dyn Key + Send), Line<'b>>;
 
-struct Line<'b>(Flex<'b>);
+/// It looks at the registers itself, because there is less than 2 us for each answer at overdrive speed.
+struct Line<'b>(#[expect(dead_code, reason = "the pin is at rest again after this")] Flex<'b>);
 
 impl Contact for Line<'_> {
     fn moved(&mut self) -> Option<bool> {
@@ -255,7 +254,7 @@ impl Contact for Line<'_> {
         // An edge between the two would count now and ask for another interrupt too, so then it looks again.
         while pac::EXTI.pr(0).read().line(LINE) {
             pac::EXTI.pr(0).write_value(Lines(1 << LINE));
-            is_high = Some(self.0.is_high());
+            is_high = Some(pac::GPIOB.idr().read().idr(LINE) == Idr::High);
         }
         is_high
     }
@@ -265,44 +264,24 @@ impl Contact for Line<'_> {
     }
 
     fn pull(&mut self) {
-        self.0.set_low();
+        pac::GPIOB.bsrr().write(|w| w.set_br(LINE, true));
     }
 
     fn let_go(&mut self) {
-        self.0.set_high();
+        pac::GPIOB.bsrr().write(|w| w.set_bs(LINE, true));
     }
 }
 
-/// The device that the interrupts answer for.
-struct There;
+/// The device that the interrupts answer for, and only they look at it.
+struct There<'a, 'b>(UnsafeCell<Answering<'a, 'b>>);
 
-struct Shared(Cell<Option<NonNull<Answering<'static, 'static>>>>);
+// SAFETY: only one of the two interrupts looks at it at a time, and what is in there can be sent, because its key can.
+unsafe impl Sync for There<'_, '_> {}
 
-// SAFETY: what goes in there can be sent, because its key can.
-unsafe impl Send for Shared {}
-
-static DEVICE: CriticalSectionMutex<Shared> = CriticalSectionMutex::new(Shared(Cell::new(None)));
-
-impl There {
-    /// It takes the device away again before that ends, also when whoever made both is dropped. Whoever forgets that one
-    /// instead leaves the device in place for good.
-    fn put(device: &mut Answering<'_, '_>) -> Self {
-        DEVICE.lock(|shared| shared.0.set(Some(NonNull::from(device).cast())));
-        Self
-    }
-
-    fn answer(act: impl FnOnce(&mut Answering<'_, '_>)) {
-        if let Some(mut device) = DEVICE.lock(|shared| shared.0.get()) {
-            // SAFETY: both interrupts are as urgent as each other, so only one is here at a time, and the task does not
-            // look at it. It is there while they are on.
-            act(unsafe { device.as_mut() });
-        }
-    }
-}
-
-impl Drop for There {
-    fn drop(&mut self) {
-        DEVICE.lock(|shared| shared.0.set(None));
+impl<'a, 'b> There<'a, 'b> {
+    fn answer(&self, act: fn(&mut Answering<'a, 'b>)) {
+        // SAFETY: both interrupts are as urgent as each other, so only one is here, and the task does not look at it.
+        act(unsafe { &mut *self.0.get() });
     }
 }
 

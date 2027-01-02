@@ -8,7 +8,7 @@ cable: a person who types commands, and a program that sends every old message i
 
 CARD is an image with a FAT file system and nothing on it, and stays as it is. Without steps it does all.
 --package is what `cargo bundle` made. Then `updates` also has it installed, until the device starts again for the updater.
-The parts that commands are in come from target/modules. Both need mtools.
+The parts that commands are in come from target/modules, and their drivers from beside the program. Both need mtools.
 It ends with 0 when every answer was right, 1 when one was not, and with the other codes of scripts/emulator/boot.py,
 which it uses. OXIFLIPPER_EMULATOR says which emulator.
 """
@@ -47,7 +47,9 @@ from flipper import (
 sys.path.insert(0, str(boot.EMULATOR / "scripts"))
 import fe_ble  # noqa: E402
 
-MODULES = Path(__file__).resolve().parents[2] / "target/modules"
+ROOT = Path(__file__).resolve().parents[2]
+MODULES = ROOT / "target/modules"
+TAG = ROOT / "protocols/ultralight/samples/Rickroll.nfc"
 REMOTE = """Filetype: IR library file
 Version: 1
 #
@@ -567,6 +569,21 @@ def radios(device: Device) -> None:
         cable.run("exit")
 
 
+def cards(device: Device) -> None:
+    """What reads a card into a file and is the card of a file. Each of their works is in a part of its own, and the
+    commands leave for as long as it is there."""
+    with port(device) as cable:
+        cable.write(b"storage stat /ext/nfc/tag.nfc\r")
+        cable.allow(1)
+        assert "File" in (said := cable.answer()), said
+        assert "NFC" in (said := cable.run("nfc")), said
+        assert "timeout" in (said := cable.run("dump -t 500")), said
+        for kind in ("14_3a", "14_4a", "mfu", "15", "felica"):
+            assert "card not present" in (said := cable.run(f"dump -p {kind} -t 500")), f"{kind}: {said}"
+        goes_on(cable, "emulate -f /ext/nfc/tag.nfc", says=b"Emulating")
+        cable.run("exit")
+
+
 def subghz(device: Device) -> None:
     """The commands of the radio for remotes. What they send goes nowhere: the emulator has no antenna."""
     with port(device) as cable:
@@ -651,6 +668,7 @@ STEPS: dict[str, Callable[[Device], None]] = {
         radio,
         infrared,
         radios,
+        cards,
         subghz,
         updates,
     )
@@ -664,15 +682,20 @@ def put_files(name: str, image: Path) -> None:
     def tool(name: str, *arguments: str | Path) -> None:
         subprocess.run([name, "-i", image, *arguments], check=True)
 
-    if name in ("messages", "radio", "infrared", "radios", "subghz", "archives", "updates"):
+    if name in ("messages", "radio", "infrared", "radios", "cards", "subghz", "archives", "updates"):
         tool("mmd", "::oxiflipper", "::oxiflipper/parts")
-        tool("mcopy", *MODULES.glob("*-commands.mod"), "::oxiflipper/parts/")
+        pieces = Path(f"{sys.argv[1]}.pieces").glob("*.piece")
+        tool("mcopy", *MODULES.glob("*-commands.mod"), *pieces, "::oxiflipper/parts/")
     if name == "infrared":
         tool("mmd", "::infrared", "::infrared/assets")
         with tempfile.NamedTemporaryFile("w", suffix=".ir") as remote:
             remote.write(REMOTE)
             remote.flush()
             tool("mcopy", remote.name, "::infrared/assets/tv.ir")
+    if name == "cards":
+        tool("mcopy", *MODULES.glob("nfc-*-work.mod"), "::oxiflipper/parts/")
+        tool("mmd", "::nfc")
+        tool("mcopy", TAG, "::nfc/tag.nfc")
     if name == "subghz":
         tool("mmd", "::subghz")
         with tempfile.NamedTemporaryFile("w", suffix=".sub") as recording:

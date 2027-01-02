@@ -1885,9 +1885,12 @@ dependencies = [
 name = "oxiflipper-app-bluetooth"
 version = "0.1.0"
 dependencies = [
+ "embassy-futures",
+ "oxiflipper-calls",
  "oxiflipper-hid",
  "oxiflipper-kit",
  "oxiflipper-ports",
+ "oxiflipper-sandbox",
  "oxiflipper-second-core",
 ]
 
@@ -2377,7 +2380,6 @@ dependencies = [
  "oxiflipper-app",
  "oxiflipper-design",
  "oxiflipper-files",
- "oxiflipper-modules",
  "oxiflipper-packages",
  "oxiflipper-packs",
  "oxiflipper-ports",
@@ -2843,10 +2845,12 @@ name = "oxiflipper-cut"
 version = "0.1.0"
 dependencies = [
  "object",
+ "oxiflipper-compiler",
  "oxiflipper-hash",
  "oxiflipper-modules",
  "oxiflipper-pack",
  "rustc-demangle",
+ "serde_json",
 ]
 
 [[package]]
@@ -3187,6 +3191,7 @@ version = "0.1.0"
 dependencies = [
  "cortex-m",
  "oxiflipper-app",
+ "oxiflipper-area-nfc",
  "oxiflipper-design",
  "oxiflipper-device",
  "oxiflipper-modules",
@@ -3205,6 +3210,19 @@ dependencies = [
  "oxiflipper-app",
  "oxiflipper-area-computer",
  "oxiflipper-badusb",
+ "oxiflipper-design",
+ "oxiflipper-modules",
+ "oxiflipper-ports",
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-firmware-connection"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "oxiflipper-app",
+ "oxiflipper-area-connection",
  "oxiflipper-design",
  "oxiflipper-modules",
  "oxiflipper-ports",
@@ -3309,6 +3327,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-firmware-mine"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "oxiflipper-app",
+ "oxiflipper-area-home",
+ "oxiflipper-design",
+ "oxiflipper-modules",
+ "oxiflipper-ports",
+ "oxiflipper-ui",
+]
+
+[[package]]
 name = "oxiflipper-firmware-mods"
 version = "0.1.0"
 dependencies = [
@@ -3329,9 +3360,11 @@ dependencies = [
  "oxiflipper-archive",
  "oxiflipper-area-badusb",
  "oxiflipper-area-computer",
+ "oxiflipper-area-connection",
  "oxiflipper-area-diagnostics",
  "oxiflipper-area-files",
  "oxiflipper-area-find",
+ "oxiflipper-area-home",
  "oxiflipper-area-ibutton",
  "oxiflipper-area-infrared",
  "oxiflipper-area-login",
@@ -3341,6 +3374,7 @@ dependencies = [
  "oxiflipper-area-pins",
  "oxiflipper-area-rfid",
  "oxiflipper-area-scripts",
+ "oxiflipper-area-settings",
  "oxiflipper-area-subghz",
  "oxiflipper-area-update",
  "oxiflipper-badusb",
@@ -3432,6 +3466,19 @@ dependencies = [
  "oxiflipper-modules",
  "oxiflipper-ports",
  "oxiflipper-protocol",
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-firmware-settings"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "oxiflipper-app",
+ "oxiflipper-area-settings",
+ "oxiflipper-design",
+ "oxiflipper-modules",
+ "oxiflipper-ports",
  "oxiflipper-ui",
 ]
 
@@ -3673,6 +3720,7 @@ dependencies = [
 name = "oxiflipper-header"
 version = "0.1.0"
 dependencies = [
+ "heapless",
  "proptest",
 ]
 
@@ -4148,6 +4196,7 @@ dependencies = [
  "oxiflipper-ibutton",
  "oxiflipper-infrared",
  "oxiflipper-iso15693",
+ "oxiflipper-modules",
  "oxiflipper-nfc",
  "oxiflipper-packages",
  "oxiflipper-ports",
@@ -4631,6 +4680,7 @@ dependencies = [
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-protocol",
+ "oxiflipper-stays",
  "oxiflipper-storage",
  "oxiflipper-trash",
  "oxiflipper-ui",
@@ -4770,6 +4820,7 @@ dependencies = [
  "oxiflipper-ibutton",
  "oxiflipper-infrared",
  "oxiflipper-kit",
+ "oxiflipper-modules",
  "oxiflipper-packages",
  "oxiflipper-parts",
  "oxiflipper-pictures",

@@ -29,7 +29,7 @@ use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request, ScreenCon
 use oxiflipper_ui::{
     App, Around, BadCard, Beside, By, Change, Code, Device, Ending, Favorites, Groups, Has, Kinds, Language, Lets,
     Nature, Needs, NoOptions, Order, Permit, Place, Problem, Reason, Says, SdCard, Settings, Shell, Shown, Spot,
-    Ticket, Told, Unchanged, Work as _,
+    Ticket, Told, Unchanged, Work as _, Written,
     options::Kind,
     settings::{self, LockAfter},
 };
@@ -226,7 +226,7 @@ impl App for Stage {
         self.system.open(name, file, device)
     }
 
-    fn found(&self) -> JobFound<'_> {
+    fn found(&self) -> Written<JobFound<'_>> {
         self.system.found()
     }
 
@@ -713,10 +713,7 @@ impl<'a> Play<'a> {
         let is_more = self.random.below(2) == 0;
         let to = match kind {
             Kind::Switch => Some(if is_more { "on" } else { "off" }.to_owned()),
-            Kind::Choice(names) => {
-                let keys: Vec<_> = names.iter().map(|(key, _)| *key).collect();
-                Some(self.random.one(&keys).to_owned())
-            }
+            Kind::Choice(names) => Some(self.random.one(names).to_owned()),
             Kind::Number { least, most, .. } => Some(if is_more { most } else { least }.to_string()),
             Kind::Text { .. } | Kind::Color => None,
         };

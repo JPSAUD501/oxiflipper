@@ -7,7 +7,7 @@ use core::ops::DerefMut;
 use oxiflipper_app::Needs;
 use oxiflipper_design::{Cue, Pattern, Signal, Touch, system::ASKING};
 use oxiflipper_protocol::{
-    Detail, KeptDetail,
+    Detail, KeptDetail, Written,
     oxi::{JobFound, Operation, ProblemCode, Reply, Request},
 };
 
@@ -19,7 +19,7 @@ use crate::{
     favorites::Favorites,
     guests::{Arrival, Guest},
     loading::Loading,
-    options::{Groups, NoOptions},
+    options::{Groups, NoOptions, Words},
     sdcard::SdCard,
     settings::Settings,
     shell::LentPicture,
@@ -214,8 +214,8 @@ pub trait App {
     fn is_done(&mut self) {}
 
     /// What such a work gave, for the program.
-    fn gave<'a>(&self, _: &'a Self::Found) -> JobFound<'a> {
-        JobFound::Unknown
+    fn gave<'a>(&self, _: &'a Self::Found) -> Written<JobFound<'a>> {
+        Written::default()
     }
 
     /// Does what a program asks for by the name of the operation, on the screen that shows it. That screen wants the work
@@ -286,6 +286,14 @@ pub trait App {
         &NoOptions
     }
 
+    /// See [`options::words`](crate::options::words).
+    fn words_of(_: &str) -> Option<&'static Words>
+    where
+        Self: Sized,
+    {
+        None
+    }
+
     fn options_mut(&mut self) -> Option<&mut dyn Groups> {
         None
     }
@@ -302,12 +310,12 @@ pub trait App {
 
     /// What the last work gave, for the program that asked for it. Whoever answers it asks as soon as the work is over,
     /// because the screen may be gone after that.
-    fn found(&self) -> JobFound<'_> {
-        JobFound::Unknown
+    fn found(&self) -> Written<JobFound<'_>> {
+        Written::default()
     }
 
     /// Answers an operation that only reads what an area that is open knows. It says whether there was anything to say.
-    fn answer(&self, _: &Request<'_>, _: u32, _: &mut dyn FnMut(Reply<'_>)) -> bool {
+    fn answer(&self, _: &Request<'_>, _: u32, _: &mut dyn FnMut(Written<Reply<'_>>)) -> bool {
         false
     }
 }
@@ -382,17 +390,16 @@ impl Nature {
         }
     }
 
-    pub(crate) fn is_at_work(self) -> bool {
-        self.is_sending() || matches!(self.says, Says::Signal(Signal::Working | Signal::Waiting) | Says::Critical)
+    pub(crate) const fn is_at_work(&self) -> bool {
+        self.says.is_at_work()
     }
 
-    pub(crate) fn is_sending(self) -> bool {
-        matches!(self.says, Says::Signal(Signal::Sending) | Says::SendingWhileHeld)
+    pub(crate) const fn is_sending(&self) -> bool {
+        self.says.is_sending()
     }
 
-    /// Something ends here when the person says so.
-    pub(crate) fn goes_on(self) -> bool {
-        self.is_at_work() || self.says == Says::Asking
+    pub(crate) const fn goes_on(&self) -> bool {
+        self.says.goes_on()
     }
 }
 
@@ -415,6 +422,21 @@ pub enum Says {
     /// It asks for something that only the person can allow. No key from before answers it, and Back is no. A yes opens
     /// a screen that says so, because nothing else tells it from a no, and from a question that was taken back in time.
     Asking,
+}
+
+impl Says {
+    pub(crate) const fn is_at_work(self) -> bool {
+        self.is_sending() || matches!(self, Self::Signal(Signal::Working | Signal::Waiting) | Self::Critical)
+    }
+
+    pub(crate) const fn is_sending(self) -> bool {
+        matches!(self, Self::Signal(Signal::Sending) | Self::SendingWhileHeld)
+    }
+
+    /// Something ends here when the person says so.
+    pub(crate) const fn goes_on(self) -> bool {
+        self.is_at_work() || matches!(self, Self::Asking)
+    }
 }
 
 /// In milliseconds.

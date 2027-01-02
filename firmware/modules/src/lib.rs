@@ -14,6 +14,7 @@
 #[macro_use]
 mod list;
 mod antenna;
+mod card_works;
 pub mod commands;
 mod entry;
 mod key_pins;
@@ -42,6 +43,9 @@ parts! {
     }
     "computer", computer::Computer, for<'p> ComputerPorts<'p> {
         0, "computer.mod", |job| ports::computer::work(job);
+    }
+    "connection", connection::Connection, for<'p> ConnectionPorts<'p> {
+        0, "connection.mod", |job| ports::connection::work(job);
     }
     "diagnostics", diagnostics::Diagnostics, for<'p> DiagnosticsPorts<'p> {
         0, "diagnostics.mod", |job| diagnostics::run(job.work, job.change, job.permit, job.ports.own(), job.stop, &job.tell);
@@ -77,6 +81,9 @@ parts! {
     }
     "look", look::Look, for<'p> LookPorts<'p> {
         0, "look.mod", |job| ports::look::work(&mut job);
+    }
+    "mine", mine::Mine, for<'p> MinePorts<'p> {
+        0, "mine.mod", |job| ports::mine::work(job);
     }
     "mods", mods::Mods, for<'p> ModsPorts<'p> {
         0, "mods.mod", |job| ports::mods::work(job);
@@ -119,7 +126,8 @@ parts! {
     }
     "pins", pins::Pins, for<'p> PinsPorts<'p> {
         0, "pins.mod", |job| pins::perform(job.work, job.ports.plain(), job.permit.map(|permit| permit as &dyn Permit), job.stop, &job.tell);
-        1, "pins-wired.mod", |job| pins::perform_wired(job.work, job.ports.wired(job.change), job.held, job.permit.map(|permit| permit as &dyn Permit), job.stop, &job.tell);
+        1, "pins-wired.mod", |job| pins::perform_wired(job.work, job.ports.wired(), job.held, job.permit.map(|permit| permit as &dyn Permit), job.stop, &job.tell);
+        2, "pins-serial.mod", |job| pins::perform_uart(job.work, job.ports.uart(job.change), job.permit.map(|permit| permit as &dyn Permit), job.stop, &job.tell);
     }
     "rfid", rfid::Rfid, for<'p> RfidPorts<'p> {
         0, "rfid.mod", |job| rfid::read(job.work, job.ports.with(job.permit), job.stop, &job.tell);
@@ -131,6 +139,10 @@ parts! {
     }
     "scripts", scripts::Scripts, for<'p> () {
         0, "scripts.mod", |job| ports::scripts::work(job.work);
+    }
+    "settings", settings::Settings, for<'p> SettingsPorts<'p> {
+        0, "settings.mod", |job| ports::settings::work(&mut job);
+        1, "settings-facts.mod", |job| ports::settings::look(&mut job);
     }
     "subghz", subghz::Subghz, for<'p> SubghzPorts<'p> {
         0, "subghz.mod", |job| subghz::begins(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
@@ -164,6 +176,7 @@ parts! {
         28, "subghz-agent-record.mod", |job| subghz::records_for_program(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
         29, "subghz-agent-save.mod", |job| subghz::writes_for_program(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
         30, "subghz-agent-teach.mod", |job| subghz::teaches_for_program(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+        31, "subghz-agent-keep.mod", |job| subghz::keeps_for_program(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
     }
     "update", update::Update, for<'p> UpdatePorts<'p> {
         0, "update.mod", |job| ports::update::look(&mut job);

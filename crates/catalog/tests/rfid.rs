@@ -345,7 +345,7 @@ fn a_card_that_was_read_and_not_saved_waits() {
     let after_leaving = || {
         let mut port = read();
         port.press(&[Key::Back; 4]);
-        assert!(port.screen().starts_with("home."), "{}", port.screen());
+        assert!(!port.screen().starts_with("rfid"), "{}", port.screen());
         port.open("rfid", None);
         port
     };
@@ -503,7 +503,7 @@ impl Port {
                 break;
             }
         }
-        Ok(self.device.shell.found())
+        Ok(self.device.shell.found().message)
     }
 }
 

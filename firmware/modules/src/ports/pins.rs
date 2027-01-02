@@ -3,7 +3,7 @@
 #![cfg(any(not(feature = "code"), feature = "pins"))]
 
 pub use oxiflipper_area_pins::{self as pins, Pins};
-use oxiflipper_area_pins::{Parts, WiredParts, Work};
+use oxiflipper_area_pins::{Parts, UartParts, WiredParts, Work};
 pub use oxiflipper_ports::Permit;
 use oxiflipper_ports::{Clock, DoorReader, Files, Modules, Power, SerialBridge, SerialEar, Slot, Wires};
 
@@ -26,8 +26,13 @@ impl<'p> PinsPorts<'p> {
         Parts { pins, power, modules, slot, clock }
     }
 
-    pub(crate) fn wired(self, change: &'p dyn Fn() -> Option<Work>) -> WiredParts<'p> {
-        let Self { power, wires, bridge, ear, reader, files, clock, .. } = self;
-        WiredParts { power, wires, bridge, ear, reader, files, clock, change }
+    pub(crate) fn wired(self) -> WiredParts<'p> {
+        let Self { power, wires, reader, files, clock, .. } = self;
+        WiredParts { power, wires, reader, files, clock }
+    }
+
+    pub(crate) fn uart(self, change: &'p dyn Fn() -> Option<Work>) -> UartParts<'p> {
+        let Self { bridge, ear, clock, .. } = self;
+        UartParts { bridge, ear, clock, change }
     }
 }

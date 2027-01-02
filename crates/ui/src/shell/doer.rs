@@ -10,7 +10,7 @@ use crate::{
     app::{App, Change},
     guards::SETTLE,
     guests::Yes,
-    loading::Loading,
+    loading::{Loading, without_code},
     memory::{Memory, PartId},
     system::{Registry, System},
     ticket::Ticket,
@@ -94,7 +94,7 @@ impl<A: App> Shell<A> {
         if self.app.loading().is_some_and(Loading::is_asked)
             && let Some(asked) = &mut self.asked_for
         {
-            asked.how = how.map_or_else(Waited::Not, |()| Waited::There);
+            asked.how = how.map_or_else(|why| Waited::Not(without_code(why)), |()| Waited::There);
         }
         let before = self.before();
         let awaited = self.awaited.take();
@@ -112,7 +112,7 @@ impl<A: App> Shell<A> {
         self.asked(by, &before, change);
         if self.is_covered() {
             self.is_unseen |= change.is_new();
-            if self.app.nature().is_at_work() {
+            if self.area_says().is_at_work() {
                 self.with(A::stop);
             }
             return;
@@ -127,7 +127,7 @@ impl<A: App> Shell<A> {
             if let Some(awaited) = awaited {
                 self.sends_with_arrows = !matches!(awaited.key, Key::Ok | Key::Back);
             }
-            let is_command = does.sends && (change == Change::Sent || self.nature().says == Says::SendingWhileHeld);
+            let is_command = does.sends && (change == Change::Sent || self.screen_says() == Says::SendingWhileHeld);
             self.begin(does, is_command, change == Change::Returned, by);
         }
         self.end_what_nobody_may_begin();

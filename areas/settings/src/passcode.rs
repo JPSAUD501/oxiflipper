@@ -2,10 +2,15 @@
 
 //! The passcode, as it is chosen, given twice, and given once more to change it.
 
-use oxiflipper_design::{Key, Line, Touch, Turn, system::Passcode};
-use oxiflipper_ui::{Code, PasscodeAnswer, Settings as Device, Shown, Sight, Stays, options::NoOptions};
+use oxiflipper_design::{Icon, Key, Line, Touch, Turn, system::Passcode};
+use oxiflipper_ui::{Code, Note, PasscodeAnswer, Settings as Device, Shown, Sight, Sign, Stays, options::NoOptions};
 
-use crate::words::*;
+use crate::always::*;
+
+pub(crate) static IS_SAVED: Note<Always> =
+    Note::new("lock.passcode.done", Sign::Icon(Icon::Check), PASSCODE, PASSCODE_SAVED, REMEMBER_IT).ok(GOT_IT);
+pub(crate) static IS_REMOVED: Note<Always> =
+    Note::new("lock.passcode.removed", Sign::Icon(Icon::Check), PASSCODE, PASSCODE_REMOVED, NOTHING_MORE);
 
 /// One time that the steps are given.
 #[derive(Stays)]

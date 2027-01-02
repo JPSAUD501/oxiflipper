@@ -4,7 +4,7 @@ use oxiflipper_kit::{Nature, Part, Right, Rights};
 
 use crate::{
     guard::{Needs, Rules, Takes},
-    hardware::KeepSending,
+    serve::KeepSending,
 };
 
 impl Rules for KeepSending {

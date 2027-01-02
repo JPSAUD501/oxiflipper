@@ -260,6 +260,8 @@ fn LCD() {
 
 /// In words. What is always there leaves less beside it than all of this at once needs, so it is in the arena.
 const STACK: usize = 8 * 1024;
+// So the other one only has to do until then: see build.rs.
+core::arch::global_asm!(".global _least_stack", ".set _least_stack, 0");
 /// What it is filled with at the start.
 const PAINT: u32 = 0xcccc_cccc;
 

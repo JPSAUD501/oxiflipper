@@ -3,8 +3,12 @@
 //! What the device does as a whole, between the drivers and the screens. Each file is the one owner of something, and says
 //! who may have it, and when.
 
+#[expect(dead_code, reason = "whoever has the shell makes no turn of the programs yet")]
+pub mod answers;
 #[expect(dead_code, reason = "nothing opens an app yet")]
 pub mod app;
+#[expect(dead_code, reason = "whoever starts the tasks claims the cable for nothing yet")]
+pub mod at_cable;
 #[expect(dead_code, reason = "no area that is open turns it on or off")]
 pub mod beacon;
 pub mod cable;
@@ -16,7 +20,6 @@ pub mod commands;
 pub mod condition;
 #[expect(dead_code, reason = "whoever starts the tasks does not run it yet")]
 pub mod console;
-pub mod drivers;
 pub mod ending;
 #[expect(dead_code, reason = "nobody opens home yet")]
 pub mod factory_keys;
@@ -38,7 +41,9 @@ pub mod region;
 #[expect(dead_code, reason = "no area that is open takes the radio")]
 pub mod roles;
 pub mod rooms;
+pub mod seldom;
+#[expect(dead_code, reason = "nobody does the works of the areas and no command yet")]
+pub mod sets;
 pub mod settings;
-#[expect(dead_code, reason = "the shell does not ask what to wear yet")]
 pub mod theme;
 pub mod trash;

@@ -6,14 +6,16 @@ use oxiflipper_design::{
     Act, Action, Content, Detail, Icon, Key, Line, List as Rows, Name, Row, Tabs, Text, Touch, Turn, View, step, within,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_shortcuts::{Action as Does, AtOnce, Kind, List, Ours, Place, TABS, TOOLS, Waiting, find, first_menu};
+use oxiflipper_shortcuts::{Action as Does, AtOnce, Kind, List, Ours, Place, TABS, TOOLS, Waiting, find};
 use oxiflipper_ui::{
-    Around, Change, Favorites, NoOptions, Remark, Route, SdCard, Shown, Sight, Sign, Spot, Stays, Step, Target, Wish,
+    Around, Change, Favorites, NoOptions, Remark, Route, SdCard, Shown, Sight, Sign, Spot, Stays, Step, Target,
 };
 
 use crate::{
-    CARD_PAGE, Home, Screen, TURN_OFF_PAGE,
-    edit::{Page, What},
+    CARD_PAGE,
+    home::{Home, Under},
+    leads::{TURN_OFF_PAGE, held_wish},
+    mine,
     rows::{Entry, Source},
     words::*,
     work::{CARD, Shelf, is_shown},
@@ -130,11 +132,6 @@ impl Reads {
     }
 }
 
-/// The rows of the menu while nobody read the list of the person.
-fn menu_as_it_came(has: &dyn Fn(&str) -> bool) -> impl Iterator<Item = Target> {
-    first_menu().filter(|target| is_shown(target, has))
-}
-
 /// Those of the favorites that need no card, in their order: our own places and actions. Only the numbers of the favorites
 /// are known without their file, and these are the ones that can be told by them.
 struct Kept {
@@ -217,7 +214,7 @@ static NOTHING: [Remark<Word>; Tab::ALL.len()] = {
     ]
 };
 static NO_CARD: Remark<Word> = Remark { sign: Sign::Act(Act::Misses), heading: CARD_MISSING, body: CARD_PUT_ONE_IN };
-pub static NOT_READ_CARD: Remark<Word> =
+static NOT_READ_CARD: Remark<Word> =
     Remark { sign: Sign::Icon(Icon::SdCard), heading: CARD_NOT_READ, body: CARD_TRY_ANOTHER };
 static FAILED: Remark<Word> = Remark { sign: Sign::Icon(Icon::Warning), heading: LIST_FAILED, body: NOTHING_MORE };
 
@@ -267,7 +264,7 @@ impl Home {
         match self.trouble(card) {
             Instead::NoCard => Some(Opener::NoCard),
             Instead::NotRead => Some(Opener::NotRead),
-            Instead::Nothing if self.rows.count == Some(0) => {
+            Instead::Nothing if self.memory.rows.count == Some(0) => {
                 Reads::there(has).find(|(one, _)| *one == by).map(|(one, screen)| Opener::Fills(one, screen))
             }
             Instead::Nothing | Instead::Failed | Instead::Loading => None,
@@ -294,10 +291,10 @@ impl Home {
     fn count_own(&self, card: Option<SdCard>, kept: Option<&Kept>, has: &dyn Fn(&str) -> bool) -> usize {
         match (self.tab, kept) {
             (Tab::Read, _) => self.reads(has).count(),
-            (Tab::More, _) => self.count_menu(has),
+            (Tab::More, _) => self.memory.count_menu(has),
             (_, Some(kept)) => kept.all(has).count(),
             (_, None) if self.trouble(card).is_of_card() => 0,
-            (_, None) => self.rows.count.unwrap_or(0),
+            (_, None) => self.memory.rows.count.unwrap_or(0),
         }
     }
 
@@ -323,28 +320,10 @@ impl Home {
         }
         match (self.tab, kept) {
             (Tab::Read, _) => self.reads(has).nth(index),
-            (Tab::More, _) => self.of_menu(index, has).map(Leads::To),
+            (Tab::More, _) => self.memory.of_menu(index, has).map(Leads::To),
             (_, Some(kept)) => kept.all(has).nth(index).map(|target| Leads::To(Entry::ours(target))),
-            (_, None) => self.entry(index).map(Leads::To),
+            (_, None) => self.memory.entry(index).map(Leads::To),
         }
-    }
-
-    /// How many rows the main menu has, as far as anyone knows.
-    pub(crate) fn count_menu(&self, has: &dyn Fn(&str) -> bool) -> usize {
-        self.rows.count.unwrap_or_else(|| menu_as_it_came(has).count())
-    }
-
-    /// A row of the main menu.
-    pub(crate) fn of_menu(&self, index: usize, has: &dyn Fn(&str) -> bool) -> Option<Entry> {
-        match self.rows.count {
-            None => menu_as_it_came(has).nth(index).map(Entry::ours),
-            Some(_) => self.entry(index),
-        }
-    }
-
-    /// A row that was read from the card.
-    pub(crate) fn entry(&self, index: usize) -> Option<Entry> {
-        self.shared.rows()?.get(index)
     }
 
     /// The tabs stay, because the menu and what can be read need no card. So it is said here, and not over them, and only
@@ -353,7 +332,7 @@ impl Home {
         if !self.tab.is_on_card() {
             return Instead::Nothing;
         }
-        match (card, self.rows.problem, self.rows.count) {
+        match (card, self.memory.rows.problem, self.memory.rows.count) {
             (Some(SdCard::Missing), ..) | (_, Some(ProblemCode::NoCard), _) => Instead::NoCard,
             (Some(SdCard::Bad(_)), ..) | (_, Some(ProblemCode::CardUnreadable), _) => Instead::NotRead,
             (Some(SdCard::Reading), ..) | (_, None, None) => Instead::Loading,
@@ -450,15 +429,14 @@ impl Home {
         let next_to = |by: isize| Tab::ALL.get((tab as usize).wrapping_add_signed(by)).copied();
         let next = match touch {
             Touch::Press(Key::Back) => {
-                if let Some(from) = self.tabs_from.take() {
-                    return self.back_to(from);
+                if core::mem::take(&mut self.is_from_menu) {
+                    return self.back_to(Under::Menu, around);
                 }
                 let first = self.first_tab(around);
                 if tab == first || tab == Tab::Favorites {
-                    self.end_of_way(around);
-                } else {
-                    self.go_to(first);
+                    return self.end_of_way(around);
                 }
+                self.go_to(first);
                 return Change::Returned.into();
             }
             Touch::Press(Key::Left) => next_to(-1).unwrap_or(Tab::More),
@@ -470,7 +448,11 @@ impl Home {
                 let (card, kept) = (around.card(), self.kept(around.card(), around.favorites()));
                 let count = self.count(card, kept.as_ref(), &|screen| around.has(screen));
                 // Its row is one of those that are still to be read.
-                if had >= count && self.tab != Tab::Read && self.rows.count.is_none() && self.rows.problem.is_none() {
+                if had >= count
+                    && self.tab != Tab::Read
+                    && self.memory.rows.count.is_none()
+                    && self.memory.rows.problem.is_none()
+                {
                     return Change::Stay.into();
                 }
                 let selected = step(had, count, touch);
@@ -493,17 +475,16 @@ impl Home {
         match self.instead(card, count) {
             Instead::Nothing => {}
             Instead::Failed => {
-                self.forget_rows();
+                self.memory.forget_rows();
                 return Change::Moved.into();
             }
             Instead::NoCard | Instead::NotRead | Instead::Loading => return Change::Stay.into(),
         }
         if count == 0 {
-            if let Some(Source::List(list)) = self.tab.source() {
-                self.edits(What::List(list), Page::Kinds(0));
-                return Change::Opened.into();
-            }
-            return Change::Stay.into();
+            return match self.tab.source() {
+                Some(Source::List(list)) => Step::Go(Route::to(mine::adds_to(list))),
+                _ => Change::Stay.into(),
+            };
         }
         let selected = within(self.selected(), count);
         let (target, is_there) = match self.leads(selected, card, kept.as_ref(), &has) {
@@ -529,7 +510,7 @@ impl Home {
         let is_held = touch == Touch::Hold(Key::Ok);
         match (&target, self.tab.source()) {
             (_, Some(Source::List(list))) if !is_there => {
-                return self.goes_about(target, Screen::Gone { list });
+                return Step::Go(mine::is_gone(list, &target));
             }
             (Target::Thing(path), _)
                 if is_held && Kind::of(path.as_str()).is_some_and(|kind| kind.at_once.is_some()) =>
@@ -603,15 +584,6 @@ const fn verb(does: Does) -> oxiflipper_ui::Both {
     }
 }
 
-/// What a held key does at once, because nothing asks after it.
-pub fn held_wish(does: Does, has_page: bool) -> Option<Wish> {
-    match does {
-        Does::LockAndTurnOff => Some(Wish::LockAndTurnOff),
-        Does::TurnOff if !has_page => Some(Wish::TurnOff),
-        _ => None,
-    }
-}
-
 /// Each tab with things in it, and each way that it has none.
 pub fn scenes(give: &mut dyn FnMut(&'static str, Home)) {
     let thing = |path| Target::Thing(Line::of(path));
@@ -621,10 +593,10 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Home)) {
         let mut count = 0;
         for target in targets {
             let is_there = !matches!(&target, Target::Thing(path) if path.as_str().ends_with("Praia.sub"));
-            home.put_row(count, &target, is_there);
+            home.memory.put(count, &target, is_there, row);
             count += 1;
         }
-        home.has_rows(count);
+        home.memory.has_rows(count);
         home
     };
     let favorites = || {
@@ -664,7 +636,7 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Home)) {
     }
     let with = |tab, code| {
         let mut home = Home::at(tab, 0);
-        home.rows.is_over(Some(code));
+        home.memory.rows.is_over(Some(code));
         home
     };
     for tab in [Tab::Favorites, Tab::Remotes, Tab::Cards] {

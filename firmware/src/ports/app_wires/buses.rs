@@ -287,7 +287,7 @@ impl AppWires {
         let whole = Whole::new(&header, which, line, wiring).map_err(|why| match why {
             Closed::Refused(why) => refused(why),
             Closed::Unfit(_) => Refusal::NotPossible,
-            Closed::NoRoom => Refusal::InUse(By::Other),
+            Closed::NoRoom => Refusal::Missing(Missing::Memory),
         })?;
         state.serial[port as usize] = Some(Serial { port: whole, parts, talks: ways != Ways::Hears, loan });
         Ok(())

@@ -672,7 +672,8 @@ impl Jobs {
         // It looks for its rows each time that it is on, and has none here.
         if let Some(work) = order.work.look::<home::Home>() {
             let is_first_start = matches!(work, home::Work::Things);
-            let found = if is_first_start { home::Found::Things(false) } else { home::Found::Count(0) };
+            let found =
+                if is_first_start { home::Found::Things(false) } else { home::Found::Row(home::Seen::Count(0)) };
             if let Some(found) = order.work.found::<home::Home>(found) {
                 shell.tell(number, Told::Found(found));
             }
@@ -714,7 +715,7 @@ impl Jobs {
     /// What a program would hear.
     fn has_answer(&self, at: usize, ending: u32, shell: &Shell<System>) {
         let Some(answer) = REPORT.answers.get(at) else { return };
-        let (number, words) = match shell.found() {
+        let (number, words) = match shell.found().message {
             JobFound::FileFind(rows) | JobFound::FileTree(rows) | JobFound::TrashList(rows) => (rows.next, rows.rows),
             JobFound::FileDelete(result) => (result.number, ""),
             JobFound::TrashRestore(result) => (0, result.path),

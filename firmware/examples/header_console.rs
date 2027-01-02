@@ -138,7 +138,7 @@ use header::{
     Header,
     clock_out::ClockOut,
     converter::{Converter, Inside},
-    edges::{Change, Edges, Watch},
+    edges::{Change, Edges, News, Watch},
     five_volts, modules,
     one_wire::Asks,
     owner::{Ask, Brings, Loan, Parts},
@@ -414,7 +414,9 @@ async fn act(header: &Header<'_>, line: &str, speaks: &mut Speaks<'_>) -> Result
             header.pin(which).map_err(why)?;
         }
         "watch" => {
-            let mut watch = Watch::new(header).map_err(why)?;
+            let news = News::new();
+            // SAFETY: both are of this command, which drops them.
+            let mut watch = unsafe { Watch::new(header, &news) }.map_err(why)?;
             let first = pin(&mut words)?;
             watch.add(first, pull(words.next()), Edges::Both).map_err(why)?;
             say!(speaks, "watching");
@@ -431,7 +433,9 @@ async fn act(header: &Header<'_>, line: &str, speaks: &mut Speaks<'_>) -> Result
         }
         // Nobody reads until the second pin is high, and then all that is there.
         "storm" => {
-            let mut watch = Watch::new(header).map_err(why)?;
+            let news = News::new();
+            // SAFETY: both are of this command, which drops them.
+            let mut watch = unsafe { Watch::new(header, &news) }.map_err(why)?;
             watch.add(pin(&mut words)?, Pull::None, Edges::Both).map_err(why)?;
             let mut enough = header.pin(pin(&mut words)?).map_err(why)?;
             enough.hear(Pull::Down);

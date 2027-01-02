@@ -7,6 +7,8 @@
 
 #![allow(dead_code, reason = "no radio has a driver yet")]
 
+use core::sync::atomic::AtomicU32;
+
 use embassy_stm32::{
     Peri,
     gpio::{Level, Output, Pin},
@@ -14,6 +16,7 @@ use embassy_stm32::{
     pac,
     peripherals::*,
 };
+use embassy_sync::waitqueue::AtomicWaker;
 
 use crate::{
     interrupts::Direct,
@@ -62,6 +65,7 @@ pub struct Bench {
     /// For that pin or for B2, which have the same number.
     pub line_2: Peri<'static, EXTI2>,
     pub line_2_interrupt: Direct<vector::EXTI2>,
+    pub line_2_rise: Rise,
 
     pub rfid_carrier: Peri<'static, PA15>,
     pub rfid_out: Silent<PB13>,
@@ -76,6 +80,19 @@ pub struct Bench {
 
     /// What cannot wait for a task runs in an interrupt of its own.
     pub urgent: Urgent,
+}
+
+/// What an interrupt leaves of a line that rose. It is here and not with the driver, whose code may be gone by then.
+pub struct Rise {
+    /// In beats of the core.
+    pub at: AtomicU32,
+    pub waits: AtomicWaker,
+}
+
+impl Rise {
+    pub const fn new() -> Self {
+        Self { at: AtomicU32::new(0), waits: AtomicWaker::new() }
+    }
 }
 
 impl Rest for Bench {

@@ -2,7 +2,7 @@
 
 //! The lines that tell when a pin of the header changes. Six pins have one; the others share theirs with a key.
 
-use core::cell::Cell;
+use core::{cell::Cell, mem::transmute, ptr::NonNull};
 
 use cortex_m::peripheral::DWT;
 use embassy_stm32::{
@@ -44,7 +44,17 @@ pub enum Edges {
 /// Runs in the interrupt, with whether the pin is high now.
 type Code = fn(Pin, bool);
 
-type Codes = [Option<(Pin, Code)>; NUMBERS.len()];
+/// What runs for a line. What it is lent can be in memory that code from the card has, and so can the code.
+#[derive(Clone, Copy)]
+enum Runs {
+    Alone(Code),
+    On(fn(NonNull<()>, Pin, bool), NonNull<()>),
+}
+
+// SAFETY: what it works on is `Sync`, or it would not be here.
+unsafe impl Send for Runs {}
+
+type Codes = [Option<(Pin, Runs)>; NUMBERS.len()];
 
 static CODES: CriticalSectionMutex<Cell<Codes>> = CriticalSectionMutex::new(Cell::new([None; NUMBERS.len()]));
 
@@ -78,7 +88,10 @@ impl<I: Interrupt> Handler<I> for Told {
             {
                 // First, so that a change after the look at the pin comes back here.
                 pac::EXTI.pr(0).write_value(Lines(1 << number));
-                code(pin, is_high(pin));
+                match code {
+                    Runs::Alone(code) => code(pin, is_high(pin)),
+                    Runs::On(code, on) => code(on, pin, is_high(pin)),
+                }
             }
         }
     }
@@ -99,6 +112,26 @@ pub struct Line<'h> {
 
 impl<'h> Line<'h> {
     pub fn new(header: &Header<'h>, pin: Pin, edges: Edges, code: Code) -> Result<Self, Refusal> {
+        Self::runs(header, pin, edges, Runs::Alone(code))
+    }
+
+    /// The same for code that works on something of its own.
+    ///
+    /// # Safety
+    /// What this gives is dropped before what it is lent goes, and never forgotten.
+    unsafe fn lent<T: Sync>(
+        header: &Header<'h>,
+        pin: Pin,
+        edges: Edges,
+        on: &T,
+        code: fn(&T, Pin, bool),
+    ) -> Result<Self, Refusal> {
+        // SAFETY: a reference and a pointer that is never null are the same for a call.
+        let code = unsafe { transmute::<fn(&T, Pin, bool), fn(NonNull<()>, Pin, bool)>(code) };
+        Self::runs(header, pin, edges, Runs::On(code, NonNull::from(on).cast()))
+    }
+
+    fn runs(header: &Header<'h>, pin: Pin, edges: Edges, code: Runs) -> Result<Self, Refusal> {
         let line = Self::closed(header, pin, edges, false)?;
         CODES.lock(|codes| {
             let mut all = codes.get();
@@ -197,23 +230,33 @@ pub enum Change {
 /// How many can wait to be read.
 const PLACES: usize = 64;
 
-static CHANGES: Channel<CriticalSectionRawMutex, Change, PLACES> = Channel::new();
-/// The lines that are closed because there was no place. That also keeps a pin that never rests from taking all the time
-/// of the device.
-static FULL: CriticalSectionMutex<Cell<u16>> = CriticalSectionMutex::new(Cell::new(0));
+/// What the interrupts of a [`Watch`] leave for it.
+pub struct News {
+    changes: Channel<CriticalSectionRawMutex, Change, PLACES>,
+    /// The lines that are closed because there was no place. That also keeps a pin that never rests from taking all the
+    /// time of the device.
+    full: CriticalSectionMutex<Cell<u16>>,
+}
 
-fn tell(pin: Pin, is_high: bool) {
-    if CHANGES.try_send(Change::To { pin, is_high, at: now() }).is_err()
-        && let Some(number) = pin.line()
-    {
-        close([number.into()]);
-        FULL.lock(|full| full.set(full.get() | 1 << number));
+impl News {
+    pub const fn new() -> Self {
+        Self { changes: Channel::new(), full: CriticalSectionMutex::new(Cell::new(0)) }
+    }
+
+    fn tell(&self, pin: Pin, is_high: bool) {
+        if self.changes.try_send(Change::To { pin, is_high, at: now() }).is_err()
+            && let Some(number) = pin.line()
+        {
+            close([number.into()]);
+            self.full.lock(|full| full.set(full.get() | 1 << number));
+        }
     }
 }
 
 /// The changes of some pins, in the order in which they came.
 pub struct Watch<'h> {
     header: Header<'h>,
+    news: &'h News,
     pins: [Option<(Line<'h>, Wire, Claim<'h>)>; NUMBERS.len()],
     _claim: Claim<'h>,
     /// A chip that wakes up first is late for the time of a change.
@@ -222,11 +265,15 @@ pub struct Watch<'h> {
 
 impl<'h> Watch<'h> {
     /// There is one at a time, for as many pins as one likes.
-    pub fn new(header: &Header<'h>) -> Result<Self, Refusal> {
+    ///
+    /// # Safety
+    /// It is dropped and never forgotten, or the interrupts go on with what is no longer there.
+    pub unsafe fn new(header: &Header<'h>, news: &'h News) -> Result<Self, Refusal> {
         let claim = header.claim(Parts::CHANGES)?;
-        CHANGES.clear();
-        FULL.lock(|full| full.set(0));
-        Ok(Self { header: *header, pins: [const { None }; NUMBERS.len()], _claim: claim, _awake: sleep::stay_awake() })
+        news.changes.clear();
+        news.full.lock(|full| full.set(0));
+        let pins = [const { None }; NUMBERS.len()];
+        Ok(Self { header: *header, news, pins, _claim: claim, _awake: sleep::stay_awake() })
     }
 
     pub fn add(&mut self, pin: Pin, pull: Pull, edges: Edges) -> Result<(), Refusal> {
@@ -234,7 +281,8 @@ impl<'h> Watch<'h> {
         let claim = self.header.claim(Parts::pin(pin))?;
         let mut wire = wire(pin);
         wire.set_as_input(pull);
-        let line = Line::new(&self.header, pin, edges, tell)?;
+        // SAFETY: this has the line, and whoever made this drops it.
+        let line = unsafe { Line::lent(&self.header, pin, edges, self.news, News::tell) }?;
         if let Some(place) = NUMBERS.into_iter().position(|other| other == number) {
             self.pins[place] = Some((line, wire, claim));
         }
@@ -252,10 +300,10 @@ impl<'h> Watch<'h> {
 
     pub async fn next(&mut self) -> Change {
         // What came before the place ran out is still good, so that comes first.
-        if CHANGES.is_empty() {
+        if self.news.changes.is_empty() {
             for (line, ..) in self.pins.iter().flatten() {
                 let bit = 1 << line.number;
-                let was_full = FULL.lock(|full| {
+                let was_full = self.news.full.lock(|full| {
                     let old = full.get();
                     full.set(old & !bit);
                     old & bit != 0
@@ -266,6 +314,6 @@ impl<'h> Watch<'h> {
                 }
             }
         }
-        CHANGES.receive().await
+        self.news.changes.receive().await
     }
 }

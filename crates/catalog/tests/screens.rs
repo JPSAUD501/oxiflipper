@@ -359,8 +359,7 @@ groups! { One { kinds } }
 fn every_setting_can_be_given_back_as_it_was_read() {
     fn keep(options: &dyn Groups) -> Vec<(String, String, Kind, bool)> {
         let mut kept = Vec::new();
-        options.each(&mut |group, Setting { key, words, kind, is_only_for_person, now, .. }| {
-            assert!(!words.0.is_empty() && !words.1.is_empty(), "{key}");
+        options.each(&mut |group, Setting { key, kind, is_only_for_person, now, .. }| {
             kept.push((format!("{group}.{key}"), (*now).to_owned(), *kind, *is_only_for_person));
         });
         kept
@@ -373,7 +372,7 @@ fn every_setting_can_be_given_back_as_it_was_read() {
             // What it says that it can be, it can be.
             let ends = match kind {
                 Kind::Switch => vec!["on".to_owned(), "off".to_owned()],
-                Kind::Choice(names) => names.iter().map(|(choice, _)| (*choice).to_owned()).collect(),
+                Kind::Choice(names) => names.iter().map(|choice| (*choice).to_owned()).collect(),
                 Kind::Number { least, most, step } => {
                     [least, least + step, most].into_iter().map(|number| number.to_string()).collect()
                 }

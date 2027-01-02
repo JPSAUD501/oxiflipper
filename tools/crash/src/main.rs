@@ -6,6 +6,7 @@
 //! ```sh
 //! cargo crash PROGRAMS REPORT.txt                  # the report that the device left on the card
 //! cargo crash PROGRAMS 0001a2c4 infrared-saving    # the code that it shows, or the callers from its log
+//! cargo crash PROGRAMS 0001a2c4 theme.piece        # the same in a piece of the firmware
 //! ```
 //!
 //! PROGRAMS is the folder that `cargo bundle` left beside the package that is on the device. A program from `target` will do
@@ -22,11 +23,11 @@ use std::{
     process::ExitCode,
 };
 
-use oxiflipper_pack::{Origin, Workspace};
+use oxiflipper_pack::{Origin, PIECE, Pieces, Workspace};
 use program::Program;
 use report::Report;
 
-/// Where the flash starts. What is below it is counted from the start of a part or of an app.
+/// Where the flash starts. What is below it is counted from the start of a part, of a piece or of an app.
 const FLASH: u32 = 0x0800_0000;
 
 fn main() -> ExitCode {
@@ -67,7 +68,14 @@ fn run() -> Result<(), Box<dyn Error>> {
 
     let is_of_part = report.places().any(|place| place < FLASH);
     let part = match &report.part {
-        Some(name) if is_of_part => Some(Program::read(&origin.described(&workspace, name, firmware.bytes())?)?),
+        Some(name) if is_of_part => {
+            let found = if name.ends_with(PIECE) {
+                Pieces::of(&path).described(&workspace, name, firmware.bytes())
+            } else {
+                origin.described(&workspace, name, firmware.bytes())
+            };
+            Some(Program::read(&found?)?)
+        }
         _ => None,
     };
     let has = |place: &u32| part.is_some() && *place < FLASH;

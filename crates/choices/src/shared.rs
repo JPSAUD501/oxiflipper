@@ -2,22 +2,13 @@
 
 //! The two files that both firmwares read and write, as the settings of the area that has them.
 
+use crate::{Which, kept::Short};
 use oxiflipper_badusb::{Settings, SettingsReading};
 use oxiflipper_design::Text;
 use oxiflipper_files::{Fault, Writer};
 use oxiflipper_hid::{Address, Name, Pairing, RemoteSettings, RemoteSettingsReading};
 use oxiflipper_ports::{Folder, Path};
 use oxiflipper_storage::Error;
-use oxiflipper_ui::{App, Shell};
-
-use crate::kept::Short;
-
-/// One of the files.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Which {
-    BadUsb,
-    Remote,
-}
 
 /// What is in it.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -37,31 +28,31 @@ const USUAL: &str = "en-US";
 const PAIRINGS: [(Pairing, &str); 3] =
     [(Pairing::CompareCodes, "compare"), (Pairing::ShowCode, "type"), (Pairing::Open, "accept")];
 
-impl Which {
-    pub const ALL: [Self; 2] = [Self::BadUsb, Self::Remote];
+/// The settings that are in the file, by their names here.
+const OF_BADUSB: &[&str] = &[
+    "badusb.layout",
+    "badusb.by",
+    "badusb.usb_maker",
+    "badusb.usb_product",
+    "badusb.usb_numbers",
+    "badusb.bluetooth_name",
+    "badusb.bluetooth_address",
+    "badusb.bluetooth_remember",
+    "badusb.bluetooth_pair",
+];
 
-    /// From the root of the card.
-    pub const fn path(self) -> &'static str {
-        match self {
-            Self::BadUsb => "badusb/.badkb.settings",
-            Self::Remote => "apps_data/hid_ble/.bt_hid.cfg",
-        }
+pub const fn names(which: Which) -> &'static [&'static str] {
+    match which {
+        Which::BadUsb => OF_BADUSB,
+        Which::Remote => &["computer.name"],
     }
+}
 
-    /// The same, in the folder that is made when it is missing.
-    pub(crate) const fn place(self) -> Result<Path<'static>, Error> {
-        match self {
-            Self::BadUsb => const { Folder::new("badusb") }.path(".badkb.settings"),
-            Self::Remote => const { Folder::new("apps_data/hid_ble") }.path(".bt_hid.cfg"),
-        }
-    }
-
-    /// The line of the kept text that has it in short.
-    pub(crate) const fn key(self) -> &'static str {
-        match self {
-            Self::BadUsb => "badusb_file",
-            Self::Remote => "remote_file",
-        }
+/// Where the file goes, in the folder that is made when it is missing.
+pub const fn place(which: Which) -> Result<Path<'static>, Error> {
+    match which {
+        Which::BadUsb => const { Folder::new("badusb") }.path(".badkb.settings"),
+        Which::Remote => const { Folder::new("apps_data/hid_ble") }.path(".bt_hid.cfg"),
     }
 }
 
@@ -74,55 +65,35 @@ impl Shared {
         }
     }
 
-    /// What the shell has. There is none in a build without that area.
-    pub fn of<A: App>(shell: &Shell<A>, which: Which) -> Option<Self> {
-        let mut shared = Self::first(which);
-        let mut is_there = false;
-        shell.each_setting(&mut |group, setting| is_there |= shared.set(group, setting.key, setting.now));
-        is_there.then_some(shared)
-    }
-
-    pub const fn which(&self) -> Which {
-        match self {
-            Self::BadUsb(_) => Which::BadUsb,
-            Self::Remote(_) => Which::Remote,
-        }
-    }
-
-    /// Says whether it is one of these settings.
-    fn set(&mut self, group: &str, key: &str, value: &str) -> bool {
-        let settings = match (self, group) {
-            (Self::BadUsb(settings), "badusb") => settings,
-            (Self::Remote(settings), "computer") if key == "name" => {
-                settings.name = Name::new(value);
-                return true;
-            }
-            _ => return false,
+    /// Takes what one of its settings is here.
+    pub fn set(&mut self, name: &str, value: &str) {
+        let settings = match self {
+            Self::BadUsb(settings) => settings,
+            Self::Remote(settings) => return settings.name = Name::new(value),
         };
-        match key {
-            "layout" => {
+        match name {
+            "badusb.layout" => {
                 settings.layout = Name::new(LAYOUTS);
                 settings.layout.push(if value.is_empty() { USUAL } else { value });
                 settings.layout.push(".kl");
             }
-            "by" => settings.is_bluetooth = value == "bluetooth",
-            "usb_maker" => settings.maker = Name::new(value),
-            "usb_product" => settings.product = Name::new(value),
-            "usb_numbers" => {
+            "badusb.by" => settings.is_bluetooth = value == "bluetooth",
+            "badusb.usb_maker" => settings.maker = Name::new(value),
+            "badusb.usb_product" => settings.product = Name::new(value),
+            "badusb.usb_numbers" => {
                 let [a, b, c, d] = digits(value).unwrap_or_default();
                 settings.numbers = [[a, b], [c, d]].map(u16::from_be_bytes);
             }
-            "bluetooth_name" => settings.name = Name::new(value),
-            "bluetooth_address" => settings.address = digits(value).and_then(Address::chosen),
-            "bluetooth_remember" => settings.remembers = value == "on",
-            "bluetooth_pair" => {
+            "badusb.bluetooth_name" => settings.name = Name::new(value),
+            "badusb.bluetooth_address" => settings.address = digits(value).and_then(Address::chosen),
+            "badusb.bluetooth_remember" => settings.remembers = value == "on",
+            "badusb.bluetooth_pair" => {
                 if let Some((pairing, _)) = PAIRINGS.iter().find(|(_, key)| *key == value) {
                     settings.pairing = *pairing;
                 }
             }
-            _ => return false,
+            _ => {}
         }
-        true
     }
 
     /// Gives each setting by its name here. A layout that is in another folder than Momentum's has none.

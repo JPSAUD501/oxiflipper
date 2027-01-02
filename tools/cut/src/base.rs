@@ -8,7 +8,7 @@ use std::error::Error;
 use std::fs;
 use std::path::Path;
 
-use object::elf::{SHF_ALLOC, STT_FUNC};
+use object::elf::{SHF_ALLOC, STT_FUNC, STT_NOTYPE};
 use object::read::elf::{ElfFile32, Sym};
 use object::{Endianness, Object, ObjectSection, ObjectSymbol, SectionFlags};
 
@@ -21,27 +21,57 @@ pub struct Base {
     pub places: HashMap<usize, u32>,
     /// Where each name is that the object does not have itself: what comes from a library, and what the linker script says.
     pub others: HashMap<String, Place>,
-    /// Where each function starts and ends, by its address.
-    functions: BTreeMap<u32, (u32, String)>,
+    /// By where it starts.
+    functions: BTreeMap<u32, Function>,
+}
+
+pub struct Function {
+    pub name: String,
+    size: u64,
+    is_empty: bool,
+}
+
+impl Function {
+    pub fn new<'d>(file: &impl Object<'d>, symbol: &impl ObjectSymbol<'d>) -> Result<Self, Box<dyn Error>> {
+        const BX_LR: &[u8] = &[0x70, 0x47];
+        let (at, size) = (symbol.address() & !1, symbol.size());
+        let section = symbol.section_index().map(|index| file.section_by_index(index)).transpose()?;
+        let code = section.map(|section| section.data_range(at, size)).transpose()?.flatten();
+        Ok(Self { name: symbol.name()?.to_owned(), size, is_empty: code == Some(BX_LR) })
+    }
+
+    /// Many have the same, and the compiler wrote it once: some steps, or a function that only returns, such as a closure for
+    /// who does not want to hear of something. The line that it notes is that of one of them.
+    pub fn is_anyones(&self) -> bool {
+        self.is_empty || self.name.starts_with("OUTLINED_FUNCTION")
+    }
 }
 
 impl Base {
-    pub fn link(given: &Given, linker: &Path, whole: &Whole, into: &Path) -> Result<Self, Box<dyn Error>> {
-        let map = into.with_extension("map");
-        let said =
-            given.link(linker, &given.main, into, &["-Map", &map.display().to_string(), "--print-icf-sections"])?;
-        let places = places(whole, &given.main.display().to_string(), &fs::read_to_string(&map)?, &said);
+    pub fn link(given: &Given, whole: &Whole, into: &Path) -> Result<Self, Box<dyn Error>> {
+        let (object, map) = (into.with_extension("o"), into.with_extension("map"));
+        fs::write(&object, whole.bytes())?;
+        let said = given.link(&object, into, &["-Map", &map.display().to_string(), "--print-icf-sections"])?;
+        let places = places(whole, &object.display().to_string(), &fs::read_to_string(&map)?, &said);
         let bytes = fs::read(into)?;
         let file = ElfFile32::<Endianness>::parse(&*bytes)?;
         let (mut others, mut named, mut functions) = (HashMap::new(), HashMap::<_, Vec<_>>::new(), BTreeMap::new());
-        for symbol in file.symbols().filter(ObjectSymbol::is_definition) {
+        for symbol in file.symbols() {
             let (name, kind) = (symbol.name()?.to_owned(), symbol.elf_symbol().st_type().0);
+            // What the linker script says has no size and no kind, and `$t` only says where code begins.
+            let is_from_script = kind == STT_NOTYPE.0 && !symbol.is_undefined() && !name.starts_with('$');
+            if !symbol.is_definition() && !is_from_script {
+                continue;
+            }
             let address = symbol.elf_symbol().st_value(Endianness::Little);
             if kind == STT_FUNC.0 {
-                functions.insert(address & !1, (address + symbol.size() as u32, name.clone()));
+                functions.insert(address & !1, Function::new(&file, &symbol)?);
             }
             named.entry(name.clone()).or_default().push(address);
             others.insert(name, Place { address, kind });
+        }
+        if places.is_empty() {
+            return Err("the map of the linker says of nothing in the object where it is".into());
         }
         // The linker says twice where something is, and both have to be the same.
         let mut count = 0;
@@ -60,9 +90,9 @@ impl Base {
     }
 
     /// The function that has this address, after where it starts.
-    pub fn function(&self, address: u32) -> Option<(u32, &str)> {
-        let (start, (end, name)) = self.functions.range(..=address).next_back()?;
-        (address < *end).then_some((*start, name))
+    pub fn function(&self, address: u32) -> Option<(u32, &Function)> {
+        let (start, function) = self.functions.range(..=address).next_back()?;
+        (u64::from(address - start) < function.size).then_some((*start, function))
     }
 }
 
@@ -71,10 +101,10 @@ fn places(whole: &Whole, object: &str, map: &str, said: &str) -> HashMap<usize, 
     let section = |text: &str| whole.section(text.strip_prefix(object)?.strip_prefix(":(")?.strip_suffix(')')?);
     let mut places = HashMap::new();
     for line in map.lines() {
-        let mut words = line.split_whitespace();
-        let Some(address) = words.next().and_then(|word| u32::from_str_radix(word, 16).ok()) else { continue };
-        // After three other numbers.
-        if let Some(index) = words.nth(3).and_then(section) {
+        // Its address and three other numbers, and then the object, which is in a folder that can have spaces in its name.
+        let Some((numbers, text)) = line.find(object).and_then(|start| line.split_at_checked(start)) else { continue };
+        let address = numbers.split_whitespace().next().and_then(|number| u32::from_str_radix(number, 16).ok());
+        if let (Some(address), Some(index)) = (address, section(text)) {
             places.insert(index, address);
         }
     }
@@ -108,9 +138,4 @@ pub fn regions(program: &[u8]) -> Result<Vec<Region>, Box<dyn Error>> {
         }
     }
     Ok(regions)
-}
-
-/// How many bytes of the flash it takes.
-pub fn flash(program: &[u8]) -> Result<u64, Box<dyn Error>> {
-    Ok(regions(program)?.iter().map(|region| region.bytes.len() as u64).sum())
 }

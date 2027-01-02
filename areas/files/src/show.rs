@@ -89,6 +89,8 @@ impl Files {
         }
     }
 
+    /// The large ones stay functions of their own. In this one the stack of all of them would be taken for each, and a program
+    /// has the screen read from far down in the firmware.
     pub(crate) fn show_screen(&self, to: &mut Shown<'_>, sight: Seen<'_, '_>) {
         let title = self.title(sight);
         match &self.screen {
@@ -163,6 +165,7 @@ impl Files {
         is_out && sight.options.lent.as_ref().is_some_and(|lent| lent.path.as_str() == path)
     }
 
+    #[inline(never)]
     fn show_list(&self, list: &List, to: &mut Shown<'_>, sight: Seen<'_, '_>) {
         let kind = list.kind;
         let (mut short, mut found) = (Line::default(), Line::default());
@@ -219,6 +222,7 @@ impl Files {
         self.show_rows(list, &Listed { name, title, is_of_title: false, row: &row, empty, action }, to, sight);
     }
 
+    #[inline(never)]
     fn show_menu(&self, to: &mut Shown<'_>, sight: Seen<'_, '_>) {
         let is_favorite = sight.favorites.row(&self.target()).is_some();
         let menu = self.menu(self.opens(sight.menu()), is_favorite);
@@ -246,6 +250,7 @@ impl Files {
         to.view(name, &View::new(self.title(sight), Content::Menu(rows)));
     }
 
+    #[inline(never)]
     pub(crate) fn show_note(&self, note: Note, to: &mut Shown<'_>, sight: Seen<'_, '_>) {
         let press = |words: Both| Some(Action::press(sight.say(words)));
         let picture = |icon| Picture::Icon(icon);
@@ -341,6 +346,7 @@ impl Files {
         to.view(name, &View { action, ..View::new(title, content) });
     }
 
+    #[inline(never)]
     fn show_details(&self, known: &Known, to: &mut Shown<'_>, sight: Seen<'_, '_>) {
         let language = sight.language();
         let waiting = sight.say(match known.end {
@@ -469,6 +475,7 @@ pub(crate) fn keyboard(naming: Naming, keyboard: &Keyboard, to: &mut Shown<'_>, 
     to.view(name, &View::new(sight.say(title), Content::Keyboard { keyboard, words }));
 }
 
+#[inline(never)]
 fn show_reader(title: Label<'_>, reader: &Reader, to: &mut Shown<'_>, sight: Seen<'_, '_>) {
     let length = reader.length.unwrap_or(0) as usize;
     let Some(is_hex) = reader.is_hex else {
@@ -500,6 +507,7 @@ const FAVORITE_CLOSES: Both = Both("Favorite closes", "Favorito fecha");
 /// The same, where there is no room for more.
 const FAVORITE_SHORT: Both = Both("Fav. closes", "Fav. fecha");
 
+#[inline(never)]
 fn show_options(selected: usize, to: &mut Shown<'_>, sight: Seen<'_, '_>) {
     let files = &sight.settings.files;
     let after = match files.closes_after.get() {

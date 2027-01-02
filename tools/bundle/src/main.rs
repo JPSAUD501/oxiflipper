@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Makes a whole update: the part that stays, the updater, the firmware behind it, and the files for the card. Among
-//! those are the parts of the firmware that are not in its flash, with a list of them.
+//! those are the parts and the pieces of the firmware, which are not in its flash, with a list of them.
 //!
-//!     cargo bundle                    the firmware, with its parts, what is in `assets/card`, and the themes of ours
+//!     cargo bundle                    the firmware, with its parts and pieces, what is in `assets/card`, and the themes of ours
 //!     cargo bundle --files FOLDER     also these, for the root of the card
 //!                  --pictures FILE    a slideshow of Momentum's slideshow.py, for after the update
 //!                  --example NAME     one of firmware/examples in the place of the firmware, for a trial of updates
@@ -21,16 +21,17 @@ use std::{
     error::Error,
     fs,
     path::{Path, PathBuf},
+    process::Command,
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use object::{Object, ObjectSymbol, elf::PT_LOAD, read::elf::ElfFile32, read::elf::ProgramHeader};
 use oxiflipper_bundle::{Parts, image, updater};
 use oxiflipper_modules::FOLDER;
-use oxiflipper_pack::{TARGET, Workspace};
+use oxiflipper_pack::{Pieces, TARGET, Workspace, list, run};
 use oxiflipper_rescue::{PAGE, Page};
 
-/// The list of the parts, beside them. The firmware has its own, so this is for whoever looks at a package.
+/// The list of the parts and the pieces, beside them. The firmware has its own, so this is for whoever looks at a package.
 const LIST: &str = "list.txt";
 /// Where the updater is loaded.
 const MEMORY: u32 = 0x2000_0000;
@@ -61,31 +62,23 @@ fn main() -> Result<()> {
         return Err(format!("{name} is where the parts of the firmware go").into());
     }
 
-    // They come first, as the firmware only takes the parts that it was built with.
+    // They come first, as the firmware only takes the parts that it was built with. Its pieces are made with it.
     let modules = workspace.parts()?;
     // Not where `cargo firmware` puts its own, which starts at the start of the flash.
     let target = root.join("target/bundle/build");
-    let build = |arguments: &[&str]| -> Result<()> {
-        let status = workspace
-            .for_chip("build")
-            .env("OXIFLIPPER_BEHIND_RESIDENT", "1")
-            // What is built on the way is the same as for `cargo firmware`, so it is there already.
-            .env("CARGO_BUILD_BUILD_DIR", root.join("target"))
-            .env("OXIFLIPPER_MODULES", workspace.parts_folder())
-            .arg("--target-dir")
-            .arg(&target)
-            .args(arguments)
-            .status()?;
-        if status.success() { Ok(()) } else { Err(format!("cargo: {status}").into()) }
+    let build = |mut cargo: Command, arguments: &[&str]| -> Result<()> {
+        cargo.env("OXIFLIPPER_BEHIND_RESIDENT", "1").env("OXIFLIPPER_MODULES", workspace.parts_folder());
+        // What is built on the way is the same as for `cargo firmware`, so it is there already.
+        cargo.env("CARGO_BUILD_BUILD_DIR", root.join("target")).arg("--target-dir").arg(&target);
+        run(cargo.args(arguments))
     };
-    build(&["--profile", "rescue", "--package", "oxiflipper-firmware-rescue"])?;
-    let mut arguments = vec!["--release", "--package", "oxiflipper-firmware"];
-    let mut built = "release/oxiflipper".to_owned();
+    build(workspace.for_chip("build"), &["--profile", "rescue", "--package", "oxiflipper-firmware-rescue"])?;
+    let (mut arguments, mut built) = (Vec::new(), "release/oxiflipper".to_owned());
     if let Some(name) = &example {
         arguments.extend(["--example", name]);
         built = format!("release/examples/{name}");
     }
-    build(&arguments)?;
+    build(workspace.firmware(), &arguments)?;
     let program = |path: &str, base| Program::read(&target.join(TARGET).join(path), base);
 
     let resident = program("rescue/resident", Page::START)?;
@@ -103,11 +96,17 @@ fn main() -> Result<()> {
         fs::copy(target.join(TARGET).join(path), programs.join(name))?;
     }
     workspace.last_parts()?.keep(&modules, &programs)?;
+    let pieces = Pieces::of(&target.join(TARGET).join(&built));
+    let mut loaded = pieces.files(&fs::read(programs.join("firmware"))?)?;
+    if !loaded.is_empty() {
+        pieces.bring_to(&Pieces::of(&programs.join("firmware")))?;
+    }
 
-    let list = modules.list();
+    loaded.extend(modules.all.into_iter().map(|part| (part.name, part.file)));
+    let list = list(&loaded);
     print!("{list}");
     resources.insert(format!("{FOLDER}/{LIST}"), list.into_bytes());
-    resources.extend(modules.all.into_iter().map(|part| (format!("{FOLDER}/{}", part.name), part.file)));
+    resources.extend(loaded.into_iter().map(|(name, file)| (format!("{FOLDER}/{name}"), file)));
 
     let mut folders = BTreeMap::<&str, (usize, usize)>::new();
     for (path, bytes) in &resources {

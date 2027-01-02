@@ -11,6 +11,7 @@ mod engine;
 mod linker;
 pub mod packages;
 mod parts;
+mod pieces;
 pub mod stack;
 
 use std::{
@@ -23,9 +24,9 @@ use std::{
 };
 
 use object::elf::{
-    R_ARM_ABS32, R_ARM_NONE, R_ARM_PC24, R_ARM_PREL31, R_ARM_REL32, R_ARM_THM_JUMP19, R_ARM_THM_JUMP24,
-    R_ARM_THM_MOVT_ABS, R_ARM_THM_MOVW_ABS_NC, R_ARM_THM_PC8, R_ARM_THM_PC11, R_ARM_THM_PC22, RelocationType,
-    SHF_ALLOC,
+    R_ARM_ABS32, R_ARM_NONE, R_ARM_PC24, R_ARM_PREL31, R_ARM_REL32, R_ARM_THM_ALU_PREL_11_0, R_ARM_THM_JUMP19,
+    R_ARM_THM_JUMP24, R_ARM_THM_MOVT_ABS, R_ARM_THM_MOVW_ABS_NC, R_ARM_THM_PC8, R_ARM_THM_PC11, R_ARM_THM_PC22,
+    RelocationType, SHF_ALLOC,
 };
 use object::read::elf::ElfFile32;
 use object::{
@@ -36,7 +37,8 @@ use oxiflipper_modules::{ALIGN, Mover, Moves};
 
 pub use linker::{Linker, names};
 pub use oxiflipper_compiler::TARGET;
-pub use parts::{ELSEWHERE, Linked, Origin, Part, Parts, START, numbers};
+pub use parts::{ELSEWHERE, Linked, Origin, Part, Parts, START, list, numbers};
+pub use pieces::{NOWHERE, PIECE, PIECES_BUILD, Pieces};
 
 /// How crates/modules/src/lent.rs marks what the firmware has.
 const LENT: &str = "lent.";
@@ -149,7 +151,7 @@ impl Program {
                 };
                 let symbol = file.symbol_by_index(symbol).map_err(|why| why.to_string())?;
                 let name = symbol.name().unwrap_or("something");
-                // It is of another program, which stays where it is: see `cargo cut`.
+                // It is of another program, which stays where it is: see `tools/cut`.
                 if symbol.section() == SymbolSection::Absolute {
                     continue;
                 }
@@ -167,8 +169,15 @@ impl Program {
                         places.insert(piece_of(place)?, (r_type, target, symbol.index()));
                     }
                     // How far it is from there, which stays the same as long as both are in one piece.
-                    R_ARM_PC24 | R_ARM_THM_PC22 | R_ARM_THM_JUMP24 | R_ARM_THM_JUMP19 | R_ARM_THM_PC11
-                    | R_ARM_THM_PC8 | R_ARM_REL32 | R_ARM_PREL31
+                    R_ARM_PC24
+                    | R_ARM_THM_PC22
+                    | R_ARM_THM_JUMP24
+                    | R_ARM_THM_JUMP19
+                    | R_ARM_THM_PC11
+                    | R_ARM_THM_PC8
+                    | R_ARM_THM_ALU_PREL_11_0
+                    | R_ARM_REL32
+                    | R_ARM_PREL31
                         if target == index => {}
                     other => {
                         return Err(format!("nobody knows how to move {name}, at {place:#x}: relocation {other:?}"));
@@ -397,6 +406,14 @@ impl Workspace {
         cargo
     }
 
+    /// Makes the firmware with its pieces, as `cargo firmware` does. What comes as an argument is for `cargo rustc`, such as
+    /// the name of an example in its place.
+    pub fn firmware(&self) -> Command {
+        let mut cargo = self.cargo();
+        cargo.args(["run", "--quiet", "--locked", "--package", "oxiflipper-cut", "--", "--locked"]);
+        cargo
+    }
+
     pub fn build(&self, package: &str) -> Command {
         let mut cargo = self.for_chip("build");
         cargo.args(["--release", "--package", package]);
@@ -427,7 +444,10 @@ impl Workspace {
 
 /// The smaller one of the two ways in which these libraries are written. For SHA-2 the firmware has it too, from
 /// .cargo/config.toml. AES is only small here: an app has to fit, and nothing in one waits for it in the middle of a frame.
-const SMALL: [&str; 3] = ["sha2_backend=\"soft\"", "sha2_backend_soft=\"compact\"", "aes_backend_soft=\"compact\""];
+/// The last one says that numbers are counted in 32 bits, as the chip does. With the unstable part of rustc these libraries
+/// are told that it is an ARMv7, and take it for one that is quick with 64: that makes FlipBIP 41 KB larger.
+const SMALL: [&str; 4] =
+    ["sha2_backend=\"soft\"", "sha2_backend_soft=\"compact\"", "aes_backend_soft=\"compact\"", "cpubits=\"32\""];
 
 pub fn run(command: &mut Command) -> Result<(), Box<dyn Error>> {
     let status = command.status()?;

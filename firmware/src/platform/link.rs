@@ -35,7 +35,7 @@ use oxiflipper_design::{Text, Turn};
 use oxiflipper_device::{End, Messages};
 use oxiflipper_link::{Area, Areas, Link, Manners, PICTURE, Program, Room, SessionId, Ticket, Token, Who};
 use oxiflipper_ports::{Deed, DeedState, LinkTrouble, Links, Peer, Which};
-use oxiflipper_programs::{Known, Programs, Ringer, Taken, Typist, World, mirror};
+use oxiflipper_programs::{Answers, Known, Programs, Ringer, Taken, Typist, World, mirror};
 use oxiflipper_protocol::{
     gui::InputKey,
     oxi::{ActorWay, ProblemCode, StatusResult},
@@ -209,6 +209,11 @@ impl Sessions {
     /// Whoever has the shell looks at what else is new, such as a question of the command line.
     pub fn is_new(&self) {
         self.news.signal(());
+    }
+
+    /// The same, for somebody who knows nothing of programs.
+    pub const fn news(&self) -> &Signal<NoopRawMutex, ()> {
+        &self.news
     }
 
     /// The program that Back would stop.
@@ -388,7 +393,7 @@ impl Drop for Line<'_> {
 
 /// The programs, for whoever has the shell. All that goes to the shell or comes from it goes through here, as it says what
 /// the programs hear of it.
-pub struct Host<A: App> {
+pub struct Host<A: App + 'static> {
     programs: Programs<A>,
     here: Here,
 }
@@ -402,16 +407,21 @@ struct Here {
     turn: Turn,
 }
 
-impl<A: App> Host<A> {
-    /// `links` is everybody, and the programs in it are those of `sessions`. `alarm` is the screen that rings.
+impl<A: App + 'static> Host<A> {
+    /// `links` is everybody, and the programs in it are those of `sessions`. `alarm` is the screen that rings. What is asked
+    /// about the settings goes to `answers`.
     pub const fn new(
         sessions: &'static Sessions,
         console: &'static Console,
         links: &'static dyn Links,
         alarm: &'static dyn Guest,
+        answers: Answers<A>,
     ) -> Self {
         let ringer = Ringer::new(alarm);
-        Self { programs: Programs::new(), here: Here { sessions, console, links, ringer, turn: Turn::Landscape } }
+        Self {
+            programs: Programs::new(answers),
+            here: Here { sessions, console, links, ringer, turn: Turn::Landscape },
+        }
     }
 
     /// The only one of this device, for whoever ticks the shell: see [`Ringer::tick`].

@@ -183,6 +183,11 @@ pub trait Commands {
 
     const LIST: &'static List;
 
+    /// Whether this is one for it. Two areas can have a command together, and then the first says which lines are its own.
+    fn takes(command: &Command, _arguments: Arguments<'_>) -> bool {
+        Self::LIST.has(command)
+    }
+
     /// Reads the arguments. Nothing happens before the first [`Commands::next`], because it may not be allowed. A command
     /// that opens a command line does so when this has nothing against it, and never runs.
     ///
@@ -221,8 +226,15 @@ pub trait Commands {
     /// is dropped where it waits, it is called again.
     async fn stop(&mut self, _: &mut Self::Run) {}
 
-    /// What a command left on with [`Next::Keeps`] goes off: Back was pressed, the inner command line is left, or nobody
-    /// is there. The next command does the same by itself, unless it needs what is on.
+    /// Nothing runs and nothing is typed. What is only there in case the next command needs it can go, now or when this is
+    /// called at the time that it gives.
+    fn rest(&mut self, _now: u64) -> Option<u64> {
+        None
+    }
+
+    /// What a command left on with [`Next::Keeps`] goes off, and what is there for the next one goes: Back was pressed, the
+    /// inner command line is left, a session begins, or nobody is there. The next command does the same by itself, unless it
+    /// needs what is on.
     async fn release(&mut self) {}
 
     /// Nobody is there any more, so what stays from one command to the next goes off too, such as the level of a pin. While
@@ -242,8 +254,12 @@ impl<A: Commands, B: Commands> Commands for (A, B) {
 
     const LIST: &'static List = &List::Both(A::LIST, B::LIST);
 
+    fn takes(command: &Command, arguments: Arguments<'_>) -> bool {
+        A::takes(command, arguments) || B::takes(command, arguments)
+    }
+
     async fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Self::Run, Wrong> {
-        if A::LIST.has(command) {
+        if A::takes(command, *arguments) {
             self.0.start(command, arguments).await.map(Either::First)
         } else {
             self.1.start(command, arguments).await.map(Either::Second)
@@ -297,6 +313,11 @@ impl<A: Commands, B: Commands> Commands for (A, B) {
         }
     }
 
+    fn rest(&mut self, now: u64) -> Option<u64> {
+        let first = self.0.rest(now);
+        sooner(first, self.1.rest(now))
+    }
+
     async fn release(&mut self) {
         self.0.release().await;
         self.1.release().await;
@@ -306,4 +327,9 @@ impl<A: Commands, B: Commands> Commands for (A, B) {
         self.0.leave().await;
         self.1.leave().await;
     }
+}
+
+/// The first of two times, of which there may be none.
+pub(crate) fn sooner(one: Option<u64>, other: Option<u64>) -> Option<u64> {
+    one.into_iter().chain(other).min()
 }

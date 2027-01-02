@@ -238,6 +238,8 @@ pub mod common {
     pub const GO_BACK_A_FEW: Both = Both("Go back a few screens and try again", "Volte algumas telas e tente de novo");
     /// The same, where there is only room for the way out.
     pub const GO_BACK_FIRST: Both = Both("Go back first", "Volte antes");
+    /// Parts of the firmware that the card does not have any more.
+    pub const PUT_BACK: Both = Both("Put back", "Repor");
     /// Nobody knows more than that.
     pub const DOES_NOT_OPEN: Both = Both("It does not open", "Não abre");
     pub const GO_BACK: Both = Both("Go back and try again", "Volte e tente de novo");
@@ -282,13 +284,14 @@ pub const LANGUAGE: Both = Both("Language", "Idioma");
 pub(crate) const QUICK: Both = Both("Shortcuts", "Atalhos");
 pub(crate) const LOCK: Both = Both("Lock", "Bloquear");
 pub(crate) const TURN: Both = Both("Turn", "Girar tela");
-pub(crate) const SOUND: Both = Both("Sound", "Som");
-pub(crate) const VOLUME: Both = Both("Volume", "Volume");
-pub(crate) const DISPLAY_LIGHT: Both = Both("Display light", "Luz da tela");
+pub const SOUND: Both = Both("Sound", "Som");
+pub const VIBRATION: Both = Both("Vibration", "Vibração");
+pub const VOLUME: Both = Both("Volume", "Volume");
+pub const DISPLAY_LIGHT: Both = Both("Display light", "Luz da tela");
 pub(crate) const SETTINGS: Both = Both("Settings", "Ajustes");
 /// The same beside its bar.
 pub(crate) const LIGHT: Both = Both("Light", "Luz");
-pub(crate) const BLUETOOTH: Both = Both("Bluetooth", "Bluetooth");
+pub const BLUETOOTH: Both = Both("Bluetooth", "Bluetooth");
 /// The mod or the script that is open.
 pub(crate) const CLOSE: Both = Both("Close", "Fechar");
 pub const TURN_OFF: Both = Both("Turn off", "Desligar");

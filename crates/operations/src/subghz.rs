@@ -31,6 +31,7 @@ use crate::{
     chat::Talk,
     ended, keep,
     station::{self, Came, Does},
+    taking::Jobs as _,
 };
 
 type Station<'s> = station::Station<'s, Task, Its>;

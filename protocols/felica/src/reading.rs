@@ -286,7 +286,8 @@ impl Dialog<Identity> for Reading<'_> {
     fn told(&mut self, told: Told<'_>) {
         let card = self.card.identity;
         self.was_heard |= !matches!(told, Told::Silence);
-        let is_taken = if self.is_entering() {
+        let is_entering = self.is_entering();
+        let is_taken = if is_entering {
             self.entering.told(&card, told)
         } else {
             let (command, system) = match self.stage {
@@ -300,7 +301,9 @@ impl Dialog<Identity> for Reading<'_> {
             answered(told, command, idm).is_some_and(|rest| self.take(rest))
         };
         if is_taken {
-            (self.tries, self.was_heard, self.has_woken) = (0, false, false);
+            (self.tries, self.was_heard) = (0, false);
+            // To wake the card undoes what the login came to, so that is no reason to do it again.
+            self.has_woken &= is_entering;
         } else {
             self.tries += 1;
         }

@@ -8209,6 +8209,8 @@ pub mod problem {
         Silent = 28,
         /// Something else has the file, such as a computer that has it as a disk. It can be used again after that.
         FileInUse = 29,
+        /// A part of the firmware that this needs is not on the SD card, or it is of another version. "update.repair" puts it back.
+        PartMissing = 30,
     }
     impl Code {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -8247,6 +8249,7 @@ pub mod problem {
                 Self::Protected => "PROTECTED",
                 Self::Silent => "SILENT",
                 Self::FileInUse => "FILE_IN_USE",
+                Self::PartMissing => "PART_MISSING",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -8282,6 +8285,7 @@ pub mod problem {
                 "PROTECTED" => Some(Self::Protected),
                 "SILENT" => Some(Self::Silent),
                 "FILE_IN_USE" => Some(Self::FileInUse),
+                "PART_MISSING" => Some(Self::PartMissing),
                 _ => None,
             }
         }

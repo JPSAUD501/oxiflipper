@@ -990,6 +990,7 @@ impl Area for Ibutton {
         (Lead::Kind(Protocol::Cyfral.name()), 0),
         (Lead::Kind(Protocol::Metakom.name()), 0),
     ];
+    const IN_HAND: &'static [Operation] = &[Operation::TagFacts, Operation::TagContents, Operation::TagSave];
     type Options = Options;
     type Work = Work;
     type Found = Found;
