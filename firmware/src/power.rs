@@ -9,14 +9,13 @@ use core::{
     task::Poll,
 };
 
-use embassy_futures::select::select3;
 use embassy_stm32::pac::GPIOA;
 use embassy_sync::{
     blocking_mutex::{CriticalSectionMutex, raw::CriticalSectionRawMutex},
     signal::Signal,
     waitqueue::MultiWakerRegistration,
 };
-use embassy_time::{Instant, Timer};
+use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_header::{Do, Seen, State as Supply};
 use oxiflipper_parts::charger::{self, ADDRESS, Change, MOST_CHARGE, STARTS_WITHIN, STATE, State};
 use oxiflipper_services::{
@@ -31,6 +30,7 @@ use crate::{
     header::five_volts,
     held::{Count, Held},
     light, log, sleep,
+    time::rest,
 };
 
 /// What the person chose.
@@ -114,8 +114,6 @@ static OFF: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 static IS_CUT: AtomicBool = AtomicBool::new(false);
 /// When somebody last used the device, in seconds since the start.
 static USED: AtomicU32 = AtomicU32::new(0);
-/// Somebody wants something, so the next look comes at once.
-static ASKED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 pub fn known() -> Known {
     KNOWN.lock(|state| state.known)
@@ -124,7 +122,7 @@ pub fn known() -> Known {
 /// What is known is new right after this, for who shows it as it changes.
 #[expect(dead_code, reason = "no test is opened yet")]
 pub fn look_now() {
-    ASKED.signal(());
+    five_volts::ASKED.signal(());
 }
 
 fn tell(known: &Known) {
@@ -169,25 +167,25 @@ pub async fn may_have_cable(known: Option<bool>) -> bool {
 
 /// Has the charger asked at once, and not when its time comes.
 pub fn look_again() {
-    ASKED.signal(());
+    five_volts::ASKED.signal(());
 }
 
 /// What the person says to an empty battery.
 pub fn answer(answer: Answer) {
     ANSWER.signal(answer);
-    ASKED.signal(());
+    five_volts::ASKED.signal(());
 }
 
 #[expect(dead_code, reason = "the settings come later")]
 pub fn choose(choice: Choice) {
     CHOICE.lock(|old| *old = choice);
-    ASKED.signal(());
+    five_volts::ASKED.signal(());
 }
 
 /// The battery does not charge until this is dropped. The charger is a source of noise for a radio.
 pub fn pause_charging() -> Held {
     let held = NO_CHARGING.hold();
-    ASKED.signal(());
+    five_volts::ASKED.signal(());
     held
 }
 
@@ -239,7 +237,7 @@ pub async fn run(bus: &'static Bus) {
             _ if keeper.is_counting => 1000,
             _ => 2000,
         };
-        select3(ASKED.wait(), five_volts::asked(), Timer::after_millis(pause)).await;
+        rest(&five_volts::ASKED, Instant::now() + Duration::from_millis(pause)).await;
     }
 }
 

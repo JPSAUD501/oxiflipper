@@ -7,7 +7,6 @@ use core::{
     sync::atomic::{AtomicBool, Ordering::Relaxed},
 };
 
-use embassy_futures::select::{Either, select};
 use embassy_stm32::{
     Peri, interrupt,
     interrupt::InterruptExt,
@@ -24,7 +23,7 @@ use embassy_sync::{
     blocking_mutex::{CriticalSectionMutex, raw::CriticalSectionRawMutex},
     signal::Signal,
 };
-use embassy_time::{Instant, Timer};
+use embassy_time::Instant;
 use oxiflipper_design::Signal as Says;
 use oxiflipper_rescue::Notes;
 use oxiflipper_services::{
@@ -37,6 +36,7 @@ use oxiflipper_services::{
 use crate::{
     clock::{self, Saved},
     feedback, light, log,
+    time::rest,
 };
 
 /// The line that wakes the chip when the alarm rings.
@@ -386,6 +386,6 @@ pub async fn run() {
             wait
         };
         let moment = look_again.map_or(Instant::MAX, Instant::from_millis);
-        is_told = matches!(select(RANG_OR_CHANGED.wait(), Timer::at(moment)).await, Either::First(()));
+        is_told = rest(&RANG_OR_CHANGED, moment).await;
     }
 }

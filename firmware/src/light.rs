@@ -4,7 +4,6 @@
 
 use core::convert::Infallible;
 
-use embassy_futures::select::select;
 use embassy_sync::{
     blocking_mutex::{CriticalSectionMutex, raw::CriticalSectionRawMutex},
     signal::Signal,
@@ -28,6 +27,7 @@ use crate::{
     calendar, log,
     shared::Motor,
     strip,
+    time::rest,
     turns::Turns,
 };
 
@@ -510,6 +510,6 @@ async fn shine(bus: &Bus, motor: &Turns<Motor>, lights: &mut Lights) -> Result<I
             bus.run(ADDRESS, &asks, &mut has).await?;
             TROUBLE.lock(|trouble| *trouble = lights.differs(has).map(Trouble::Wrong));
         }
-        select(CHANGED.wait(), Timer::at(lights.next)).await;
+        rest(&CHANGED, lights.next).await;
     }
 }
