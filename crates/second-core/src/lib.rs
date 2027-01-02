@@ -61,6 +61,6 @@ pub use pieces::{Head, Joined, Joiner};
 pub use roles::{AppFolder, AppRole, AppUse, BeaconOf, Claim, Me, Table, Taken, Use, Wish};
 pub use roster::{Known, Roster};
 pub use setup::{About, Refusal, Role};
-pub use shelf::{Book, START, Sheet, Shelf, Trouble};
+pub use shelf::{Book, Opened, START, Sheet, Shelf, Trouble, Whose, begin};
 pub use stack::{Found, Kind, Memory, Stack, Unfit, Version};
 pub use test::{Channel, Pattern, Speed, Test, Unsupported};

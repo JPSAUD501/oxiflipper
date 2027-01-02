@@ -5,7 +5,7 @@
 //! is not 0. They are never written to the card, where the app could read them.
 
 use oxiflipper_bluetooth::{Name, Pairings, RootKeys};
-use oxiflipper_ports::{Folder, Store, Unkept};
+use oxiflipper_ports::{Folder, Missed, Path, PlainFiles, Stand, Store, Unkept};
 use oxiflipper_storage::Error;
 
 use super::{START, Sheet, Shelf, head, keys_of};
@@ -25,7 +25,7 @@ const OF_MOMENTUM: [&str; 3] = [".bt_hid.keys", ".bt_serial.keys", ".bt_hid_00.k
 /// How long the folder is, the folder, the keys, and how many bytes follow. The bytes of one that was forgotten are none.
 const HEAD: usize = 1 + AppFolder::LONGEST + 32 + 2;
 
-struct Record {
+pub(super) struct Record {
     at: usize,
     folder: AppFolder,
     keys: RootKeys,
@@ -68,53 +68,33 @@ impl Shelf<'_> {
     /// The most bytes of [`Shelf::APPS`]. An app whose own do not fit in it keeps those from before.
     pub const LONGEST_APPS: usize = Pairings::LONGEST;
 
-    /// Opens the pairings of the app with this folder, and gives the keys that they come from. None when there are none
-    /// yet, and then the sheet is one for [`Shelf::begin_app`]. As [`Shelf::open`], only while no role is on.
-    ///
-    /// An app that never paired here takes the file of Momentum's app from the card, once.
-    pub async fn open_app(&mut self, folder: &AppFolder, has_card: bool, sheet: &mut Sheet) -> Option<RootKeys> {
+    pub(super) fn record(&self, folder: &AppFolder) -> Option<Record> {
+        records(self.store).find(|record| record.folder == *folder)
+    }
+
+    pub(super) fn open_record(&self, record: &Record, sheet: &mut Sheet) -> Option<RootKeys> {
         sheet.fill(0);
-        let kept = records(self.store).find(|record| record.folder == *folder);
-        let Some(record) = kept else {
-            // A card that does not answer is like none.
-            let keys = if has_card { self.open_of_momentum(folder, sheet).await.ok()? } else { None };
-            if keys.is_none() {
-                sheet.fill(0);
-            }
-            return keys;
-        };
         let room = sheet.get_mut(START..START + record.count).filter(|room| !room.is_empty())?;
         read(self.store, NAME, record.devices(), room);
         head(sheet, record.keys);
         Some(record.keys)
     }
 
-    async fn open_of_momentum(&mut self, folder: &AppFolder, sheet: &mut Sheet) -> Result<Option<RootKeys>, Error> {
+    /// An app that never paired here takes the file of Momentum's app from the card, once.
+    pub(super) fn open_of_momentum(&self, here: Stand<'_>, folder: &AppFolder, sheet: &mut Sheet) -> Option<RootKeys> {
         for name in OF_MOMENTUM {
-            let path = path_of(folder, name);
-            match self.read_file(Folder::CARD.path(path.as_str())?, sheet).await {
-                Ok(None) | Err(Error::NotFound) => {}
-                Ok(Some(keys)) => {
-                    // When there is no room for it, the file is still there the next time.
-                    _ = self.keep_app(folder, sheet);
-                    return Ok(Some(keys));
-                }
-                Err(error) => return Err(error),
+            match with_path(folder, name, |path| self.read_file(here, path, sheet)) {
+                Ok(None) | Err(Missed::Card(Error::NotFound)) => {}
+                found => return found.ok()?,
             }
         }
-        Ok(None)
-    }
-
-    /// Nobody is known yet. It is kept once somebody pairs, so an app that never does takes no room.
-    pub fn begin_app(&mut self, keys: RootKeys, sheet: &mut Sheet) {
-        sheet.fill(0);
-        head(sheet, keys);
+        None
     }
 
     /// Keeps what is on the sheet for this app, and says whether something was new. The second core may not write to it
     /// meanwhile.
     #[inline(never)]
-    pub fn keep_app(&mut self, folder: &AppFolder, sheet: &Sheet) -> Result<bool, Unkept> {
+    pub(super) fn keep_app(&self, folder: &AppFolder, sheet: &Sheet) -> Result<bool, Unkept> {
         let keys = keys_of(sheet);
         let devices = &sheet[START..];
         let count = devices.iter().rposition(|byte| *byte != 0).map_or(0, |last| last + 1);
@@ -134,23 +114,21 @@ impl Shelf<'_> {
     pub fn forget_app(&mut self, folder: &AppFolder) -> Result<(), Unkept> {
         let nothing = RootKeys { encryption: [0; 16], identity: [0; 16] };
         // An app may ask for this again and again, and each time would wear the flash.
-        if records(self.store).any(|record| record.folder == *folder && record.count == 0) {
+        if self.record(folder).is_some_and(|record| record.count == 0) {
             return Ok(());
         }
         self.put_app_first(folder, nothing, &[], &mut [0; Self::LONGEST_APPS])
     }
 
     /// Deletes what Momentum's app has on the card. Without the card there is nothing to do.
-    pub async fn delete_files_of_app(&mut self, folder: &AppFolder) {
+    pub fn delete_files_of_app(&self, here: Stand<'_>, folder: &AppFolder) {
         for name in OF_MOMENTUM {
-            if let Ok(path) = Folder::CARD.path(path_of(folder, name).as_str()) {
-                _ = self.files.delete(path).await;
-            }
+            _ = with_path(folder, name, |path| PlainFiles::new(self.card, here).delete(path));
         }
     }
 
     fn has_app(&self, folder: &AppFolder, keys: RootKeys, devices: &[u8]) -> bool {
-        let Some(record) = records(self.store).find(|record| record.folder == *folder) else {
+        let Some(record) = self.record(folder) else {
             return devices.is_empty();
         };
         let mut piece = [0; super::PIECE];
@@ -181,8 +159,8 @@ impl Shelf<'_> {
     }
 }
 
-fn path_of(folder: &AppFolder, name: &str) -> Name<{ "apps_data/".len() + AppFolder::LONGEST + 1 + 15 }> {
-    let mut path = Name::new("apps_data/");
+fn with_path<T>(folder: &AppFolder, name: &str, work: impl FnOnce(Path<'_>) -> Result<T, Missed>) -> Result<T, Missed> {
+    let mut path = Name::<{ "apps_data/".len() + AppFolder::LONGEST + 1 + 15 }>::new("apps_data/");
     [folder.as_str(), "/", name].into_iter().for_each(|part| path.push(part));
-    path
+    work(Folder::CARD.path(path.as_str())?)
 }

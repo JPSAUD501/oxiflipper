@@ -251,7 +251,7 @@ impl Wire for Air {
     }
 
     fn lamps(&mut self, cx: &mut Context<'_>) -> Option<Lamps> {
-        if let Poll::Ready(lamps) = self.bluetooth.lamps.poll_wait(cx) {
+        if let Poll::Ready(lamps) = self.bluetooth.poll_news(cx, |said| said.lamps.take()) {
             self.lamps = Some(lamps);
         }
         self.lamps

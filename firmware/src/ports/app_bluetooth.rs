@@ -117,6 +117,6 @@ impl Radio for RadioOfApp<'_> {
     }
 
     fn poll_lamps(&mut self, cx: &mut Context<'_>) -> Poll<Lamps> {
-        self.bluetooth().lamps.poll_wait(cx)
+        self.bluetooth().poll_news(cx, |said| said.lamps.take())
     }
 }

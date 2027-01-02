@@ -8,7 +8,7 @@ use oxiflipper_hid::{Lamps, Link as Way, Report, bluetooth as keyboard};
 
 use crate::{
     Code, Device, Devices, Kind, Layout, Packet, Refusal, Role, Test, Unsupported,
-    event::{Event, LinkPace},
+    event::{LinkPace, Reader},
     setup::{Handles, PIECE, Part, Setup, Step, USUAL_POWER, power, update},
     test::strength,
 };
@@ -746,28 +746,17 @@ impl Host {
         None
     }
 
-    /// A packet from the second core, without the byte that says that it is an event.
+    /// A packet from the second core, without the byte that says that it is an event. It begins with the kind of the event
+    /// and its length. What does not matter, or makes no sense, changes nothing.
     pub fn heard<'e>(&mut self, packet: &'e [u8], now: u64) -> Option<News<'e>> {
-        match Event::read(packet)? {
-            Event::Answered { command, status, rest } => {
-                let waiting = self.waiting.take_if(|waiting| waiting.command == command)?;
-                self.answered(waiting, status, rest, now)
-            }
-            Event::HasRoom => {
-                self.full_until = 0;
-                None
-            }
-            Event::Connected { link, device, pace } => {
-                let asks_to_pair = self.setup.role.profile()?.pairing != Pairing::Open;
-                self.link = Some(Link::new(link, pace, asks_to_pair));
-                (self.seen, self.was_fast) = (Seen::No, false);
-                if matches!(self.stage, Stage::Leaving(_)) {
-                    self.leave(Why::Asked);
-                }
-                Some(News::Connected(device))
-            }
-            Event::Disconnected { link } => {
-                let link = self.link.take_if(|open| open.number == link)?;
+        let mut packet = Reader::new(packet);
+        let kind = packet.byte();
+        packet.byte();
+        match kind {
+            0x05 => {
+                let (status, number) = (packet.byte(), packet.word());
+                packet.whole().filter(|_| status == 0)?;
+                let link = self.link.take_if(|open| open.number == number)?;
                 if !matches!(self.outgoing, Outgoing::Value { .. }) {
                     self.outgoing = Outgoing::Nothing;
                 }
@@ -775,44 +764,126 @@ impl Host {
                 (self.is_untold[ROOM], self.is_untold[SESSION]) = (true, true);
                 Some(News::Closed(link.leaving.map_or(Why::Gone, |leaving| leaving.why)))
             }
-            event => self.heard_of_the_link(event),
+            // The answer to a command, 0 when all went well, and what else it says. The second says nothing else.
+            0x0E | 0x0F => {
+                let first = packet.byte();
+                let (command, status) = if kind == 0x0E {
+                    (packet.word(), packet.byte())
+                } else {
+                    packet.byte();
+                    (packet.word(), first)
+                };
+                let rest = packet.whole()?;
+                let waiting = self.waiting.take_if(|waiting| waiting.command == command)?;
+                self.answered(waiting, status, if kind == 0x0E { rest } else { &[] }, now)
+            }
+            0x3E => {
+                let (kind, status) = (packet.byte(), packet.byte());
+                let number = packet.word();
+                if status != 0 {
+                    return None;
+                }
+                if kind == 0x03 {
+                    let pace = packet.pace();
+                    packet.whole()?;
+                    let link = self.link.as_mut()?;
+                    link.pace = pace;
+                    link.check_pace();
+                    return None;
+                }
+                if !matches!(kind, 0x01 | 0x0A) {
+                    return None;
+                }
+                let _role = packet.byte();
+                let device = packet.device();
+                if kind == 0x0A {
+                    // Which passing addresses the two use.
+                    (0..12).for_each(|_| _ = packet.byte());
+                }
+                let pace = packet.pace();
+                packet.whole()?;
+                let asks_to_pair = self.setup.role.profile()?.pairing != Pairing::Open;
+                self.link = Some(Link::new(number, pace, asks_to_pair));
+                (self.seen, self.was_fast) = (Seen::No, false);
+                if matches!(self.stage, Stage::Leaving(_)) {
+                    self.leave(Why::Asked);
+                }
+                Some(News::Connected(device))
+            }
+            0xFF => self.heard_of_the_link(packet),
+            _ => None,
         }
     }
 
-    fn heard_of_the_link<'e>(&mut self, event: Event<'e>) -> Option<News<'e>> {
+    /// The events that only ST has.
+    fn heard_of_the_link<'e>(&mut self, mut packet: Reader<'e>) -> Option<News<'e>> {
+        let kind = packet.word();
+        // There is memory again for what is to be sent.
+        if kind == 0x0C16 {
+            self.full_until = 0;
+            return None;
+        }
         let link = self.link.as_mut()?;
-        match event {
-            Event::PaceChanged { pace } => {
-                link.pace = pace;
-                link.check_pace();
-            }
-            Event::PaceAnswered { is_accepted: false } => link.check_pace(),
-            Event::PacketAgreed { bytes } => link.packet = bytes,
-            Event::LostTheKeys => link.lost_the_keys = true,
-            Event::Securing => {
+        match kind {
+            // The other side starts to pair, or to use the keys that both have.
+            0x0404 => {
                 link.is_securing = true;
                 link.check_pace();
+                return None;
+            }
+            // It lost the keys that this side still has.
+            0x0405 => {
+                link.lost_the_keys = true;
+                return None;
+            }
+            _ => {}
+        }
+        // The rest are about one link, and there is only one.
+        packet.word();
+        match kind {
+            // It said yes or no to the pace that was asked for.
+            0x0800 => {
+                let refusal = packet.word();
+                packet.whole().filter(|_| refusal != 0)?;
+                link.check_pace();
+            }
+            0x0C03 => {
+                let bytes = packet.word();
+                packet.whole()?;
+                link.packet = bytes;
             }
             _ if link.leaving.is_some() => {}
-            Event::CodeWanted => return Some(News::CodeWanted),
-            Event::CodesToCompare(value) => {
+            0x0401 => {
+                let failure = packet.byte();
+                packet.whole()?;
+                if failure != 0 {
+                    self.leave(Why::NotPaired);
+                } else if !link.is_paired {
+                    (link.is_paired, link.is_securing) = (true, true);
+                    link.check_pace();
+                    if let Some(room) = self.setup.role.room() {
+                        self.room = Room::new(room);
+                    }
+                    (self.is_untold[ROOM], self.is_untold[SESSION]) = (true, true);
+                    return Some(News::Paired);
+                }
+            }
+            0x0402 => return packet.whole().map(|_| News::CodeWanted),
+            0x0409 => {
+                let value = u32::from(packet.word()) | u32::from(packet.word()) << 16;
+                packet.whole()?;
                 link.is_comparing = true;
                 return Some(News::CodesToCompare(Code::told(value)));
             }
-            Event::Paired { is_paired: false } => self.leave(Why::NotPaired),
-            Event::Paired { is_paired: true } if !link.is_paired => {
-                (link.is_paired, link.is_securing) = (true, true);
-                link.check_pace();
-                if let Some(room) = self.setup.role.room() {
-                    self.room = Room::new(room);
-                }
-                (self.is_untold[ROOM], self.is_untold[SESSION]) = (true, true);
-                return Some(News::Paired);
+            0x0C01 if link.is_paired => {
+                let (place, offset, length) = (packet.word(), packet.word(), packet.word());
+                let bytes = packet.whole()?.get(..length.into())?;
+                // The highest bit is that more of the same is to come.
+                return self.written(place, offset & 0x7FFF, offset & 0x8000 != 0, bytes);
             }
-            Event::Written { place, offset, goes_on, bytes } if link.is_paired => {
-                return self.written(place, offset, goes_on, bytes);
-            }
-            Event::GotTheMessage => {
+            // The other side got the message.
+            0x0C17 => {
+                packet.whole()?;
                 if let Outgoing::Message { until: Some(_), .. } = self.outgoing {
                     self.outgoing = Outgoing::Nothing;
                 }

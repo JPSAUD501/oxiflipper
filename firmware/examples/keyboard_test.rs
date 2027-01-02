@@ -25,9 +25,11 @@ use defmt_rtt as _;
 use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_futures::select::{Either, select};
 use embassy_stm32::{
+    Peri,
     gpio::{Input, Pull},
     interrupt,
     interrupt::{InterruptExt, Priority},
+    peripherals::IPCC,
 };
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
 use embassy_time::{Duration, Instant, Ticker, Timer};
@@ -54,6 +56,8 @@ mod bus;
 #[path = "../src/clock.rs"]
 #[expect(dead_code, reason = "it has no date to put back")]
 mod clock;
+#[path = "../src/errand.rs"]
+mod errand;
 #[path = "../src/held.rs"]
 #[expect(dead_code, reason = "nobody asks who holds it here")]
 mod held;
@@ -87,6 +91,9 @@ mod sleep {
         AWAKE.hold()
     }
 }
+#[path = "../src/stand.rs"]
+#[expect(dead_code, reason = "only errands stand here")]
+mod stand;
 #[path = "../src/time.rs"]
 mod time;
 #[path = "../src/turns.rs"]
@@ -199,7 +206,6 @@ struct Script {
 struct Bench {
     second_core: SecondCore,
     random: Random,
-    bluetooth: Bluetooth,
 }
 
 /// What stays on the one executor.
@@ -225,7 +231,6 @@ fn main() -> ! {
     let bench: &Bench = defmt::unwrap!(singleton!(: Bench = Bench {
         second_core: SecondCore::new(),
         random: Random::new(p.RNG),
-        bluetooth: Bluetooth::new(),
     }));
     let keys = Keys {
         up: Input::new(p.PB10, Pull::Up),
@@ -243,17 +248,18 @@ fn main() -> ! {
     }
     interrupt::LCD.set_priority(Priority::P15);
     let spawner = EXECUTOR.start(interrupt::LCD);
-    spawner.spawn(defmt::unwrap!(bluetooth::run(p.IPCC, &bench.second_core, &bench.random, &bench.bluetooth)));
-    spawner.spawn(defmt::unwrap!(begin(bench, keys, wires, bus)));
+    spawner.spawn(defmt::unwrap!(begin(bench, p.IPCC, keys, wires, bus)));
     loop {
         asm::wfi();
     }
 }
 
 #[embassy_executor::task]
-async fn begin(bench: &'static Bench, keys: Keys, wires: Wires, bus: bus::Wires) {
+async fn begin(bench: &'static Bench, mailbox: Peri<'static, IPCC>, keys: Keys, wires: Wires, bus: bus::Wires) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
+    let bluetooth: &Bluetooth = defmt::unwrap!(singleton!(: Bluetooth = Bluetooth::new()));
+    tasks.spawn(defmt::unwrap!(bluetooth::run(mailbox, &bench.second_core, &bench.random, bluetooth)));
     let me = Device { address: Address::of_chip(bluetooth::chip()), name: Name::new("Oxi"), case: None };
     let about = About {
         software: information::software_revision("0123abcd", "keyboard-test", "1", "26-12-2026"),
@@ -264,7 +270,7 @@ async fn begin(bench: &'static Bench, keys: Keys, wires: Wires, bus: bus::Wires)
         arena: defmt::unwrap!(Arena::take()),
         script: Signal::new(),
     }));
-    let roles: &Roles = defmt::unwrap!(singleton!(: Roles = Roles::new(&bench.bluetooth, &bench.random, about, me)));
+    let roles: &Roles = defmt::unwrap!(singleton!(: Roles = Roles::new(bluetooth, &bench.random, about, me)));
     let place = defmt::unwrap!(singleton!(: Option<Keyboard> = None));
     let keyboard = keyboard::new(place, &local.users, roles, &me);
     keyboard::is_played_by(keyboard, keyboard);
@@ -272,10 +278,10 @@ async fn begin(bench: &'static Bench, keys: Keys, wires: Wires, bus: bus::Wires)
     let bus: &Bus = defmt::unwrap!(singleton!(: Bus = Bus::new(bus, bus::Speed::K400)));
     tasks.spawn(defmt::unwrap!(platform::cable::run(&local.users, wires, &local.arena, &Usual)));
     tasks.spawn(defmt::unwrap!(charger(&local.users, bus)));
-    tasks.spawn(defmt::unwrap!(own(&bench.bluetooth, roles)));
+    tasks.spawn(defmt::unwrap!(own(bluetooth, roles)));
     tasks.spawn(defmt::unwrap!(keyboard::run(keyboard, roles)));
     tasks.spawn(defmt::unwrap!(scripts(keyboard, &local.script)));
-    tasks.spawn(defmt::unwrap!(person(keys, keyboard, &bench.bluetooth, &local.script)));
+    tasks.spawn(defmt::unwrap!(person(keys, keyboard, bluetooth, &local.script)));
 }
 
 #[embassy_executor::task]
