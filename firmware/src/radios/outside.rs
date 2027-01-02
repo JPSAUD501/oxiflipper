@@ -24,6 +24,7 @@ use embassy_stm32::{
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use oxiflipper_cc1101::{Front, Identity, Trouble};
 use oxiflipper_header::{Parts, Pin, State, Why};
+use oxiflipper_ports::{Stop, Stopped};
 
 use super::{
     spi::{Bus, HeaderWires},
@@ -172,6 +173,17 @@ pub async fn open<'b>(
             Err(_) => Timer::after(PAUSE).await,
         }
     }
+}
+
+/// The same for a job that somebody may stop meanwhile, which leaves nothing on.
+pub async fn open_until<'b>(
+    stop: &Stop,
+    bus: Bus<'b>,
+    pins: &'b mut SelectPins<'_>,
+    data: Peri<'_, PB2>,
+    supply: &'b mut Supply,
+) -> Result<(Module<'b>, Result<Identity, Problem>), Stopped> {
+    stop.race(|| open(bus, pins, data, supply)).await
 }
 
 /// A module for as long as one job has it. What is in it goes in this order.

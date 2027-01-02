@@ -22,7 +22,7 @@ use crate::{
     },
     power,
     radios::{
-        outside::{Select, Socket, open},
+        outside::{Select, Socket, open_until},
         spi::Wires,
         subghz::{self, Data},
     },
@@ -69,7 +69,7 @@ async fn outside(test: &Test<'_>, select: Select, held: Lent<'_>) -> Result<Endi
     let wires = wires!(bench);
     // Both are on the same bus, so the one inside has to hold still.
     let (_inside, bus) = wires.for_both(pins.bus.wires());
-    let opened = test.stop.race(|| open(bus, &mut pins.select, pins.data.pin(), &mut supply)).await?;
+    let opened = open_until(test.stop, bus, &mut pins.select, pins.data.pin(), &mut supply).await?;
     let (radio, is_there) = opened;
     is_there.map_err(air::no_module)?;
     let comparator = Comparator::on_header(bench.rfid_comparator.reborrow()).await;

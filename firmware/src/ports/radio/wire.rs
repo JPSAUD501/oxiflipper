@@ -55,7 +55,14 @@ impl<'b> DataWire<'b> {
         Self::of(timer, Pin::Inside(pin), lane, outlets)
     }
 
-    /// Of the chip inside, and of a module on the header. Only one of the two listens or sends at a time.
+    /// The one of a module on the header, beside this one. Only one of the two listens or sends at a time.
+    pub fn beside(&self, pin: Peri<'b, PB2>, comparator: &'b Comparator<'b>) -> Self {
+        // SAFETY: each uses the timer only while it has the lane, which one of them has at a time.
+        let timer = unsafe { self.timer.clone_unchecked() };
+        Self::of(timer, Pin::Header(pin, comparator), self.lane, self.outlets)
+    }
+
+    /// Of the chip inside, and of a module on the header.
     pub fn both(
         timer: Peri<'b, TIM2>,
         inside: Peri<'b, PA1>,
@@ -63,10 +70,9 @@ impl<'b> DataWire<'b> {
         lane: &'b Lane<'b>,
         outlets: &'b Outlets<'b>,
     ) -> (Self, Self) {
-        // SAFETY: each uses the timer only while it has the lane, which one of them has at a time.
-        let same = unsafe { timer.clone_unchecked() };
-        let outside = Pin::Header(outside, comparator);
-        (Self::new(same, inside, lane, outlets), Self::of(timer, outside, lane, outlets))
+        let inside = Self::new(timer, inside, lane, outlets);
+        let outside = inside.beside(outside, comparator);
+        (inside, outside)
     }
 
     fn of(timer: Peri<'b, TIM2>, pin: Pin<'b>, lane: &'b Lane<'b>, outlets: &'b Outlets<'b>) -> Self {
