@@ -76,7 +76,7 @@ pub use sdcard::{BadCard, CardProblem, CardTrouble, SdCard, card_code};
 pub use settings::Settings;
 pub use shell::{Has, LENT_PICTURE, LentPicture, Lets, Shell, Unchanged, Waited};
 pub use shown::{Known, Shown};
-pub use system::{Begun, OPEN, System};
+pub use system::{Begun, OPEN, System, WithSystem};
 pub use taken::{Shared, Take};
 pub use ticket::Ticket;
 pub use window::Window;

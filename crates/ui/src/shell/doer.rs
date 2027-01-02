@@ -12,7 +12,7 @@ use crate::{
     guests::Yes,
     loading::{Loading, without_code},
     memory::{Memory, PartId},
-    system::{Registry, System},
+    system::{Registry, WithSystem},
     ticket::Ticket,
     work::{By, Ending, Order, Place},
 };
@@ -259,24 +259,35 @@ impl<A: App> Shell<A> {
     }
 }
 
-impl<R: Registry, M: Memory> Shell<System<R, M>> {
+impl<A: App> Shell<A> {
     /// The same order, with the work itself in the place of its [`Ticket`]. When there is none, the job is over like this:
     /// its screen is gone already, or there is no memory for it.
-    pub fn whole(&mut self, order: Order<Ticket>) -> Result<Order<M::Work<R>>, Ending> {
-        let work = self.app.work_of(&order)?;
+    pub fn whole<R: Registry, M: Memory>(&mut self, order: Order<Ticket>) -> Result<Order<M::Work<R>>, Ending>
+    where
+        A: WithSystem<R, M>,
+    {
+        let work = self.app.system_mut().work_of(&order)?;
         let Order { number, by, permit, place, beside, .. } = order;
         Ok(Order { number, work, by, permit, place, beside })
     }
 
-    /// See [`System::lend`].
-    pub fn lend(&mut self, place: Place) -> Option<M::Held<R>> {
-        self.app.lend(place)
+    /// See [`System::lend`](crate::System::lend).
+    pub fn lend<R: Registry, M: Memory>(&mut self, place: Place) -> Option<M::Held<R>>
+    where
+        A: WithSystem<R, M>,
+    {
+        self.app.system_mut().lend(place)
     }
 
-    /// See [`System::give_back`]. What opens may have waited for that: an area cannot make room before.
-    pub fn give_back(&mut self, place: Place, held: M::Held<R>) {
-        self.app.give_back(place, held);
-        if self.app.waits_for_held() {
+    /// See [`System::give_back`](crate::System::give_back). What opens may have waited for that: an area cannot make room
+    /// before.
+    pub fn give_back<R: Registry, M: Memory>(&mut self, place: Place, held: M::Held<R>)
+    where
+        A: WithSystem<R, M>,
+    {
+        let system = self.app.system_mut();
+        system.give_back(place, held);
+        if system.waits_for_held() {
             self.arrived(Ok(()));
         }
     }

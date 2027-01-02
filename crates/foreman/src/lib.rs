@@ -27,7 +27,7 @@ pub use numbers::{BESIDE, Counting, Numbers};
 use oxiflipper_app::{End, Job, News, Runners, Why};
 use oxiflipper_ports::Clock;
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Beside, By, Ending, Memory, Order, Place, Registry, Shell, System, Ticket, Told, Work};
+use oxiflipper_ui::{Beside, By, Ending, Memory, Order, Place, Registry, Shell, Ticket, Told, WithSystem, Work};
 pub use side::Side;
 use side::Taken;
 
@@ -120,7 +120,7 @@ impl<R: Registry, M: Memory, const FACTS: usize, const SIDES: usize> Foreman<R, 
     /// What a person asks for in front gets its room from what goes on beside it, and nobody is asked what to close. A
     /// program never pushes aside what the person has there: it hears that the device is busy. What the shell wants beside
     /// the front takes nothing from anybody, and waits until its place and its parts of the device are free.
-    pub fn round_with(&self, shell: &mut Shell<System<R, M>>, numbers: &mut impl Numbers<System<R, M>>) {
+    pub fn round_with<A: WithSystem<R, M>>(&self, shell: &mut Shell<A>, numbers: &mut impl Numbers<A>) {
         const { assert!(SIDES == Side::ALL.len(), "each place beside the front has to be there") }
         for spot in [Spot::Front].into_iter().chain(Side::ALL.map(Spot::Beside)) {
             self.look_after(spot, shell);
@@ -139,7 +139,7 @@ impl<R: Registry, M: Memory, const FACTS: usize, const SIDES: usize> Foreman<R, 
         }
     }
 
-    fn look_after(&self, spot: Spot, shell: &mut Shell<System<R, M>>) {
+    fn look_after(&self, spot: Spot, shell: &mut Shell<impl WithSystem<R, M>>) {
         let Some(number) = self.at(spot) else { return };
         // It goes first, because what is wanted now may be the same work with another value.
         if let Some(order) = shell.change(number) {
@@ -158,7 +158,7 @@ impl<R: Registry, M: Memory, const FACTS: usize, const SIDES: usize> Foreman<R, 
         self.end_unwanted(spot, number, shell);
     }
 
-    fn end_unwanted(&self, spot: Spot, number: u32, shell: &mut Shell<System<R, M>>) {
+    fn end_unwanted(&self, spot: Spot, number: u32, shell: &mut Shell<impl WithSystem<R, M>>) {
         if !shell.wants(number) {
             // Only what is in front goes on for as long as a key is down.
             let is_let_go = spot == Spot::Front && !shell.ends_at_once();
@@ -166,7 +166,7 @@ impl<R: Registry, M: Memory, const FACTS: usize, const SIDES: usize> Foreman<R, 
         }
     }
 
-    fn begin(&self, order: Order<Ticket>, shell: &mut Shell<System<R, M>>, numbers: &mut impl Numbers<System<R, M>>) {
+    fn begin<A: WithSystem<R, M>>(&self, order: Order<Ticket>, shell: &mut Shell<A>, numbers: &mut impl Numbers<A>) {
         let given = Given::of(&order);
         let spot = given.beside.map_or(Spot::Front, |beside| Spot::Beside(Side::of(beside).0));
         match self.put(spot, order, shell) {
@@ -180,7 +180,7 @@ impl<R: Registry, M: Memory, const FACTS: usize, const SIDES: usize> Foreman<R, 
         }
     }
 
-    fn put(&self, spot: Spot, order: Order<Ticket>, shell: &mut Shell<System<R, M>>) -> Result<(), Ending> {
+    fn put(&self, spot: Spot, order: Order<Ticket>, shell: &mut Shell<impl WithSystem<R, M>>) -> Result<(), Ending> {
         const BUSY: Ending = Ending::Failed(ProblemCode::Busy);
         let (needs, effect) = (order.work.needs(), order.work.effect());
         let is_the_persons = |(side, _): (usize, u32)| self.beside[side].is_given(|given| given.by == By::Person);
@@ -196,11 +196,11 @@ impl<R: Registry, M: Memory, const FACTS: usize, const SIDES: usize> Foreman<R, 
     }
 
     /// Passes on what a job says, to whoever numbers them and to the shell. After its end its area has back what it lent.
-    pub fn hear(
+    pub fn hear<A: WithSystem<R, M>>(
         &self,
         heard: Heard<M::Found<R>>,
-        shell: &mut Shell<System<R, M>>,
-        numbers: &mut impl Numbers<System<R, M>>,
+        shell: &mut Shell<A>,
+        numbers: &mut impl Numbers<A>,
     ) {
         let Heard { number, told, gave_way } = heard;
         let Told::Over(ending) = told else { return numbers.tell(number, told, shell) };
@@ -316,7 +316,7 @@ impl<R: Registry, M: Memory, const FACTS: usize, const SIDES: usize> Foreman<R, 
 /// For a firmware with nothing beside the front, nothing lent and no programs. It hears the news with [`Shell::tell`].
 impl<R: Registry, M: Memory, const FACTS: usize> Foreman<R, M, FACTS, 0> {
     /// The round of [`Foreman::round_with`], for the front alone. No work there goes on with another value yet.
-    pub fn round(&self, shell: &mut Shell<System<R, M>>) {
+    pub fn round(&self, shell: &mut Shell<impl WithSystem<R, M>>) {
         if let Some(number) = self.front() {
             self.end_unwanted(Spot::Front, number, shell);
         }
@@ -327,7 +327,7 @@ impl<R: Registry, M: Memory, const FACTS: usize> Foreman<R, M, FACTS, 0> {
 
     /// The number of a job that is over before it began. It is apart because the shell goes deep when it is told of an end.
     #[inline(never)]
-    fn begin_in_front(&self, shell: &mut Shell<System<R, M>>) -> Option<(u32, Ending)> {
+    fn begin_in_front(&self, shell: &mut Shell<impl WithSystem<R, M>>) -> Option<(u32, Ending)> {
         let number = self.last.get().wrapping_add(1).max(1);
         // Asked in any case, because the shell keeps a short press for when there is room.
         let order = shell.order(|_| self.front().is_none().then_some(number))?;

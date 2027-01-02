@@ -1426,6 +1426,18 @@ fn to_spot(Spot { screen, about, row }: &Spot) -> (&str, To<'_>) {
     (area, To::Screen(At { entry, about: about.as_str(), row: *row }))
 }
 
+/// An app with the areas of the device in it: the [`System`], or what has one under something else. Whoever does the works
+/// of the areas takes either.
+pub trait WithSystem<R: Registry, M: Memory>: App<Work = Ticket, Found = M::Found<R>> {
+    fn system_mut(&mut self) -> &mut System<R, M>;
+}
+
+impl<R: Registry, M: Memory> WithSystem<R, M> for System<R, M> {
+    fn system_mut(&mut self) -> &mut Self {
+        self
+    }
+}
+
 impl<R: Registry, M: Memory> App for System<R, M> {
     type Work = Ticket;
     type Found = M::Found<R>;
