@@ -13,7 +13,10 @@ use oxiflipper_client::{
 use oxiflipper_link::{self as link, Area, Areas, Decision, End, Link, MOST_PAIRINGS, Manners, SessionId};
 use oxiflipper_ports::{self as ports, Desk, Folder, Random as _, Slot, serve};
 use oxiflipper_pretend::{Device, Tasks};
-use oxiflipper_protocol::oxi::{ActorWay, Effect, JobFound, ProblemCode, Request};
+use oxiflipper_protocol::{
+    Written,
+    oxi::{ActorWay, Effect, Operation, ProblemCode},
+};
 use oxiflipper_storage::Storage;
 use prost::Message as _;
 use serde_json::{Value, json};
@@ -181,9 +184,9 @@ impl<'r> Stage<'r> {
     fn hear_link(&mut self) {
         while let Some(order) = self.link.next(self.room.device.clock.time()) {
             match order {
-                link::Order::Start { job, asked: Request::SignalSend(_), .. } => {
+                link::Order::Start { job, asked, .. } if asked.operation() == Some(Operation::SignalSend) => {
                     if self.put(job, Order::asked(Work::Send { button: 0 })).is_err() {
-                        self.link.end(job, End::Failed(ProblemCode::Busy), JobFound::default());
+                        self.link.end(job, End::Failed(ProblemCode::Busy), Written::default());
                     }
                 }
                 link::Order::Stop { job, code } => {
@@ -223,7 +226,7 @@ impl<'r> Stage<'r> {
                     None | Some(Why::LetGo) => End::Failed(ProblemCode::Failed),
                     Some(Why::Person | Why::Link(_) | Why::GaveWay) => End::Stopped,
                 };
-                self.link.end(number, end, JobFound::default());
+                self.link.end(number, end, Written::default());
             }
             self.news.push((number, news));
         }

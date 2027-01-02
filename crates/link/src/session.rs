@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_protocol::{
-    Full, Kept, Outbox, Write, Writer,
+    Full, Kept, Outbox, Write, Writer, Written,
     oxi::{ActorWay, Effect, Problem, ProblemCode, Reply, SaidMessage},
     pb::{CommandStatus, OXI, SaidMain, SaidMainContent},
 };
 
 use crate::{
-    Manners, NotSaid, SessionId, Ticket,
+    Manners, NotSaid, Ours, SessionId, Ticket,
     catalog::Area,
     pairings::{Paired, Program},
 };
@@ -204,7 +204,7 @@ impl Session {
         self.say(command_id, status, false, SaidMainContent::Empty)
     }
 
-    pub fn reply(&mut self, command_id: u32, reply: Reply<'_>) -> Result<(), Full> {
+    pub fn reply(&mut self, command_id: u32, reply: Written<Reply<'_>>) -> Result<(), Full> {
         self.say(command_id, CommandStatus::Ok, false, SaidMainContent::Oxi(SaidMessage::Reply(reply)))
     }
 
@@ -219,7 +219,12 @@ impl Session {
             Voice::Old(area) if self.speaks_ours => old_status(area, problem.code),
             Voice::Old(area) => return self.status(command_id, old_status(area, problem.code)),
         };
-        self.say(command_id, status, false, SaidMainContent::Oxi(SaidMessage::Reply(Reply::Problem(problem))))
+        self.say(
+            command_id,
+            status,
+            false,
+            SaidMainContent::Oxi(SaidMessage::Reply(Reply::Problem(problem).by::<Ours>())),
+        )
     }
 }
 

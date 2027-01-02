@@ -16,7 +16,7 @@ use oxiflipper_ui::{
 
 use crate::{
     As, Found, Kind, Method, Nfc, Opening, Wants, Work,
-    held::Dump,
+    held::{Dump, Held},
     job::does,
     screen::{Place, Purpose, Screen},
 };
@@ -506,6 +506,16 @@ parts! {
     UnlocksFelica 31 [Unlock Password Unlocks] [Felica]
     Scans 32 [Read Program Scans] [Plain Ultralight Type4 V Bank Blocks Desfire Felica St25tb]
     Talks 33 [Program Talks] []
+}
+
+/// Whether this part does such a work with the card in hand, or with the one that the work says.
+pub(crate) fn does_with<C: Cut>(work: &Work, held: &Held) -> bool {
+    let group = work.group();
+    let family = match work {
+        Work::Read { family, .. } => Some(*family),
+        _ => held.dump.family(),
+    };
+    C::HAS.has(group) && (!group.is_by_card() || C::CARDS.has(family.unwrap_or(Family::Plain)))
 }
 
 pub(crate) const COUNT: u8 = PARTS.len() as u8;

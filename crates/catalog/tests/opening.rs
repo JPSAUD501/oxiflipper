@@ -327,6 +327,18 @@ fn an_operation_waits_for_its_part() {
     assert_eq!(port.world.sent, [By::Agent]);
 }
 
+/// The file that it named is there, so it may not hear that something was not found.
+#[test]
+fn a_program_hears_that_a_part_of_the_firmware_is_missing() {
+    let request = Request::SignalSend(SignalSend { path: GATE, button: "", times: 2, is_held: false });
+    let mut port = Port::new();
+    port.world.memory.takes(400);
+    port.world.memory.breaks(Some(ProblemCode::NotFound));
+    assert_eq!(port.device.ask(1000, &request, None).map(|_| ()), Err(ProblemCode::Busy));
+    port.wait(500);
+    assert_eq!(port.device.shell.waited(), Some(Waited::Not(ProblemCode::PartMissing)));
+}
+
 /// There is room for the code of one area, so whoever asked has none when the answer comes, and gets it back for that.
 #[test]
 fn an_errand_comes_back_to_who_asked() {

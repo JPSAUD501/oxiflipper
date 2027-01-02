@@ -6,10 +6,17 @@
 mod bench;
 mod bluetooth;
 mod buzzer;
+#[path = "../../../storage/tests/files/card.rs"]
+#[allow(dead_code, unused_imports, reason = "the tests of the files use the rest")]
+mod card;
 mod contacts;
 mod dialogs;
+#[path = "../../../device/tests/asked/fake.rs"]
+#[allow(dead_code, reason = "the tests of the commands themselves use the rest")]
+mod fake;
 mod infrared;
 mod nfc;
+mod own;
 mod pins;
 mod rfid;
 mod subghz;

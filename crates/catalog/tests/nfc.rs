@@ -29,7 +29,7 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_storage::{Fault, Storage};
 use oxiflipper_type4::Tag;
-use oxiflipper_ui::{Ending, Language, Order, Place, SdCard, Ticket, Told, Work as _};
+use oxiflipper_ui::{Ending, Language, Order, Place, SdCard, Ticket, Told, Work as _, Written};
 use oxiflipper_ultralight::{Card, Emulated, Loading, Model, Reading, Secret, Writing, password};
 
 use crate::device;
@@ -252,7 +252,7 @@ impl<'r> Stage<'r> {
         }
         begin(self.room, &mut self.device, order);
         self.wait(milliseconds);
-        Ok(self.device.shell.found())
+        Ok(self.device.shell.found().message)
     }
 
     /// Every fact of a card, page by page, and the lists that were missing.
@@ -868,7 +868,7 @@ fn a_saved_card_is_used_by_code_that_comes_late() {
             stage.wait(300);
         }
         assert!(!stage.device.shell.is_unfinished(number) && !room.device.near.is_acting());
-        assert_eq!(matches!(stage.device.shell.found(), JobFound::TagUse(_)), gone_at.is_none());
+        assert_eq!(matches!(stage.device.shell.found().message, JobFound::TagUse(_)), gone_at.is_none());
         memory.has_card(true);
     }
 }
@@ -878,8 +878,8 @@ fn a_program_reads_what_a_reader_asked_while_it_is_a_card() {
     let room = Room::new();
     let mut stage = Stage::new(&room, "nfc", None);
     let mut log = String::new();
-    let mut give = |reply: Reply<'_>| {
-        let Reply::NfcLog(found) = reply else { panic!("it is the log") };
+    let mut give = |reply: Written<Reply<'_>>| {
+        let Reply::NfcLog(found) = reply.message else { panic!("it is the log") };
         log = found.log.to_owned();
     };
     assert!(!stage.device.shell.answer(&Request::NfcLog, &mut give), "nothing is a card yet");

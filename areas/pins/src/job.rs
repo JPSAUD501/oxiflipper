@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Does what the screens want done, over the ports. Whoever has the drivers runs it, and it knows none of them. Each part
-//! has its own works: these are of the pins themselves, and [`wired`] has the ones of what is wired to them.
+//! has its own works: these are of the pins themselves, [`wired`] has the ones of what is wired to them, and [`uart`] those of the serial ports.
 
 use core::future::{Future, poll_fn};
 use core::pin::{Pin as Pinned, pin};
@@ -17,6 +17,7 @@ use crate::work::{
     Connected, Does, Drive, Expansion, Found, Lengths, Look, Pin, Reading, Supply, Taken, Until, Wave, Work,
 };
 
+pub mod uart;
 pub mod wired;
 
 /// How often it looks at what nobody tells it of, in milliseconds. All of these are starting points.

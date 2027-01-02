@@ -31,11 +31,6 @@ impl Given {
         Ok(Self { linker, args, main, out })
     }
 
-    /// Has these in the program too, although nothing in it leads to them.
-    pub fn keep<'a>(&mut self, names: impl Iterator<Item = &'a str>) {
-        self.args.extend(names.map(|name| format!("--undefined={name}")));
-    }
-
     /// The libraries, which have what the compiler calls by itself.
     pub fn libraries(&self) -> impl Iterator<Item = &str> {
         self.args.iter().map(String::as_str).filter(|arg| arg.ends_with(".rlib"))

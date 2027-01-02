@@ -9,7 +9,7 @@
 
 use oxiflipper_design::{Content, Key, Keyboard, Signal, Takes, Touch, View};
 use oxiflipper_protocol::{
-    KeptDetail,
+    KeptDetail, Written,
     oxi::{Effect, JobFound, ProblemCode, Reply, Request, ScreenSays},
 };
 
@@ -251,13 +251,13 @@ impl<A: App> Shell<A> {
     }
 
     /// What the last work gave.
-    pub fn found(&self) -> JobFound<'_> {
+    pub fn found(&self) -> Written<JobFound<'_>> {
         self.app.found()
     }
 
     /// Answers an operation that only reads what an area that is open knows, such as `login.read`. When none of them does,
     /// nothing goes on there, and the reply with nothing in it says that.
-    pub fn answer(&self, request: &Request<'_>, give: &mut dyn FnMut(Reply<'_>)) -> bool {
+    pub fn answer(&self, request: &Request<'_>, give: &mut dyn FnMut(Written<Reply<'_>>)) -> bool {
         self.app.answer(request, self.now, give)
     }
 

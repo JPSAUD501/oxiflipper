@@ -8,7 +8,9 @@ use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{End, Job, Needs, News, Runner, Why};
-use oxiflipper_area_pins::{self as pins, Parts, WiredParts, keep_five_volts, perform, perform_wired};
+use oxiflipper_area_pins::{
+    self as pins, Parts, UartParts, WiredParts, keep_five_volts, perform, perform_uart, perform_wired,
+};
 use oxiflipper_catalog::{Found, Work, waits_for_modules_on};
 use oxiflipper_design::{Fit, Key, Turn};
 use oxiflipper_ports::{
@@ -89,16 +91,16 @@ impl Room {
                             clock,
                         };
                         running.run(clock, || perform(work, parts, permit, stop, &tell)).await
+                    } else if part == 2 {
+                        let parts = UartParts { bridge: &mut bridge, ear: &mut ear, clock, change: &change };
+                        running.run(clock, || perform_uart(work, parts, permit, stop, &tell)).await
                     } else {
                         let parts = WiredParts {
                             power: &mut power,
                             wires: &mut wires,
-                            bridge: &mut bridge,
-                            ear: &mut ear,
                             reader: &mut reader,
                             files: Files::new(&self.desks[lane]),
                             clock,
-                            change: &change,
                         };
                         running.run(clock, || perform_wired(work, parts, &mut held, permit, stop, &tell)).await
                     };
@@ -310,7 +312,7 @@ impl World<'_> {
             let is_over = matches!(told, Told::Over(_));
             device.shell.tell(number, told);
             if is_over && number == self.asked {
-                self.answer = Some(format!("{:?}", device.shell.found()));
+                self.answer = Some(format!("{:?}", device.shell.found().message));
             }
         }
     }

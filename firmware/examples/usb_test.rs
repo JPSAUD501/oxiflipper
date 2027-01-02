@@ -311,7 +311,7 @@ async fn jobs(bench: &'static Bench, roles: &'static Roles, card: &'static CardR
         defmt::unwrap!(bench.users.claim("a job", By::Person, role).ok())
     };
     let all = bench.arena.free();
-    let mut card = card.port(&bench.users);
+    let mut card = card.port(&bench.users, card);
     loop {
         match bench.wish.wait().await {
             Wish::Role(kind) => {

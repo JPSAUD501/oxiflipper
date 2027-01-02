@@ -2,6 +2,8 @@
 
 use core::task::{Poll, Waker};
 
+use heapless::Vec;
+
 use crate::{Parts, Why};
 
 /// Who has each part of the header.
@@ -19,7 +21,7 @@ pub struct Lending<N, const PLACES: usize> {
     /// What is out of what somebody brought.
     brought: Parts,
     next: u32,
-    loans: [Option<Entry<N>>; PLACES],
+    loans: Vec<Entry<N>, PLACES>,
 }
 
 #[derive(Debug)]
@@ -62,7 +64,7 @@ pub enum Lost {
 
 impl<N, const PLACES: usize> Lending<N, PLACES> {
     pub const fn new() -> Self {
-        Self { is_open: false, brought: Parts::NOTHING, next: 0, loans: [const { None }; PLACES] }
+        Self { is_open: false, brought: Parts::NOTHING, next: 0, loans: Vec::new() }
     }
 
     pub const fn open(&mut self) {
@@ -75,14 +77,14 @@ impl<N, const PLACES: usize> Lending<N, PLACES> {
         let refuses = |entry: &Entry<N>| {
             manner == Manner::Asks && entry.is_wanted() && entry.manner != Manner::Behind && entry.keeps().meets(parts)
         };
-        if let Some(place) = self.loans.iter().position(|place| place.as_ref().is_some_and(refuses)) {
-            return Err(self.loans[place].as_ref().map(|entry| &entry.by));
+        if let Some(place) = self.loans.iter().position(refuses) {
+            return Err(self.loans.get(place).map(|entry| &entry.by));
         }
-        let Some(place) = self.loans.iter().position(Option::is_none).filter(|_| self.is_open) else {
+        if self.loans.is_full() || !self.is_open {
             return Err(None);
-        };
+        }
         if manner != Manner::Behind {
-            for entry in self.loans.iter_mut().flatten() {
+            for entry in &mut self.loans {
                 // One that is behind and has nothing yet goes on waiting.
                 let has_to_go = entry.has || entry.manner != Manner::Behind;
                 if has_to_go && entry.is_wanted() && entry.keeps().meets(parts) {
@@ -93,7 +95,7 @@ impl<N, const PLACES: usize> Lending<N, PLACES> {
         }
         let number = self.next;
         self.next = self.next.wrapping_add(1);
-        self.loans[place] = Some(Entry {
+        let entry = Entry {
             number,
             by,
             parts,
@@ -104,12 +106,13 @@ impl<N, const PLACES: usize> Lending<N, PLACES> {
             is_fed,
             lost: None,
             waker: None,
-        });
+        };
+        self.loans.push(entry).map_err(|_| None)?;
         Ok(number)
     }
 
     fn entry(&mut self, number: u32) -> Option<&mut Entry<N>> {
-        self.loans.iter_mut().flatten().find(|entry| entry.number == number)
+        self.loans.iter_mut().find(|entry| entry.number == number)
     }
 
     /// Ready once nobody else has the parts. Without a waker it is only a look.
@@ -128,7 +131,7 @@ impl<N, const PLACES: usize> Lending<N, PLACES> {
                 && other.keeps().meets(parts)
                 && (other.has || other.is_over || (other.lost.is_none() && other.turn() < turn))
         };
-        if self.loans.iter().flatten().any(goes_first) {
+        if self.loans.iter().any(goes_first) {
             return Poll::Pending;
         }
         if let Some(entry) = self.entry(number) {
@@ -192,22 +195,22 @@ impl<N, const PLACES: usize> Lending<N, PLACES> {
     }
 
     fn clear(&mut self) {
-        for place in &mut self.loans {
-            place.take_if(|entry| entry.is_over && entry.out.is_empty());
+        while let Some(place) = self.loans.iter().position(|entry| entry.is_over && entry.out.is_empty()) {
+            self.loans.swap_remove(place);
         }
         self.wake_waiting();
     }
 
     /// Somebody who was before them may be gone.
     fn wake_waiting(&self) {
-        for entry in self.loans.iter().flatten().filter(|entry| !entry.has) {
+        for entry in self.loans.iter().filter(|entry| !entry.has) {
             entry.wake();
         }
     }
 
     /// The 5 V are off, and everybody who needs them hears why.
     pub fn no_power(&mut self, why: Why) {
-        for entry in self.loans.iter_mut().flatten().filter(|entry| entry.is_fed && entry.is_wanted()) {
+        for entry in self.loans.iter_mut().filter(|entry| entry.is_fed && entry.is_wanted()) {
             entry.lose(Lost::NoPower(why));
         }
         self.wake_waiting();
@@ -215,7 +218,7 @@ impl<N, const PLACES: usize> Lending<N, PLACES> {
 
     /// Who has one of these parts, or gets it next. Who is only behind does not count.
     pub fn user(&self, parts: Parts) -> Option<&N> {
-        let entries = self.loans.iter().flatten();
+        let entries = self.loans.iter();
         let mut users = entries.filter(|entry| entry.is_wanted() && entry.manner != Manner::Behind);
         users.find(|entry| entry.keeps().meets(parts)).map(|entry| &entry.by)
     }

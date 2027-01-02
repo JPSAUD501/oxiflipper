@@ -235,7 +235,7 @@ impl Port {
         for told in going.told.borrow_mut().drain(..).chain([Told::Over(ending)]) {
             told.of(|found| Some(Found::Computer(found))).map(|told| self.device.shell.tell(number, told));
         }
-        match self.device.shell.found_by(number) {
+        match self.device.shell.found_by(number).message {
             JobFound::ComputerRead(ComputerReadResult { state, way, num_lock, program, .. }) => {
                 (state, way, num_lock, program.to_owned())
             }
@@ -699,7 +699,7 @@ fn a_program_connects_and_the_computer_stays_for_the_next_thing() {
     port.there(Some(Way::Bluetooth));
     assert_eq!(port.world.ended, Some((number, Ending::Done)));
     let (way, name) = (ComputerConnectWay::Bluetooth, "Control Abcde");
-    assert_eq!(port.device.shell.found(), JobFound::ComputerConnect(ComputerConnectResult { way, name }));
+    assert_eq!(port.device.shell.found().message, JobFound::ComputerConnect(ComputerConnectResult { way, name }));
     assert_eq!((port.device.screen().as_str(), port.sent()), ("computer.connected", vec![]));
 
     port.wait(30_000);

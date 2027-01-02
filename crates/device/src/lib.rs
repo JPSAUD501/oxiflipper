@@ -3,7 +3,8 @@
 //! What programs on a cable or on a phone ask of the device and of its files.
 //!
 //! They ask in two ways, and both are carried out here, over the same functions: in the commands of `oxiflipper-console`,
-//! with [`DeviceCommands`] and [`FileCommands`], and in the messages that every Flipper knows, with [`Messages`].
+//! with [`BasicCommands`], [`DeviceCommands`] and [`FileCommands`], and in the messages that every Flipper knows, with
+//! [`Messages`].
 //!
 //! It knows no hardware. The firmware opens two doors: [`Device`] for what the device is and does, and [`Card`] for the
 //! files. Each area of the device that has commands of its own, such as [`rfid`] or [`subghz`], is a module with one
@@ -39,6 +40,7 @@ macro_rules! only {
 }
 
 mod about;
+mod basics;
 mod commands;
 mod door;
 mod facts;
@@ -64,14 +66,15 @@ pub mod secrets;
 pub mod subghz;
 pub mod updates;
 
-pub use about::AboutCommands;
-pub use commands::DeviceCommands;
+pub use about::{AboutCommands, LIST as ABOUT};
+pub use basics::BasicCommands;
+pub use commands::{DeviceCommands, LIST as DEVICE};
 pub use door::{
     Boot, Card, DateOrder, Device, End, Facts, Firmware, Gauge, HeapTrack, Hours, Keys, Light, LogLevel, Memory,
     Moment, NotOpen, Power, PowerDebug, Radio, Rail, Setting, Settings, State, Still, Task, Units, Unpacked,
 };
 pub use failure::Failure;
-pub use files::FileCommands;
+pub use files::{FileCommands, LIST as FILES};
 pub use keys::{Move, Pressing, Watching, key_for};
 pub use messages::{Messages, Round};
 pub use path::{LONGEST_PATH, Path};

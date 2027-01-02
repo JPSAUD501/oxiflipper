@@ -232,6 +232,7 @@ impl Area for Infrared {
         (Lead::Operation(Operation::InfraredSave), Agent::PART),
         (Lead::Operation(Operation::InfraredEdit), Agent::PART),
     ];
+    const ENDS_ELSEWHERE: &'static [Operation] = Self::CARD.operations;
     type Options = Options;
     type Work = Work;
     type Found = Found;

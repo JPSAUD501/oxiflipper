@@ -257,7 +257,7 @@ impl<'r> Stage<'r> {
     fn state(&self) -> (LoginResultState, String) {
         let mut state = None;
         let is_open = self.device.shell.answer(&Request::LoginRead, &mut |reply| {
-            let Reply::LoginRead(result) = reply else { panic!("it answers something else") };
+            let Reply::LoginRead(result) = reply.message else { panic!("it answers something else") };
             state = Some((result.state, result.site.to_owned()));
         });
         assert_eq!(is_open, state.is_some());

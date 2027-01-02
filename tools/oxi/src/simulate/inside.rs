@@ -20,10 +20,10 @@ use oxiflipper_foreman::{BESIDE, Numbers, Side};
 use oxiflipper_link::{End, Link};
 use oxiflipper_ports::{Battery as _, Files, Path, Slot, bench::Level, finding::Finding as _};
 use oxiflipper_protocol::{
-    LARGEST, Write as _, Writer,
+    Everyone, LARGEST, Write as _, Writer, Written,
     oxi::{
-        ActorWay, Effect, EventHomeChangedList, FindSave, JobFound, LoginResult, ProblemCode, Reply, Request,
-        ScreenChoose, ScreenLook, ScreenPress, ScreenPressKey, StatusResult,
+        ActorWay, Effect, EventHomeChangedList, FindSave, LoginResult, ProblemCode, Reply, Request, ScreenChoose,
+        ScreenLook, ScreenPress, ScreenPressKey, StatusResult,
     },
 };
 use oxiflipper_shortcuts::{List, bring, each, edit, keep_arrows, keep_dolphin};
@@ -495,7 +495,7 @@ impl<'r, 'b> Inside<'r, 'b> {
         if let Some(detail) = self.shell.take_detail().get() {
             link.explain(job, detail);
         }
-        link.end(job, End::Failed(code), JobFound::Unknown);
+        link.end(job, End::Failed(code), Written::default());
         self.notices.push(Notice::Ended { job });
     }
 
@@ -719,7 +719,7 @@ impl<'r, 'b> Inside<'r, 'b> {
             Request::ScreenPress(_) => self.shell.look(0).lend(|screen| give(Reply::ScreenPress(*screen))),
             Request::LoginRead | Request::LoginOpen => {
                 // Without its screen nothing of it goes on.
-                if !self.shell.answer(asked, give) {
+                if !self.shell.answer(asked, &mut |reply| give(reply.message)) {
                     give(match asked {
                         Request::LoginOpen => Reply::LoginOpen(LoginResult::default()),
                         _ => Reply::LoginRead(LoginResult::default()),
@@ -753,7 +753,10 @@ impl<'r, 'b> Inside<'r, 'b> {
         let files = &mut Files::new(self.room.desk());
         if !tasks.finish(home::read(files, asked, &known, give))? {
             match home::answer(shell, asked, &System::has_screen, give) {
-                Err(ProblemCode::Unsupported) => settings::answer((shell, ringer), asked, when, give)?,
+                Err(ProblemCode::Unsupported) if asked.operation().is_some_and(settings::is_for_counter) => {
+                    settings::answer(shell, asked, when, &mut |reply| give(reply.message))?;
+                }
+                Err(ProblemCode::Unsupported) => settings::answer_at_once((shell, ringer), asked, when, give)?,
                 answered => answered?,
             }
         }
@@ -775,7 +778,7 @@ const fn key_of(key: ScreenPressKey) -> Key {
 pub fn written(reply: &Reply<'_>) -> Vec<u8> {
     let mut room = [0; LARGEST];
     let mut writer = Writer::new(&mut room);
-    reply.write(&mut writer);
+    reply.by::<Everyone>().write(&mut writer);
     let length = writer.finish().expect("no answer is longer than a message can be");
     room[..length].into()
 }

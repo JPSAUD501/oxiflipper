@@ -36,6 +36,7 @@ mod serial;
 mod sfp;
 mod tool;
 mod tv;
+mod uart;
 mod wired;
 mod words;
 mod work;
@@ -47,6 +48,7 @@ pub use door::{Card as DoorCard, Code, Way};
 use home::Home;
 pub use job::{
     Parts, keep_five_volts, perform,
+    uart::{UartParts, perform_uart},
     wired::{WiredParts, look_for_chips, perform_wired},
 };
 use list::Header;
@@ -62,6 +64,7 @@ use sfp::Sfp;
 pub use sfp::{Live, Module};
 use tool::{Place, Went, is_back, is_move};
 pub use tv::{ForTv, TvColors};
+use uart::Uart;
 use wired::Wired;
 pub use work::{
     Bridge, Broken, ChipPart, Computer, Connected, Does, Drive, Expansion, Fault, Few, Found, Holder, Input, Keep,
@@ -326,15 +329,15 @@ impl Area for Pins {
     };
     const PARTS: u8 = part::COUNT;
     const LEADS: &'static [(Lead, u8)] = &[
-        (Lead::Entry("serial"), Wired::PART),
-        (Lead::Entry("monitor"), Wired::PART),
+        (Lead::Entry("serial"), Uart::PART),
+        (Lead::Entry("monitor"), Uart::PART),
         (Lead::Entry("chips"), Wired::PART),
         (Lead::Entry("sfp"), Wired::PART),
         (Lead::Entry("door"), Wired::PART),
-        (Lead::Operation(Operation::SerialOpen), Wired::PART),
-        (Lead::Operation(Operation::SerialWrite), Wired::PART),
-        (Lead::Operation(Operation::SerialRead), Wired::PART),
-        (Lead::Operation(Operation::SerialPass), Wired::PART),
+        (Lead::Operation(Operation::SerialOpen), Uart::PART),
+        (Lead::Operation(Operation::SerialWrite), Uart::PART),
+        (Lead::Operation(Operation::SerialRead), Uart::PART),
+        (Lead::Operation(Operation::SerialPass), Uart::PART),
         (Lead::Operation(Operation::ChipsFind), Wired::PART),
         (Lead::Operation(Operation::ChipsRead), Wired::PART),
         (Lead::Operation(Operation::ChipsWrite), Wired::PART),
@@ -349,9 +352,8 @@ impl Area for Pins {
     fn part(&self) -> u8 {
         match self.tool {
             Current::Home(_) | Current::Header(_) | Current::Control(_) | Current::Modules(_) => Own::PART,
-            Current::Serial(_) | Current::Monitor(_) | Current::Chips(_) | Current::Sfp(_) | Current::Door(_) => {
-                Wired::PART
-            }
+            Current::Chips(_) | Current::Sfp(_) | Current::Door(_) => Wired::PART,
+            Current::Serial(_) | Current::Monitor(_) => Uart::PART,
         }
     }
 

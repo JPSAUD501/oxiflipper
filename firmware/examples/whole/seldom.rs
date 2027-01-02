@@ -4,7 +4,7 @@
 //! it is in pieces on the card. What an app uses of the hardware comes when it first asks for that, and is there until the
 //! app is gone.
 
-use core::{array, convert::Infallible, sync::atomic::AtomicU32};
+use core::convert::Infallible;
 
 use embassy_futures::select::{Either, Either3, select, select3};
 use oxiflipper_app_air::{AppAir, Room as AirRoom, Space};
@@ -17,20 +17,18 @@ use oxiflipper_modules::Refusal as Unused;
 use oxiflipper_ports::{Files, mods::Trouble};
 use oxiflipper_sandbox::{Can, Done, Errand, Listing, Window};
 use oxiflipper_storage::Error;
-use oxiflipper_usb::Serial;
 
 use crate::{
-    arena::Arena,
     drivers::{self, Driven, NO_ROOM, both},
     handed,
     kept::Kept,
-    people::{Terminal, World},
+    people::World,
     piece::{Loaded, Piece, load, piece},
-    platform::cable::{CommandLine, Guest},
+    platform::sets::{PLACES, Space as Edges},
     ports::{
         app_air::{Asked, ForApps},
         app_bluetooth,
-        app_cable::{self, Desks, Part, Player},
+        app_cable::{Desks, Roles},
         app_cards::Device,
         app_nfc,
         clock::Ticking,
@@ -38,17 +36,20 @@ use crate::{
         files::OwnDesk,
         makers::MakersKey,
     },
-    signals::Rings,
-    works::EDGES,
 };
 
 pub struct Seldom {
     pub world: &'static World,
-    pub cable: app_cable::ForApps,
+    /// What an app can be at the cable. The cable keeps these for a while after a driver that asked for one is gone.
+    pub roles: Roles,
     pub desks: &'static Desks,
 }
 
 impl Seldom {
+    fn edges<const PLACES: usize>(&self) -> Result<Edges<PLACES>, Refusal> {
+        self.world.sets().rings().ok_or(NO_ROOM)
+    }
+
     async fn load<P: Piece>(&self) -> Result<Loaded<P>, Unused<Error>> {
         load(self.world.arena, self.world.keeper).await
     }
@@ -186,65 +187,12 @@ errand!(Look, "mods-look.piece", look, owns
 errand!(Work, "mods-work.piece", work, owns
     "crates/sandbox/src/shelf/deed.rs" "crates/sandbox/src/shelf/keep.rs");
 
-/// What an app is at the cable comes too, once it is to be something there.
-pub struct AtCable {
-    pub world: &'static World,
-    pub terminal: Terminal,
-}
-
-impl CommandLine for AtCable {
-    async fn session(&self, port: &mut Serial<'_>, guest: &Guest<'_>) {
-        self.terminal.session(port, guest).await;
-    }
-}
-
-impl Player for AtCable {
-    async fn play(&self, part: Part<'_>) {
-        // Without the code it is over, and the app hears that it lost the cable.
-        if let Ok(code) = load::<Plays>(self.world.arena, self.world.keeper).await {
-            code.perform((part, self)).await;
-        }
-    }
-}
-
-struct Plays;
-piece!(Plays, "app-cable.piece", owns "firmware/src/ports/app_cable/part.rs");
-
-// SAFETY: what stays is on the desk of the app, which is bytes, numbers and wakers of the executor. The computer sees
-// another device before the wires are somebody else's.
-unsafe impl Piece for Plays {
-    type Job<'j> = (Part<'j>, &'j AtCable);
-    type Done = ();
-
-    async fn perform((part, player): Self::Job<'_>) {
-        part.play(player).await;
-    }
-}
-
-/// What DMA goes round in, for as long as the app is open.
-struct Edges<const PLACES: usize>(Kept<[[AtomicU32; PLACES]; 2]>);
-
-impl<const PLACES: usize> Edges<PLACES> {
-    fn new(arena: &'static Arena) -> Result<Self, Refusal> {
-        Kept::new(arena, || array::from_fn(|_| [const { AtomicU32::new(0) }; PLACES])).map(Self).ok_or(NO_ROOM)
-    }
-
-    /// # Safety
-    /// Whoever gets it is dropped before this is, and ends DMA then.
-    unsafe fn lend(&mut self) -> &'static mut [[AtomicU32; PLACES]; 2] {
-        // SAFETY: nobody else has it while this is borrowed, and the caller sees to the rest.
-        unsafe { self.0.place().as_mut() }
-    }
-}
-
 async fn air(App { name, window, seldom }: App<'_>) -> Driven {
     let World { shared, arena, country, .. } = *seldom.world;
-    let mut edges = Edges::<512>::new(arena)?;
+    let mut edges = seldom.edges::<PLACES>()?;
     let mut space = Kept::new(arena, Space::new).ok_or(NO_ROOM)?;
-    // SAFETY: what has it is made after it here, and dropped before it.
-    let rings = Rings::new(unsafe { edges.lend() });
     let asked = Asked { law: country.law(), choices: handed() };
-    let mut for_apps = ForApps::new(name, shared, rings, asked.law, asked.choices);
+    let mut for_apps = ForApps::new(name, shared, edges.rings(), asked.law, asked.choices);
     let air = &AppAir::new(&asked, &Ticking, &mut space);
     let (mut desk, mut codes, key) = (handed::<OwnDesk>(), Codes::default(), MakersKey(shared));
     let mut room = AirRoom::Empty;
@@ -253,7 +201,7 @@ async fn air(App { name, window, seldom }: App<'_>) -> Driven {
 
 async fn cards(App { name, window, seldom }: App<'_>) -> Driven {
     let World { shared, arena, .. } = *seldom.world;
-    let mut edges = Edges::<1024>::new(arena)?;
+    let mut edges = seldom.edges()?;
     let mut memory = Kept::new(arena, || [0; size_of::<Memory>()]).ok_or(NO_ROOM)?;
     // SAFETY: what has it is made after it here, and dropped before it.
     let device = Device::new(name, shared, unsafe { edges.lend() });
@@ -263,12 +211,10 @@ async fn cards(App { name, window, seldom }: App<'_>) -> Driven {
 }
 
 async fn nfc(App { window, seldom, .. }: App<'_>) -> Driven {
-    let World { shared, arena, random, .. } = *seldom.world;
-    let mut edges = Edges::<EDGES>::new(arena)?;
-    // SAFETY: what has it is made after it here, and dropped before it.
-    let rings = Rings::new(unsafe { edges.lend() });
+    let World { shared, random, .. } = *seldom.world;
+    let mut edges = seldom.edges::<PLACES>()?;
     let (desk, mut frame) = (Desk::new(), Frame::new());
-    both(desk.serve(window, &mut frame), app_nfc::serve(&desk, &shared.bench, rings, random)).await
+    both(desk.serve(window, &mut frame), app_nfc::serve(&desk, &shared.bench, edges.rings(), random)).await
 }
 
 async fn wires(App { name, window, seldom }: App<'_>) -> Driven {
@@ -277,10 +223,11 @@ async fn wires(App { name, window, seldom }: App<'_>) -> Driven {
 }
 
 async fn computer(App { name, window, seldom }: App<'_>) -> Driven {
-    let Seldom { cable, desks, .. } = *seldom;
+    let Seldom { world, roles, desks } = *seldom;
+    let cable = world.at_cable.app_ports.of.open(roles, name);
     let leader = AppLeader::new(desks.leader());
     // The words of a script are the commands that this shell knows.
-    let app = AppComputer::new(cable.open(name), desks.terminal(handed()), desks.session(), leader);
+    let app = AppComputer::new(cable, desks.terminal(handed()), desks.session(), leader);
     match app.serve(window, &mut [0; NEWS]).await {}
 }
 
