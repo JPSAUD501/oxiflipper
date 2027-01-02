@@ -15,38 +15,93 @@ pub(super) struct Stage<'a> {
     y: i32,
     /// How far it goes to each side.
     pub half: i32,
+    /// The same for a scene with two things in it. They are never further apart, however wide the place is.
+    pub reach: i32,
 }
 
-/// Round waves around a place.
+/// The parts of a scene with two things in it are never further from its middle than this.
+const REACH: i32 = 18;
+
+/// How waves look.
 #[derive(Clone, Copy)]
 pub(super) struct Waves {
-    /// Where they come from.
-    pub x: i32,
-    pub y: i32,
-    /// How far from there the first dot is, and the last one.
-    pub from: i32,
-    pub to: i32,
-    /// Which side of it has some.
-    pub sides: &'static [i32],
+    pub sides: Sides,
     /// How far they open: this many rows for eight columns.
-    pub open: i32,
-    pub thick: i32,
-    pub apart: i32,
-    /// How far they went.
-    pub shift: i32,
+    pub open: u8,
+    pub thick: u8,
+    pub apart: u8,
+}
+
+/// Which side of their middle has waves.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Sides {
+    Left,
+    Right,
+    Both,
 }
 
 /// They go around it.
-pub(super) const ROUND: i32 = 1_000;
-pub(super) const BOTH: &[i32] = &[-1, 1];
+pub(super) const ROUND: u8 = u8::MAX;
 /// More than this is not above or under any scene.
 const TALL: i32 = 16;
+
+/// A piece of a thing that always looks the same: where it is, from the middle of the thing, and how large.
+#[derive(Clone, Copy)]
+pub(super) struct Piece {
+    how: How,
+    at: (i8, i8),
+    size: (i8, i8),
+}
+
+#[derive(Clone, Copy)]
+enum How {
+    Fill(Ink),
+    Body,
+    Frame,
+    /// Its size is how far it goes from its middle.
+    Disc(Ink),
+    /// As thick as this. Its size is how far away its end is.
+    Line(i8),
+}
+
+impl Piece {
+    pub const fn dark(x: i8, y: i8, width: i8, height: i8) -> Self {
+        Self { how: How::Fill(Ink::Dark), at: (x, y), size: (width, height) }
+    }
+
+    pub const fn clear(x: i8, y: i8, width: i8, height: i8) -> Self {
+        Self { how: How::Fill(Ink::Clear), at: (x, y), size: (width, height) }
+    }
+
+    /// As [`Stage::body`].
+    pub const fn body(x: i8, y: i8, width: i8, height: i8) -> Self {
+        Self { how: How::Body, at: (x, y), size: (width, height) }
+    }
+
+    /// As [`Stage::frame`].
+    pub const fn frame(x: i8, y: i8, width: i8, height: i8) -> Self {
+        Self { how: How::Frame, at: (x, y), size: (width, height) }
+    }
+
+    pub const fn disc(x: i8, y: i8, radius: i8) -> Self {
+        Self { how: How::Disc(Ink::Dark), at: (x, y), size: (radius, radius) }
+    }
+
+    /// The same with nothing in it.
+    pub const fn hole(x: i8, y: i8, radius: i8) -> Self {
+        Self { how: How::Disc(Ink::Clear), at: (x, y), size: (radius, radius) }
+    }
+
+    pub const fn line(from: (i8, i8), to: (i8, i8), thick: i8) -> Self {
+        Self { how: How::Line(thick), at: from, size: (to.0 - from.0, to.1 - from.1) }
+    }
+}
 
 impl<'a> Stage<'a> {
     /// `middle` is a row of the canvas.
     pub fn new(canvas: &'a mut Canvas<'_>, place: Area, middle: i32) -> Self {
         let half = place.width / 2;
-        Self { canvas: canvas.part(place), x: half, y: middle - place.y, half }
+        Self { canvas: canvas.part(place), x: half, y: middle - place.y, half, reach: half.min(REACH) }
     }
 
     /// The same without what is under this row, or without what is over it.
@@ -102,7 +157,10 @@ impl<'a> Stage<'a> {
 
     pub fn disc(&mut self, x: i32, y: i32, radius: i32, ink: Ink) {
         for row in -radius..=radius {
-            let half = (radius * radius + radius - row * row).isqrt();
+            let mut half = 0;
+            while (half + 1) * (half + 1) + row * row <= radius * (radius + 1) {
+                half += 1;
+            }
             self.fill(x - half, y + row, 2 * half + 1, 1, ink);
         }
     }
@@ -122,24 +180,47 @@ impl<'a> Stage<'a> {
         }
     }
 
-    pub fn waves(&mut self, waves: Waves) {
-        let Waves { x, y, from, to, sides, open, thick, apart, shift } = waves;
+    /// A thing with its middle there, one piece over the other.
+    pub fn build(&mut self, x: i32, y: i32, pieces: &[Piece]) {
+        for Piece { how, at, size } in pieces {
+            let (x, y) = (x + i32::from(at.0), y + i32::from(at.1));
+            let (width, height) = (size.0.into(), size.1.into());
+            match *how {
+                How::Fill(ink) => self.fill(x, y, width, height, ink),
+                How::Body => self.body(x, y, width, height),
+                How::Frame => self.frame(x, y, width, height),
+                How::Disc(ink) => self.disc(x, y, width, ink),
+                How::Line(thick) => self.line((x, y), (x + width, y + height), thick.into()),
+            }
+        }
+    }
+
+    /// Round waves that come from there. Their first dot and their last one are so far away, and by now they went `shift`.
+    pub fn waves(&mut self, (x, y): (i32, i32), (from, to): (i32, i32), shift: i32, waves: Waves) {
+        let Waves { sides, open, thick, apart } = waves;
+        let (thick, apart) = (thick.into(), apart.into());
         // What goes all around is whole or not there: no part of it is cut where the words begin.
         let room = (self.y + y).min(self.canvas.height() - 1 - self.y - y);
         let to = if open == ROUND { to.min(room) } else { to };
         // One quarter of the round, and the others are the same.
         for up in 0..=to.min(TALL) {
+            // How far the dot is from there, to the nearest. Each column is one further at most.
+            let mut far = up;
             for aside in 0..=to.min(self.half + x.abs()) {
-                if up * 8 > aside * open && open != ROUND {
+                far += i32::from(aside * aside + up * up > far * (far + 1));
+                if up * 8 > aside * i32::from(open) && open != ROUND {
                     continue;
                 }
-                let far = ((4 * (aside * aside + up * up)).isqrt() + 1) / 2;
                 if far < from || far > to || (far - shift).rem_euclid(apart) >= thick {
                     continue;
                 }
-                for side in sides {
-                    self.dot(x + side * aside, y + up);
-                    self.dot(x + side * aside, y - up);
+                if sides != Sides::Left {
+                    self.dot(x + aside, y + up);
+                    self.dot(x + aside, y - up);
+                }
+                if sides != Sides::Right {
+                    self.dot(x - aside, y + up);
+                    self.dot(x - aside, y - up);
                 }
             }
         }

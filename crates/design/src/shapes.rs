@@ -78,7 +78,22 @@ fn long_quotient(all: u64, by: u64) -> u64 {
 
 /// The largest number whose square is no more than this one.
 fn root(square: i64) -> i64 {
-    u32::try_from(square).map_or_else(|_| long_root(square), |square| square.isqrt().into())
+    u32::try_from(square).map_or_else(|_| long_root(square), |square| short_root(square).into())
+}
+
+/// The same, two bits at a time. The one of `core` takes half a kilobyte with its table.
+fn short_root(square: u32) -> u32 {
+    let (mut rest, mut root) = (square, 0);
+    let mut step = 1 << (square.max(1).ilog2() / 2 * 2);
+    while step > 0 {
+        let more = root + step;
+        root >>= 1;
+        if rest >= more {
+            (rest, root) = (rest - more, root + step);
+        }
+        step >>= 2;
+    }
+    root
 }
 
 #[inline(never)]

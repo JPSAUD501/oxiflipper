@@ -10,7 +10,10 @@ use crate::{
     message::Scale,
 };
 
-use super::{Time, air::REACH, stage::Stage};
+use super::{
+    Time,
+    stage::{Piece, Stage},
+};
 
 const PAGE: Drawing<'static> = drawing!(
     "#######..."
@@ -40,7 +43,7 @@ const EACH: u32 = 800;
 
 /// One page after the other goes over to the new place, and the old one keeps its own.
 pub(super) fn copies(stage: &mut Stage<'_>, time: Time) {
-    let x = stage.half.min(REACH) - 6;
+    let x = stage.reach - 6;
     let y = 4;
     page(stage, -x + 1, y);
     if time.rests() {
@@ -102,7 +105,14 @@ pub(super) fn unpacks(stage: &mut Stage<'_>, time: Time) {
     const FLIES: u32 = 700;
     const APART: u32 = 260;
     const TOP: i32 = 2;
-    let wide = stage.half.min(REACH) - 3;
+    /// Its flaps are open.
+    const BOX: [Piece; 4] = [
+        Piece::frame(-9, 0, 18, 9),
+        Piece::line((-9, 0), (-12, 3), 2),
+        Piece::line((8, 0), (11, 3), 2),
+        Piece::dark(-2, 0, 4, 4),
+    ];
+    let wide = stage.reach - 3;
     for (number, to) in [(0, -wide), (1, wide), (2, -wide / 2), (3, wide / 2)] {
         // At rest all of them are in the air.
         let at = if time.rests() {
@@ -115,9 +125,5 @@ pub(super) fn unpacks(stage: &mut Stage<'_>, time: Time) {
             stage.over(TOP + 9).dark(x - 2, y - 2, 4, 5);
         }
     }
-    stage.frame(-9, TOP, 18, 9);
-    // Its flaps are open.
-    stage.line((-9, TOP), (-12, TOP + 3), 2);
-    stage.line((8, TOP), (11, TOP + 3), 2);
-    stage.dark(-2, TOP, 4, 4);
+    stage.build(0, TOP, &BOX);
 }
