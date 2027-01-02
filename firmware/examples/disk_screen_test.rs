@@ -74,6 +74,8 @@ mod gauge;
 mod header;
 #[path = "../src/held.rs"]
 mod held;
+#[path = "trial/in_flash.rs"]
+mod in_flash;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
 #[path = "../src/keys.rs"]
@@ -135,13 +137,9 @@ mod usb;
 #[path = "../src/watch.rs"]
 mod watch;
 
-mod made {
-    #![allow(dead_code, reason = "nothing here opens a part")]
-    include!(concat!(env!("OUT_DIR"), "/modules.rs"));
-}
-
 use arena::Arena;
 use board::Board;
+use in_flash::{InFlash, in_flash};
 use keys::Keys;
 use placed::Placed;
 use platform::{
@@ -149,7 +147,7 @@ use platform::{
     condition,
 };
 use ports::{clock::Ticking, disk::DiskRole, files::OwnDesk};
-use rooms::{Erased, Rooms, Shelves};
+use rooms::Erased;
 use shared::Shared;
 
 // As the catalog, which has all of them: those that are only begun do not fit on the device together.
@@ -158,7 +156,7 @@ oxiflipper_ui::areas! {
     files: Files = area::Files;
 }
 
-type Screens = Shell<System<Rooms>>;
+type Screens = Shell<System<InFlash>>;
 
 const NAME: Option<&str> = Some("usbmom-1");
 const FOLDER: Folder = Folder::new("disks");
@@ -651,7 +649,7 @@ fn job(shell: &mut Screens, order: Order<Ticket>, held: Option<OfArea>) -> Resul
 fn shell(arena: &'static Arena) -> &'static mut Screens {
     let mut settings = Settings::default();
     settings.lock.after = LockAfter::Never;
-    Shell::new_in(kept(arena), || System::new(Rooms(Shelves::start(arena, &made::MANIFEST))), settings)
+    Shell::new_in(kept(arena), || System::new(in_flash(arena)), settings)
 }
 
 #[inline(never)]

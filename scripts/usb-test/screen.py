@@ -178,7 +178,7 @@ def is_lent_beside(bench: Bench) -> None:
         device.choose("To trash")
         device.on("sdcard.in-use", "This file is in use")
         device.back()
-        device.on("files.deleted", "Not deleted")
+        device.on("files.deleted", "It is open somewhere else")
         device.back()
         device.on("files.item")
         device.back()
