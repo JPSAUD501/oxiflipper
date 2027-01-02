@@ -111,8 +111,8 @@ Measured with the compiler for the chip, `-Zprint-type-sizes`, on the three jobs
 | Learn, save, send: the job while it goes on | 760, 2,384, 872 |
 | The task that runs any of them, with the runner's part. Only the largest counts | 2,536 |
 | The runner, with room for four facts | 160 |
-| A desk of the card, of which the firmware has eight, and the sheet that all of them share | 256 and 512 |
-| The storage, and beside it the task that answers the desks | 3,388 and 4,064 |
+| A desk of the card, of which the firmware has nine, and the sheet that all of them share | 168 and 512 |
+| The storage, and beside it the task that answers the desks | 4,072 and 544 |
 | The task that keeps what the person has at home, and the table between it and the screens | 3,448 and 2,176 |
 
 The lengths of a raw signal, 4,112 bytes for the 1,024 that a file can have, are not of the job. They stay with the area, because the next job saves or sends them.
