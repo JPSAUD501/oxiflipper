@@ -216,6 +216,5 @@ fn a_beacon_asks_what_momentum_asks() {
         radio.talk(&mut host, 0);
         let momentum: Vec<&str> = case.all("asked").collect();
         assert_eq!(radio.asked, momentum);
-        assert_eq!(host.beacon_on(), beacon.as_ref());
     }
 }

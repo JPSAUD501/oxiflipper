@@ -121,8 +121,10 @@ pub struct Room<'d, R: ?Sized> {
 pub struct Device<'d> {
     line: &'d Line<'d>,
     role: &'d dyn Role,
-    power: Power,
-    waking: Option<Waking>,
+    /// Otherwise the computer sees nothing.
+    is_on: bool,
+    /// What happens by itself next. There is never more than one to wait for.
+    timer: Option<(Timer, Instant)>,
     has_address: bool,
     request: Request,
     setup: [u8; 8],
@@ -135,17 +137,17 @@ pub struct Device<'d> {
 
 const KEPT: usize = 64;
 
-#[derive(Clone, Copy)]
-enum Power {
-    /// The computer sees nothing until then.
-    Off(Instant),
-    On,
-}
-
-#[derive(Clone, Copy)]
-enum Waking {
-    Waits(Instant),
-    Signals(Instant),
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Timer {
+    /// The computer may see the device.
+    Attaches,
+    /// It was quiet for long enough to be woken.
+    Rests,
+    Signals,
+    /// It should have asked what the device is.
+    Asks,
+    /// The app should have answered.
+    AppAnswers,
 }
 
 /// Where the control channel is in a request.
@@ -154,7 +156,7 @@ enum Step {
     Idle,
     /// So much came.
     Hears(usize),
-    AppAnswers(Instant),
+    AppAnswers,
     Says {
         length: usize,
         packet: usize,
@@ -213,8 +215,8 @@ impl<'d> Device<'d> {
         Self {
             line: &room.line,
             role: &room.role,
-            power: Power::Off(Instant::MIN),
-            waking: None,
+            is_on: false,
+            timer: Some((Timer::Attaches, Instant::MIN)),
             has_address: false,
             request: Request { kind: 0, request: 0, value: 0, index: 0, length: 0 },
             setup: [0; _],
@@ -231,8 +233,8 @@ impl<'d> Device<'d> {
     /// What [`run`](Self::run) does, for whoever looks at more than this each time.
     pub fn poll(&mut self, cx: &mut Context<'_>) -> Poll<!> {
         loop {
-            let next = self.next_time(cx);
-            if matches!(self.power, Power::On) {
+            self.look_who_wakes(cx);
+            if self.is_on {
                 if let Poll::Ready(event) = self.line.wires.poll_event(cx) {
                     self.hear(event);
                     continue;
@@ -242,64 +244,54 @@ impl<'d> Device<'d> {
                     continue;
                 }
             }
-            match next {
-                Some(at) if has_passed(cx, at) => self.pass_time(Instant::now()),
+            match self.timer {
+                Some((timer, at)) if has_passed(cx, at) => self.pass(timer),
                 _ => return Poll::Pending,
             }
         }
     }
 
-    /// When something has to happen by itself.
-    fn next_time(&mut self, cx: &mut Context<'_>) -> Option<Instant> {
-        let wants_to_wake = self.line.wants_to_wake(cx);
-        match (wants_to_wake, self.waking) {
-            (true, None) => self.waking = Some(Waking::Waits(Instant::now() + REST_OF_SILENCE)),
-            (false, Some(Waking::Waits(_))) => self.waking = None,
+    /// A computer is only woken while it sleeps, and then it asks nothing.
+    fn look_who_wakes(&mut self, cx: &mut Context<'_>) {
+        let is_at_it = matches!(self.timer, Some((Timer::Rests | Timer::Signals, _)));
+        match self.line.wants_to_wake(cx) {
+            true if !is_at_it => self.wait(Timer::Rests, REST_OF_SILENCE),
+            false if matches!(self.timer, Some((Timer::Rests, _))) => self.timer = None,
             _ => {}
         }
-        let power = match self.power {
-            Power::Off(until) => Some(until),
-            Power::On => None,
-        };
-        let waking = self.waking.map(|(Waking::Waits(until) | Waking::Signals(until))| until);
-        let asks = self.line.since_start().map(|since| since + ASKS_WITHIN);
-        let app = match self.step {
-            Step::AppAnswers(until) => Some(until),
-            _ => None,
-        };
-        [power, waking, asks, app].into_iter().flatten().min()
     }
 
-    fn pass_time(&mut self, now: Instant) {
-        let wires = self.line.wires;
-        if let Power::Off(until) = self.power
-            && until <= now
-        {
-            wires.attach(true);
-            self.role.parts(&mut Page::opening(wires));
-            self.power = Power::On;
+    fn wait(&mut self, timer: Timer, time: Duration) {
+        if let Some((Timer::Signals, _)) = self.timer {
+            self.line.wires.wake(false);
         }
-        match self.waking {
-            Some(Waking::Waits(until)) if until <= now => {
-                wires.wake(true);
-                self.waking = Some(Waking::Signals(now + SIGNAL));
+        self.timer = Some((timer, Instant::now() + time));
+    }
+
+    fn pass(&mut self, timer: Timer) {
+        let wires = self.line.wires;
+        self.timer = None;
+        match timer {
+            Timer::Attaches => {
+                wires.attach(true);
+                self.role.parts(&mut Page::opening(wires));
+                self.is_on = true;
             }
-            Some(Waking::Signals(until)) if until <= now => {
+            Timer::Rests => {
+                wires.wake(true);
+                self.wait(Timer::Signals, SIGNAL);
+            }
+            Timer::Signals => {
                 wires.wake(false);
-                self.waking = None;
                 self.sleeps(false);
             }
-            _ => {}
-        }
-        if self.line.since_start().is_some_and(|since| since + ASKS_WITHIN <= now) {
-            wires.attach(false);
-            self.power = Power::Off(now + GAP);
-            self.starts_over(None);
-        }
-        if let Step::AppAnswers(until) = self.step
-            && until <= now
-        {
-            self.app_answered(None);
+            Timer::Asks if !self.line.has_asked() => {
+                wires.attach(false);
+                self.is_on = false;
+                self.starts_over(Timer::Attaches, GAP);
+            }
+            Timer::AppAnswers if matches!(self.step, Step::AppAnswers) => self.app_answered(None),
+            Timer::Asks | Timer::AppAnswers => {}
         }
     }
 
@@ -307,7 +299,7 @@ impl<'d> Device<'d> {
         match event {
             Event::Reset => {
                 self.role.reset();
-                self.starts_over(Some(Instant::now()));
+                self.starts_over(Timer::Asks, ASKS_WITHIN);
             }
             Event::Asleep => self.sleeps(true),
             Event::Awake => self.sleeps(false),
@@ -325,15 +317,16 @@ impl<'d> Device<'d> {
                     }
                     self.step = Step::Idle;
                 }
-                Step::Idle | Step::Hears(_) | Step::AppAnswers(_) => {}
+                Step::Idle | Step::Hears(_) | Step::AppAnswers => {}
             },
         }
     }
 
-    fn starts_over(&mut self, since: Option<Instant>) {
+    fn starts_over(&mut self, timer: Timer, time: Duration) {
         self.forget_app();
+        self.wait(timer, time);
         (self.step, self.has_address) = (Step::Idle, false);
-        self.line.starts_over(since);
+        self.line.starts_over();
     }
 
     fn sleeps(&self, is_asleep: bool) {
@@ -390,7 +383,8 @@ impl<'d> Device<'d> {
     fn came(&mut self, count: usize) {
         if let Some(desk) = self.app() {
             desk.ask(self.setup, count);
-            self.step = Step::AppAnswers(Instant::now() + APP_ANSWERS_WITHIN);
+            self.step = Step::AppAnswers;
+            self.wait(Timer::AppAnswers, APP_ANSWERS_WITHIN);
             return;
         }
         if self.request.wants_answer() {
@@ -475,7 +469,7 @@ impl<'d> Device<'d> {
 
     fn poll_app(&self, cx: &mut Context<'_>) -> Poll<Option<usize>> {
         match (self.step, self.app()) {
-            (Step::AppAnswers(_), Some(desk)) => desk.poll_answer(cx),
+            (Step::AppAnswers, Some(desk)) => desk.poll_answer(cx),
             _ => Poll::Pending,
         }
     }

@@ -71,20 +71,20 @@ impl Layout {
 
     /// Of the value of this channel.
     pub fn size(&self, channel: u8) -> Option<Size> {
-        let row = self.row(channel)?;
+        let row = self.row(Tag::own(channel))?;
         let length = u16::from_le_bytes(row.size);
         Some(if row.varies() { Size::UpTo(length) } else { Size::Always(length) })
     }
 
     /// Whether the other side can ask for this.
-    pub(crate) fn can(&self, channel: u8, what: Properties) -> bool {
-        self.row(channel).is_some_and(|row| row.properties().has(what))
+    pub(crate) fn can(&self, value: Tag, what: Properties) -> bool {
+        self.row(value).is_some_and(|row| row.properties().has(what))
     }
 
-    fn row(&self, channel: u8) -> Option<Row<'_>> {
+    fn row(&self, value: Tag) -> Option<Row<'_>> {
         let mut rest = self.text();
         while let Some((row, after)) = Row::first(rest) {
-            if row.tag == Tag::own(channel) {
+            if row.tag == value {
                 return Some(row);
             }
             rest = after;

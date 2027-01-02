@@ -817,7 +817,8 @@ impl Driver {
                             return Poll::Ready(Stop::Over);
                         }
                     } else if let Some(at) = host.deadline() {
-                        wake = wake.min(Instant::from_millis(at));
+                        let left = at.wrapping_sub(now());
+                        wake = wake.min(Instant::now() + Duration::from_millis(left.into()));
                     }
                     embassy_time_driver::schedule_wake(wake.as_ticks(), cx.waker());
                     return Poll::Pending;
@@ -975,8 +976,9 @@ fn pass_value(bluetooth: &Bluetooth, host: &mut Host) {
     }
 }
 
-fn now() -> u64 {
-    Instant::now().as_millis()
+/// In milliseconds, which go round.
+fn now() -> u32 {
+    Instant::now().as_millis() as u32
 }
 
 /// The number of the chip, which ST calls UDN. The address that the phone apps look for is made of it.

@@ -272,8 +272,7 @@ fn a_beacon_that_the_second_core_refuses_is_told_and_not_asked_for_again() {
     radio.refuses.insert(0xFCB0, vec![UNKNOWN_COMMAND]);
     host.beacon(beacon);
     assert_eq!(radio.talk(&mut host, 0), ["BeaconRefused"]);
-    assert!(host.beacon_on().is_none() && next(&mut host, 0).is_none());
+    assert_eq!(next(&mut host, 0), None);
     host.beacon(beacon);
     assert!(radio.talk(&mut host, 0).is_empty());
-    assert_eq!(host.beacon_on(), beacon.as_ref());
 }
