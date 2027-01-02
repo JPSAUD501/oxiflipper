@@ -167,8 +167,8 @@ async fn run(mut seat: Seat, watchdog: Peri<'static, IWDG>, timer: Peri<'static,
     tasks.spawn(defmt::unwrap!(answer(desk)));
     let card: &dyn Card = desk;
     defmt::unwrap!(Slot::new(card).mount().await.ok());
-    let (screen, window) = (Screen::new(), Window::shut());
-    let mut place = Place { arena: &arena, seat: &mut seat, card, screen: &screen, window: &window };
+    let (screen, window) = before_all();
+    let mut place = Place { arena: &arena, seat: &mut seat, card, screen, window, text: None };
     // SAFETY: nobody else has it, this runs once, and any bits are good numbers.
     let kept = unsafe { (*addr_of_mut!(KEPT)).assume_init_mut() };
     if let Some(next) = kept.look_back() {
@@ -212,6 +212,14 @@ async fn run(mut seat: Seat, watchdog: Peri<'static, IWDG>, timer: Peri<'static,
     found.check("bytes free at the end", arena.free() as u32, all as u32);
     found.is("they are in one piece", arena.block(whole).is_some());
     found.end();
+}
+
+/// Apart, because each of the two is on the stack once before it is where it stays.
+#[inline(never)]
+fn before_all() -> (&'static Screen, &'static Window) {
+    let screen = defmt::unwrap!(cortex_m::singleton!(: Screen = Screen::new()));
+    let window = defmt::unwrap!(cortex_m::singleton!(: Window = Window::shut()));
+    (screen, window)
 }
 
 /// Answers for the card, which is empty at each start.
@@ -426,11 +434,13 @@ struct Place<'p> {
     card: &'p dyn Card,
     screen: &'p Screen,
     window: &'p Window,
+    /// What is in the file. Each time that it is saved it is in other blocks of the card, which has only a few.
+    text: Option<&'static str>,
 }
 
 impl Place<'_> {
-    async fn open(&mut self, name: &str, text: &str) -> talk::App<'_, Mute, Mute> {
-        let Self { arena, seat, card, screen, window } = self;
+    async fn open(&mut self, name: &str, text: &'static str) -> talk::App<'_, Mute, Mute> {
+        let Self { arena, seat, card, screen, window, text: is_there } = self;
         let mut room = [0; LONGEST_CARD];
         let checked = defmt::unwrap!(Checked::new(&mut Stored::new(name), &mut room).ok());
         let mut block = defmt::unwrap!(arena.block(checked.package().memory()));
@@ -438,7 +448,10 @@ impl Place<'_> {
         let allowed = checked.allow(checked.package().card.rights, None);
         let placed = defmt::unwrap!(load(&mut Stored::new(name), &allowed, block.bytes(), base).ok());
         // The trial is where it can go wrong, so it says why and does not go on.
-        defmt::unwrap!(put(*card, text).await.ok());
+        if *is_there != Some(text) {
+            defmt::unwrap!(put(*card, text).await.ok());
+            *is_there = Some(text);
+        }
         let home = defmt::unwrap!(Home::new(*card, HOME, allowed.rights(), None));
         let cage = defmt::unwrap!(Cage::new(seat, block, &placed));
         Guest::new(cage, home, &errand::Worker, Mute, Mute, screen, window)
@@ -485,7 +498,7 @@ impl Place<'_> {
         }
         same += u32::from(opened.is_ok() && looks_as(&here, screen));
         found.check(what, same, steps as u32 + 1);
-        found.keep(&picture(screen));
+        keep(found, screen);
     }
 }
 
@@ -505,6 +518,7 @@ async fn put(card: &dyn Card, text: &str) -> Result<(), Error> {
     saving.finish().await
 }
 
+#[inline(never)]
 fn refuse(arena: &Arena, found: &mut Findings) {
     let mut room = [0; LONGEST_CARD];
     let length = Stored::new("tetris").file.len();
@@ -523,9 +537,9 @@ fn refuse(arena: &Arena, found: &mut Findings) {
     found.is("another one than the person allowed", answer == Err(Refusal::NotAllowed));
 }
 
-/// Dot by dot. What a picture says besides, of how the next one comes out of it, does not cross for a drawing.
+/// What a picture says besides, of how the next one comes out of it, does not cross for a drawing.
 fn looks_as(here: &impl App, screen: &Screen) -> bool {
-    picture(screen).strips().eq(picture_of(here).strips())
+    print_of_app(here) == print(screen)
 }
 
 fn is_as(here: &impl App, screen: &Screen) -> bool {
@@ -566,29 +580,51 @@ fn with<'a>(
     }
 }
 
-fn picture(screen: &Screen) -> Frame {
-    let mut frame = Frame::new();
-    screen.show(&mut |view| draw(view, &mut frame));
-    frame
+/// A number for all dots of a picture. There is not enough of the stack for two pictures below everything else.
+#[derive(PartialEq, Eq)]
+struct Print(u64);
+
+impl Print {
+    fn of(frame: &Frame) -> Self {
+        // As FNV-1a has it.
+        let add = |sum: u64, byte: &u8| (sum ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3);
+        Self(frame.strips().flatten().fold(0xcbf2_9ce4_8422_2325, add))
+    }
 }
 
-fn picture_of(app: &impl App) -> Frame {
+#[inline(never)]
+fn print(screen: &Screen) -> Print {
+    let mut frame = Frame::new();
+    screen.show(&mut |view| draw(view, &mut frame));
+    Print::of(&frame)
+}
+
+#[inline(never)]
+fn print_of_app(app: &impl App) -> Print {
     let mut frame = Frame::new();
     app.show(Language::Portuguese, &mut |view| draw(view, &mut frame));
-    frame
+    Print::of(&frame)
+}
+
+#[inline(never)]
+fn keep(found: &mut Findings, screen: &Screen) {
+    let mut frame = Frame::new();
+    screen.show(&mut |view| draw(view, &mut frame));
+    found.keep(&frame);
 }
 
 fn draw(view: &View<'_>, frame: &mut Frame) {
     view.draw(&mut Canvas::new(frame, Turn::Landscape, Moment::default()));
 }
 
-/// Every deed of firmware/apps/examples/hostile.rs, and how it has to end.
+/// The deeds of firmware/apps/examples/hostile.rs, and how each has to end. Those that need a whole card are in
+/// mods_test.rs.
 async fn attack(place: &mut Place<'_>, found: &mut Findings) {
     let Place { arena, screen, .. } = *place;
     const RAM: End = End::Broke(Fault::Memory(Some(0x2000_0000)));
     // Where that is depends on what the compiler makes of it.
     const FAILED: End = End::Failed(0);
-    let deeds: [(&str, Option<End>); 19] = [
+    let deeds: [(&str, Option<End>); 18] = [
         ("/loop", Some(End::Hung)),
         ("/write outside", Some(RAM)),
         // Where that is depends on where the app is.
@@ -605,7 +641,6 @@ async fn attack(place: &mut Place<'_>, found: &mut Findings) {
         ("/panic", Some(FAILED)),
         ("/panic in a save", Some(FAILED)),
         ("/panic later in a save", Some(FAILED)),
-        ("/long save", Some(End::Hung)),
         // It goes on where it was, whatever is there by then, and says something that is no call.
         ("/frame under a list", Some(End::Nonsense)),
         ("/frame under what is read", Some(End::Nonsense)),
@@ -616,10 +651,10 @@ async fn attack(place: &mut Place<'_>, found: &mut Findings) {
         let asked = Cell::new(0);
         let mut guest = place.open("hostile", BOOK).await;
         let opened = talk::tell(&mut guest, Event::Open { file: Some(deed), random: 0 }, at(0), |_| ()).await;
-        let before = picture(screen);
+        let before = print(screen);
         let start = Instant::now();
         let (end, ticks, is_shown) =
-            beside(talk::tell(&mut guest, OK, at(20), |_| asked.set(1)), || picture(screen) == before).await;
+            beside(talk::tell(&mut guest, OK, at(20), |_| asked.set(1)), || print(screen) == before).await;
         let took = start.elapsed().as_millis() as u32;
         let is_right = match (end, wanted) {
             (Err(End::Broke(Fault::Memory(Some(_)) | Fault::Stack)), None) => true,
@@ -630,7 +665,9 @@ async fn attack(place: &mut Place<'_>, found: &mut Findings) {
         if end == Err(End::Hung) {
             // It gets two seconds, and everything else goes on for all of them.
             found.is("  others had their turn, and its screen was there", ticks >= took / 10 / 2 && is_shown);
-            found.is("  it was stopped in time", took <= 2_600);
+            // What it waits for the card comes on top of its own time.
+            let most = if deed == "/loop" { 2_600 } else { 10_000 };
+            found.is("  it was stopped in time", took <= most);
         }
         // Nothing gets it to go on.
         let after = talk::tell(&mut guest, Event::Wake, at(40), |_| ()).await;
@@ -675,7 +712,7 @@ async fn hold(place: &mut Place<'_>, found: &mut Findings) {
         ("/long details", "ms that others wait for the longest details"),
         ("/long page", "ms that others wait for the longest page"),
     ] {
-        let mut guest = place.open("hostile", "").await;
+        let mut guest = place.open("hostile", BOOK).await;
         let mut is_right =
             talk::tell(&mut guest, Event::Open { file: Some(file), random: 0 }, at(0), |_| ()).await.is_ok();
         let longest = Cell::new(0);

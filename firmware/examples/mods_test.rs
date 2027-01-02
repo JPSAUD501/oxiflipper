@@ -607,7 +607,8 @@ async fn try_all(
     let is_known = mods.explain(Protocol::Slix, SECRET, tell).await;
     found.is("an app explains a card and does not open", is_known == Ok(true) && is_right && !stage.is_open());
 
-    for (deed, longest) in [("/panic", 300), ("/loop", 2_600)] {
+    // What it waits for the card comes on top of the two seconds that it has.
+    for (deed, longest) in [("/panic", 300), ("/loop", 2_600), ("/long save", 20_000)] {
         ask_for(&mut files, deed).await;
         let (end, took, ()) = stage
             .with(mods, "hostile", async |stage| {

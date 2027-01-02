@@ -7,7 +7,7 @@ use oxiflipper_storage::{BLOCK, Block, Blocks, Fault};
 
 /// 16 MB, which is the least that a card can have.
 const COUNT: u32 = 32 * 1024;
-const MOST: usize = 32;
+const MOST: usize = 16;
 
 pub struct MemoryCard {
     /// By their numbers.
