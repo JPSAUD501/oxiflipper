@@ -317,10 +317,11 @@ def reset(device: Device) -> None:
             session = Session(cable)
             first = session.send(FACTORY_RESET)
             # It is a program without a name, so first the person says whether it may act at all.
-            device.until(lambda report: report.question == 2)
+            device.until(lambda report: report.question == 2 and not report.acting)
             device.rests(1000)
             device.press("ok", 100)
-            # The next question comes right after that one, and its first answer is the no.
+            # It may, and only then the next question comes. The first answer of that one is the no.
+            device.until(lambda report: report.acting)
             device.answers(2)
             assert (status := session.answer(first).status) != "OK", status
             session.send(FACTORY_RESET)
