@@ -9,6 +9,7 @@
 pub mod built;
 mod engine;
 mod linker;
+#[cfg(feature = "apps")]
 pub mod packages;
 mod parts;
 mod pieces;

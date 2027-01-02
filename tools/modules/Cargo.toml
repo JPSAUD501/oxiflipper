@@ -7,14 +7,23 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+# Each app is described by what the whole platform is made of. Whoever makes no app, such as the linker of the firmware, is
+# built without that, and not again after each change to it.
+[features]
+apps = ["dep:oxiflipper-calls", "dep:oxiflipper-sandbox"]
+
+[[bin]]
+name = "apps"
+required-features = ["apps"]
+
 [dependencies]
 gimli = { version = "0.34", default-features = false, features = ["read", "std"] }
 object = { version = "0.40.0", default-features = false, features = ["archive", "elf", "read_core", "std"] }
-oxiflipper-calls.workspace = true
+oxiflipper-calls = { workspace = true, optional = true }
 oxiflipper-compiler = { path = "../compiler" }
 oxiflipper-hash.workspace = true
 oxiflipper-modules.workspace = true
-oxiflipper-sandbox.workspace = true
+oxiflipper-sandbox = { workspace = true, optional = true }
 oxiflipper-script-library = { path = "../../crates/script-library" }
 rustc-demangle = "0.1"
 serde.workspace = true

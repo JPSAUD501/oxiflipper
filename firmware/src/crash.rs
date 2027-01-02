@@ -20,12 +20,12 @@ use cortex_m::{
 use embassy_stm32::pac::{PWR, RCC};
 use embassy_sync::blocking_mutex::CriticalSectionMutex;
 use embassy_time::Instant;
-use oxiflipper_modules::callers;
+use oxiflipper_modules::{GUARD, callers};
 use oxiflipper_services::{
     Text,
     calendar::Stamp,
     log::Level,
-    record::{self, Cause, DEPTH, Fault, Found, GUARD, Last, RadioCore, Record, Registers, WORDS},
+    record::{Cause, DEPTH, Fault, Found, Last, RadioCore, Record, Registers, WORDS},
 };
 
 use crate::{
@@ -52,7 +52,7 @@ unsafe extern "C" {
 }
 
 fn guard() -> Range<u32> {
-    record::guard(addr_of!(__sheap) as u32)
+    oxiflipper_modules::guard(addr_of!(__sheap) as u32)
 }
 
 /// The stack of `main` and of every task.

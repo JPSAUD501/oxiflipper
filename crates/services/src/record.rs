@@ -35,16 +35,6 @@ const DOING: usize = 20;
 const NEW: u32 = 0;
 const WRITTEN: u32 = 1;
 
-/// How much lies between the stack and the rest of the memory, and may not be touched. A call that takes more than this at
-/// once can still jump over it.
-pub const GUARD: u32 = 1024;
-
-/// Where that is, when the rest ends at this address. The memory protection wants a multiple of its size as its start.
-pub const fn guard(end: u32) -> Range<u32> {
-    let start = end.next_multiple_of(GUARD);
-    start..start + GUARD
-}
-
 /// Why it stopped.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Cause {
@@ -193,7 +183,7 @@ const FLASH: u32 = 0x0800_0000;
 
 impl Cause {
     /// Sorts out what the core says. `guard` is what lies below the stack, which nobody may touch.
-    pub fn of_fault(fault: Fault, stack: u32, guard: core::ops::Range<u32>) -> Self {
+    pub fn of_fault(fault: Fault, stack: u32, guard: Range<u32>) -> Self {
         let is_in_guard = fault.address.is_some_and(|address| guard.contains(&address));
         if is_in_guard || fault.is_stacking() && stack < guard.end { Self::Stack } else { Self::Fault(fault) }
     }
