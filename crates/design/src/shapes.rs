@@ -3,7 +3,7 @@
 //! Lines, circles, triangles and boxes, for the drawings of apps. A shape can be anywhere and of any size: only what is
 //! in sight costs time. Each dot is drawn once, so all of them can be turned over with [`Ink::Flip`].
 
-use core::{array, ops::Range};
+use core::{array, mem::swap, ops::Range};
 
 use crate::{
     canvas::{Area, Canvas, Way},
@@ -298,9 +298,18 @@ impl Canvas<'_> {
 /// The dots that the sides of a triangle have in this row, from left to right. Some of them may be of two sides.
 fn sides([first, second, third]: [(i32, i32); 3], y: i32) -> impl Iterator<Item = Run> {
     let sides = [(first, second), (first, third), (second, third)];
-    let mut runs = sides.map(|(from, to)| Slope::new(from, to).run(y.into()));
-    runs.sort_unstable();
-    runs.into_iter().flatten()
+    let [mut left, mut middle, mut right] = sides.map(|(from, to)| Slope::new(from, to).run(y.into()));
+    // By hand, as every row of every triangle comes here, and the sort of `core` is either large or slow.
+    order(&mut left, &mut middle);
+    order(&mut middle, &mut right);
+    order(&mut left, &mut middle);
+    [left, middle, right].into_iter().flatten()
+}
+
+fn order(first: &mut Option<Run>, last: &mut Option<Run>) {
+    if first > last {
+        swap(first, last);
+    }
 }
 
 #[cfg(test)]
