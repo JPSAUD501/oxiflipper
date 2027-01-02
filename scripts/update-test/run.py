@@ -121,8 +121,9 @@ AFTER_YES = ("update.going", "update.install", "update.refused", "update.battery
 """The screens that a yes to a package leads to, which then leads from one to the next by itself."""
 VERSION_SIZE = 20, 8
 """In dots, of a version like 0.1.0 in a text."""
-PATIENCE = 300
-"""How many seconds to wait for what the device does by itself. A busy computer needs that many."""
+PATIENCE = 900
+"""How many seconds to wait for what the device does by itself. A package has 10 MB of parts to put on the card, which takes
+300 and more while the computer builds something too."""
 
 
 class Wrong(Exception):

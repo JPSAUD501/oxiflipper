@@ -181,7 +181,7 @@ impl UpdateDrivers<'_> {
         let files = PlainFiles::new(self.device.card, here);
         // Those of this firmware are not among the files of Momentum until this writes them there.
         self.device.own.leave(files).map_err(|_| sentence(Reason::CardWrite))?;
-        let saved = save_settings(&mut OnCard::new(files, None), place.as_str(), |_| false, &mut [0; 512]);
+        let saved = save_settings(&mut OnCard::new(files, None), place.as_str(), &|_| false, &mut [0; 512]);
         saved.map(|_| ()).map_err(sentence)
     }
 

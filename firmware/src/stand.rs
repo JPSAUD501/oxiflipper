@@ -27,7 +27,8 @@ const PAINT: u32 = 0xcccc_cccc;
 /// So many words that nobody may touch, which are as much as the chip can guard at least.
 const GUARD: usize = 8;
 
-/// So many words, and right below them some bytes that nobody may touch. The chip itself stops code that goes too deep.
+/// So many words, and right below them some bytes that nobody may touch. The chip stops code that touches them.
+/// A large function can step over them, so `cargo budget` says whether a stack is large enough.
 #[repr(C, align(32))]
 pub struct Stack<const WORDS: usize> {
     guard: [u32; GUARD],

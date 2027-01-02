@@ -3,19 +3,20 @@
 //! What speaks against a package, all of it at once and before anything is written, and the way from the yes of the person
 //! to the updater.
 
+use oxiflipper_design::Text;
 use oxiflipper_ports::{
     Missed, Permit, PlainFiles, Stand, Stopped,
     machine::{Chip, Trouble, Whole},
 };
-use oxiflipper_rescue::{LARGEST_UPDATER, Marked, PACKAGES, Program, SPARE};
+use oxiflipper_rescue::{LARGEST_UPDATER, Marked, PACKAGES, PackageReader, Program, SPARE};
 use oxiflipper_storage::Error;
 use oxiflipper_ui::Stays;
-use oxiflipper_update::{Checked, Device, Part, Problem, Reason, Step, Workspace, check, check_files};
+use oxiflipper_update::{Device, Part, Problem, Reason, Step, Workspace, check, check_files};
 use oxiflipper_updating::{Reader, Rest, Speed};
 
 use crate::{
-    OnCard, Package, Place, Ports, Walk, Word, beside, described, forget, is_too_low, kilobytes, known_speed, leave,
-    look::read as read_description, path, restart,
+    OnCard, Package, Place, Ports, Walk, Word, beside, describe, forget, is_too_low, kilobytes, known_speed, leave,
+    look_at, path, restart,
 };
 
 /// Where a firmware has what it loads while it runs.
@@ -77,6 +78,7 @@ pub struct Weighed {
 
 /// Reads all of a package and writes nothing. It tells how many kilobytes it read, and of how many, to whom the card was
 /// opened for. Only a card that is not read any more is an error, and a place where there is no package.
+#[inline(never)]
 pub fn weigh(
     card: &mut OnCard<'_, '_>,
     ports: Ports<'_>,
@@ -85,58 +87,70 @@ pub fn weigh(
 ) -> Result<Weighed, Missed> {
     let (files, chip) = (card.files, ports.machine.chip());
     let known = known_speed(files)?.unwrap_or_default();
-    let (package, _) = described(files, place, chip)?;
+    let package = look_at(files, place, &chip)?;
     let load = package.load;
     card.count_to(u64::from(load.all()) * 1024);
     let start = ports.clock.now();
-    let (checked, mut problem) = match read(card, place, chip, work) {
-        Ok(checked) => (Some(checked), None),
-        Err(problem) => (None, Some(problem)),
-    };
+    let read = read(card, place, &chip, work);
     let took = u32::try_from(ports.clock.now() - start).unwrap_or(u32::MAX);
     let speed = Speed::of(load.all(), took).unwrap_or(known);
-    let mut needs = 0;
-    if let Some(checked) = &checked {
-        if checked.is_ours {
-            needs = checked.room;
-            let missing = needs.saturating_sub(files.space()?.free);
-            if missing > 0 {
-                problem = Some(Step::Files.problem(Reason::NoRoom(kilobytes(missing))).with(Part::Resources));
-            }
-        }
-        if checked.image.is_none() && checked.package.resources.is_empty() {
-            // It is a radio stack and nothing else.
-            problem = Some(Step::Bluetooth.problem(Reason::Outside).with(Part::Radio));
-        }
-    }
-    let has_no_updater = match &checked {
-        Some(checked) if problem.is_none() => {
-            let loader = beside(place, &checked.package.loader);
-            !has_updater(files, loader.as_str())?
-        }
-        _ => false,
-    };
-    let against = Against {
+    let mut against = Against {
         battery: too_low(ports),
-        problem,
-        has_no_updater,
-        has_other_options: checked.as_ref().is_some_and(|checked| checked.has_other_options),
+        problem: None,
+        has_no_updater: false,
+        has_other_options: false,
         is_unsigned: true,
     };
+    let mut needs = 0;
+    match read {
+        Err(problem) => against.problem = Some(problem),
+        Ok(read) => {
+            needs = read.needs;
+            against.has_other_options = read.has_other_options;
+            let missing = if needs > 0 { needs.saturating_sub(files.space()?.free) } else { 0 };
+            if read.is_only_radio {
+                against.problem = Some(Step::Bluetooth.problem(Reason::Outside).with(Part::Radio));
+            } else if missing > 0 {
+                against.problem = Some(Step::Files.problem(Reason::NoRoom(kilobytes(missing))).with(Part::Resources));
+            } else {
+                against.has_no_updater = !has_updater(files, read.updater.as_str())?;
+            }
+        }
+    }
     let rest = load.at(load.all(), known, speed);
     Ok(Weighed { package, kilobytes: kilobytes(needs), parts: Parts::InTheFlash, against, rest, speed })
 }
 
+/// What matters of a package that is whole.
+struct Read {
+    /// So many bytes its files take. Another firmware than ours looks for the room by itself, so that is none.
+    needs: u64,
+    has_other_options: bool,
+    /// It has a radio stack and nothing else.
+    is_only_radio: bool,
+    /// Where its updater is.
+    updater: Text<200>,
+}
+
 /// First what goes into the flash, and then what the archive has for the card.
-fn read(card: &mut OnCard<'_, '_>, place: &Place, chip: Chip, work: &mut Workspace) -> Result<Checked, Problem> {
-    let Chip { target, end, options, radio } = chip;
+#[inline(never)]
+fn read(card: &mut OnCard<'_, '_>, place: &Place, chip: &Chip, work: &mut Workspace) -> Result<Read, Problem> {
+    let Chip { target, end, options, radio } = *chip;
     let device = Device { target, end, options, radio };
-    let mut checked = check(card, place.as_str(), &device, &mut work.desk())?;
-    check_files(card, &mut checked, work)?;
-    Ok(checked)
+    // It is large, so it stays in the answer.
+    let mut checked = check(card, place.as_str(), &device, &mut work.desk());
+    let checked = checked.as_mut().map_err(|problem| *problem)?;
+    check_files(card, checked, work)?;
+    Ok(Read {
+        needs: if checked.is_ours { checked.room } else { 0 },
+        has_other_options: checked.has_other_options,
+        is_only_radio: checked.image.is_none() && checked.package.resources.is_empty(),
+        updater: beside(place, &checked.package.loader),
+    })
 }
 
 /// Whether the resident part finds one that it starts, where it looks for them.
+#[inline(never)]
 fn has_updater(files: PlainFiles<'_>, of_package: &str) -> Result<bool, Missed> {
     if is_updater(files, of_package)? || is_updater(files, SPARE)? {
         return Ok(true);
@@ -146,13 +160,8 @@ fn has_updater(files: PlainFiles<'_>, of_package: &str) -> Result<bool, Missed> 
         if !place.as_str().strip_prefix(PACKAGES).is_some_and(|rest| rest.starts_with('/')) {
             break;
         }
-        // There may be no package in this folder.
-        let description = match read_description(files, &place) {
-            Err(Missed::Card(Error::NotFound)) => continue,
-            description => description?,
-        };
-        if let Ok((package, _)) = description
-            && is_updater(files, beside(&place, &package.loader).as_str())?
+        if let Some(updater) = updater_of(files, &place)?
+            && is_updater(files, updater.as_str())?
         {
             return Ok(true);
         }
@@ -160,7 +169,19 @@ fn has_updater(files: PlainFiles<'_>, of_package: &str) -> Result<bool, Missed> 
     Ok(false)
 }
 
+/// The one that a package names. There may be no package in this folder.
+#[inline(never)]
+fn updater_of(files: PlainFiles<'_>, place: &Place) -> Result<Option<Text<200>>, Missed> {
+    let mut reader = PackageReader::new();
+    match describe(files, place, &mut reader) {
+        Ok(Ok(())) => Ok(Some(beside(place, &reader.package().loader))),
+        Ok(Err(_)) | Err(Missed::Card(Error::NotFound)) => Ok(None),
+        Err(missed) => Err(missed),
+    }
+}
+
 /// Whether this file is a whole updater of ours, by the mark at its end.
+#[inline(never)]
 fn is_updater(files: PlainFiles<'_>, name: &str) -> Result<bool, Missed> {
     let mut file = match path(name).map_err(Missed::from).and_then(|path| files.open(path)) {
         Err(Missed::Card(Error::NotFound | Error::NotAFolder | Error::IsAFolder | Error::BadName)) => return Ok(false),
@@ -219,6 +240,7 @@ pub enum Stayed {
 ///
 /// Cut before the device ends, it leaves the firmware as it is. The word can be on the card then, which nobody reads
 /// without having been asked to, and [`untold`](crate::untold) says at the next start that nothing came of it.
+#[inline(never)]
 pub fn hand_over(here: Stand<'_>, ports: Ports<'_>, weighed: &Weighed, yes: Yes<'_>) -> Stayed {
     // The battery goes on getting emptier while the person reads.
     let against = Against { battery: too_low(ports), ..weighed.against };

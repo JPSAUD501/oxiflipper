@@ -139,7 +139,7 @@ fn install<B: Blocks, F: Flash>(
             }
         }
         leave_a_copy(files, myself, work.desk().input).map_err(saving)?;
-        save_settings(files, &checked.path(BACKUP).map_err(saving)?, |_| false, work.desk().input).map_err(saving)?;
+        save_settings(files, &checked.path(BACKUP).map_err(saving)?, &|_| false, work.desk().input).map_err(saving)?;
         if !checked.is_ours {
             let pointer = Path::of(&["/ext/", &path]).ok_or(saving(Reason::CardWrite))?;
             store(files, POINTER, pointer.as_bytes()).map_err(saving)?;

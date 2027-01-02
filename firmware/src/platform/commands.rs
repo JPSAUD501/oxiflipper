@@ -272,7 +272,7 @@ async fn install(asked: Asked<'_>) -> Absent {
 }
 
 /// The stack of that command.
-pub const INSTALLS_ON: stand::Own<{ 7168 / 4 }> = stand::Own;
+pub const INSTALLS_ON: stand::Own<{ 9216 / 4 }> = stand::Own;
 
 pub async fn updates(
     (code, drivers, wanted): Asked<'_>,

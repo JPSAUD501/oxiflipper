@@ -5,7 +5,7 @@
 use oxiflipper_app::Tell;
 use oxiflipper_design::Text;
 use oxiflipper_packages::{
-    Place, Ports, VERSION, Version, Walk, called, describe, put_back, size, version, version_of,
+    PackageReader, Place, Ports, VERSION, Version, Walk, called, describe, put_back, size, version, version_of,
 };
 use oxiflipper_ports::{
     Missed, PlainFiles, Stand, Stopped,
@@ -112,6 +112,7 @@ pub fn work(work: &Work, ports: Ports<'_>, parts: &dyn Parts, here: Stand<'_>, t
     }
 }
 
+#[inline(never)]
 fn look(
     is_after: bool,
     ports: Ports<'_>,
@@ -156,40 +157,56 @@ pub(crate) const fn code(trouble: Trouble) -> Ending {
 /// The package of this version. If there is none that is whole, what is wrong with it, or the newest of another version,
 /// or what is wrong with one that nobody can read, in this order. It does not read all of the package: the updater does
 /// that before it changes anything.
+#[inline(never)]
 fn choose(files: PlainFiles<'_>, ports: Ports<'_>) -> Result<Offer, Missed> {
-    let (chip, here) = (ports.machine.chip(), version(VERSION));
-    let (mut best, mut offer) = ((0, None), Offer::Nothing);
+    let target = ports.machine.chip().target;
+    let mut best = Ranked::default();
     let mut walk = Walk::START;
     while let Some(place) = walk.next_named(files)? {
-        let (rank, found) = match describe(files, &place, &chip.options) {
-            // Most folders have none.
-            Err(Missed::Card(Error::NotFound | Error::NotAFolder | Error::IsAFolder)) => continue,
-            Err(missed) => return Err(missed),
-            Ok(Err(reason)) => ((1, None), Offer::Broken(reason)),
-            Ok(Ok((description, _))) => {
-                let name = called(&description.info);
-                let version = version_of(name.as_str());
-                if version.is_none() || (chip.target != 0 && description.target != chip.target) {
-                    continue;
-                }
-                let is_other = version != here;
-                let mut needs = Some(0);
-                for file in [&description.loader, &description.firmware, &description.resources] {
-                    needs = size(files, &place, file)?.filter(|_| needs.is_some());
-                }
-                match (needs, is_other) {
-                    (Some(needs), _) => (
-                        (if is_other { 2 } else { 4 }, version),
-                        Offer::Package { place, name, other: version.filter(|_| is_other), needs },
-                    ),
-                    (None, false) => ((3, None), Offer::Broken(Reason::NotWhole)),
-                    (None, true) => continue,
-                }
-            }
-        };
-        if rank > best {
-            (best, offer) = (rank, found);
+        if let Some(found) = offer_in(files, place, target)?
+            && found.rank > best.rank
+        {
+            best = found;
         }
     }
-    Ok(offer)
+    Ok(best.offer)
+}
+
+/// What a place offers, and how good that is: first which kind it is, and then the version.
+#[derive(Default)]
+struct Ranked {
+    rank: (u8, Option<Version>),
+    offer: Offer,
+}
+
+/// None when no package of ours for this device is there.
+#[inline(never)]
+fn offer_in(files: PlainFiles<'_>, place: Place, target: u32) -> Result<Option<Ranked>, Missed> {
+    let mut reader = PackageReader::new();
+    match describe(files, &place, &mut reader) {
+        Ok(Ok(())) => {}
+        Ok(Err(reason)) => return Ok(Some(Ranked { rank: (1, None), offer: Offer::Broken(reason) })),
+        // Most folders have none.
+        Err(Missed::Card(Error::NotFound | Error::NotAFolder | Error::IsAFolder)) => return Ok(None),
+        Err(missed) => return Err(missed),
+    }
+    let package = reader.package();
+    let name = called(&package.info);
+    let found = version_of(name.as_str());
+    if found.is_none() || (target != 0 && package.target != target) {
+        return Ok(None);
+    }
+    let other = found.filter(|_| found != version(VERSION));
+    let mut needs = Some(0);
+    for file in [&package.loader, &package.firmware, &package.resources] {
+        needs = size(files, &place, file)?.filter(|_| needs.is_some());
+    }
+    Ok(match needs {
+        Some(needs) => Some(Ranked {
+            rank: (if other.is_some() { 2 } else { 4 }, found),
+            offer: Offer::Package { place, name, other, needs },
+        }),
+        None if other.is_none() => Some(Ranked { rank: (3, None), offer: Offer::Broken(Reason::NotWhole) }),
+        None => None,
+    })
 }

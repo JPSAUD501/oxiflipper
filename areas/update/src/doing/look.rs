@@ -3,9 +3,7 @@
 //! What only looks at the card. It goes without a [`Workspace`](oxiflipper_update::Workspace).
 
 use oxiflipper_design::Text;
-use oxiflipper_packages::{
-    Place, Walk, beside, described, is_file, known_speed, last, news_in, news_of, path, pictures,
-};
+use oxiflipper_packages::{Place, Walk, beside, is_file, known_speed, last, look_at, news_in, news_of, path, pictures};
 use oxiflipper_packs::{PictureReader, Size, Slides};
 use oxiflipper_ports::{Missed, PlainFiles};
 use oxiflipper_protocol::oxi::ProblemCode;
@@ -22,14 +20,21 @@ pub fn look(work: &Work, doing: Doing<'_>) -> Ending {
         Work::Look => find(doing),
         Work::Describe { place } => describe(place, doing),
         Work::News { place, language } => news(place, *language, None, doing).map(drop),
-        Work::Last => last(doing.files(), doing.ports.machine.chip())
-            .map_err(missed)
-            .and_then(|last| last.map_or(Ok(()), |last| doing.says(Found::Last(last)))),
+        Work::Last => tell_last(doing),
         Work::Page { place, is_first, at, language } => page(place, *is_first, *at, *language, doing),
         _ => Err(Ending::Failed(ProblemCode::Unsupported)),
     })
 }
 
+#[inline(never)]
+fn tell_last(doing: &Doing<'_>) -> Until<()> {
+    match last(doing.files()).map_err(missed)? {
+        Some(last) => doing.says(Found::Last(last)),
+        None => Ok(()),
+    }
+}
+
+#[inline(never)]
 fn find(doing: &Doing<'_>) -> Until<()> {
     let (files, mut walk) = (doing.files(), Walk::START);
     if is_file(files, LAST).map_err(missed)? {
@@ -50,9 +55,10 @@ fn find(doing: &Doing<'_>) -> Until<()> {
     Ok(())
 }
 
-fn describe(place: &Place, doing: &Doing<'_>) -> Until<()> {
-    let (package, _) = described(doing.files(), place, doing.ports.machine.chip()).map_err(missed)?;
-    doing.says(Found::Package(package))
+/// Tells what a package says about itself.
+#[inline(never)]
+pub(super) fn describe(place: &Place, doing: &Doing<'_>) -> Until<()> {
+    doing.says(Found::Package(look_at(doing.files(), place, &doing.ports.machine.chip()).map_err(missed)?))
 }
 
 fn open(files: PlainFiles<'_>, name: &str) -> Result<File, Missed> {
@@ -60,6 +66,7 @@ fn open(files: PlainFiles<'_>, name: &str) -> Result<File, Missed> {
 }
 
 /// Tells all that is new, or only one thing of it, and gives how many there are. Each is a line of the text.
+#[inline(never)]
 fn news(place: &Place, language: Language, only: Option<u8>, doing: &Doing<'_>) -> Until<u8> {
     let files = doing.files();
     let mut file = match open(files, beside(place, news_in(language)).as_str()) {
@@ -97,12 +104,13 @@ fn news(place: &Place, language: Language, only: Option<u8>, doing: &Doing<'_>) 
 }
 
 /// One thing that is new, with its picture.
+#[inline(never)]
 fn page(place: &Place, is_first: bool, at: u8, language: Language, doing: &Doing<'_>) -> Until<()> {
     let sentences = match news(place, language, Some(at), doing) {
         Err(Ending::Failed(ProblemCode::NotFound)) => 0,
         sentences => sentences?,
     };
-    let path = pictures(doing.files(), place, is_first, doing.ports.machine.chip()).map_err(missed)?;
+    let path = pictures(doing.files(), place, is_first).map_err(missed)?;
     let slides = match path {
         Some(path) => picture(path.as_str(), at, doing)?,
         None => 0,
@@ -114,6 +122,7 @@ fn page(place: &Place, is_first: bool, at: u8, language: Language, doing: &Doing
 }
 
 /// Gives how many pictures there are.
+#[inline(never)]
 fn picture(path: &str, number: u8, doing: &Doing<'_>) -> Until<u8> {
     let files = doing.files();
     let mut file = open(files, path).map_err(missed)?;

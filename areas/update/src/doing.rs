@@ -64,6 +64,8 @@ impl<'d> Doing<'d> {
         Ok(())
     }
 
+    /// In a call of its own, or each thing that is found would have its place on the stack of whoever goes on after it.
+    #[inline(never)]
     fn says(&self, found: Found) -> Until<()> {
         self.here.wait(self.tell.fact(found)).map_err(|Stopped| Ending::Stopped)
     }

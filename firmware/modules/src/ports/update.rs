@@ -22,8 +22,8 @@ pub struct UpdatePorts<'p> {
 
 const NO_SPACE: Ending = Ending::Failed(ProblemCode::Failed);
 
-/// In words, for the works of any part. `update_test` says what it needs.
-const STACK: usize = 7168 / 4;
+/// In words, for the works of any part. `cargo budget` says what the deepest of them needs.
+const STACK: usize = 9216 / 4;
 
 /// Does a work of this area where it can stand still.
 async fn standing(

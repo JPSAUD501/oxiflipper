@@ -26,8 +26,9 @@ pub use card::{OnCard, beside, is_file, kilobytes, path};
 pub use hand::{Asker, Ports, Word, forget, is_too_low, restart};
 pub use install::{Against, Agreed, Parts, Stayed, Weighed, Yes, hand_over, too_low, weigh};
 pub use last::{Asked, Last, Outcome, known_speed, last, pictures};
-pub use look::{describe, described, news_of};
+pub use look::{describe, look_at, news_of};
 pub use own::Own;
+pub use oxiflipper_rescue::PackageReader;
 pub use package::{Package, Packages, Place, RadioStack, Version, called, news_in, short, version, version_of};
 
 /// The one that is in use.

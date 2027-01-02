@@ -10,6 +10,7 @@ pub trait Sink {
 }
 
 /// Reads an archive to its end, with everything that says whether it is whole.
+#[inline(never)]
 pub fn read_archive(
     files: &mut dyn Files,
     path: &str,
@@ -17,7 +18,8 @@ pub fn read_archive(
     sink: &mut dyn Sink,
 ) -> Result<(), Reason> {
     let mut file = files.open(path).map_err(Reason::reading)?;
-    let mut archive = Archive::new(path);
+    let mut archive = Archive::new();
+    archive.begin(path);
     let (input, window) = work.parts();
     let mut at = 0;
     loop {

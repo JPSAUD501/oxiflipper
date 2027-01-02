@@ -83,6 +83,7 @@ impl Default for PackageReader {
 }
 
 impl PackageReader {
+    #[inline]
     pub fn new() -> Self {
         Self {
             reader: Reader::new(),
@@ -103,7 +104,7 @@ impl PackageReader {
         Ok(())
     }
 
-    pub fn finish(&mut self) -> Result<Package, Unread> {
+    pub fn finish(&mut self) -> Result<&Package, Unread> {
         let Self { reader, header, is_open, package, options, seen, counts } = self;
         if let Some(part) = reader.finish() {
             take(&part, header, is_open, package, options, seen, counts)?;
@@ -113,7 +114,12 @@ impl PackageReader {
         }
         let has_something =
             [&package.firmware, &package.radio.file, &package.resources].iter().any(|name| !name.is_empty());
-        if *seen == [true; NEEDED] && has_something { Ok(*package) } else { Err(Unread::NotWhole) }
+        if *seen == [true; NEEDED] && has_something { Ok(package) } else { Err(Unread::NotWhole) }
+    }
+
+    /// What came of it so far. That is all of it once [`finish`](Self::finish) gave it.
+    pub const fn package(&self) -> &Package {
+        &self.package
     }
 
     /// Those of the package, when it has any.

@@ -14,7 +14,7 @@ use oxiflipper_update::{OWN, Reason, Restored, Workspace, give_own, restore_sett
 fn save(card: &Card, to: &str, leave_out: &str) -> Result<u64, Reason> {
     let mut storage = Storage::new(card.clone());
     finish(storage.mount()).expect("a card");
-    save_settings(&mut storage, to, |name| name == leave_out, &mut [0; 512])
+    save_settings(&mut storage, to, &|name| name == leave_out, &mut [0; 512])
 }
 
 fn restore(card: &Card, from: &str) -> Result<Restored, Reason> {

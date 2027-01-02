@@ -140,6 +140,7 @@ pub fn size(files: PlainFiles<'_>, place: &Place, name: &str) -> Result<Option<u
 
 /// Gives each field of a text of ours, and says whether there is such a file. A line that is longer than what it reads at
 /// once comes in pieces.
+#[inline(never)]
 pub(crate) fn fields(files: PlainFiles<'_>, name: &str, each: &mut dyn FnMut(&str, &str)) -> Result<bool, Missed> {
     let mut file = match files.open(path(name)?) {
         Ok(file) => file,

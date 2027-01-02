@@ -3,13 +3,13 @@
 //! What became of an update, for whoever tells the person, and told once.
 
 use oxiflipper_design::Text;
-use oxiflipper_ports::{Missed, PlainFiles, but, machine::Chip};
-use oxiflipper_rescue::{POINTER, State, on_card};
+use oxiflipper_ports::{Missed, PlainFiles, but};
+use oxiflipper_rescue::{POINTER, PackageReader, State, on_card};
 use oxiflipper_storage::Error;
 use oxiflipper_update::{LAST, Reason, Step, UNTOLD};
 use oxiflipper_updating::ASKED;
 
-use crate::{Last, Outcome, Place, VERSION, bare::fields, card::folder_of, forget, is_file, last, look::read, path};
+use crate::{Last, Outcome, Place, VERSION, bare::fields, card::folder_of, describe, forget, is_file, last, path};
 
 /// Whether the new firmware found what the one of before kept on the device.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -25,27 +25,27 @@ pub enum Settings {
 /// read anything, or the card was gone when there was something to say. The journal in the flash knows which.
 ///
 /// No update waits after this. An updater that failed leaves the word for it, and once [`told`] it would be told again.
-pub fn untold(files: PlainFiles<'_>, chip: Chip, journal: &State, settings: Settings) -> Result<Option<Last>, Missed> {
-    let end = end(files, chip, journal, settings)?;
+pub fn untold(files: PlainFiles<'_>, journal: &State, settings: Settings) -> Result<Option<Last>, Missed> {
+    let end = end(files, journal, settings)?;
     if end.is_some() {
         forget(files)?;
     }
     Ok(end)
 }
 
-fn end(files: PlainFiles<'_>, chip: Chip, journal: &State, settings: Settings) -> Result<Option<Last>, Missed> {
+fn end(files: PlainFiles<'_>, journal: &State, settings: Settings) -> Result<Option<Last>, Missed> {
     if is_file(files, UNTOLD)? {
-        let end = last(files, chip)?;
+        let end = last(files)?;
         let is_whole = end.as_ref().is_some_and(|last| last.result == Some(Outcome::Done) && last.problem.is_none());
         if settings == Settings::Kept || !is_whole {
             return Ok(end);
         }
         // The updater leaves the settings alone, so only the firmware that reads them can say it.
         add(files, &["\nStep: ", Step::Restore.name(), "\nReason: ", Reason::Damaged.name(), "\n"])?;
-        return last(files, chip);
+        return last(files);
     }
     let Some(Waiting { place, is_from_here }) = waiting(files)? else { return Ok(None) };
-    let name = read(files, &place).ok().and_then(Result::ok).map(|(package, _)| package.info);
+    let name = name_of(files, &place);
     let folder = folder_of(&place);
     let (result, problem) = match journal {
         State::Files(path) if **path == *place.as_str() => {
@@ -62,7 +62,7 @@ fn end(files: PlainFiles<'_>, chip: Chip, journal: &State, settings: Settings) -
         LAST,
         &[
             "Filetype: Oxiflipper last update\nVersion: 1\nPackage: ",
-            name.as_deref().unwrap_or_default(),
+            name.as_str(),
             "\nFolder: ",
             folder,
             "\nResult: ",
@@ -75,7 +75,17 @@ fn end(files: PlainFiles<'_>, chip: Chip, journal: &State, settings: Settings) -
         ],
     )?;
     save(files, UNTOLD, &[])?;
-    last(files, chip)
+    last(files)
+}
+
+/// What the package calls itself. Nothing when that cannot be read.
+#[inline(never)]
+fn name_of(files: PlainFiles<'_>, place: &Place) -> Text<64> {
+    let mut reader = PackageReader::new();
+    match describe(files, place, &mut reader) {
+        Ok(Ok(())) => Text::of(&reader.package().info),
+        _ => Text::default(),
+    }
 }
 
 /// Adds lines to [`LAST`].

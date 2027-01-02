@@ -35,14 +35,23 @@ const MARK: [u8; HEAD - 2] = [0x48, 0x53, 0x44, 0x53, 1];
 
 impl Unpacker {
     pub fn new(name: &str) -> Self {
-        let packing = if name.ends_with(".ths") {
-            Packing::HeatshrinkHead([0; HEAD], 0)
+        let mut new = Self { packing: Packing::Nothing, at: 0 };
+        new.begin(name);
+        new
+    }
+
+    /// Begins with another file. Whoever has one in its place calls this, and then no second one goes over the stack: each
+    /// has more than a kilobyte.
+    #[inline(never)]
+    pub fn begin(&mut self, name: &str) {
+        self.at = 0;
+        if name.ends_with(".ths") {
+            self.packing = Packing::HeatshrinkHead([0; HEAD], 0);
         } else if name.ends_with(".tar.gz") || name.ends_with(".tgz") {
-            Packing::Gzip(Gzip::new())
+            self.packing = Packing::Gzip(Gzip::new());
         } else {
-            Packing::Nothing
-        };
-        Self { packing, at: 0 }
+            self.packing = Packing::Nothing;
+        }
     }
 
     /// Takes from the start of `input` what it needs for the next bytes. When it gives none, it took everything.
@@ -103,7 +112,8 @@ impl Unpacker {
 /// ```
 /// # use oxiflipper_archive::{Archive, Damaged, END, Event, WINDOW, filling, header};
 /// # let file = [&header("hi.txt", Some(5)).unwrap()[..], b"hello", filling(5), &END].concat();
-/// let (mut archive, mut window) = (Archive::new("some.tar"), vec![0; WINDOW]);
+/// let (mut archive, mut window) = (Archive::new(), vec![0; WINDOW]);
+/// archive.begin("some.tar");
 /// # let mut text = Vec::<u8>::new();
 /// for mut piece in file.chunks(100) {
 ///     while let Some(event) = archive.next(&mut piece, &mut window)? {
@@ -126,9 +136,23 @@ pub struct Archive {
     unread: Range<usize>,
 }
 
+impl Default for Archive {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Archive {
-    pub fn new(name: &str) -> Self {
-        Self { unpacker: Unpacker::new(name), tar: Tar::new(), unread: 0..0 }
+    /// With no file yet. It has two kilobytes, so it is made where it stays, and [`begin`](Self::begin) says what comes.
+    pub const fn new() -> Self {
+        Self { unpacker: Unpacker { packing: Packing::Nothing, at: 0 }, tar: Tar::new(), unread: 0..0 }
+    }
+
+    /// Before the first byte of a file: how it is packed is in its name.
+    pub fn begin(&mut self, name: &str) {
+        self.unpacker.begin(name);
+        self.tar = Tar::new();
+        self.unread = 0..0;
     }
 
     /// Takes from the start of `input` what it needs for the next event. When there is none, it took everything. The

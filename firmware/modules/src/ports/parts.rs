@@ -15,8 +15,8 @@ pub struct PartsPorts<'p> {
     pub parts: &'p dyn parts::Parts,
 }
 
-/// In words. `cargo budget --stack` says what it needs.
-const STACK: usize = 4096 / 4;
+/// In words. `cargo budget` says what it needs.
+const STACK: usize = 6144 / 4;
 
 pub(crate) async fn work(job: &mut Job<'_, Parts>) -> Ending {
     let PartsPorts { device, parts } = job.ports;

@@ -78,8 +78,8 @@ impl Card for CardDoor<'_, '_> {
     async fn unpack(&mut self, archive: &str, folder: &str) -> Result<(), NotOpen> {
         let mut work = Box::new(Workspace::new());
         let storage = &mut *self.room.storage.lock().await;
-        let open = Extraction::new(storage, archive, folder, &mut work);
-        let open = open.map_err(|_| NotOpen::NoArchive)?;
+        let mut open = Extraction::new();
+        open.open(storage, archive, folder, &mut work).map_err(|_| NotOpen::NoArchive)?;
         *self.room.unpacking.lock().await = Some((open, work));
         Ok(())
     }

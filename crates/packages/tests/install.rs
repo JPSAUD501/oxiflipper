@@ -130,7 +130,7 @@ impl Room {
         let journal = Journal::read(&mut self.flipper.chip);
         self.run(move |here, ports| {
             let files = PlainFiles::new(ports.card, here);
-            let last = untold(files, ports.machine.chip(), journal.state(), settings).expect("a card that is read");
+            let last = untold(files, journal.state(), settings).expect("a card that is read");
             told(files).expect("a card that is written");
             last
         })

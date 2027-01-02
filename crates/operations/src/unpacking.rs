@@ -194,17 +194,16 @@ pub struct UnpackDrivers<'d> {
 pub async fn serve_unpacking(drivers: UnpackDrivers<'_>, stack: &impl Stacks) -> ! {
     let UnpackDrivers { unpacking, card, space } = drivers;
     let Unpacking { errands, names, lengths, .. } = unpacking;
-    let mut open = None::<Extraction>;
+    let mut extraction = Extraction::new();
     let mut does = |here: Stand<'_>, ask| {
         let files = &mut OnCard::new(PlainFiles::new(card, here), None);
-        match (ask, &mut open) {
-            (Ask::Open, open) => {
+        match ask {
+            Ask::Open => {
                 let (names, (middle, end)) = (names.borrow(), lengths.get());
                 let [archive, folder] = [0..middle, middle..end].map(|part| str::from_utf8(&names[part]).unwrap_or(""));
-                *open = Extraction::new(files, archive, folder, space).ok();
-                Said::Open(open.is_some())
+                Said::Open(extraction.open(files, archive, folder, space).is_ok())
             }
-            (Ask::GoOn, Some(extraction)) => {
+            Ask::GoOn => {
                 let (is_file, name) = match extraction.step(files, space) {
                     Ok(Found::Nothing) => return Said::Came(Unpacked::More),
                     Ok(Found::Folder(name)) => (false, name),
@@ -215,13 +214,11 @@ pub async fn serve_unpacking(drivers: UnpackDrivers<'_>, stack: &impl Stacks) ->
                 names.borrow_mut()[..name.len()].copy_from_slice(name.as_bytes());
                 Said::Came(if is_file { Unpacked::File(name.len()) } else { Unpacked::Folder(name.len()) })
             }
-            (Ask::GoOn, None) => Said::Came(Unpacked::Failed),
-            (Ask::Stop, Some(extraction)) => {
+            Ask::Stop => {
                 // The half of a file stays when the card is gone.
                 _ = extraction.stop(files);
                 Said::Stopped
             }
-            (Ask::Stop, None) => Said::Stopped,
         }
     };
     errands.run(async |ask| stack.run(&Stop::new(), |here| does(here, ask)).await).await
