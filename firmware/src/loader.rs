@@ -149,6 +149,7 @@ impl Loaded {
 
     /// Begins a work of this part in a block of [`Loaded::room`], with the ports of its area. The code stays for as long as
     /// that goes on. There is none when it is a part of another area.
+    #[allow(dead_code, reason = "only a trial has the block already")]
     pub fn begin<'j, A: Works>(
         self,
         place: Block<'static>,
@@ -162,7 +163,7 @@ impl Loaded {
 
     /// # Safety
     /// The ports are those of the area with this name, and are the part's from here on.
-    unsafe fn begin_in<'j>(
+    pub unsafe fn begin_in<'j>(
         self,
         area: &str,
         place: Block<'static>,

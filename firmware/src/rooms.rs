@@ -7,7 +7,7 @@ use core::{
     alloc::Layout,
     future::poll_fn,
     marker::PhantomData,
-    mem::{MaybeUninit, needs_drop},
+    mem::{ManuallyDrop, MaybeUninit, needs_drop},
     ops::{Deref, DerefMut},
     ptr::NonNull,
 };
@@ -86,10 +86,21 @@ impl Shelves {
     /// for what it has while it goes on.
     #[allow(dead_code, reason = "nobody does the works of the areas yet")]
     pub fn begin<'j, A: Works>(&self, part: u8, errand: Errand<'j>, ports: A::Ports<'j>) -> Option<Doing<'j>> {
-        let part = self.0.find(A::CARD.name, part)?;
-        let code = self.0.code_here(part)?;
+        const { assert!(!needs_drop::<A::Ports<'static>>(), "nobody would drop them when there is no room") }
+        let ports = ManuallyDrop::new(ports);
+        // SAFETY: they are the ports of this area, and nobody has them after this.
+        unsafe { self.begin_in(A::CARD.name, part, errand, NonNull::from(&ports).cast()) }
+    }
+
+    /// The same for every area, so the flash has it once.
+    ///
+    /// # Safety
+    /// The ports are those of the area with this name, and are the part's from here on.
+    unsafe fn begin_in<'j>(&self, area: &str, part: u8, errand: Errand<'j>, ports: NonNull<()>) -> Option<Doing<'j>> {
+        let code = self.0.code_here(self.0.find(area, part)?)?;
         let place = self.0.block_now(code.room()?)?;
-        code.begin::<A>(place, errand, ports)
+        // SAFETY: as the caller promises.
+        unsafe { code.begin_in(area, place, errand, ports) }
     }
 }
 
