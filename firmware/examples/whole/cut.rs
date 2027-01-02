@@ -9,14 +9,14 @@
 use core::{
     arch::global_asm,
     hint::black_box,
-    pin::{Pin, pin},
-    task::{Context, Poll, Waker},
+    pin::pin,
+    task::{Context, Waker},
 };
 
 use oxiflipper_area_subghz::Remembers;
 use oxiflipper_firmware_modules::{Errand, Head, Joined, Joint, Marked, Part, Works};
 use oxiflipper_modules::Record;
-use oxiflipper_ports::{Card, Stop};
+use oxiflipper_ports::{Card, Radio};
 use oxiflipper_ui::{Cases as _, Ending, sort};
 
 use crate::{
@@ -24,10 +24,8 @@ use crate::{
     handed, loader,
     people::World,
     piece::Name,
-    ports::{
-        ears::Ears,
-        radio_desk::{self, Desk, Does},
-    },
+    ports::{ears::Ears, radio::SubGhz},
+    speaker::Hears,
     works::{Going, area, pins, subghz},
 };
 
@@ -159,19 +157,6 @@ cut! {
 
 global_asm!(".section .rodata.cut_records, \"a\"", ".global _cut_records", "_cut_records:", ".word 0", ".text",);
 
-/// Something that goes on for a part with code that is in the flash. Without this the compiler writes that into the part.
-pub struct Resident<F>(pub F);
-
-impl<F: Future> Future for Resident<F> {
-    type Output = F::Output;
-
-    #[inline(never)]
-    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<F::Output> {
-        // SAFETY: it stays where it is for as long as `self` does.
-        unsafe { self.map_unchecked_mut(|resident| &mut resident.0) }.poll(cx)
-    }
-}
-
 /// The finished firmware would find them by their names. Here somebody has to ask for them, or nobody would make them.
 ///
 /// It also keeps the radio of Sub-GHz and what listens with it in the flash: 30 KB that have no room beside the screens.
@@ -185,7 +170,8 @@ pub fn ask() {
     // Only a joint brings this one, and the repair has to know it all the same.
     black_box(Name::of::<BridgeDriver>());
     black_box(handed::<&'static mut Ears>() as &mut dyn Remembers);
-    let (desk, stop, does) = handed::<(Desk<'static>, &'static Stop, Does<'static>)>();
-    let radio = pin!(Resident(radio_desk::lend(desk, stop, does)));
-    black_box(radio.poll(&mut Context::from_waker(Waker::noop())).is_ready());
+    let (radio, hears) = handed::<(&'static mut SubGhz<'static, 'static>, &'static Hears<'static>)>();
+    black_box(radio as &mut dyn Radio);
+    hears.hear(handed());
+    black_box(pin!(hears.tend()).poll(&mut Context::from_waker(Waker::noop())).is_ready());
 }
