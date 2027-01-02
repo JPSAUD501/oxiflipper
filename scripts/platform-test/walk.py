@@ -218,9 +218,10 @@ class Walk:
             self._shortcut(SETTINGS)
             self._go(Press("ok"))
             self._row(LANGUAGE)
-            self._go(Press("ok"))
-            self._row(LANGUAGES[self.language])
-            self._go(Press("ok"))
+            # Without the card, the plain page of the settings has it as one row, which OK changes.
+            if LANGUAGES[self.language] not in self._go(Press("ok")).selected.lower():
+                self._row(LANGUAGES[self.language])
+                self._go(Press("ok"))
             self._home()
         if self.hands.page.grip != self.grip:
             self._shortcut(TURN)
