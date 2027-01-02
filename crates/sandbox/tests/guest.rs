@@ -582,6 +582,11 @@ fn a_large_file_is_changed_in_its_place_and_at_its_end() {
         }),
         Box::new(|desk: &mut [u8], length| {
             assert_eq!(&desk[..length], [&[0], &(32 * 8192_u32 + 10).to_le_bytes()[..]].concat());
+            asks(Request::Lengthen { name: "log/disk.img", size: 0 })(desk, length)
+        }),
+        Box::new(|desk: &mut [u8], length| {
+            let is_longer = [&[0], &(32 * 8192_u32 + 10).to_le_bytes()[..]].concat();
+            assert_eq!(&desk[..length], is_longer, "it says how long the file is");
             says(Did::Stay, None)(desk, length)
         }),
     ];

@@ -253,7 +253,7 @@ impl<'c> Home<'c> {
                     Some(grows) => grows,
                     None => (files.open(place)?, PARTS),
                 };
-                let (mut length, end) = (0, left - STEP);
+                let (mut length, end) = (file.size(), left - STEP);
                 while left > end && length < at.into() {
                     length = files.lengthen(&mut file, at.into())?;
                     left -= 1;
