@@ -175,7 +175,6 @@ impl Flipper {
 
     /// With what was kept before it was off.
     fn with(kept: Option<&[u8]>) -> Self {
-        let known = Known::read(kept);
         let mut shell = Shell::of_scene(System::default(), Settings::new(Language::English, Turn::Landscape));
         shell.condition = Some(Condition { time: Text::of("14:32"), battery: Some(78), ..Condition::default() });
         let can = Can::NONE
@@ -184,11 +183,12 @@ impl Flipper {
             .with(Part::Connection)
             .with(Part::Settings)
             .with(Part::FactoryReset);
+        let link = Link::new(Box::leak(Box::default()), can, Known::pairings(kept), 7);
         let mut flipper = Self {
-            link: Link::new(Box::leak(Box::default()), can, known.pairings(), 7),
+            known: Known::read(kept, &link),
+            link,
             shell,
             programs: Programs::new(oxiflipper_programs::Answers::Here(oxiflipper_area_settings::answer)),
-            known,
             desk: Desk::new(),
             now: 1_000,
             going: None,
@@ -342,7 +342,7 @@ fn a_program_is_let_in_with_a_held_ok_and_is_known_after_a_restart() {
     assert!(token.is_string());
 
     assert!(flipper.known.follow(&flipper.link, Stamp::EARLIEST));
-    let kept = flipper.known.write();
+    let kept = flipper.known.write(&flipper.link);
     assert!(!flipper.known.follow(&flipper.link, Stamp::EARLIEST), "what is kept is not kept again");
 
     let mut flipper = Flipper::with(Some(&kept));
@@ -352,7 +352,7 @@ fn a_program_is_let_in_with_a_held_ok_and_is_known_after_a_restart() {
     let started = flipper.ask(id, 2, "file.copy", copy());
     assert_eq!(started[0].1["state"], "RUNNING");
     flipper.known.follow(&flipper.link, Stamp::EARLIEST);
-    let peer = flipper.known.peer(0).expect("the person sees it");
+    let peer = flipper.known.peer(&flipper.link, 0).expect("the person sees it");
     assert_eq!((peer.name.as_str(), peer.is_here), ("claude", true));
 }
 
@@ -402,8 +402,9 @@ fn what_takes_a_pairing_away_asks_each_time() {
     let id = flipper.paired("claude");
     flipper.paired("codex");
     flipper.known.follow(&flipper.link, Stamp::EARLIEST);
-    let other = flipper.known.peer(1).expect("two are let in");
-    *flipper.desk.peers.borrow_mut() = vec![flipper.known.peer(0).expect("two are let in"), other.clone()];
+    let other = flipper.known.peer(&flipper.link, 1).expect("two are let in");
+    *flipper.desk.peers.borrow_mut() =
+        vec![flipper.known.peer(&flipper.link, 0).expect("two are let in"), other.clone()];
     let forget = || json!({ "thing": other.id, "name": "codex" });
 
     flipper.ask(id, 2, "connection.forget", forget());
