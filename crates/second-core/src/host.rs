@@ -9,7 +9,8 @@ use oxiflipper_hid::{Lamps, Link as Way, Report, bluetooth as keyboard};
 use crate::{
     Code, Device, Devices, Kind, Layout, Packet, Refusal, Role, Test, Unsupported,
     event::{LinkPace, Reader},
-    setup::{Handles, PIECE, Part, Setup, Step, USUAL_POWER, power, update},
+    layout::Tag,
+    setup::{Handles, PIECE, Setup, Step, USUAL_POWER, update},
     test::strength,
 };
 
@@ -95,11 +96,11 @@ const TAKEN_WITHIN: u64 = 1_000;
 const NO_MEMORY: u8 = 0x64;
 
 /// What changes while the device is on, and has to be told.
-const TOLD: [Part; 4] = [
-    Part::Battery(battery::Part::Level),
-    Part::Battery(battery::Part::State),
-    Part::Serial(serial::Part::Room),
-    Part::Serial(serial::Part::Session),
+const TOLD: [Tag; 4] = [
+    Tag::battery(battery::Part::Level),
+    Tag::battery(battery::Part::State),
+    Tag::serial(serial::Part::Room),
+    Tag::serial(serial::Part::Session),
 ];
 const LEVEL: usize = 0;
 const STATE: usize = 1;
@@ -260,7 +261,7 @@ impl Host {
         Self {
             setup: Setup::new(role, *layout, keys, chip),
             has_tests: kind == Kind::Full && role == Role::Alone,
-            stage: Stage::Starting(Setup::FIRST),
+            stage: Stage::Starting(Step::FIRST),
             waiting: None,
             full_until: 0,
             refusal: None,
@@ -403,7 +404,7 @@ impl Host {
     /// when the role has no such channel, when it is too long, or when another one is still going.
     pub fn set(&mut self, channel: u8, value: &[u8]) -> bool {
         let is_there = matches!(self.stage, Stage::Starting(_) | Stage::Running)
-            && self.setup.handles(Part::Own(channel)).is_some();
+            && self.setup.handles(Tag::own(channel)).is_some();
         let Some(room) = self.message.get_mut(..value.len()).filter(|_| is_there) else { return false };
         if !matches!(self.outgoing, Outgoing::Nothing) {
             return false;
@@ -501,7 +502,7 @@ impl Host {
     fn decide(&mut self, now: u64, packet: &mut Packet) -> Option<Asked> {
         match self.stage {
             Stage::Stopped | Stage::Broken => return None,
-            Stage::Starting(step) => return self.setup.command(step, packet).map(|()| Asked::Start(step)),
+            Stage::Starting(step) => return self.setup.command(step, packet).map(|_| Asked::Start(step)),
             Stage::Running => {}
             Stage::Leaving(until) => {
                 let is_quiet =
@@ -551,15 +552,15 @@ impl Host {
         const TELL: u8 = 1;
         const ASK_IF_IT_CAME: u8 = 2;
         if let Outgoing::Value { channel, length, told, .. } = self.outgoing {
-            let handles = self.setup.handles(Part::Own(channel))?;
+            let handles = self.setup.handles(Tag::own(channel))?;
             if length <= PIECE {
                 update(packet, handles, self.message.get(..length)?);
                 return Some(Asked::Value(length));
             }
-            let properties = self.setup.layout.part(channel)?.properties;
+            let layout = &self.setup.layout;
             let end = match () {
-                () if properties.has(Properties::NOTIFY) => TELL,
-                () if properties.has(Properties::INDICATE) => ASK_IF_IT_CAME,
+                () if layout.can(channel, Properties::NOTIFY) => TELL,
+                () if layout.can(channel, Properties::INDICATE) => ASK_IF_IT_CAME,
                 () => TELL_NOBODY,
             };
             return self.piece(packet, handles, [length, told], end).map(Asked::Value);
@@ -567,7 +568,7 @@ impl Host {
         self.open_link()?;
         match self.outgoing {
             Outgoing::Message { length, told, until: None } => {
-                let handles = self.setup.handles(Part::Serial(serial::Part::Send))?;
+                let handles = self.setup.handles(Tag::serial(serial::Part::Send))?;
                 self.piece(packet, handles, [length, told], ASK_IF_IT_CAME).map(Asked::Piece)
             }
             Outgoing::Report(report) => {
@@ -576,7 +577,7 @@ impl Host {
                     Report::Mouse(_) => keyboard::Part::Mouse,
                     Report::Media(_) => keyboard::Part::Media,
                 };
-                let handles = self.setup.handles(Part::Keyboard(part))?;
+                let handles = self.setup.handles(Tag::keyboard(part))?;
                 update(packet, handles, &report.bytes(Way::Bluetooth)?);
                 Some(Asked::Report)
             }
@@ -713,7 +714,7 @@ impl Host {
             (None, _) => USUAL_POWER,
         };
         if self.power != wanted_power {
-            power(packet, wanted_power);
+            packet.start(0xFC0F).bytes(&[1, wanted_power]);
             return Some(Asked::Power(wanted_power));
         }
         let test = self.test?;
@@ -894,29 +895,32 @@ impl Host {
     }
 
     fn written<'e>(&mut self, place: u16, offset: u16, goes_on: bool, bytes: &'e [u8]) -> Option<News<'e>> {
+        const RECEIVE: Tag = Tag::serial(serial::Part::Receive);
+        const RESTART: Tag = Tag::serial(serial::Part::Session);
+        const LAMPS: Tag = Tag::keyboard(keyboard::Part::Lamps);
+        const SLEEP: Tag = Tag::keyboard(keyboard::Part::Sleep);
         let to_an_app = |channel| Some(News::Written { channel, starts: offset == 0, goes_on, bytes });
         let is_of_an_app = matches!(self.setup.role, Role::Serial { .. });
         match self.setup.part_at(place)? {
-            Part::Own(channel) => to_an_app(channel),
-            Part::Serial(serial::Part::Receive) if is_of_an_app => {
+            RECEIVE if is_of_an_app => {
                 // Whoever takes these says when some of them were lost.
                 _ = self.room.receive(bytes.len() as u16);
                 to_an_app(0)
             }
-            Part::Serial(serial::Part::Receive) => {
+            RECEIVE => {
                 if self.room.receive(bytes.len() as u16).is_err() {
                     self.leave(Why::Overrun);
                     return None;
                 }
                 Some(News::Received(bytes))
             }
-            Part::Serial(serial::Part::Session) if !is_of_an_app && offset == 0 && serial::wants_restart(bytes) => {
+            RESTART if !is_of_an_app && offset == 0 && serial::wants_restart(bytes) => {
                 self.leave(Why::Restart);
                 None
             }
-            Part::Keyboard(keyboard::Part::Lamps) => Lamps::read(Way::Bluetooth, bytes).map(News::Lamps),
-            Part::Keyboard(keyboard::Part::Sleep) => bytes.first().map(|is_awake| News::Sleeps(*is_awake == 0)),
-            _ => None,
+            LAMPS => Lamps::read(Way::Bluetooth, bytes).map(News::Lamps),
+            SLEEP => bytes.first().map(|is_awake| News::Sleeps(*is_awake == 0)),
+            tag => tag.channel().and_then(to_an_app),
         }
     }
 
@@ -1045,7 +1049,7 @@ impl Host {
             }
             return None;
         }
-        let asks = self.setup.layout.part(channel).is_some_and(|part| part.properties.has(Properties::INDICATE));
+        let asks = self.setup.layout.can(channel, Properties::INDICATE);
         let is_waiting = is_linked && asks && now < *until.get_or_insert(now + TAKEN_WITHIN);
         if status == NO_MEMORY || is_waiting {
             self.full_until = now + FULL_FOR;

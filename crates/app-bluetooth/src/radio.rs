@@ -5,7 +5,7 @@ use core::task::{Context, Poll};
 use oxiflipper_hid::{Lamps, Report};
 use oxiflipper_kit::{
     Refusal,
-    bluetooth::{Beacon, Characteristic},
+    bluetooth::{Beacon, Size},
 };
 use oxiflipper_ports::Silent;
 use oxiflipper_second_core::{AppFolder, AppUse, Head, Layout};
@@ -48,7 +48,7 @@ pub trait Radio {
     fn write(&mut self, bytes: &[u8]) -> usize;
 
     /// What the app said of the characteristic with this channel.
-    fn part(&self, channel: u8) -> Option<Characteristic>;
+    fn size(&self, channel: u8) -> Option<Size>;
 
     /// The value of a characteristic from now on. False when there is no room yet.
     fn set(&mut self, channel: u8, value: &[u8]) -> bool;

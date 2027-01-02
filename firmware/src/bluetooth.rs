@@ -18,7 +18,7 @@ use core::{
 use embassy_stm32::{Peri, peripherals::IPCC};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal, waitqueue::MultiWakerRegistration};
 use embassy_time::{Duration, Instant};
-use oxiflipper_bluetooth::{Beacon, Characteristic, RootKeys, serial};
+use oxiflipper_bluetooth::{Beacon, RootKeys, Size, serial};
 use oxiflipper_hid::{Lamps, Report};
 use oxiflipper_second_core::{
     Code, Device, Found, Head, Host, Kind, Layout, LocalVersion, News, Packet, Refusal, Role, Test, Unfit, Why,
@@ -440,8 +440,8 @@ impl Bluetooth {
     }
 
     /// What was [set](Bluetooth::set_layout) for this channel.
-    pub fn part(&self, channel: u8) -> Option<Characteristic> {
-        self.wanted.borrow().layout.part(channel).copied()
+    pub fn size(&self, channel: u8) -> Option<Size> {
+        self.wanted.borrow().layout.size(channel)
     }
 
     /// The value of a channel of [`Role::Own`] from now on, whoever is there. False when there is no room for it yet.

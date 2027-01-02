@@ -5,7 +5,7 @@
 use core::task::{Context, Poll};
 
 use oxiflipper_app_bluetooth::{AppBluetooth, Link, PIECE, Radio, Who};
-use oxiflipper_bluetooth::{Beacon, Characteristic};
+use oxiflipper_bluetooth::{Beacon, Size};
 use oxiflipper_hid::{Lamps, Report};
 use oxiflipper_kit::{By, Refusal};
 use oxiflipper_ports::Silent;
@@ -96,8 +96,8 @@ impl Radio for RadioOfApp<'_> {
         self.bluetooth().try_write(bytes)
     }
 
-    fn part(&self, channel: u8) -> Option<Characteristic> {
-        self.bluetooth().part(channel)
+    fn size(&self, channel: u8) -> Option<Size> {
+        self.bluetooth().size(channel)
     }
 
     fn set(&mut self, channel: u8, value: &[u8]) -> bool {
