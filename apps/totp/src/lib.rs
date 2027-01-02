@@ -1045,10 +1045,11 @@ impl App for Authenticator {
             Screen::Qr => {
                 let picture = |canvas: &mut Canvas<'_>| {
                     if let Some(code) = &self.qr {
-                        code.draw(self.name(words), "", canvas);
+                        code.draw(canvas);
                     }
                 };
-                show(&View::new(Name(self.name(words)), Content::Drawing(&picture)));
+                let note = Some("".into());
+                show(&View { note, ..View::new(Name(self.name(words)), Content::Drawing(&picture)) });
             }
             Screen::Working => self.show_work(words, show),
             Screen::Done(done) => Self::show_done(done, words, show),

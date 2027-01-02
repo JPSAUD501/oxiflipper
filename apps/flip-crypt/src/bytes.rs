@@ -8,6 +8,13 @@ use oxiflipper_kit::{Files, Trouble};
 /// again. It is ten times what Momentum's app takes, because the cipher of Bacon writes five letters for one.
 pub const LONGEST: usize = 2560;
 
+/// Where a method puts what it makes, one byte after the other.
+pub type Put<'a> = &'a mut dyn FnMut(u8);
+
+pub fn put_letter(letter: char, out: Put<'_>) {
+    letter.encode_utf8(&mut [0; 4]).bytes().for_each(out);
+}
+
 /// Bytes that come one after the other. What has no room is left out, and then [`Bytes::is_cut`].
 pub struct Bytes {
     bytes: [u8; LONGEST],
@@ -84,10 +91,6 @@ impl Bytes {
         }
     }
 
-    pub fn push_letter(&mut self, letter: char) {
-        self.extend(letter.encode_utf8(&mut [0; 4]).as_bytes());
-    }
-
     /// In small letters, as hashes are written.
     pub fn hex(&mut self, bytes: &[u8]) {
         let digits = bytes.iter().flat_map(|byte| [byte >> 4, byte & 15]);
@@ -96,15 +99,18 @@ impl Bytes {
 
     /// Writes itself out in hex, in capitals.
     pub fn turn_to_hex(&mut self) {
-        let digit = |digit: u8| b"0123456789ABCDEF"[usize::from(digit)];
         let count = self.length.min(LONGEST / 2);
         self.is_cut |= count < self.length;
         for at in (0..count).rev() {
-            let byte = self.bytes[at];
-            [self.bytes[2 * at], self.bytes[2 * at + 1]] = [digit(byte >> 4), digit(byte & 15)];
+            [self.bytes[2 * at], self.bytes[2 * at + 1]] = hex(self.bytes[at]);
         }
         self.length = 2 * count;
     }
+}
+
+/// In capitals.
+pub fn hex(byte: u8) -> [u8; 2] {
+    [byte >> 4, byte & 15].map(|digit| b"0123456789ABCDEF"[usize::from(digit)])
 }
 
 /// Whether a person can read all of it.

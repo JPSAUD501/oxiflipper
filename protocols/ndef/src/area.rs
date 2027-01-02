@@ -219,3 +219,22 @@ pub fn wrapped(message: &[u8]) -> impl Iterator<Item = u8> {
     let (start, length) = if message.len() < 0xFF { ([3, low, 0, 0], 2) } else { ([3, 0xFF, high, low], 4) };
     start.into_iter().take(length).chain(message.iter().copied()).chain([0xFE])
 }
+
+/// The same for a message that is already in its memory, from [`AHEAD`] on. It says how long all of it is, or None when
+/// there is no room for the end.
+pub fn wrap(memory: &mut [u8], length: usize) -> Option<usize> {
+    let [high, low] = (length as u16).to_be_bytes();
+    let start = if length < 0xFF {
+        memory.copy_within(AHEAD..AHEAD + length, 2);
+        memory[..2].copy_from_slice(&[3, low]);
+        2
+    } else {
+        memory[..AHEAD].copy_from_slice(&[3, 0xFF, high, low]);
+        AHEAD
+    };
+    *memory.get_mut(start + length)? = 0xFE;
+    Some(start + length + 1)
+}
+
+/// The longest mark in front of a message.
+pub const AHEAD: usize = 4;

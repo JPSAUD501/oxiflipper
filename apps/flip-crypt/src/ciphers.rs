@@ -6,7 +6,7 @@
 use core::iter;
 
 use crate::{
-    bytes::Bytes,
+    bytes::{Put, put_letter},
     method::{Method, Number, Phrase, Way},
     work::{Input, Wrong},
 };
@@ -15,7 +15,7 @@ use crate::{
 type Shift = fn(u8, u8) -> u8;
 
 /// None for a method that is not here.
-pub fn cipher(method: Method, input: &Input<'_>, out: &mut Bytes) -> Option<Result<(), Wrong>> {
+pub fn cipher(method: Method, input: &Input<'_>, out: Put<'_>) -> Option<Result<(), Wrong>> {
     let Input { way, keys, text } = *input;
     let is_to = way == Way::To;
     let number = |number| usize::from(keys.number(number));
@@ -43,7 +43,7 @@ pub fn cipher(method: Method, input: &Input<'_>, out: &mut Bytes) -> Option<Resu
         Method::Playfair => return Some(playfair(is_to, text, word(), out)),
         Method::Polybius if is_to => {
             for place in text.chars().filter_map(letter_of).map(without_j) {
-                [place / 5, place % 5].into_iter().for_each(|digit| out.push(b'1' + digit));
+                [place / 5, place % 5].into_iter().for_each(|digit| out(b'1' + digit));
             }
         }
         Method::Polybius => from_polybius(text, out),
@@ -99,15 +99,15 @@ const fn with_j(place: u8) -> u8 {
 }
 
 /// Changes A to Z, and keeps them as large or as small as they were.
-fn each_letter(text: &str, out: &mut Bytes, mut change: impl FnMut(u8) -> u8) {
+fn each_letter(text: &str, out: Put<'_>, mut change: impl FnMut(u8) -> u8) {
     for byte in text.bytes() {
         let first = if byte.is_ascii_lowercase() { b'a' } else { b'A' };
-        out.push(if byte.is_ascii_alphabetic() { first + change(byte - first) } else { byte });
+        out(if byte.is_ascii_alphabetic() { first + change(byte - first) } else { byte });
     }
 }
 
 /// The word goes on again and again, one letter of it for each letter of the text.
-fn with_word(text: &str, word: &str, out: &mut Bytes, shift: Shift) -> Result<(), Wrong> {
+fn with_word(text: &str, word: &str, out: Put<'_>, shift: Shift) -> Result<(), Wrong> {
     let mut keys = word.chars().filter_map(letter_of).cycle().peekable();
     if keys.peek().is_none() {
         return Err(Wrong::KeyLetters);
@@ -123,15 +123,15 @@ fn porta(letter: u8, key: u8) -> u8 {
 }
 
 /// Gives the letters of row 0, then of row 1, and so on. `order` is the row of each letter.
-fn sort(text: &str, rows: usize, order: impl Iterator<Item = usize> + Clone, out: &mut Bytes) {
+fn sort(text: &str, rows: usize, order: impl Iterator<Item = usize> + Clone, out: Put<'_>) {
     for row in 0..rows {
         let letters = text.chars().zip(order.clone()).filter(|(_, other)| *other == row);
-        letters.for_each(|(letter, _)| out.push_letter(letter));
+        letters.for_each(|(letter, _)| put_letter(letter, out));
     }
 }
 
 /// Puts back what [`sort`] did.
-fn unsort(text: &str, order: impl Iterator<Item = usize> + Clone, out: &mut Bytes) {
+fn unsort(text: &str, order: impl Iterator<Item = usize> + Clone, out: Put<'_>) {
     /// The most that a key gives.
     const ROWS: usize = 26;
     let mut lengths = [0; ROWS];
@@ -143,39 +143,39 @@ fn unsort(text: &str, order: impl Iterator<Item = usize> + Clone, out: &mut Byte
         row
     });
     let letters = text.chars().zip(order).filter_map(|(_, row)| rows[row].next());
-    letters.for_each(|letter| out.push_letter(letter));
+    letters.for_each(|letter| put_letter(letter, out));
 }
 
 /// Five letters, A for 0 and B for 1.
-fn to_bacon(text: &str, out: &mut Bytes) {
+fn to_bacon(text: &str, out: Put<'_>) {
     for byte in text.bytes() {
         if byte.is_ascii_alphabetic() {
             let place = byte.to_ascii_uppercase() - b'A';
-            (0..5).rev().for_each(|bit| out.push(b'A' + (place >> bit & 1)));
+            (0..5).rev().for_each(|bit| out(b'A' + (place >> bit & 1)));
         } else {
-            out.push(byte);
+            out(byte);
         }
     }
 }
 
 /// Only letters count, wherever the spaces are. Five that are no letter, and what is left at the end, are a "?".
-fn from_bacon(text: &str, out: &mut Bytes) {
+fn from_bacon(text: &str, out: Put<'_>) {
     let bits = text.bytes().filter(u8::is_ascii_alphabetic).map(|byte| match byte.to_ascii_uppercase() {
         byte @ (b'A' | b'B') => Some(byte - b'A'),
         _ => None,
     });
     in_groups::<5>(bits, |bits| {
         let place = bits.into_iter().try_fold(0, |place, bit| Some(place << 1 | bit?));
-        out.push(place.filter(|place| *place < 26).map_or(b'?', |place| b'A' + place));
+        out(place.filter(|place| *place < 26).map_or(b'?', |place| b'A' + place));
     });
 }
 
 /// Only digits count.
-fn from_polybius(text: &str, out: &mut Bytes) {
+fn from_polybius(text: &str, out: Put<'_>) {
     let digits =
         text.bytes().filter(u8::is_ascii_digit).map(|digit| (b'1'..=b'5').contains(&digit).then(|| digit - b'1'));
     in_groups(digits, |pair| {
-        out.push(if let [Some(row), Some(column)] = pair { b'A' + with_j(5 * row + column) } else { b'?' });
+        out(if let [Some(row), Some(column)] = pair { b'A' + with_j(5 * row + column) } else { b'?' });
     });
 }
 
@@ -189,7 +189,7 @@ fn in_groups<const SIZE: usize>(mut all: impl Iterator<Item = Option<u8>>, mut e
     }
 }
 
-fn playfair(is_to: bool, text: &str, word: &str, out: &mut Bytes) -> Result<(), Wrong> {
+fn playfair(is_to: bool, text: &str, word: &str, out: Put<'_>) -> Result<(), Wrong> {
     /// What goes between two that are the same, and after a last one that is alone.
     const X: u8 = without_j(b'X' - b'A');
     let word = word.chars().filter_map(letter_of).map(without_j);
@@ -216,7 +216,7 @@ fn playfair(is_to: bool, text: &str, word: &str, out: &mut Bytes) -> Result<(), 
         } else {
             [(row, other_column), (other_row, column)]
         };
-        places.into_iter().for_each(|(row, column)| out.push(b'a' + with_j(square[5 * row + column])));
+        places.into_iter().for_each(|(row, column)| out(b'a' + with_j(square[5 * row + column])));
     };
 
     let mut letters = text.chars().filter_map(letter_of).map(without_j).peekable();

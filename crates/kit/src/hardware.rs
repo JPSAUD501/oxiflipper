@@ -31,7 +31,7 @@ pub use making::{MADE, Making};
 pub use news::{Ending, News};
 pub use nfc::{Came, Family, Nfc};
 pub use none::NoHardware;
-pub use ntag::{LONGEST_NTAG, be_ntag};
+pub use ntag::Ntag;
 pub use oxiflipper_hid::DiskIdentity;
 pub use pins::{BitShape, Drive, PULSES, Pin, Pins, Pull, Shift};
 pub use refusal::{Ban, By, Missing, Refusal};

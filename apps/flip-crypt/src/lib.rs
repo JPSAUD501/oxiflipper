@@ -15,6 +15,7 @@ mod icon;
 mod lessons;
 mod method;
 mod parts;
+mod rc4;
 mod scenes;
 mod sha2;
 mod tag;
@@ -35,8 +36,8 @@ use oxiflipper_design::{
     Touch, View, cut, leap, step, within,
 };
 use oxiflipper_kit::{
-    About, Answer, App, Ask, Both, Change, Ending, Group as Kind, Language, License, News, Origin, Over, Part, Refusal,
-    Right, Rights, Scene, Shipped, Trouble, With, be_ntag, file_named,
+    About, Answer, App, Ask, Both, Change, Ending, Group as Kind, Language, License, News, Ntag, Origin, Over, Part,
+    Refusal, Right, Rights, Scene, Shipped, Trouble, With, file_named,
 };
 use oxiflipper_qr::{LAST, Level, Mode};
 use parts::{end, parts};
@@ -196,11 +197,11 @@ fn line(text: &str) -> Line {
 }
 
 /// The code with the largest dots, and then the one that reads best when it is dirty.
-fn code_of(text: &[u8]) -> Option<oxiflipper_qr::Code> {
+fn make_code(code: &mut oxiflipper_qr::Code, text: &[u8]) -> Option<()> {
     let mode = Mode::of(text);
     let version = (1..=LAST).find(|version| Level::Low.fits(mode, *version, text.len()))?;
     let level = Level::ALL.into_iter().rfind(|level| level.fits(mode, version, text.len()))?;
-    oxiflipper_qr::Code::new(text, mode, version, level)
+    code.become_one(text, mode, version, level).then_some(())
 }
 
 fn read(name: &str, text: &mut Bytes, with: &mut With<'_>) -> Result<(), Problem> {
@@ -319,9 +320,8 @@ impl FlipCrypt {
 
     /// Whether the text can be made again from the result, with the keys that are chosen.
     fn gives_back(&self, job: Job) -> bool {
-        let mut back = Bytes::default();
-        let input = Input { way: job.way.other(), keys: &self.keys, text: self.made.as_str() };
-        matches!(job.method.change(&input, &mut back), Some(Ok(_))) && back.as_slice() == self.text.as_slice()
+        let (made, text) = ((self.made.as_str(), self.form), self.text.as_str());
+        job.method.gives_back(job.way, &self.keys, made, text)
     }
 
     fn ask_whether(&mut self, then: Then) -> Change {
@@ -416,24 +416,28 @@ impl FlipCrypt {
     /// The device is a tag from now on, until the person goes back.
     #[inline(never)] // The memory of the tag is on the stack.
     fn be_tag(&mut self, job: Job, with: &mut With<'_>) -> Change {
-        let Some(memory) = tag::Memory::new(self.made.as_str(), with.language) else {
+        let mut tag = Ntag::EMPTY;
+        let Some(length) = tag::write(self.made.as_str(), with.language, tag.memory()) else {
             return self.fail(Problem::TagTooLong, After::Options(job));
         };
         // The number of NXP comes first, and then any. A tag that looks new each time is read each time.
         let random: [u8; 6] = core::array::from_fn(|_| with.random.below(256) as u8);
         let [a, b, c, d, e, f] = random;
-        match be_ntag(with.hardware.nfc(), [4, a, b, c, d, e, f], memory.as_slice()) {
+        match tag.be(with.hardware.nfc(), [4, a, b, c, d, e, f], length) {
             Ok(()) => self.open_screen(Screen::Tag { job }),
             Err(refusal) => self.fail(Problem::Tag(refusal), After::Options(job)),
         }
     }
 
-    #[inline(never)] // So is the code.
+    /// It is made where it stays.
     fn show_code(&mut self, job: Job) -> Change {
-        match code_of(self.made.as_slice()) {
-            Some(code) => self.open_screen(Screen::Code { job, code }),
-            None => self.fail(Problem::CodeTooLong, After::Options(job)),
+        self.screen = Screen::Code { job, code: oxiflipper_qr::Code::EMPTY };
+        if let Screen::Code { code, .. } = &mut self.screen
+            && make_code(code, self.made.as_slice()).is_some()
+        {
+            return Change::Opened;
         }
+        self.fail(Problem::CodeTooLong, After::Options(job))
     }
 
     fn use_result(&mut self, chosen: Use, job: Job, with: &mut With<'_>) -> Change {
@@ -697,7 +701,8 @@ impl App for FlipCrypt {
             }
             Screen::Code { job, code } => {
                 let name = job.method.name(language);
-                show(&View::new(name, Content::Drawing(&|canvas| code.draw(name, self.made.as_str(), canvas))));
+                let note = Some(Name(self.made.as_str()).into());
+                show(&View { note, ..View::new(name, Content::Drawing(&|canvas| code.draw(canvas))) });
             }
             Screen::Tag { job } => {
                 let picture = Picture::Emitting(Icon::Card);
