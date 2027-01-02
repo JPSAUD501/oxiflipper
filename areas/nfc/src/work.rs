@@ -680,9 +680,17 @@ impl Work {
     }
 }
 
-impl oxiflipper_ui::Work for Work {
-    fn needs(&self) -> Needs {
-        match self {
+/// What the device is for whatever is on its back. Each takes a driver of its own.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Role {
+    Reader,
+    Card,
+}
+
+impl Work {
+    /// None while it only looks at a card in hand or in a file, as most do.
+    pub const fn role(&self) -> Option<Role> {
+        Some(match self {
             Self::Read { .. }
             | Self::Look
             | Self::Copy { .. }
@@ -693,8 +701,8 @@ impl oxiflipper_ui::Work for Work {
             | Self::Scan { .. }
             | Self::Talk(_)
             | Self::Page { .. }
-            | Self::Field => Needs::NFC,
-            Self::Use { .. } | Self::Listen { .. } => Needs::NFC_CARD,
+            | Self::Field => Role::Reader,
+            Self::Use { .. } | Self::Listen { .. } => Role::Card,
             Self::Begin
             | Self::Open { .. }
             | Self::Know { .. }
@@ -721,7 +729,17 @@ impl oxiflipper_ui::Work for Work {
             | Self::Room { .. }
             | Self::Maker { .. }
             | Self::Log { .. }
-            | Self::SaveLog { .. } => Needs::NOTHING,
+            | Self::SaveLog { .. } => return None,
+        })
+    }
+}
+
+impl oxiflipper_ui::Work for Work {
+    fn needs(&self) -> Needs {
+        match self.role() {
+            None => Needs::NOTHING,
+            Some(Role::Reader) => Needs::NFC,
+            Some(Role::Card) => Needs::NFC_CARD,
         }
     }
 

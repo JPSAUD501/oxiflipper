@@ -15,7 +15,8 @@ use core::{
 };
 
 use oxiflipper_area_infrared::Light;
-use oxiflipper_firmware_modules::{Antenna, KeyPins};
+use oxiflipper_area_nfc::Role;
+use oxiflipper_firmware_modules::{KeyPins, LentAntenna};
 use oxiflipper_modules::Refusal;
 use oxiflipper_ports::{Coil, DoorReader, Ear, Emitter, Pins, Pool, Power, SerialBridge, SerialEar, Stop, Wires};
 use oxiflipper_stays::Stays;
@@ -40,6 +41,7 @@ mod contact;
 mod door;
 mod infrared;
 mod nfc;
+mod nfc_card;
 mod serial;
 
 /// How many places the rings have for most of them. A signal of infrared with the shortest pulses, which are of 50 us, takes
@@ -85,7 +87,7 @@ pub struct Infrared<'s, 'j> {
 }
 
 pub struct Nfc<'s, 'j> {
-    pub antenna: &'s mut dyn Antenna,
+    pub antenna: LentAntenna<'s>,
     longer: PhantomData<&'s &'j ()>,
 }
 
@@ -139,7 +141,7 @@ pub type WithHeader<'j> = &'j mut dyn for<'s> FnMut(Header<'s, 'j>) -> Option<Do
 
 enum With<'j> {
     Infrared(WithInfrared<'j>),
-    Nfc(WithNfc<'j>),
+    Nfc(Role, WithNfc<'j>),
     Rfid(WithRfid<'j>),
     Ibutton(WithIbutton<'j>),
     Header(Which, WithHeader<'j>),
@@ -149,7 +151,8 @@ impl With<'_> {
     fn name(&self) -> Name {
         match self {
             Self::Infrared(_) => Name::of::<InfraredDriver>(),
-            Self::Nfc(_) => Name::of::<NfcDriver>(),
+            Self::Nfc(Role::Reader, _) => Name::of::<NfcReader>(),
+            Self::Nfc(Role::Card, _) => Name::of::<NfcCard>(),
             Self::Rfid(_) => Name::of::<CoilDriver>(),
             Self::Ibutton(_) => Name::of::<ContactDriver>(),
             Self::Header(Which::Wires, _) => Name::of::<ChipsDriver>(),
@@ -173,16 +176,29 @@ unsafe impl Piece for InfraredDriver {
     }
 }
 
-struct NfcDriver;
-piece!(NfcDriver, "nfc.piece", owns "firmware/src/platform/sets/nfc.rs");
+struct NfcReader;
+piece!(NfcReader, "nfc.piece", owns "firmware/src/platform/sets/nfc.rs");
 
 // SAFETY: as above, and what its interrupts run is taken out of their places before that.
-unsafe impl Piece for NfcDriver {
+unsafe impl Piece for NfcReader {
     type Job<'j> = (Sets, &'j Stop, WithNfc<'j>);
     type Done = Done;
 
     async fn perform((sets, stop, does): Self::Job<'_>) -> Done {
         nfc::drive(sets, stop, does).await
+    }
+}
+
+struct NfcCard;
+piece!(NfcCard, "nfc-card.piece", owns "firmware/src/platform/sets/nfc_card.rs");
+
+// SAFETY: as above.
+unsafe impl Piece for NfcCard {
+    type Job<'j> = (Sets, &'j Stop, WithNfc<'j>);
+    type Done = Done;
+
+    async fn perform((sets, stop, does): Self::Job<'_>) -> Done {
+        nfc_card::drive(sets, stop, does).await
     }
 }
 
@@ -269,8 +285,8 @@ impl Sets {
         self.set(stop, With::Infrared(does))
     }
 
-    pub fn nfc<'j>(&'j self, stop: &'j Stop, does: WithNfc<'j>) -> impl Future<Output = Done> + 'j {
-        self.set(stop, With::Nfc(does))
+    pub fn nfc<'j>(&'j self, role: Role, stop: &'j Stop, does: WithNfc<'j>) -> impl Future<Output = Done> + 'j {
+        self.set(stop, With::Nfc(role, does))
     }
 
     pub fn rfid<'j>(&'j self, stop: &'j Stop, does: WithRfid<'j>) -> impl Future<Output = Done> + 'j {
@@ -291,7 +307,8 @@ impl Sets {
         let begin = &mut |code: Brought| {
             Some(match with.take()? {
                 With::Infrared(does) => code.of::<InfraredDriver>()?.perform((*self, stop, does)),
-                With::Nfc(does) => code.of::<NfcDriver>()?.perform((*self, stop, does)),
+                With::Nfc(Role::Reader, does) => code.of::<NfcReader>()?.perform((*self, stop, does)),
+                With::Nfc(Role::Card, does) => code.of::<NfcCard>()?.perform((*self, stop, does)),
                 With::Rfid(does) => code.of::<CoilDriver>()?.perform((*self, stop, does)),
                 With::Ibutton(does) => code.of::<ContactDriver>()?.perform((*self, stop, does)),
                 With::Header(Which::Wires, does) => code.of::<ChipsDriver>()?.perform((*self, stop, does)),

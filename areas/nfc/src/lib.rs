@@ -56,7 +56,7 @@ use screen::{Hand, Place, Purpose, Rows, SaveLog, Screen, Then, Undoing, Way};
 pub use terms::{Name, Term};
 pub use work::{
     Answers, As, Chip, Commands, Copied, Data, Edit, Entry as Row, Exchange, Found, How, Level, Lines, LogWindow,
-    Method, Note, Opening, Opens, Paged, Part, Place as Where, Risk, Room, Secret, Source, Talked, There,
+    Method, Note, Opening, Opens, Paged, Part, Place as Where, Risk, Role, Room, Secret, Source, Talked, There,
     Told as Facts, Unlocked, Wants, Window, Work, Written,
 };
 

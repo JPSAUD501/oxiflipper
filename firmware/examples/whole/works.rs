@@ -15,11 +15,12 @@ use embassy_futures::select::{Either, select};
 use oxiflipper_app::{Changes, Tell};
 use oxiflipper_area_ibutton::Shelf as KeyShelf;
 use oxiflipper_area_infrared::Out;
+use oxiflipper_area_nfc::Role;
 use oxiflipper_area_parts as mend;
 use oxiflipper_area_pins::Does;
 use oxiflipper_firmware_modules::{
     BadusbPorts, ComputerPorts, ConnectionPorts, Curve as Signer, Errand, FilesPorts, FindPorts, IbuttonPorts,
-    InfraredPorts, LoginChip, LoginPorts, LookPorts, Marked, MinePorts, ModsPorts, NfcPorts, PartsPorts, PinsPorts,
+    InfraredPorts, LentAntenna, LoginChip, LoginPorts, LookPorts, Marked, MinePorts, ModsPorts, NfcPorts, PartsPorts, PinsPorts,
     RfidPorts, SettingsPorts, SubghzPorts, UpdatePorts, Works,
 };
 use oxiflipper_packages::Asker;
@@ -279,6 +280,9 @@ fn on_card<'j>(doing: Doing<'j>, running: &'j Running<'_>, order: &'j Order<Work
         Connection => connection();
         Parts => parts(card);
     }
+    if let Some(work) = doing.work::<area::Nfc>() {
+        return nfc(work.role(), doing, card);
+    }
     macro_rules! areas {
         ($($(#[$when:meta])* $Area:ident => $does:expr;)*) => {
             $($(#[$when])* if doing.work::<area::$Area>().is_some() {
@@ -289,7 +293,6 @@ fn on_card<'j>(doing: Doing<'j>, running: &'j Running<'_>, order: &'j Order<Work
     areas! {
         Infrared => infrared(doing, card);
         Subghz => subghz(doing, card);
-        Nfc => nfc(doing, card);
         Rfid => rfid(doing, card);
         Ibutton => ibutton(doing, card, order.place.opening);
         Files => files(doing, card);
@@ -408,12 +411,22 @@ async fn subghz(doing: Doing<'_>, card: &dyn Card) -> Ending {
     done.unwrap_or_else(|ending| ending)
 }
 
-async fn nfc(doing: Doing<'_>, card: &dyn Card) -> Ending {
+/// Only what goes to the antenna waits for its driver, and has memory for that.
+fn nfc<'j>(role: Option<Role>, doing: Doing<'j>, card: &'j dyn Card) -> Put<'j> {
+    let World { arena, random, .. } = *doing.world;
+    let Some(role) = role else {
+        let (files, antenna) = (Files::new(card), LentAntenna::Nothing);
+        return doing.put::<area::Nfc>(NfcPorts { files, antenna, clock: &Ticking, ticks: &Ticking, random });
+    };
+    placed(arena, || near(role, doing, card))
+}
+
+async fn near(role: Role, doing: Doing<'_>, card: &dyn Card) -> Ending {
     let (sets, stop) = (doing.world.sets(), doing.errand.stop);
     let (files, random) = (Files::new(card), sets.random);
     let mut doing = Some((doing, files));
     let done = sets
-        .nfc(stop, &mut |sets::Nfc { antenna, .. }| {
+        .nfc(role, stop, &mut |sets::Nfc { antenna, .. }| {
             let (doing, files) = doing.take()?;
             doing.begin::<area::Nfc>(NfcPorts { files, antenna, clock: &Ticking, ticks: &Ticking, random })
         })

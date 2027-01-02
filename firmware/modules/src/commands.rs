@@ -21,7 +21,7 @@ use crate::OwnStack;
 #[cfg(feature = "code")]
 use crate::entry::Head;
 pub use crate::{
-    antenna::{Antenna, LentAntenna},
+    antenna::{Acts, LentAntenna, Talks},
     card_works::{CardJob, file_of},
     key_pins::KeyPins,
     ports::bluetooth::{LentTests, Tests},

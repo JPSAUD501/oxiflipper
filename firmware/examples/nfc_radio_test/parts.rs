@@ -14,8 +14,8 @@ use core::{
 use embassy_futures::{join::join, select::select};
 use embassy_time::Timer;
 use oxiflipper_app::{Job as AppJob, Needs, News, Runner, Why};
-use oxiflipper_area_nfc::{As, Copied, Found, Held, InHand, Nfc, Source, Uid, Where, Work};
-use oxiflipper_firmware_modules::{Errand, Listed, Marked, NfcPorts};
+use oxiflipper_area_nfc::{As, Copied, Found, Held, InHand, Nfc, Role, Source, Uid, Where, Work};
+use oxiflipper_firmware_modules::{Errand, LentAntenna, Listed, Marked, NfcPorts};
 use oxiflipper_modules::{self as modules, Beside, Ground, read};
 use oxiflipper_ports::{Ask, Card, Files, Pool};
 use oxiflipper_storage::{Error, File};
@@ -24,14 +24,21 @@ use oxiflipper_ui::{Cases as _, Ending, Language, Memory as _, Permit, Settings,
 use crate::{
     DROPS, LATER,
     arena::Arena,
+    bench::Bench,
     in_flash::{InFlash, in_flash},
     keys::Keys,
     line::Straight,
     loader::Loaded,
     ok,
-    ports::{antenna::Antenna, clock::Ticking},
+    ports::{
+        antenna::{Disguise, Reader},
+        clock::Ticking,
+        near,
+    },
     report::Findings,
     rooms::Room,
+    signals::Rings,
+    wait_room::WaitRoom,
 };
 
 mod made {
@@ -130,7 +137,8 @@ const OTHER: [u8; 7] = [0x04, 0xA1, 0xB2, 0xC3, 0xD4, 0xE5, 0xF6];
 /// Whoever does one work after the other.
 struct Desk<'a> {
     arena: &'static Arena,
-    antenna: Antenna<'a>,
+    bench: &'a mut Bench,
+    rings: &'a mut Rings<'static>,
     held: Room<Held>,
     random: &'static Pool,
     permits: [Permit; 2],
@@ -158,12 +166,22 @@ impl Desk<'_> {
         mut hears: impl FnMut(Found),
     ) -> Option<Ending> {
         const NUMBER: u32 = 1;
-        let Self { arena, antenna, held, random, permits, jobs } = self;
+        let Self { arena, bench, rings, held, random, permits, jobs } = self;
         let job = AppJob { number: NUMBER, effect: work.effect(), needs: Needs::NOTHING, work: () };
         defmt::assert!(jobs.start(job).is_ok());
         let (running, ()) = jobs.next().await;
         let done = async {
             let running = running;
+            let (mut reader, mut disguise);
+            let antenna = if work.role() == Some(Role::Card) {
+                let room = defmt::unwrap!(WaitRoom::new(arena), "there is no memory for the antenna");
+                disguise = Disguise::new(near::Parts::new(bench, rings.reborrow(), *random), room);
+                LentAntenna::Card(&mut disguise)
+            } else {
+                let room = defmt::unwrap!(WaitRoom::new(arena), "there is no memory for the antenna");
+                reader = Reader::new(near::chip(bench), room);
+                LentAntenna::Reader(&mut reader)
+            };
             let ports =
                 NfcPorts { files: Files::new(&NoCard), antenna, clock: &Ticking, ticks: &Ticking, random: *random };
             let errand = Errand {
@@ -214,9 +232,15 @@ impl Desk<'_> {
 /// How many pages an NTAG215 has.
 const PAGES: u32 = 135;
 
-pub async fn works(lent: Lent, antenna: Antenna<'_>, random: &'static Pool, findings: &mut Findings, keys: &mut Keys) {
+pub async fn works(
+    lent: Lent,
+    (bench, rings): (&mut Bench, &mut Rings<'static>),
+    random: &'static Pool,
+    findings: &mut Findings,
+    keys: &mut Keys,
+) {
     let Lent { arena, permits, held } = lent;
-    let mut desk = Desk { arena, antenna, held, random, permits, jobs: Runner::new() };
+    let mut desk = Desk { arena, bench, rings, held, random, permits, jobs: Runner::new() };
     let free = arena.free();
     let is_whole = |card: Option<(Uid, u32)>, number: [u8; 7]| card == Some((Uid::new(&number), PAGES));
 
