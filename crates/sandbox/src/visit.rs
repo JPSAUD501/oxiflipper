@@ -134,6 +134,11 @@ pub(crate) enum From {
     Key,
     /// It heard the answer to its question.
     Answer,
+    /// The same for one of several answers, with so many behind it. The last one is the one that counts, so nobody has to see
+    /// a screen for each.
+    OneOf {
+        left: u16,
+    },
 }
 
 impl<'w> Visit<'w> {
@@ -401,6 +406,13 @@ impl<'w> Visit<'w> {
 
     /// What the app did. It says whether it closed, and whether it was moved by what it felt.
     pub(crate) fn hear(&self, did: Did<'_>, from: From, now: u32, clock: &Clock) -> Heard {
+        let from = match from {
+            From::OneOf { left: 1.. } if !did.has_closed() => {
+                return Heard { is_closed: false, is_felt: false, next: None };
+            }
+            From::OneOf { .. } => From::Answer,
+            from => from,
+        };
         let state = &mut *self.state.borrow_mut();
         let is_first = !core::mem::replace(&mut state.is_open, true);
         let mut is_corrected = false;
@@ -469,14 +481,6 @@ impl<'w> Visit<'w> {
         self.shell.ring();
         self.changed.wake();
         heard
-    }
-
-    /// The last one is the one that counts, so nobody has to see a screen for each.
-    pub(crate) fn hear_one_of(&self, did: Did<'_>, left: u16, now: u32, clock: &Clock) -> Heard {
-        if left == 0 || did.has_closed() {
-            return self.hear(did, From::Answer, now, clock);
-        }
-        Heard { is_closed: false, is_felt: false, next: None }
     }
 
     pub(crate) fn answered_back(&self) {
