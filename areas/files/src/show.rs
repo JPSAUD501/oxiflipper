@@ -51,7 +51,7 @@ pub(crate) const fn message<'a>(picture: Picture<'a>, heading: &'a str, body: &'
     Content::Message(blank(picture, heading, body))
 }
 
-pub(crate) fn empty_folder<'a>(sight: Seen<'_, '_>) -> Message<'a> {
+pub(crate) fn empty_folder<'a>(sight: Seen<'_, 'a>) -> Message<'a> {
     let body = sight.say(Both("Copy or make something here", "Copie ou crie algo aqui"));
     blank(Picture::Dolphin, sight.say(EMPTY), body)
 }
@@ -66,12 +66,12 @@ impl Files {
     }
 
     /// The name of the thing. The card itself has none.
-    pub(crate) fn title<'a>(&'a self, sight: Seen<'_, '_>) -> Label<'a> {
+    pub(crate) fn title<'a>(&'a self, sight: Seen<'_, 'a>) -> Label<'a> {
         if self.path.as_str() == CARD { sight.say(FILES).into() } else { Name(self.name()).into() }
     }
 
     /// What the title says of the folder that is open.
-    fn folder_title<'a>(&'a self, short: &'a mut Line, sight: Seen<'_, '_>) -> Label<'a> {
+    fn folder_title<'a>(&'a self, short: &'a mut Line, sight: Seen<'_, 'a>) -> Label<'a> {
         let folder = self.folder.as_str();
         match sight.settings.files.path {
             _ if self.is_root() => sight.say(FILES).into(),
@@ -105,10 +105,10 @@ impl Files {
                 if let Some(lent) = &sight.options.lent {
                     let is_on = sight.is_on(Beside::Disk);
                     let is_ending = !is_on && sight.is_at_work(Beside::Disk);
-                    lent.show(if is_ending { How::Ending } else { How::Beside }, to, sight.language());
+                    lent.show(if is_ending { How::Ending } else { How::Beside }, to);
                 }
             }
-            Screen::Lend { lent, how } => lent.show(*how, to, sight.language()),
+            Screen::Lend { lent, how } => lent.show(*how, to),
             Screen::Note(note, _) => self.show_note(*note, to, sight),
             _ => {}
         }
@@ -435,7 +435,7 @@ pub(crate) const ONLY_FOR_GOOD: Both = Both("For good", "De vez");
 const FOLDER: Both = Both("Folder", "Pasta");
 
 /// Where something is, as a person says it.
-fn place<'a>(folder: &'a str, sight: Seen<'_, '_>) -> Label<'a> {
+fn place<'a>(folder: &'a str, sight: Seen<'_, 'a>) -> Label<'a> {
     let folder = names::on_card(folder);
     if folder.is_empty() { sight.say(card::TITLE).into() } else { Name(folder).into() }
 }

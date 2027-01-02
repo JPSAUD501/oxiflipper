@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use crate::{Arguments, Effect, Heard, Operation, Page, shell::BUILT_IN};
+use oxiflipper_packed::Packing;
+
+use crate::{Arguments, Effect, Heard, Operation, Page, pairs::PAIRS, shell::BUILT_IN};
 
 /// What is said of a command, in the order in which a [`Command`] has it.
 const PARTS: usize = 8;
 /// Before the texts is how long each one is. That takes a byte, and for the last one, which can be a drawing, two.
 const HEAD: usize = PARTS + 1;
+const USAGE: usize = 1;
+const ABOUT: usize = 2;
+const WORDS: usize = 3;
+const GREETING: usize = PARTS - 1;
 
 /// A command as an area writes it down for [`commands!`](crate::commands). It is never in a program.
 #[derive(Clone, Copy)]
@@ -52,49 +58,21 @@ impl Row {
         // The words are written apart, with a new line between two.
         [self.name, self.usage, self.about, "", self.within, self.opens, alone, self.greeting]
     }
-
-    const fn words_length(&self) -> usize {
-        let (mut length, mut at) = (self.words.len().saturating_sub(1), 0);
-        while at < self.words.len() {
-            length += self.words[at].len();
-            at += 1;
-        }
-        length
-    }
-
-    const fn length(&self) -> usize {
-        let (mut length, mut at) = (HEAD + self.words_length(), 0);
-        while at < PARTS {
-            length += self.texts()[at].len();
-            at += 1;
-        }
-        length
-    }
 }
 
-/// How long the rows are as bytes.
+/// The rows as a [`List`] has them, and how long they are. What has no room is only counted.
 #[doc(hidden)]
-pub const fn length(rows: &[Row]) -> usize {
-    let (mut length, mut at) = (0, 0);
-    while at < rows.len() {
-        length += rows[at].length();
-        at += 1;
-    }
-    length
-}
-
-/// The rows as a [`List`] has them.
-#[doc(hidden)]
-pub const fn written<const LENGTH: usize>(rows: &[Row]) -> [u8; LENGTH] {
-    const fn put(bytes: &mut [u8], at: usize, text: &str) -> usize {
+pub const fn written<const LENGTH: usize>(rows: &[Row]) -> ([u8; LENGTH], usize) {
+    const fn put(bytes: &mut [u8], at: usize, text: &[u8]) -> usize {
         let mut count = 0;
-        while count < text.len() {
-            bytes[at + count] = text.as_bytes()[count];
+        while count < text.len() && at + count < bytes.len() {
+            bytes[at + count] = text[count];
             count += 1;
         }
-        at + count
+        at + text.len()
     }
 
+    let ranks = PAIRS.ranks();
     let mut bytes = [0; LENGTH];
     let (mut start, mut number) = (0, 0);
     while number < rows.len() {
@@ -105,23 +83,27 @@ pub const fn written<const LENGTH: usize>(rows: &[Row]) -> [u8; LENGTH] {
             if part == WORDS {
                 let mut word = 0;
                 while word < row.words.len() {
-                    at = put(&mut bytes, at, if word == 0 { "" } else { "\n" });
-                    at = put(&mut bytes, at, row.words[word]);
+                    at = put(&mut bytes, at, if word == 0 { b"" } else { b"\n" });
+                    at = put(&mut bytes, at, row.words[word].as_bytes());
                     word += 1;
                 }
+            } else if matches!(part, USAGE | ABOUT | GREETING) {
+                at = put(&mut bytes, at, Packing::of(row.texts()[part], &PAIRS, &ranks).codes());
             } else {
-                at = put(&mut bytes, at, row.texts()[part]);
+                at = put(&mut bytes, at, row.texts()[part].as_bytes());
             }
             let length = at - before;
-            assert!(length <= u8::MAX as usize || part == PARTS - 1, "a text of a command is too long");
-            bytes[start + part] = length as u8;
-            bytes[start + PARTS] = (length >> 8) as u8;
+            assert!(length <= u8::MAX as usize || part == GREETING, "a text of a command is too long");
+            if start + PARTS < LENGTH {
+                bytes[start + part] = length as u8;
+                bytes[start + PARTS] = (length >> 8) as u8;
+            }
             part += 1;
         }
         start = at;
         number += 1;
     }
-    bytes
+    (bytes, start)
 }
 
 /// The commands of an area, each a [`Row`], as a [`List`].
@@ -129,50 +111,56 @@ pub const fn written<const LENGTH: usize>(rows: &[Row]) -> [u8; LENGTH] {
 macro_rules! commands {
     ($($row:expr),* $(,)?) => {{
         const ROWS: &[$crate::Row] = &[$($row),*];
-        const WRITTEN: [u8; $crate::length(ROWS)] = $crate::written(ROWS);
-        $crate::List::These(&WRITTEN)
+        const WRITTEN: ([u8; $crate::written::<0>(ROWS).1], usize) = $crate::written(ROWS);
+        $crate::List::These(&WRITTEN.0)
     }};
 }
 
-const WORDS: usize = 3;
+/// What a person reads about a command, in pairs of letters. [`Page::packed`] reads it.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Packed(pub &'static [u8]);
 
 /// What a person reads about a command, and when it can run: see [`Row`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Command(&'static [u8]);
 
 impl Command {
-    fn part(self, number: usize) -> &'static str {
+    fn part(self, number: usize) -> &'static [u8] {
         let (head, texts) = self.0.split_at(HEAD);
         let text = &texts[ends_after(&head[..number])..];
         // The last one goes to the end.
-        let length = if number == PARTS - 1 { text.len() } else { head[number].into() };
-        str::from_utf8(&text[..length]).unwrap_or_default()
+        let length = if number == GREETING { text.len() } else { head[number].into() };
+        &text[..length]
+    }
+
+    fn text(self, number: usize) -> &'static str {
+        str::from_utf8(self.part(number)).unwrap_or_default()
     }
 
     pub fn name(self) -> &'static str {
-        self.part(0)
+        self.text(0)
     }
 
-    pub fn usage(self) -> &'static str {
-        self.part(1)
+    pub(crate) fn usage(self) -> Packed {
+        Packed(self.part(USAGE))
     }
 
-    pub(crate) fn about(self) -> &'static str {
-        self.part(2)
+    pub(crate) fn about(self) -> Packed {
+        Packed(self.part(ABOUT))
     }
 
     /// Each in a line.
     pub(crate) fn words(self) -> &'static str {
-        self.part(WORDS)
+        self.text(WORDS)
     }
 
     pub fn within(self) -> &'static str {
-        self.part(4)
+        self.text(4)
     }
 
     /// The inner command line that it opens, and what is said first there. Both are empty when it opens none.
-    pub(crate) fn opens(self) -> (&'static str, &'static str) {
-        (self.part(5), self.part(7))
+    pub(crate) fn opens(self) -> (&'static str, Packed) {
+        (self.text(5), Packed(self.part(GREETING)))
     }
 
     pub(crate) fn is_alone(self) -> bool {

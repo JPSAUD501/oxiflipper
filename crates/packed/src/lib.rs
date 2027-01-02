@@ -36,14 +36,19 @@
 //! assert_eq!((legs("fish"), legs("bird")), (Some(0), None));
 //! ```
 //!
-//! What is only a list of names is [`Names`], which [`names!`] makes.
+//! What is only a list of names is [`Names`], which [`names!`] makes. What a person reads is [`Texts`], which [`texts!`]
+//! makes: each takes half of its letters, and is read into a [`Room`] to be shown.
 
 #![no_std]
 #![forbid(unsafe_code)]
 
 mod names;
+mod pairs;
 
 pub use names::Names;
+pub use pairs::{Letters, Pairs, Room, Texts};
+#[doc(hidden)]
+pub use pairs::{Packing, Ranks, count};
 
 /// How many bits of a number are in a byte. With the one that says that more of it comes, every byte is a letter of ASCII,
 /// so that all of a table is a text and nobody has to look at its letters again.

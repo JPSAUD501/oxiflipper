@@ -34,7 +34,7 @@ use oxiflipper_services::{
     log::{Level, Read},
 };
 use oxiflipper_ui::{
-    Arrival, Guest, Language, Rank, Settings, Shell, Shown,
+    Arrival, Guest, Rank, Settings, Shell, Shown,
     settings::{Clock, LockAfter},
 };
 use panic_probe as _;
@@ -188,7 +188,7 @@ impl Guest for Made {
         if self.0 == ALARM.0 { Rank::Alarm } else { Rank::Notice }
     }
 
-    fn show(&self, arrival: &Arrival, _: usize, to: &mut Shown<'_>, _: Language) {
+    fn show(&self, arrival: &Arrival, _: usize, to: &mut Shown<'_>) {
         let about = Text::from_format(format_args!("{}{}", arrival.number, arrival.thing.as_str()));
         DRAWN.lock(|drawn| *drawn = (self.0, about));
         let content = Message { picture: Picture::Icon(Icon::Warning), heading: self.0, body: "", progress: None };

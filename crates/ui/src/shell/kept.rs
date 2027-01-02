@@ -8,7 +8,7 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use super::{Digest, Scene, Shell};
 use crate::{
     app::App,
-    options::{self, Groups as _, Setting, Unset, Words},
+    options::{self, Groups, Known, Setting, Unset, Walk, Words},
     settings::Settings,
     work::By,
 };
@@ -61,6 +61,21 @@ impl<A: App> Shell<A> {
     /// longer has, changes nothing. It is as the person chose it, so what was kept can be what only the person may change.
     pub fn bring_back(&mut self, name: &str, value: &str) {
         let _ = self.set(name, Some(value), By::Person);
+        self.is_stale = true;
+    }
+
+    /// Goes over what is known of each, in the order of [`Shell::each_setting`].
+    pub fn walk(&self) -> Walk {
+        Walk::new([self.settings.groups(), self.app.options().groups()])
+    }
+
+    /// As [`Shell::bring_back`], for whoever came to it on a [`Shell::walk`].
+    pub fn bring_back_known(&mut self, known: &Known, value: &str) {
+        let of: Option<&mut dyn Groups> =
+            if known.list == 0 { Some(&mut self.settings) } else { self.app.options_mut() };
+        if let Some(of) = of {
+            let _ = of.put(known.place, Some(value), By::Person);
+        }
         self.is_stale = true;
     }
 

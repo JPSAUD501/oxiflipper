@@ -633,7 +633,7 @@ impl Scripts {
     }
 
     /// The name and the title of the screen with the list.
-    fn title<'a>(&'a self, sight: &Sight<'_, Options>) -> (&'static str, Label<'a>) {
+    fn title<'a>(&'a self, sight: &Sight<'a, Options>) -> (&'static str, Label<'a>) {
         let (name, words) = if self.from == From::Manage { ("manage", words::MANAGE) } else { ("", words::SCRIPTS) };
         let folder = Name(name_of(self.folder.as_str()));
         (name, if self.is_root() { sight.say(words).into() } else { folder.into() })

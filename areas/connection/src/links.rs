@@ -487,9 +487,9 @@ impl Links {
                 }
             }
             Page::Forget { at, selected } => {
-                let all = paired(self.count(), [ONE_PAIRED, MANY_PAIRED], language);
+                let all = paired(self.count(), [ONE_PAIRED, MANY_PAIRED], sight.voice());
                 let (title, thing) = match at.and_then(|at| self.thing(at)) {
-                    Some(thing) => (FORGET_IT, name_or(thing.name.as_str(), COMPUTER, language)),
+                    Some(thing) => (FORGET_IT, name_or(thing.name.as_str(), COMPUTER, sight.voice())),
                     None => (FORGET_THEM, all.as_str()),
                 };
                 let answers = [Action::press(say(KEEP)), Action::press(say(FORGET))];

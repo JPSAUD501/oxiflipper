@@ -2816,6 +2816,7 @@ name = "oxiflipper-console"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-golden",
+ "oxiflipper-packed",
  "oxiflipper-protocol",
  "oxiflipper-terminal",
 ]

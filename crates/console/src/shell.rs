@@ -7,10 +7,10 @@ use oxiflipper_terminal::{Arguments, Keys};
 
 use crate::{
     Effect, Operation, Page, commands,
-    console::{Console, EVERY, RED, RESET},
+    console::{Console, EVERY, Piece, RED, RESET},
     heard::Heard,
     runner::{Act, Called, Runner},
-    table::{Command, Ends, Hears, List, Next, Row, Wrong, sooner},
+    table::{Command, Ends, Hears, List, Next, Packed, Row, Wrong, sooner},
 };
 
 /// Nothing is said before this. qFlipper opens the port and closes it at once, and then opens it again.
@@ -541,7 +541,10 @@ impl Shell {
                 let Some(command) = console.find(name) else {
                     return self.done_with("there is no such command");
                 };
-                console.say_texts(&["usage: ", command.name(), " ", command.usage(), "\r\n", command.about()]);
+                console.say_texts(&["usage: ", command.name(), " "]);
+                console.say(Piece::Packed(command.usage()));
+                console.say_text("\r\n");
+                console.say(Piece::Packed(command.about()));
             }
             "start_rpc_session" if command.is_some() => {
                 self.now = Now::Opens;
@@ -576,13 +579,13 @@ impl Shell {
             Err(Wrong::Argument(name, usage)) => self.console.say_usage(name, usage, left),
             Err(Wrong::Say(text)) => self.console.say_text(text),
             Err(Wrong::Unknown) => self.console.say_unknown(),
-            Ok(called) => match command.map_or(("", ""), Command::opens) {
+            Ok(called) => match command.map_or(("", Packed(&[])), Command::opens) {
                 ("", _) => {
                     self.called = called;
                     return self.begin(now);
                 }
                 (inner, greeting) => {
-                    self.console.say_text(greeting);
+                    self.console.say(Piece::Packed(greeting));
                     self.console.within = inner;
                 }
             },

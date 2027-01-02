@@ -17,6 +17,7 @@ use crate::{
     app::App,
     own::*,
     shown::{Eye, Notice, plain},
+    words::Voice,
 };
 
 /// How long the person has to read whose the pictures are, in milliseconds. No key is for the program before that.
@@ -275,8 +276,8 @@ impl<A: App> Shell<A> {
     }
 
     #[inline(never)]
-    pub(super) fn show_lent(&self, eye: &mut dyn Eye, lent: &Lent<A::Picture>) {
-        let say = |words: Own| words.of(self.settings.language);
+    pub(super) fn show_lent(&self, eye: &mut dyn Eye, lent: &Lent<A::Picture>, voice: Voice<'_>) {
+        let say = |words: Own| voice.say(words);
         let title: Label<'_> =
             if lent.who.as_str().is_empty() { say(nameless(lent.way)).into() } else { Name(lent.who.as_str()).into() };
         let picture = (lent.is_read && lent.has_picture).then(|| Drawing::of(128, 64, &lent.picture.0)).flatten();

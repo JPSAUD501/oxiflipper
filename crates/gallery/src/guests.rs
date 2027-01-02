@@ -6,7 +6,7 @@ use oxiflipper_design::{
     Action, Content, Icon, Line, Message, Name, Picture, Question, View,
     system::{Prompt, Who},
 };
-use oxiflipper_ui::{Arrival, Guest, Language, Posed, Rank, Shown};
+use oxiflipper_ui::{Arrival, Guest, Posed, Rank, Shown};
 
 use crate::say;
 
@@ -60,7 +60,8 @@ impl Guest for Made {
         matches!(self.kind, Kind::Battery)
     }
 
-    fn show(&self, arrival: &Arrival, selected: usize, to: &mut Shown<'_>, language: Language) {
+    fn show(&self, arrival: &Arrival, selected: usize, to: &mut Shown<'_>) {
+        let language = to.voice().language;
         let say = |english, portuguese| say(language, english, portuguese);
         match self.kind {
             Kind::Pairing => {

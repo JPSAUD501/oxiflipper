@@ -3,12 +3,13 @@
 //! What is in the store: the settings, and a few things of our own whose names have no group, so that none of them can be
 //! a setting. They are one value because what was taken and that it was taken are kept at once or not at all.
 
+use oxiflipper_design::Text;
 use oxiflipper_ports::{CHOSEN, Store, Unkept};
 use oxiflipper_ui::{App, Shell, options::Listed};
 
 use crate::{
     Which,
-    form::{self, HEAD, Number, Part, Record, Value},
+    form::{self, HEAD, Number, Part, Record, Search, Value},
 };
 
 /// The name of all of it in the store.
@@ -137,7 +138,15 @@ pub fn read(store: &dyn Store) -> Kept {
 }
 
 pub fn bring_back<A: App>(shell: &mut Shell<A>, store: &dyn Store) {
-    form::each(store, NAME, &mut |record| form::bring_back(shell, record));
+    let mut search = Search::new(shell);
+    form::each(store, NAME, &mut |Record(number, value)| {
+        if !NUMBERS.contains(&number)
+            && let Some(known) = search.find(number)
+            && let Some(value) = value.say(known.row.kind, &mut Text::default())
+        {
+            shell.bring_back_known(&known, value);
+        }
+    });
 }
 
 /// Keeps all of it.

@@ -293,8 +293,8 @@ impl<D: Deref<Target = TerminalDesk> + Clone> Commands for AppCommands<D> {
 
     const LIST: &'static List = &List::These(&[]);
 
-    async fn start(&mut self, command: Command, _: &mut Arguments<'_>) -> Result<Self::Run, Wrong> {
-        Err(Wrong::Argument(command.name(), command.usage()))
+    async fn start(&mut self, _: Command, _: &mut Arguments<'_>) -> Result<Self::Run, Wrong> {
+        Err(Wrong::Unknown)
     }
 
     fn other(&mut self, name: &str, rest: &str) -> Option<Self::Run> {

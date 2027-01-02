@@ -14,7 +14,7 @@ use crate::{
     own::*,
     sdcard::SdCard,
     shown::{Notice, Shown},
-    words::Language,
+    words::Voice,
 };
 
 /// For how long nothing says so, in milliseconds. Most parts are there by then, and a picture that only flashes makes a
@@ -117,8 +117,8 @@ pub(crate) const fn without_code(why: ProblemCode) -> ProblemCode {
     }
 }
 
-fn opening(to: &mut Shown<'_>, title: &str, language: Language) {
-    to.plain("", title, &Content::Loading(OPENING.of(language)));
+fn opening(to: &mut Shown<'_>, title: &str) {
+    to.plain("", title, &Content::Loading(to.voice().say(OPENING)));
 }
 
 /// What OK does about it.
@@ -194,11 +194,11 @@ impl Loading {
         card: Option<SdCard>,
         can_repair: bool,
         can_leave: bool,
-        language: Language,
+        voice: Voice<'_>,
     ) {
-        let say = |words: Own| words.of(language);
+        let say = |words: Own| voice.say(words);
         let to = &mut to.of("opening");
-        let Some(trouble) = self.trouble(card) else { return opening(to, title, language) };
+        let Some(trouble) = self.trouble(card) else { return opening(to, title) };
         let (name, icon, heading, body) = match trouble {
             Trouble::Reading => return to.plain("reading", title, &Content::Loading(say(READING))),
             Trouble::NoCard => ("no-card", Icon::SdCard, NO_CARD, ONE_TO_OPEN_THIS),
@@ -219,8 +219,8 @@ impl Loading {
     }
 
     /// What is there until a mod that opens has a picture of its own.
-    pub(crate) fn show_opening(to: &mut Shown<'_>, title: &str, language: Language) {
-        opening(&mut to.of("opening"), title, language);
+    pub(crate) fn show_opening(to: &mut Shown<'_>, title: &str) {
+        opening(&mut to.of("opening"), title);
     }
 
     /// Each of these screens, for an area that is opened by this name, with the card as it is then.

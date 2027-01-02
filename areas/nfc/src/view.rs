@@ -476,7 +476,7 @@ pub(crate) fn show<C: Cut>(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoO
 }
 
 /// With the name of the tag, once it is known.
-fn of_tag<'a>(name: &'a str, content: Content<'a>, sight: &Sight<'_, NoOptions>) -> View<'a> {
+fn of_tag<'a>(name: &'a str, content: Content<'a>, sight: &Sight<'a, NoOptions>) -> View<'a> {
     match name {
         "" => View::new(sight.say(UNLOCK), content),
         name => View::new(Name(name), content),

@@ -80,7 +80,7 @@ impl Door<Mine> for Tells {
                     (true, Some((facts, count))) if *count > 0 => {
                         Content::Details(Details { facts: &facts[..*count], scroll })
                     }
-                    (true, _) => Content::Message(notes::NO_RECORD.message(sight.language())),
+                    (true, _) => Content::Message(notes::NO_RECORD.message(sight.voice())),
                 };
                 to.view("record", &View::new(sight.say(DETAILS), content));
             }

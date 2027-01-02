@@ -235,11 +235,12 @@ pub(crate) const VISITS: &[&dyn Posed] = &[
     &FORGETS,
 ];
 
-fn show_forget(arrival: &Arrival, selected: usize, to: &mut Shown<'_>, language: Language) {
-    let say = |words: Always| words.of(language);
-    let all = paired(arrival.number as usize, [ONE_PAIRED, MANY_PAIRED], language);
+fn show_forget(arrival: &Arrival, selected: usize, to: &mut Shown<'_>) {
+    let voice = to.voice();
+    let say = |words: Always| voice.say(words);
+    let all = paired(arrival.number as usize, [ONE_PAIRED, MANY_PAIRED], voice);
     let (title, thing) = match arrival.number {
-        0 => (FORGET_IT, name_or(arrival.thing.as_str(), COMPUTER, language)),
+        0 => (FORGET_IT, name_or(arrival.thing.as_str(), COMPUTER, voice)),
         _ => (FORGET_THEM, all.as_str()),
     };
     let answers = [Action::press(say(KEEP)), Action::press(say(FORGET))];
@@ -277,8 +278,9 @@ impl Guest for Visit {
         if let What::AsksToForget = self.says { 2 } else { 1 }
     }
 
-    fn show(&self, arrival: &Arrival, selected: usize, to: &mut Shown<'_>, language: Language) {
-        let say = |words: Always| words.of(language);
+    fn show(&self, arrival: &Arrival, selected: usize, to: &mut Shown<'_>) {
+        let voice = to.voice();
+        let say = |words: Always| voice.say(words);
         let (who, number) = (arrival.who.as_str(), arrival.number);
         let digits = match self.says {
             What::Asks(_, By::Program, _) => Text::from_format(format_args!("{number:04}")),
@@ -287,15 +289,15 @@ impl Guest for Visit {
         let digits = digits.as_str();
         let note = match &self.says {
             What::Tells(note) => note,
-            What::AsksToForget => return show_forget(arrival, selected, to, language),
+            What::AsksToForget => return show_forget(arrival, selected, to),
             What::Asks(screen, by, what) => {
                 let (who, yes) = match by {
                     By::Device => {
-                        let who = Who::Device { name: name_or(who, NEW_DEVICE, language), digits };
+                        let who = Who::Device { name: name_or(who, NEW_DEVICE, voice), digits };
                         (who, Action::press(say(PAIR)).commits())
                     }
                     By::Program => {
-                        let who = Who::Program { name: name_or(who, COMPUTER, language), digits };
+                        let who = Who::Program { name: name_or(who, COMPUTER, voice), digits };
                         (who, Action::hold(say(ALLOW)))
                     }
                     By::Cable => (Who::Cable(say(BY_CABLE)), Action::press(say(ALLOW)).commits()),
@@ -311,12 +313,12 @@ impl Guest for Visit {
             Number::Digits => now.picture = Some(Picture::Number(digits)),
             Number::Way => now.picture = Some(Picture::Icon(icon(number))),
             Number::Left => {
-                again = again_in(number, language);
+                again = again_in(number, voice.language);
                 now.body = Some(again.as_str());
                 now.progress = Some(Progress::Paused((number * 100_000 / REFUSED_FOR).min(100) as u8));
             }
         }
-        note.show(&now, to, language);
+        note.show(&now, to);
     }
 
     fn more(&self, arrival: &Arrival) -> Option<Spot> {
@@ -398,16 +400,17 @@ impl Guest for Acting {
         self.signal
     }
 
-    fn show(&self, arrival: &Arrival, _: usize, to: &mut Shown<'_>, language: Language) {
+    fn show(&self, arrival: &Arrival, _: usize, to: &mut Shown<'_>) {
+        let voice = to.voice();
         let icon = icon(arrival.number);
         let picture = if self.comes_in { Picture::Receiving(icon) } else { Picture::Emitting(icon) };
-        let (heading, body) = (CONNECTED.of(language), self.body.of(language));
+        let (heading, body) = (voice.say(CONNECTED), voice.say(self.body));
         let content = Content::Message(Message { picture, heading, body, progress: None });
         let title: Label<'_> = match arrival.who.as_str() {
-            "" => COMPUTER.of(language).into(),
+            "" => voice.say(COMPUTER).into(),
             name => Name(name).into(),
         };
-        to.view(self.name, &View { back: Some(STOP.of(language)), ..View::new(title, content) });
+        to.view(self.name, &View { back: Some(voice.say(STOP)), ..View::new(title, content) });
     }
 }
 

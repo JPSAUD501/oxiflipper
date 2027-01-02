@@ -141,7 +141,7 @@ impl Asking {
         let (length, given, tries) = (self.length(sight.settings), self.given(sight.settings), &sight.settings.tries);
         let is_current = given == 0 && self.after().is_some();
         let hint = match self.is_different && given == 0 {
-            _ if is_current => tries.hint(sight.language(), sight.settings.lock.erase_after_ten),
+            _ if is_current => tries.hint(sight.voice(), sight.settings.lock.erase_after_ten),
             true => Line::of(sight.say(DIFFERENT)),
             false => Line::of(sight.say(ARROWS_AND_OK)),
         };

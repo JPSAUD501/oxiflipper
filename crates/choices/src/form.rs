@@ -10,7 +10,7 @@ use oxiflipper_design::Text;
 use oxiflipper_ports::Store;
 use oxiflipper_ui::{
     App, Arrival, Settings, Shell,
-    options::{Kind, LONGEST, Listed, Plain, Row, Setting},
+    options::{Kind, Known, LONGEST, Listed, Plain, Row, Setting, Walk},
 };
 
 use crate::kept::Short;
@@ -257,45 +257,38 @@ pub fn write<A: App>(shell: &Shell<A>, to: &mut Part<'_>) {
     });
 }
 
-/// Gives the shell what a record has for it.
-pub fn bring_back<A: App>(shell: &mut Shell<A>, record: Record<'_>) {
-    if let Some(about) = About::find(shell, &record)
-        && let Some(value) = record.1.say(about.kind, &mut Text::default())
-    {
-        shell.bring_back(about.name.as_str(), value);
+/// Looks for the settings that records are about. Records lie in the order of the settings, so it goes on after the last one
+/// that it found, and all of them together take one walk. Those in another order, as an older version or a card can have
+/// them, are found too, each on a walk once round.
+pub struct Search(Walk);
+
+impl Search {
+    pub fn new<A: App>(shell: &Shell<A>) -> Self {
+        Self(shell.walk())
     }
-}
 
-/// The setting that a record is about.
-pub struct About {
-    /// Its place among all of them.
-    pub at: usize,
-    pub name: Text<NAME>,
-    pub kind: Kind,
-}
-
-impl About {
-    /// There is none when this version does not know it.
-    pub fn find<A: App>(shell: &Shell<A>, record: &Record<'_>) -> Option<Self> {
-        let (mut found, mut at) = (None, 0);
-        shell.each_setting(&mut |group, setting| {
-            if Number::of_setting(group, setting.key) == record.0 {
-                found = Some((at, group, setting.key, setting.kind));
+    /// There is none when this version does not know it. Then the next one is looked for from the same place.
+    pub fn find(&mut self, number: Number) -> Option<Known> {
+        let (from, mut is_round) = (self.0.passed(), false);
+        while !is_round || self.0.passed() < from {
+            match self.0.next() {
+                Some(known) if Number::of_setting(known.group, known.row.key) == number => return Some(known),
+                Some(_) => {}
+                None => is_round = true,
             }
-            at += 1;
-        });
-        let (at, group, key, kind) = found?;
-        Some(Self { at, name: name_of(group, key), kind })
+        }
+        None
     }
 }
 
-fn name_of(group: &str, key: &str) -> Text<NAME> {
+/// "lock.after".
+pub fn name_of(known: &Known) -> Text<NAME> {
     let mut name = Text::EMPTY;
-    _ = name.push_all(group) && name.push('.') && name.push_all(key);
+    _ = name.push_all(known.group) && name.push('.') && name.push_all(known.row.key);
     name
 }
 
-/// Some settings, by their place among all of them.
+/// Some settings, by [`Known::at`].
 pub struct Named([u32; MOST / 32]);
 
 impl Named {
@@ -305,19 +298,8 @@ impl Named {
         self.0[at / 32] |= 1 << (at % 32);
     }
 
-    /// The next one from this place on that is not among these, with its first value. It is passed over when it has that
-    /// already, unless only the person may change it, because those are counted.
-    pub fn next_other<A: App>(&self, shell: &Shell<A>, from: usize) -> Option<(usize, Text<NAME>, Text<LONGEST>)> {
-        let (mut found, mut at) = (None, 0);
-        shell.each_setting(&mut |group, setting| {
-            let is_named = self.0[at / 32] >> (at % 32) & 1 == 1;
-            let counts = setting.now != setting.first || setting.is_only_for_person;
-            if found.is_none() && at >= from && !is_named && counts {
-                found = Some((at, name_of(group, setting.key), Text::of(setting.first)));
-            }
-            at += 1;
-        });
-        found
+    pub const fn has(&self, at: usize) -> bool {
+        self.0[at / 32] >> (at % 32) & 1 == 1
     }
 }
 

@@ -17,16 +17,16 @@ use crate::{
 
 impl Parts {
     /// What the person wanted. Without that, the one thing that is damaged, or the card.
-    fn title(&self, sight: &Sight<'_, NoOptions>) -> &'static str {
+    fn title<'a>(&self, sight: &Sight<'a, NoOptions>) -> &'a str {
         let alone = if self.stands.count == self.stands.here + 1 { self.stands.first.as_str() } else { "" };
         let title = |name: &str| title_of(name, sight.area_of(name));
         let title = title(self.wants.as_str()).or_else(|| title(alone));
-        title.map_or_else(|| TITLE.of(sight.language()), |title| sight.say(title))
+        title.map_or_else(|| sight.say(TITLE), |title| sight.say(title))
     }
 
     /// With no more than the part has that the screen is in.
     pub(crate) fn draw(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-        let (say, language) = (|words: Word| words.of(sight.language()), sight.language());
+        let (say, language) = (|words: Word| sight.say(words), sight.language());
         match &self.page {
             Page::Look { is_after } => self.looks(if *is_after { "done" } else { "" }, to, sight),
             Page::Found => {
@@ -63,12 +63,12 @@ impl Parts {
     }
 
     fn looks(&self, name: &'static str, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-        let content = Content::Loading(LOOKING.of(sight.language()));
-        to.view(name, &View { back: Some(STOP.of(sight.language())), ..View::new(self.title(sight), content) });
+        let content = Content::Loading(sight.say(LOOKING));
+        to.view(name, &View { back: Some(sight.say(STOP)), ..View::new(self.title(sight), content) });
     }
 
     pub(crate) fn draw_bare(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-        let (say, language) = (|words: Word| words.of(sight.language()), sight.language());
+        let (say, language) = (|words: Word| sight.say(words), sight.language());
         let mut show = |name, picture, heading: &str, body: &str, ok: Word, commits: bool| {
             Says { picture, heading, body, ok, commits }.show(name, self.title(sight), to, sight);
         };
@@ -161,7 +161,7 @@ impl Says<'_> {
     fn show(self, name: &'static str, title: &str, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let Self { picture, heading, body, ok, commits } = self;
         let content = Content::Message(Message { picture: Picture::Icon(picture), heading, body, progress: None });
-        let action = Action::press(ok.of(sight.language()));
+        let action = Action::press(sight.say(ok));
         let action = Some(if commits { action.commits() } else { action });
         to.view(name, &View { action, ..View::new(title, content) });
     }

@@ -620,6 +620,9 @@ pub trait Described {
 /// The settings of several groups, each with a name of its own: those of an area have the name of the area.
 /// [`groups!`](crate::groups) makes one from a struct with a field for each.
 pub trait Groups {
+    /// What is known of them without their values.
+    fn groups(&self) -> &'static [Group];
+
     /// Gives each one with the name of its group.
     fn each(&self, give: &mut dyn FnMut(&'static str, &Setting<'_>));
 
@@ -627,9 +630,14 @@ pub trait Groups {
     /// its rows in every picture.
     fn find(&self, name: &str, give: &mut dyn FnMut(&Setting<'_>));
 
-    /// Changes one by its name, "infrared.kind", or gives it its first value back when `to` says nothing. Whoever kept the
-    /// settings brings them back as the person, who chose them.
-    fn set(&mut self, name: &str, to: Option<&str>, by: By) -> Result<(), Unset>;
+    /// Changes the one in this place of [`Groups::groups`], or gives it its first value back when `to` says nothing.
+    /// Whoever kept the settings brings them back as the person, who chose them.
+    fn put(&mut self, place: Place, to: Option<&str>, by: By) -> Result<(), Unset>;
+
+    /// The same by its name, "infrared.kind".
+    fn set(&mut self, name: &str, to: Option<&str>, by: By) -> Result<(), Unset> {
+        self.put(Place::find(self.groups(), name).ok_or(Unset::NotFound)?, to, by)
+    }
 }
 
 /// The settings of a group, as [`Described::TABLE`] has them.
@@ -650,8 +658,8 @@ pub trait Listed {
 /// What the person reads for the setting with this name. Who calls this has the words of all settings in it, so it is for
 /// what comes from the card.
 pub fn words<L: Listed>(name: &str) -> Option<&'static Words> {
-    let (group, row) = place_of(L::GROUPS, name)?;
-    L::WORDS.get(group)?.get(row)
+    let Place { group, row } = Place::find(L::GROUPS, name)?;
+    L::WORDS.get(usize::from(group))?.get(usize::from(row))
 }
 
 /// The [`Options`] of each group, by its place in [`Listed::GROUPS`].
@@ -691,6 +699,10 @@ pub const fn new_of<S, O: Described>(_: fn(&S) -> &O) -> &'static O::New {
 }
 
 impl<G: Grouped + Listed> Groups for G {
+    fn groups(&self) -> &'static [Group] {
+        G::GROUPS
+    }
+
     fn each(&self, give: &mut dyn FnMut(&'static str, &Setting<'_>)) {
         for (at, group) in G::GROUPS.iter().enumerate() {
             tell(group, self, at, None, give);
@@ -698,19 +710,20 @@ impl<G: Grouped + Listed> Groups for G {
     }
 
     fn find(&self, name: &str, give: &mut dyn FnMut(&Setting<'_>)) {
-        if let Some((group, row)) = place_of(G::GROUPS, name) {
+        if let Some(Place { group, row }) = Place::find(G::GROUPS, name) {
+            let (group, row) = (usize::from(group), usize::from(row));
             tell(&G::GROUPS[group], self, group, Some(row), &mut |_, setting| give(setting));
         }
     }
 
-    fn set(&mut self, name: &str, to: Option<&str>, by: By) -> Result<(), Unset> {
-        let (group, row) = place_of(G::GROUPS, name).ok_or(Unset::NotFound)?;
-        set(G::GROUPS[group].table, self, (group, row), to, by)
+    fn put(&mut self, place: Place, to: Option<&str>, by: By) -> Result<(), Unset> {
+        let group = G::GROUPS.get(usize::from(place.group)).ok_or(Unset::NotFound)?;
+        put(group.table, self, place, to, by)
     }
 }
 
-fn set(table: &Table, all: &mut dyn Grouped, place: (usize, usize), to: Option<&str>, by: By) -> Result<(), Unset> {
-    let ((group, at), mut numbers) = (place, [0; MOST]);
+fn put(table: &Table, all: &mut dyn Grouped, place: Place, to: Option<&str>, by: By) -> Result<(), Unset> {
+    let (group, at, mut numbers) = (usize::from(place.group), usize::from(place.row), [0; MOST]);
     all.numbers(group, &mut numbers);
     if numbers[at] == NOT_HERE {
         return Err(Unset::NotFound);
@@ -749,6 +762,14 @@ pub struct Place {
 }
 
 impl Place {
+    /// Of the setting with this name, such as "lock.after".
+    fn find(list: &[Group], name: &str) -> Option<Self> {
+        let (wanted, key) = name.split_once('.')?;
+        let group = list.iter().position(|group| group.name == wanted)?;
+        let row = list[group].table.rows().position(|row| row.key == key)?;
+        Some(Self { group: group as u8, row: row as u8 })
+    }
+
     /// For a program that names the setting itself, such as "lock.after". A name that there is not does not compile.
     pub const fn of<L: Listed>(name: &str) -> Self {
         let mut group = 0;
@@ -812,11 +833,75 @@ const fn is_called(name: &[u8], group: &[u8], key: &[u8]) -> bool {
     name.len() == group.len() + 1 + key.len()
 }
 
-/// The place of a group in the list, and that of the setting in its table.
-fn place_of(list: &[Group], name: &str) -> Option<(usize, usize)> {
-    let (wanted, key) = name.split_once('.')?;
-    let group = list.iter().position(|group| group.name == wanted)?;
-    Some((group, list[group].table.rows().position(|row| row.key == key)?))
+/// Goes over all settings of one or two [`Groups`] without asking what they are now, which is quick: one after the other in
+/// the order of [`Groups::each`], and then from the first one again.
+pub struct Walk {
+    lists: [&'static [Group]; 2],
+    /// How many there were since the first one.
+    passed: usize,
+    list: usize,
+    /// Of the next one.
+    place: Place,
+    /// From the next one on.
+    table: Table,
+}
+
+/// A setting that a [`Walk`] came to.
+pub struct Known {
+    /// How many there are before it.
+    pub at: usize,
+    /// Which of the two [`Groups`] has it.
+    pub list: usize,
+    pub place: Place,
+    pub group: &'static str,
+    pub row: Row,
+}
+
+impl Walk {
+    pub const fn new(lists: [&'static [Group]; 2]) -> Self {
+        let place = Place { group: 0, row: 0 };
+        let mut walk = Self { lists, passed: 0, list: 0, place, table: Table::EMPTY };
+        walk.begin(0, 0);
+        walk
+    }
+
+    /// How many there are before the next one.
+    pub const fn passed(&self) -> usize {
+        self.passed
+    }
+
+    const fn begin(&mut self, list: usize, group: u8) {
+        (self.list, self.place) = (list, Place { group, row: 0 });
+        self.table = match self.lists[list].split_at_checked(group as usize) {
+            Some((_, [group, ..])) => *group.table,
+            _ => Table::EMPTY,
+        };
+    }
+}
+
+impl Iterator for Walk {
+    type Item = Known;
+
+    /// There is none once after the last one.
+    fn next(&mut self) -> Option<Known> {
+        loop {
+            let Place { group, .. } = self.place;
+            if let (Some(of), Some(row)) = (self.lists[self.list].get(usize::from(group)), self.table.pop()) {
+                let known = Known { at: self.passed, list: self.list, place: self.place, group: of.name, row };
+                (self.passed, self.place.row) = (self.passed + 1, self.place.row + 1);
+                return Some(known);
+            }
+            if usize::from(group) + 1 < self.lists[self.list].len() {
+                self.begin(self.list, group + 1);
+            } else if self.list + 1 < self.lists.len() {
+                self.begin(self.list + 1, 0);
+            } else {
+                self.passed = 0;
+                self.begin(0, 0);
+                return None;
+            }
+        }
+    }
 }
 
 /// Gives the settings of a group that the device has, or only this one.
@@ -943,11 +1028,15 @@ impl Options for NoOptions {
 }
 
 impl Groups for NoOptions {
+    fn groups(&self) -> &'static [Group] {
+        &[]
+    }
+
     fn each(&self, _: &mut dyn FnMut(&'static str, &Setting<'_>)) {}
 
     fn find(&self, _: &str, _: &mut dyn FnMut(&Setting<'_>)) {}
 
-    fn set(&mut self, _: &str, _: Option<&str>, _: By) -> Result<(), Unset> {
+    fn put(&mut self, _: Place, _: Option<&str>, _: By) -> Result<(), Unset> {
         Err(Unset::NotFound)
     }
 }

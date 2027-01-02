@@ -88,3 +88,34 @@ fn every_value_of_every_setting_comes_back_and_all_of_them_have_room() {
     let most = longest::<Options>();
     assert!(longest_now.is_some_and(|length| length <= most), "{longest_now:?} of {most}");
 }
+
+/// An older version can have kept them in another order, and a later one can have kept what this one does not know.
+#[test]
+fn settings_come_back_in_any_order() {
+    let (store, mut shell) = (Store::default(), new());
+    let choices = Choices::new(&store);
+    let mut switches = Vec::new();
+    shell.each_setting(&mut |group, setting| {
+        if let Kind::Switch = setting.kind {
+            let other = if setting.now == "on" { "off" } else { "on" };
+            switches.push((format!("{group}.{}", setting.key), other));
+        }
+    });
+    switches.iter().for_each(|(name, other)| shell.bring_back(name, other));
+    shell.down(Key::Up, 0);
+    shell.up(Key::Up, 50);
+    shell.tick(5000);
+    choices.turn(&mut shell, &store, None).expect("there is room");
+    let kept = store.get(NAME).expect("it is kept");
+    let (form, records) = kept.split_first().expect("it begins with its form");
+    let mut backwards = vec![*form];
+    // A switch has nothing after the number of its name and what it is.
+    for record in records.rchunks(4) {
+        backwards.extend([0, 0, 0, record[3]]);
+        backwards.extend(record);
+    }
+    store.put(NAME, backwards);
+    let mut again = new();
+    Choices::bring_back(&mut again, &store);
+    assert_eq!(values(&again), values(&shell));
+}

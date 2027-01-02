@@ -69,7 +69,7 @@ impl Forget {
     pub fn show(&self, to: &mut Shown<'_>, language: Language) {
         let say = |words: Word| words.of(language);
         let ours = if self.which == Which::All { CONNECTION } else { COMPUTER };
-        let title = Name(name_or(self.name.as_str(), ours, language));
+        let title = Name(name_or(self.name.as_str(), ours, to.voice()));
         match self.is_done {
             None => {
                 let back = Some(say(STOP));

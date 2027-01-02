@@ -8,11 +8,11 @@ use oxiflipper_design::{
     system::{Prompt, Who},
 };
 use oxiflipper_ports::mods::Right;
-use oxiflipper_ui::{Arrival, Both, Guest, Language, Posed, Rank, Shown};
+use oxiflipper_ui::{Arrival, Both, Guest, Posed, Rank, Shown};
 
 use crate::words;
 
-oxiflipper_ui::words! {
+oxiflipper_ui::always! {
     enum Asked {
         NO = words::NO,
         ALLOW = words::ALLOW,
@@ -104,14 +104,15 @@ impl Guest for Question {
         Rank::Question
     }
 
-    fn show(&self, arrival: &Arrival, _: usize, to: &mut Shown<'_>, language: Language) {
+    fn show(&self, arrival: &Arrival, _: usize, to: &mut Shown<'_>) {
+        let voice = to.voice();
         let (name, words) = self.words();
         let yes = match self.0 {
-            Wants::Right(_) => Action::hold(ALLOW.of(language)),
-            Wants::WritesCard => Action::press(WRITE_TO_IT.of(language)).sends(),
+            Wants::Right(_) => Action::hold(voice.say(ALLOW)),
+            Wants::WritesCard => Action::press(voice.say(WRITE_TO_IT)).sends(),
         };
         let who = Who::Mod(arrival.who.as_str());
-        to.prompt(name, &Prompt { who, what: words.of(language), no: NO.of(language), yes });
+        to.prompt(name, &Prompt { who, what: voice.say(words), no: voice.say(NO), yes });
     }
 }
 

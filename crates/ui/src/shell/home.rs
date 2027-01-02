@@ -3,6 +3,7 @@
 //! What a paired program does with what the person has at home, with the lock, and with the notices that wait. As in all
 //! that a program does here, the person comes first.
 
+use oxiflipper_packed::Letters;
 use oxiflipper_protocol::oxi::{Effect, ProblemCode, ScreenSays};
 
 use super::Shell;
@@ -13,6 +14,7 @@ use crate::{
     favorites::Favorites,
     look::Look,
     shown::Shown,
+    words::Voice,
 };
 
 impl<A: App> Shell<A> {
@@ -78,8 +80,10 @@ impl<A: App> Shell<A> {
     pub fn each_unanswered(&self, give: &mut dyn FnMut(&str, u32)) {
         for (arrival, since) in self.guests.unanswered() {
             let look = Look::of(0, ScreenSays::Nothing, false, 0, &|eye| {
-                let to = &mut Shown::to(eye, self.known());
-                arrival.guest().show(arrival, 0, &mut to.of_guest(arrival, since, self.now), self.settings.language);
+                let mut letters = [0; Voice::ROOM];
+                let room = Letters::new(&mut letters);
+                let to = &mut Shown::to(eye, self.known(&room));
+                arrival.guest().show(arrival, 0, &mut to.of_guest(arrival, since, self.now));
             });
             give(look.name(), self.now.wrapping_sub(since));
         }

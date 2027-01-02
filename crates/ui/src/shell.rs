@@ -12,6 +12,7 @@ use oxiflipper_design::{
     system::{self, ASKING, CLOSING, COMMAND, START},
     theme::Theme,
 };
+use oxiflipper_packed::{Letters, Room};
 use oxiflipper_protocol::{
     KeptDetail, REFUSED_FOR,
     oxi::{Effect, ProblemCode},
@@ -35,6 +36,7 @@ use crate::{
     settings::{Lock, Settings},
     shown::{Eye, Known, Notice, Painter, Seen, Shown},
     system::DEEPEST_CHAIN,
+    words::Voice,
     work::{By, Order, Permit, Place, Program, Told, Work, is_same, needs_permit},
 };
 
@@ -554,8 +556,9 @@ impl<A: App> Shell<A> {
         self.said_to_opening.take()
     }
 
-    pub(crate) fn known(&self) -> Known<'_> {
-        Known { condition: self.condition.as_ref(), card: self.card, goes: self.goes(), home: &self.home }
+    pub(crate) fn known<'a>(&'a self, room: &'a dyn Room) -> Known<'a> {
+        let voice = Voice::new(self.settings.language, room);
+        Known { condition: self.condition.as_ref(), card: self.card, goes: self.goes(), voice, home: &self.home }
     }
 
     /// Does something in the app, with what it may change of the device.
@@ -2174,7 +2177,8 @@ impl<A: App> Shell<A> {
                 .is_some_and(|part| part < 4 && part % 2 == 0),
             past: self.past(),
         };
-        let marks = if self.is_covered() { Marks::default() } else { self.known().marks_beside() };
+        let marks =
+            if self.is_covered() { Marks::default() } else { self.known(&Letters::new(&mut [])).marks_beside() };
         self.paint(frame, moment, marks, trail.as_deref_mut());
         // The marks are the first to go where the screen needs all of its room.
         if !marks.all().is_empty() && frame.fit() == Fit::Broken {
@@ -2215,40 +2219,43 @@ impl<A: App> Shell<A> {
         if matches!(self.scene, Some((Scene::Start, _))) {
             return;
         }
+        let mut letters = [0; Voice::ROOM];
+        let room = Letters::new(&mut letters);
+        let known = self.known(&room);
+        let voice = known.voice;
         if self.is_kept_on() {
-            self.show_off(eye);
+            self.show_off(eye, voice);
         } else if self.is_asked() {
-            self.show_guest(eye);
+            self.show_guest(eye, known);
         } else if matches!(self.scene, Some((Scene::Forgot, _))) {
-            self.show_forgot(eye);
+            self.show_forgot(eye, voice);
         } else if let Some(locked) = &self.locked {
             let holding = self.fingers.keys.holding(self.now).filter(|(down, _)| *down == Key::Back);
             let down_for = holding.map_or(0, |(_, time)| time);
-            let (settings, known) = (&self.settings, self.known());
-            let (is_waiting, turns_off) = (self.is_waiting(), self.has.turn_off);
+            let (settings, is_waiting, turns_off) = (&self.settings, self.is_waiting(), self.has.turn_off);
             let (behind, now) = (self.backdrop(), self.now);
             locked.show(eye, &lock::State { settings, known, is_waiting, down_for, turns_off, behind, now });
         } else if let Some(selected) = self.panel {
-            self.show_panel(eye, selected);
+            self.show_panel(eye, selected, known);
         } else if let Some(lent) = &self.lent {
-            self.show_lent(eye, lent);
+            self.show_lent(eye, lent, voice);
         } else if let Some(opening) = &self.opening {
-            opening.show(eye, self.settings.language);
+            opening.show(eye, voice);
         } else {
-            self.app.show(&mut Shown::to(eye, self.known()), &self.settings, &self.favorites);
+            self.app.show(&mut Shown::to(eye, known), &self.settings, &self.favorites);
         }
     }
 
     #[inline(never)]
-    fn show_off(&self, eye: &mut dyn Eye) {
-        let say = |words: Own| words.of(self.settings.language);
+    fn show_off(&self, eye: &mut dyn Eye, voice: Voice<'_>) {
+        let say = |words: Own| voice.say(words);
         let notice = Notice::new("", Picture::Icon(Icon::Power), say(own::IS_OFF), say(own::UNPLUG));
         notice.show("", "notice.off", eye);
     }
 
     #[inline(never)]
-    fn show_forgot(&self, eye: &mut dyn Eye) {
-        let say = |words: Own| words.of(self.settings.language);
+    fn show_forgot(&self, eye: &mut dyn Eye, voice: Voice<'_>) {
+        let say = |words: Own| voice.say(words);
         let (heading, body) = (say(own::REMOVE_PASSCODE), say(own::REST_STAYS));
         let notice = Notice::new(say(own::PASSCODE), Picture::Icon(Icon::Lock), heading, body);
         let (action, back) = (Some(Action::press(say(own::REMOVE)).commits()), Some(say(own::KEEP)));
@@ -2256,49 +2263,54 @@ impl<A: App> Shell<A> {
     }
 
     #[inline(never)]
-    fn show_panel(&self, eye: &mut dyn Eye, selected: usize) {
-        let say = |words: Own| words.of(self.settings.language);
+    fn show_panel(&self, eye: &mut dyn Eye, selected: usize, known: Known<'_>) {
+        let row = |index: usize, show: &mut dyn FnMut(Row<'_>)| {
+            let Some(row) = self.quick().nth(index) else { return };
+            known.voice.lend(|voice| self.show_quick(row, voice, show));
+        };
+        let list = List { count: self.quick().count(), selected, row: &row, empty: None };
+        let title = known.voice.say(if self.is_full { own::GO_BACK_FIRST } else { own::QUICK });
+        let marks = known.marks(&self.settings);
+        let status = known.status(&self.settings, &marks);
+        eye.see("", "quick", Seen::View(&View { status, ..View::new(title, Content::List(list)) }));
+    }
+
+    fn show_quick(&self, row: Quick, voice: Voice<'_>, show: &mut dyn FnMut(Row<'_>)) {
+        let say = |words: Own| voice.say(words);
         // OK does nothing with it: the row for sound is for silence.
         let level = |words: Own, icon, now: i32| {
             Row::fact(say(words), "").icon(icon).detail(Detail::Level(now.clamp(0, 100) as u8))
         };
-        // Upright, the whole word has no room between its rune and the switch.
-        let bluetooth = if self.settings.turn == Turn::Portrait { "Bluet." } else { say(own::BLUETOOTH) };
-        let row = |index: usize, show: &mut dyn FnMut(Row<'_>)| {
-            let Some(row) = self.quick().nth(index) else { return };
-            match row {
-                Quick::Lock => show(Row::of(Action::press(say(own::LOCK))).icon(Icon::Lock)),
-                Quick::Beside(beside) => {
-                    let is_on = self.goes_on(beside);
-                    let action = Action::press(say(own::CHANGE));
-                    let action = if is_on { action } else { action.commits() };
-                    show(
-                        Row::new(beside.words().of(self.settings.language), action)
-                            .icon(beside.icon())
-                            .detail(Detail::Switch(is_on)),
-                    );
-                }
-                Quick::Volume => show(level(own::VOLUME, Icon::Sound, self.settings.speaker.volume.get())),
-                Quick::Light => show(level(own::LIGHT, Icon::Light, self.settings.display.light.get())),
-                Quick::Settings => show(Row::of(Action::press(say(own::SETTINGS))).icon(Icon::Settings)),
-                Quick::Bluetooth => show(
-                    Row::new(bluetooth, Action::press(say(own::CHANGE)))
+        match row {
+            Quick::Lock => show(Row::of(Action::press(say(own::LOCK))).icon(Icon::Lock)),
+            Quick::Beside(beside) => {
+                let is_on = self.goes_on(beside);
+                let action = Action::press(say(own::CHANGE));
+                let action = if is_on { action } else { action.commits() };
+                show(
+                    Row::new(beside.words().of(self.settings.language), action)
+                        .icon(beside.icon())
+                        .detail(Detail::Switch(is_on)),
+                );
+            }
+            Quick::Volume => show(level(own::VOLUME, Icon::Sound, self.settings.speaker.volume.get())),
+            Quick::Light => show(level(own::LIGHT, Icon::Light, self.settings.display.light.get())),
+            Quick::Settings => show(Row::of(Action::press(say(own::SETTINGS))).icon(Icon::Settings)),
+            Quick::Bluetooth => {
+                // Upright, the whole word has no room between its rune and the switch.
+                let name = if self.settings.turn == Turn::Portrait { "Bluet." } else { say(own::BLUETOOTH) };
+                show(
+                    Row::new(name, Action::press(say(own::CHANGE)))
                         .icon(Icon::Bluetooth)
                         .detail(Detail::Switch(self.settings.connection.bluetooth)),
-                ),
-                Quick::Turn => show(Row::of(Action::press(say(own::TURN))).icon(Icon::Turn)),
-                Quick::Sound => show(lock::sound(&self.settings)),
-                Quick::Close => show(Row::of(Action::press(say(own::CLOSE))).icon(Icon::Cross)),
-                // The panel does not ask again, so this takes more than a press.
-                Quick::Off => show(Row::of(Action::hold(say(own::TURN_OFF))).icon(Icon::Power)),
+                );
             }
-        };
-        let list = List { count: self.quick().count(), selected, row: &row, empty: None };
-        let title = say(if self.is_full { own::GO_BACK_FIRST } else { own::QUICK });
-        let known = self.known();
-        let marks = known.marks(&self.settings);
-        let status = known.status(&self.settings, &marks);
-        eye.see("", "quick", Seen::View(&View { status, ..View::new(title, Content::List(list)) }));
+            Quick::Turn => show(Row::of(Action::press(say(own::TURN))).icon(Icon::Turn)),
+            Quick::Sound => show(lock::sound(&self.settings, voice)),
+            Quick::Close => show(Row::of(Action::press(say(own::CLOSE))).icon(Icon::Cross)),
+            // The panel does not ask again, so this takes more than a press.
+            Quick::Off => show(Row::of(Action::hold(say(own::TURN_OFF))).icon(Icon::Power)),
+        }
     }
 }
 

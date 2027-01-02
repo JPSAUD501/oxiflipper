@@ -266,40 +266,42 @@ impl Small {
         let seen = Seen::new(settings, sight.has(CONNECTION), sight.card());
         let (selected, _) = seen.find(row);
         let list = |at: usize, show: &mut dyn FnMut(Shows<'_>)| {
-            let Some(row) = seen.rows().nth(at) else { return };
-            let line = row.line();
-            // Held upright, only the selected one has room for all of its name.
-            let is_short = at != selected && settings.turn == Turn::Portrait;
-            let say = |words: Always| sight.say(words);
-            let (words, none, off) = if is_short { (line.short, NO, OFF_SHORT) } else { (line.name, NONE, OFF) };
-            let words = say(words);
-            let text;
-            let (does, detail) = match &line.has {
-                _ if row.is_idle(settings) => return show(Shows::fact(words, say(PIN_IN_USE))),
-                Has::TurnsOff => return show(Shows::of(Action::hold(words))),
-                Has::Choice(place, all) => {
-                    let now = all.get(place.number(settings) as usize).copied().unwrap_or(Both("", ""));
-                    (Some(CHANGE), Detail::Choice(sight.say(now).into()))
-                }
-                Has::Setting(place) => match (place.kind::<Device>(), place.number(settings)) {
-                    (Kind::Switch, number) => (Some(CHANGE), Detail::Switch(number != 0)),
-                    (_, number) => {
-                        text = if number == 0 { Short::of(say(off)) } else { percent(number) };
-                        (None, Detail::Choice(text.as_str().into()))
+            sight.lend(|sight| {
+                let Some(row) = seen.rows().nth(at) else { return };
+                let line = row.line();
+                // Held upright, only the selected one has room for all of its name.
+                let is_short = at != selected && settings.turn == Turn::Portrait;
+                let say = |words: Always| sight.say(words);
+                let (words, none, off) = if is_short { (line.short, NO, OFF_SHORT) } else { (line.name, NONE, OFF) };
+                let words = say(words);
+                let text;
+                let (does, detail) = match &line.has {
+                    _ if row.is_idle(settings) => return show(Shows::fact(words, say(PIN_IN_USE))),
+                    Has::TurnsOff => return show(Shows::of(Action::hold(words))),
+                    Has::Choice(place, all) => {
+                        let now = all.get(place.number(settings) as usize).copied().unwrap_or(Both("", ""));
+                        (Some(CHANGE), Detail::Choice(sight.say(now).into()))
                     }
-                },
-                Has::Opens => match row {
-                    Row::Passcode if seen.has_code => (Some(CHANGE), Detail::More),
-                    Row::Passcode | Row::Card => (Some(OPEN), Detail::Text(say(none).into())),
-                    Row::All => (Some(OPEN), Detail::More),
-                    _ => (Some(OPEN), Detail::None),
-                },
-            };
-            let row = match does {
-                Some(does) => Shows::new(words, Action::press(say(does))),
-                None => Shows::fact(words, ""),
-            };
-            show(row.detail(detail));
+                    Has::Setting(place) => match (place.kind::<Device>(), place.number(settings)) {
+                        (Kind::Switch, number) => (Some(CHANGE), Detail::Switch(number != 0)),
+                        (_, number) => {
+                            text = if number == 0 { Short::of(say(off)) } else { percent(number) };
+                            (None, Detail::Choice(text.as_str().into()))
+                        }
+                    },
+                    Has::Opens => match row {
+                        Row::Passcode if seen.has_code => (Some(CHANGE), Detail::More),
+                        Row::Passcode | Row::Card => (Some(OPEN), Detail::Text(say(none).into())),
+                        Row::All => (Some(OPEN), Detail::More),
+                        _ => (Some(OPEN), Detail::None),
+                    },
+                };
+                let row = match does {
+                    Some(does) => Shows::new(words, Action::press(say(does))),
+                    None => Shows::fact(words, ""),
+                };
+                show(row.detail(detail));
+            });
         };
         let list = List { count: seen.rows().count(), selected, row: &list, empty: None };
         to.plain("plain", sight.say(SETTINGS), &Content::List(list));
@@ -313,8 +315,10 @@ const FIRST_LENGTH: usize = 6 - Code::SHORTEST;
 fn show_lengths(selected: usize, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
     let row = |at: usize, show: &mut dyn FnMut(Shows<'_>)| {
         let count = short!("{}", at + Code::SHORTEST);
-        let detail = if at == 0 { Detail::Text(sight.say(WEAK).into()) } else { Detail::None };
-        show(Shows::new(Name(count.as_str()), Action::press(sight.say(NEXT))).detail(detail));
+        sight.lend(|sight| {
+            let detail = if at == 0 { Detail::Text(sight.say(WEAK).into()) } else { Detail::None };
+            show(Shows::new(Name(count.as_str()), Action::press(sight.say(NEXT))).detail(detail));
+        });
     };
     let list = List { count: LENGTHS, selected, row: &row, empty: None };
     to.plain("lock.passcode.length", sight.say(HOW_MANY_KEYS), &Content::List(list));
@@ -364,7 +368,7 @@ impl Door<Settings> for Small {
             Plain::Removed => &IS_REMOVED,
             Plain::Card => &CARD_MESSAGE,
         };
-        note.show(&Now::default(), to, sight.language());
+        note.show(&Now::default(), to);
     }
 
     fn touch(&self, area: &mut Settings, touch: Touch, is_ok: bool, around: &mut Around<'_, '_>) -> Step {

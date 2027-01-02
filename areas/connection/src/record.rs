@@ -173,7 +173,7 @@ impl Record {
 
 fn show_item(did: &Did, scroll: &Scroll, to: &mut Shown<'_>, language: Language) {
     let say = |words: Word| words.of(language);
-    let who = name_or(did.who.as_str(), COMPUTER, language);
+    let who = name_or(did.who.as_str(), COMPUTER, to.voice());
     let (thing, name) = (did.thing.as_str(), name_of(did.thing.as_str()));
     let title = if thing.is_empty() { who } else { name };
     let result = match did.state {

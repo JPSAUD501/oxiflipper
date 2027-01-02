@@ -266,7 +266,7 @@ fn show_battery(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sigh
     if has_no_answer {
         all.swap(0, 1);
     }
-    details("battery.details", BATTERY.of(language), &facts::<_, 7>(&all, language), scroll, to);
+    details("battery.details", BATTERY.of(language), &facts::<_, 7>(&all, to.voice()), scroll, to);
 }
 
 /// What does not change, after all that somebody asks for who wants to help. The marks are those that the hardware was sold
@@ -335,7 +335,7 @@ fn show_about(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<
         (FOR_AGENTS, agents.as_str()),
         (RADIO_STACK, radio),
     ];
-    let mut facts = facts::<_, { KNOWN + MARKS.len() }>(&first, language);
+    let mut facts = facts::<_, { KNOWN + MARKS.len() }>(&first, sight.voice());
     for (fact, (name, value)) in facts[KNOWN..].iter_mut().zip(&MARKS) {
         *fact = Fact::new(name.of(language), value.of(language));
     }

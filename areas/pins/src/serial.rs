@@ -174,7 +174,7 @@ impl Serial {
         let is_selected = at == self.selected;
         let change = change(sight, self.is_on);
         let choice =
-            |name: Both, words: &'static str| Row::new(sight.say(name), change).detail(Detail::Choice(words.into()));
+            |name: Both, words: Both| Row::new(sight.say(name), change).detail(Detail::Choice(sight.say(words).into()));
         let switch = |name: Both, is_on| Row::new(sight.say(name), change).detail(Detail::Switch(is_on));
         let count = |name: Both, bytes, show: &mut dyn FnMut(Row<'_>)| {
             show(Row::fact(sight.say(name), "").detail(Detail::News(size(bytes, sight.language()).as_str().into())));
@@ -197,23 +197,23 @@ impl Serial {
             Shows::To => count(if is_second { TO_15 } else { TO_13 }, self.passed.to_pin, show),
             Shows::From => count(if is_second { FROM_16 } else { FROM_14 }, self.passed.from_pin, show),
             Shows::Lost => count(LOST, self.passed.lost, show),
-            Shows::Format => show(choice(FORMAT, sight.say(options.serial_format.words()))),
-            Shows::Pins => show(choice(words::PINS, sight.say(options.serial_pins.words()))),
+            Shows::Format => show(choice(FORMAT, options.serial_format.words())),
+            Shows::Pins => show(choice(words::PINS, options.serial_pins.words())),
             Shows::Lines => {
                 let lines = options.serial_lines.beside(options.serial_pins);
                 let is_lost = lines != options.serial_lines && is_selected;
-                show(choice(RTS_DTR, sight.say(if is_lost { LINES_OFF } else { lines.words() })));
+                show(choice(RTS_DTR, if is_lost { LINES_OFF } else { lines.words() }));
             }
             Shows::Inverted => show(switch(INVERTED, options.serial_inverts)),
-            Shows::Rs485 => show(choice(RS485, sight.say(options.serial_rs485.words()))),
-            Shows::SendsAt => show(choice(SENDS_AT, sight.say(options.serial_sends_at.words()))),
+            Shows::Rs485 => show(choice(RS485, options.serial_rs485.words())),
+            Shows::SendsAt => show(choice(SENDS_AT, options.serial_sends_at.words())),
             Shows::Usb => {
                 let words = match options.serial_usb {
                     usb if !is_selected => usb.words(),
                     Usb::One => ONLY_ONE,
                     Usb::Two => TWO,
                 };
-                show(choice(USB, sight.say(words)));
+                show(choice(USB, words));
             }
             Shows::Light => show(switch(LIGHT, options.serial_light)),
         }

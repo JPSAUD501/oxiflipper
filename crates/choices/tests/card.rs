@@ -12,8 +12,8 @@ use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Device, Tasks};
 use oxiflipper_storage::{Error, Storage};
 use oxiflipper_ui::{
-    App, Arrival, Both, Change, Favorites, Groups, Guest, Language, Nature, NoWork, Rank, Settings, Shell, Shown,
-    Stays, choice, groups, options,
+    App, Arrival, Both, Change, Favorites, Groups, Guest, Nature, NoWork, Rank, Settings, Shell, Shown, Stays, choice,
+    groups, options,
 };
 
 options! {
@@ -142,7 +142,7 @@ impl Guest for Comes {
         if self.0 == Rank::Question { 2 } else { 1 }
     }
 
-    fn show(&self, arrival: &Arrival, selected: usize, to: &mut Shown<'_>, _: Language) {
+    fn show(&self, arrival: &Arrival, selected: usize, to: &mut Shown<'_>) {
         ASKED.set(arrival.settings().map(|(name, value)| format!("{name} {value}")).collect());
         let answers = &[Action::press("No"), Action::press("Allow").commits()][2 - self.count()..];
         let thing = Name("Settings");

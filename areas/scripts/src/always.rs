@@ -7,7 +7,7 @@ use oxiflipper_ui::{Both, words::common};
 
 use crate::words;
 
-oxiflipper_ui::words! {
+oxiflipper_ui::always! {
     pub(crate) enum Always {
         OPEN = common::OPEN,
         OPENING = common::OPENING,

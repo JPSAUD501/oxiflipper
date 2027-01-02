@@ -304,7 +304,7 @@ impl Tool for Modules {
 }
 
 /// The words of the keys of a keyboard.
-pub(crate) fn commands<'a>(save: Both, taken: &'a str, sight: &Sight<'_, Options>) -> Commands<'a> {
+pub(crate) fn commands<'a>(save: Both, taken: &'a str, sight: &Sight<'a, Options>) -> Commands<'a> {
     let say = |words| sight.say(words);
     Commands { save: say(save), space: say(SPACE), erase: say(ERASE), all: say(ERASE_ALL), taken }
 }

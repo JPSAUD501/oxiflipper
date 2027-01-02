@@ -8,7 +8,7 @@ use oxiflipper_ui::{
     words::{card, common},
 };
 
-oxiflipper_ui::words! {
+oxiflipper_ui::always! {
     pub(crate) enum Word {
         READ = tab(0).words,
         FAVORITES = tab(1).words,

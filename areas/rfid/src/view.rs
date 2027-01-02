@@ -36,7 +36,7 @@ pub(crate) fn message<'a>(picture: Picture<'a>, heading: &'a str, body: &'a str)
 }
 
 /// The name of what this is about, or that of the area.
-fn title<'a>(name: &'a Line, sight: &Sight<'_, Options>) -> Label<'a> {
+fn title<'a>(name: &'a Line, sight: &Sight<'a, Options>) -> Label<'a> {
     if name.as_str().is_empty() { sight.say(Rfid::CARD.title).into() } else { Name(name.as_str()).into() }
 }
 

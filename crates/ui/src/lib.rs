@@ -33,6 +33,8 @@ mod note;
 mod opening;
 pub mod options;
 mod own;
+#[doc(hidden)]
+pub mod pairs;
 mod sdcard;
 mod seat;
 pub mod settings;
@@ -82,7 +84,7 @@ pub use system::{Begun, OPEN, System};
 pub use taken::{Shared, Take};
 pub use ticket::Ticket;
 pub use window::Window;
-pub use words::{Both, Language, Spoken, Words};
+pub use words::{Both, Language, Spoken, Voice, Words};
 pub use work::{By, Ending, NoWork, Order, Permit, Place, Program, Told, Work};
 /// What [`areas!`] says of the design and of the protocol, so that a registry needs neither.
 #[doc(hidden)]

@@ -335,15 +335,15 @@ impl Start {
                 let list = List { count: Turn::ALL.len(), selected: self.selected, row: &row, empty: None };
                 to.view("start.grip", &View::new(sight.say(HOW), Content::List(list)));
             }
-            Stage::Hello => notes::HELLOS.show(&Now::default(), to, sight.language()),
+            Stage::Hello => notes::HELLOS.show(&Now::default(), to),
             Stage::Keys => show_keys(&notes::SIX_KEYS, &keypad::ARROWS, to, sight),
             // Upright, the words leave no room for the keys.
             Stage::Back if sight.settings.turn == Turn::Portrait => {
-                notes::HOLDS_BACK.show(&Now::default(), to, sight.language());
+                notes::HOLDS_BACK.show(&Now::default(), to);
             }
             Stage::Back => show_keys(&notes::HOLDS_BACK, &keypad::BACK, to, sight),
             Stage::Things => match self.last_note(sight.card(), sight.settings.code.is_some()) {
-                Some(note) => note.show(&Now::default(), to, sight.language()),
+                Some(note) => note.show(&Now::default(), to),
                 None => {
                     let content = Content::Loading(sight.say(OPENING_CARD));
                     to.view("start.opening", &View::new(sight.say(OXIFLIPPER), content));
@@ -369,5 +369,5 @@ impl Start {
 fn show_keys(note: &Note, keys: &Drawing<'_>, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
     let mut room = [0; keypad::ROOM];
     let keys = turned(keys, sight.settings.turn, &mut room);
-    note.show(&Now { picture: Some(Picture::Large(&keys)), ..Now::default() }, to, sight.language());
+    note.show(&Now { picture: Some(Picture::Large(&keys)), ..Now::default() }, to);
 }
