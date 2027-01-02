@@ -8,6 +8,7 @@ use std::{
     rc::Rc,
 };
 
+use oxiflipper_design::Line;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{
     Area, Block, BothBlocks as Both, Cases, Found, Front, Gate, Library, Memory, NotHere, OfAll as _, Opened, Packs,
@@ -163,12 +164,12 @@ fn block_of<A: Area>(held: Box<A::Held>) -> Boxed<()> {
     Boxed { front: (), first: Rc::<A::Held>::from(held), row: Vec::new() }
 }
 
-fn work_of<R: Registry>(area: u8, wanted: Wanted<'_, Typed>) -> Option<R::Work> {
+fn work_of<R: Registry>(area: u8, wanted: Wanted<'_, Typed, Line>) -> Option<R::Work> {
     match wanted {
         Wanted::Work(work) => R::work_of::<Typed>(work, area),
         Wanted::Lasts(what) => {
             let mut given = None;
-            R::work_that_lasts::<Typed>(area, what, &mut |work| given = R::work_of::<Typed>(Typed::peek(&work), area));
+            R::work_that_lasts::<Typed>(area, &what, &mut |work| given = R::work_of::<Typed>(Typed::peek(&work), area));
             given
         }
     }
@@ -198,8 +199,13 @@ impl Memory for Heap {
     type Work<R: Registry> = R::Work;
     type Found<R: Registry> = R::Found;
     type Held<R: Registry> = R::Held<Self>;
+    type Path = Line;
 
     const LIBRARY: Library = Library::Parts;
+
+    fn keep_path(&mut self, path: &Line) -> Line {
+        path.clone()
+    }
 
     fn place<T: Stays + Default>(&mut self) -> Result<Box<T>, NotHere> {
         Ok(Box::default())
@@ -217,7 +223,7 @@ impl Memory for Heap {
         Boxed::new(shape)
     }
 
-    fn work<R: Registry>(&mut self, part: PartId, wanted: Wanted<'_, Typed>) -> Option<R::Work> {
+    fn work<R: Registry>(&mut self, part: PartId, wanted: Wanted<'_, Typed, Line>) -> Option<R::Work> {
         work_of::<R>(part.area, wanted)
     }
 
@@ -422,8 +428,13 @@ impl Memory for Small {
     type Work<R: Registry> = R::Work;
     type Found<R: Registry> = R::Found;
     type Held<R: Registry> = R::Held<Self>;
+    type Path = Line;
 
     const LIBRARY: Library = Library::Parts;
+
+    fn keep_path(&mut self, path: &Line) -> Line {
+        path.clone()
+    }
 
     fn place<T: Stays + Default>(&mut self) -> Result<Box<T>, NotHere> {
         Ok(Box::default())
@@ -441,7 +452,7 @@ impl Memory for Small {
         Boxed::new(shape)
     }
 
-    fn work<R: Registry>(&mut self, part: PartId, wanted: Wanted<'_, Typed>) -> Option<R::Work> {
+    fn work<R: Registry>(&mut self, part: PartId, wanted: Wanted<'_, Typed, Line>) -> Option<R::Work> {
         work_of::<R>(part.area, wanted)
     }
 

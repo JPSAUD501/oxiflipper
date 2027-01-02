@@ -8,9 +8,11 @@ use embassy_executor::Spawner;
 use oxiflipper_app_cable::NEWS;
 
 use crate::{
+    arena::Arena,
     cage::Seat,
     handed,
     header::{one_wire, spy},
+    kept::Kept,
     people::World,
     platform::{
         self,
@@ -55,15 +57,17 @@ pub fn start(tasks: Spawner, world: &'static World) {
     let host = once!(Host, Host::new(arena, shared, handed::<Seat>(), around, locks));
     let secret = defmt::unwrap!(secrets.list_key().ok());
     black_box(platform::app::start(tasks, host, handed(), &Ticking, store, secret));
-    tasks.spawn(defmt::unwrap!(others(desks)));
+    tasks.spawn(defmt::unwrap!(others(arena, desks)));
 }
 
-/// Whoever is at the computer, over the console or a session of the link.
+/// Whoever is at the computer, over the console or a session of the link. What a session says comes into the block that the
+/// link has for it, so there is no room for that here.
 #[embassy_executor::task]
-async fn others(desks: &'static Desks) {
-    let mut into = [0; NEWS];
-    if let Some(session) = desks.session.look() {
-        black_box((session.read(&mut into).await, session.write(handed()).await));
+async fn others(arena: &'static Arena, desks: &'static Desks) {
+    if let Some(session) = desks.session.look()
+        && let Some(mut into) = Kept::new(arena, || [0; NEWS])
+    {
+        black_box((session.read(&mut *into).await, session.write(handed()).await));
     }
     if let Some(leader) = desks.leader() {
         black_box(leader.ask(handed()).is_ok());

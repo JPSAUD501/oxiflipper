@@ -13,7 +13,7 @@ use oxiflipper_area_home::{self as home, mine};
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Text as Name, Turn};
 use oxiflipper_ports::{Desk, Files, Folder, Slot, WakerSlot, mods::Mods, serve};
-use oxiflipper_pretend::{Device as Chip, Mods as Shelf, Tasks};
+use oxiflipper_pretend::{Boxes, Device as Chip, Mods as Shelf, Tasks};
 use oxiflipper_protocol::oxi::{ProblemCode, ScreenContent};
 use oxiflipper_services::{
     calendar::Stamp,
@@ -35,7 +35,7 @@ struct Room {
     chip: Chip,
     desks: [Desk; 3],
     mods: Shelf,
-    table: Table,
+    table: Table<Boxes>,
     news: Cell<Option<Option<u32>>>,
     keeper: WakerSlot,
     asked: RefCell<Option<Work>>,

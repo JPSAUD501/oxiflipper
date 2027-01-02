@@ -66,7 +66,7 @@ pub async fn work(
         Light::Inside => Lamp::Inside,
         Light::Module => Lamp::Module,
     };
-    let kept = Kept::new("Infrared", None);
+    let kept = Kept::of_one("Infrared");
     let mut power = Given::to_person(shared);
     let lane;
     let (mut ear, mut emitter) = (None, None);
@@ -87,7 +87,7 @@ pub async fn work(
         power: &mut power,
         permit,
     });
-    let ports = Ports { files, ear: ear.as_mut().map(|ear| ear as _), out, pins: &mut &kept, clock: &Ticking };
+    let ports = Ports { files, ear: ear.as_mut().map(|ear| ear as _), out, pins: &mut &*kept, clock: &Ticking };
     let does = async {
         match part {
             0 => run(work, ports, held, stop, tell).await,

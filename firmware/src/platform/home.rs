@@ -10,7 +10,7 @@ use core::{cell::Cell, pin::pin};
 
 use embassy_executor::Spawner;
 use embassy_futures::join::join;
-use embassy_time::Timer;
+use embassy_time::{Duration, Timer};
 use oxiflipper_app::{Outbox, Tell};
 use oxiflipper_area_home::{Found, Work};
 use oxiflipper_card::Seen;
@@ -32,7 +32,9 @@ use super::factory_keys;
 use crate::{
     arena::Arena,
     card::Keeper,
-    crash, log,
+    crash,
+    kept::Kept,
+    log,
     piece::{Loaded, Piece, load, piece},
     ports::files::OwnDesk,
 };
@@ -45,7 +47,6 @@ struct Job<'j> {
     does: Does<'j>,
 }
 
-#[derive(Clone, Copy)]
 enum Does<'j> {
     Errand(Errand<'j>),
     /// What is known of the last crash goes to the card, if none has it yet. It stays in memory until one does, and is large,
@@ -55,7 +56,7 @@ enum Does<'j> {
 
 piece!(Changes, "home.piece", owns "crates/shortcuts/src/errands.rs" "crates/shortcuts/src/crashes.rs");
 
-// SAFETY: it only reads what is on the table, and puts there numbers, names and the dolphin. Nothing else stays but the wakers
+// SAFETY: it only reads what it is given, and leaves numbers, names and the dolphin in it. Nothing else stays but the wakers
 // of the card, which are of the executor.
 unsafe impl Piece for Changes {
     type Job<'j> = Job<'j>;
@@ -123,6 +124,25 @@ pub async fn look(look: Look<'_>, stop: &Stop, arena: &'static Arena, keeper: &'
     }
 }
 
+/// How long it waits before it asks for room again.
+const AGAIN: Duration = Duration::from_millis(500);
+
+/// What goes between the files and the screens is large, and is there for a moment after another card, or after the person
+/// changed something.
+struct InArena(&'static Arena);
+
+impl shortcuts::Places for InArena {
+    type Place<T: Unpin> = Kept<T>;
+
+    fn place<T: Unpin>(&self, make: impl FnOnce() -> T) -> Option<Kept<T>> {
+        Kept::new(self.0, make)
+    }
+
+    async fn wait(&self) {
+        Timer::after(AGAIN).await;
+    }
+}
+
 /// Waits for room, and with `is_needed` also for a file that is whole.
 async fn once_loaded<P: Piece>(
     arena: &'static Arena,
@@ -131,7 +151,7 @@ async fn once_loaded<P: Piece>(
 ) -> Result<Loaded<P>, Refusal<Error>> {
     loop {
         match load::<P>(arena, keeper).await {
-            Err(why) if is_needed || matches!(why, Refusal::NoRoom) => Timer::after_millis(500).await,
+            Err(why) if is_needed || matches!(why, Refusal::NoRoom) => Timer::after(AGAIN).await,
             loaded => return loaded,
         }
     }
@@ -158,7 +178,7 @@ const TARGETS: [u8; 2] = [7, 0];
 
 /// What the task and the screens share.
 struct Shared {
-    table: Table,
+    table: Table<InArena>,
     /// Whether the report of a crash is on the card, once that is known.
     is_reported: Cell<Option<bool>>,
     has_keys: Cell<bool>,
@@ -187,7 +207,7 @@ pub fn start(
     arena: &'static Arena,
 ) -> Home {
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(
-        : Shared = Shared { table: Table::default(), is_reported: Cell::new(None), has_keys: Cell::new(true) }
+        : Shared = Shared { table: Table::new(InArena(arena)), is_reported: Cell::new(None), has_keys: Cell::new(true) }
     ));
     tasks.spawn(defmt::unwrap!(run(shared, Tools { arena, keeper, desk }, keys)));
     let hang = matches!(crash::waiting(), Some((record, _)) if record.cause() == Cause::Hang);
@@ -215,7 +235,7 @@ async fn keep(shared: &Shared, Tools { arena, keeper, mut desk }: Tools) {
     let card = desk.card();
     let perform = async |does: Does<'_>| {
         // Until its code is repaired nobody reads the files, or what is new would count over what is old.
-        let is_needed = matches!(does, Does::Errand(Errand::Brings(_) | Errand::Lists(..)));
+        let is_needed = matches!(does, Does::Errand(Errand::Brings { .. } | Errand::Lists(..)));
         match once_loaded::<Changes>(arena, keeper, is_needed).await {
             Ok(code) => code.perform(Job { card, does }).await,
             Err(Refusal::Unread(error)) => Err(error),

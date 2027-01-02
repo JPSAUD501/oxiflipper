@@ -4,8 +4,8 @@
 //! and one area that deletes, names and places for all of them.
 
 use oxiflipper_design::{
-    Action, Axis, Content, HOLD, Icon, Key, Line, List, Message, Name, Pad, Picture, Question, Row, Side, Signal, Text,
-    Touch, View, step,
+    Action, Axis, Content, Frame, HOLD, Icon, Key, Line, List, Message, Name, Pad, Picture, Question, Row, Side,
+    Signal, Text, Touch, View, step,
 };
 use oxiflipper_protocol::oxi::{Effect, JobFound, Operation, ProblemCode, Request, TagReadResult, TagReadTechnology};
 use oxiflipper_ui::{
@@ -1338,7 +1338,7 @@ impl Device {
             if let Some(how) = self.memory.news(self.now) {
                 self.shell.arrived(how);
             }
-            self.shell.picture();
+            self.shell.show_on(&mut Frame::new());
         }
     }
 

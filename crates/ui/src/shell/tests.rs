@@ -208,7 +208,7 @@ fn shell(screen: Screen) -> Shell<Screen> {
 fn wait(shell: &mut Shell<Screen>, milliseconds: u32) {
     for _ in 0..milliseconds / 10 {
         shell.tick(shell.now + 10);
-        shell.picture();
+        shell.show_on(&mut Frame::new());
     }
 }
 
@@ -643,7 +643,7 @@ fn what_changes_again_and_again_does_not_take_a_key_away() {
                         }
                     });
                 }
-                shell.picture();
+                shell.show_on(&mut Frame::new());
             }
         };
         for _ in 0..20 {
@@ -802,7 +802,7 @@ fn a_thumb_that_rolls_over_everything_leaves_nothing_going_on() {
     for count in 1..=24 {
         let mut remote = Shell::new(Remote(0), shell(Screen::Home).settings);
         remote.tick(1000);
-        remote.picture();
+        remote.show_on(&mut Frame::new());
         let around = |place: usize| RING[place % RING.len()];
         remote.down(Key::Ok, remote.now);
         for place in 0..count {
@@ -1667,14 +1667,14 @@ fn a_key_does_the_same_whatever_is_moving() {
             shell.start_up(0);
             shell
         });
-        let mut shown = [None, None];
+        let mut shown = [Frame::new(), Frame::new()];
         for _ in 0..40 {
             let (does, key, pause) = (below(12), Key::ALL[below(6) as usize], below(20) * 10);
             let down_for = if does < 3 { HOLD } else { below(8) * 10 };
             for (shell, shown) in shells.iter_mut().zip(&mut shown) {
                 let mut wait = |shell: &mut Shell<Screen>, milliseconds: u32| {
                     for _ in 0..milliseconds / 10 {
-                        *shown = shell.picture().cloned().or(shown.take());
+                        shell.show_on(shown);
                         shell.tick(shell.now + 10);
                     }
                 };
@@ -1709,14 +1709,14 @@ fn a_key_does_the_same_whatever_is_moving() {
         for (shell, shown) in shells.iter_mut().zip(&mut shown) {
             // The longest name went by, and a passcode is taken again.
             for _ in 0..20_000 {
-                *shown = shell.picture().cloned().or(shown.take());
+                shell.show_on(shown);
                 if shell.next_picture().is_none() {
                     break;
                 }
                 shell.tick(shell.now + 10);
             }
             assert!(shell.next_picture().is_none(), "{round}: the display is left alone at the end");
-            assert!(*shown == Some(shell.draw()), "{round}: the last picture is the one at rest");
+            assert!(*shown == shell.draw(), "{round}: the last picture is the one at rest");
         }
         assert!(shown[0] == shown[1], "{round}");
     }

@@ -34,7 +34,7 @@ use oxiflipper_area_home as home;
 use oxiflipper_area_ibutton as ibutton;
 use oxiflipper_card::Seen;
 use oxiflipper_catalog::System;
-use oxiflipper_design::{Action, Content, Icon, Key, Message, Picture, Text, View};
+use oxiflipper_design::{Action, Content, Frame, Icon, Key, Message, Picture, Text, View};
 use oxiflipper_firmware_modules::{Errand, Marked, MinePorts};
 use oxiflipper_hash::Sha256;
 use oxiflipper_ibutton::{Dallas, Rom};
@@ -430,7 +430,7 @@ impl Person {
             None => {}
         }
         self.answer().await;
-        if self.shell.picture().is_some() {
+        if self.shell.show_on(&mut Frame::new()) {
             self.drawn = Instant::now();
         }
     }
@@ -644,7 +644,7 @@ impl Person {
         self.now = start;
         self.shell.down(Key::Down, millis(start));
         self.answer().await;
-        while self.shell.picture().is_none() {
+        while !self.shell.show_on(&mut Frame::new()) {
             self.turn().await;
         }
         let took = (Instant::now() - start).as_micros() as u32;

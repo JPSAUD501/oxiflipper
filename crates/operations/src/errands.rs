@@ -60,14 +60,23 @@ impl<A, S> Errands<A, S> {
     }
 
     pub(crate) fn poll_said(&self, cx: &mut Context<'_>) -> Poll<S> {
+        self.poll_asker(cx, || self.said.take())
+    }
+
+    /// Ready once this is there, for the task that asks.
+    pub(crate) fn poll_asker<T>(&self, cx: &mut Context<'_>, look: impl FnOnce() -> Option<T>) -> Poll<T> {
         self.asker.register(cx.waker());
-        self.said.take().map_or(Poll::Pending, Poll::Ready)
+        look().map_or(Poll::Pending, Poll::Ready)
+    }
+
+    pub(crate) fn wake_asker(&self) {
+        self.asker.wake();
     }
 
     /// Answers whoever waits now, in place of the one who does it.
     pub(crate) fn say(&self, said: S) {
         self.said.set(Some(said));
-        self.asker.wake();
+        self.wake_asker();
     }
 
     /// Does what is asked for, one after the other.

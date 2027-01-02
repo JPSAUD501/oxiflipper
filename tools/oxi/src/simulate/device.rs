@@ -9,7 +9,7 @@ use std::{cell::RefCell, collections::VecDeque};
 use oxiflipper_area_connection as connection;
 use oxiflipper_area_update::INSTALLS;
 use oxiflipper_catalog::{Options, Work, tv_colors};
-use oxiflipper_design::{Key, Turn};
+use oxiflipper_design::{Frame, Key, Turn};
 use oxiflipper_device::{End as Ends, Messages};
 use oxiflipper_link::{
     Area, Areas, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Pairing, Program, SessionId, Ticket, Who,
@@ -793,7 +793,7 @@ impl<'r, 'b> Flipper<'r, 'b> {
     fn look(&mut self) {
         self.inside.knows(self.link.get_mut());
         // It tells the shell what the person sees, by which it knows what a key is for.
-        self.inside.shell.picture();
+        self.inside.shell.show_on(&mut Frame::new());
         let picture = self.inside.picture();
         if picture != self.picture {
             self.picture = picture;

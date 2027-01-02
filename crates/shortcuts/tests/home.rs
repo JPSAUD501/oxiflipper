@@ -9,7 +9,7 @@ use std::task::Poll;
 
 use oxiflipper_design::{Key, Line, Text};
 use oxiflipper_ports::{Desk, Files, Slot, WakerSlot, serve};
-use oxiflipper_pretend::{Device, Tasks};
+use oxiflipper_pretend::{Boxes, Device, Tasks};
 use oxiflipper_services::{
     calendar::Stamp,
     record::{Cause, DEPTH, Facts, Fault, RadioCore, Record, Registers},
@@ -26,7 +26,8 @@ const NOW: u64 = 1_790_000_000;
 struct Room {
     device: Device,
     desks: [Desk; 2],
-    table: Table,
+    boxes: Boxes,
+    table: Table<Boxes>,
     /// The serial number of the one that comes next, or that there is none.
     news: Cell<Option<Option<u32>>>,
     keeper: WakerSlot,
@@ -44,7 +45,8 @@ struct Screens {
 
 impl Room {
     fn with(all: &[(&str, &[u8])]) -> Self {
-        let room = Self::default();
+        let boxes = Boxes::default();
+        let room = Self { table: Table::new(boxes.clone()), boxes, ..Self::default() };
         all.iter().for_each(|(path, bytes)| room.device.card.put(path, bytes));
         room
     }
@@ -245,6 +247,30 @@ fn a_change_for_one_card_is_never_written_to_another() {
         assert_eq!(room.text("favorites.txt").as_bytes(), theirs, "after {steps} steps");
         assert_eq!((screens.favorites.count(), screens.favorites.next()), (2, None));
     }
+}
+
+#[test]
+fn what_finds_no_room_goes_there_as_soon_as_there_is_some() {
+    let room = Room::with(&[("favorites.txt", b"/ext/nfc/Office.nfc\n")]);
+    let (mut screens, mut tasks) = (Screens::default(), room.tasks());
+    room.boxes.set_full(true);
+    room.card(Some(1));
+    screens.settle(&room, &mut tasks);
+    assert!(!screens.favorites.is_there());
+    room.boxes.set_full(false);
+    screens.settle(&room, &mut tasks);
+    assert_eq!(screens.favorites.count(), 1);
+
+    room.boxes.set_full(true);
+    screens.favorites.add(place("nfc"), None).expect("room");
+    screens.at_home.arrows.set(HELD_UP, Some(place("nfc")));
+    screens.settle(&room, &mut tasks);
+    assert_eq!(room.text("favorites.txt"), "/ext/nfc/Office.nfc\n");
+    room.boxes.set_full(false);
+    screens.settle(&room, &mut tasks);
+    assert_eq!((room.rows(List::Favorites).len(), screens.favorites.next()), (2, None));
+    assert!(room.text("oxiflipper/home.txt").contains(": place nfc\n"));
+    assert_eq!(screens.troubles, []);
 }
 
 #[test]

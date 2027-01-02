@@ -28,7 +28,7 @@ pub struct Terminal {
 
 impl Terminal {
     pub fn new(files: Files, device: Fake) -> Self {
-        let mut shell = Shell::new(&const { All::LIST.with_ours() });
+        let mut shell = Shell::new(&const { All::LIST.with_ours() }, Box::leak(Box::new([0; _])));
         shell.open(Greeting { drawing: "", firmware: "Oxiflipper" }, Trust::Yes, 0);
         let world = World::around(&files, &device);
         let commands = Running::new(world.commands(device));

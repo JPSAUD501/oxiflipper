@@ -503,10 +503,8 @@ async fn interface(bench: &'static Bench, keeper: &'static card::Keeper, console
         }
         go_on(bench, shell, &mut number);
         bench.users.close(shell.is_locked());
-        if shell.is_due()
-            && let Some(picture) = shell.picture()
-        {
-            display::show(picture).await;
+        if shell.is_due() {
+            display::change(|glass| shell.show_on(glass)).await;
         }
     }
 }

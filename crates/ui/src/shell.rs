@@ -7,8 +7,8 @@
 
 use core::{cell::RefCell, mem::MaybeUninit};
 use oxiflipper_design::{
-    Action, Begins, Canvas, Color, Content, Cue, Detail, Fit, Frame, Icon, Key, Line, List, Meaning, Moment, Motion,
-    NamesRead, Needs, Pattern, Picture, Row, Signal, Takes, Touch, Trail, Turn, View, leap,
+    Action, Begins, Canvas, Color, Content, Cue, Detail, Display, Fit, Frame, Icon, Key, Line, List, Meaning, Moment,
+    Motion, NamesRead, Needs, Pattern, Picture, Row, Signal, Takes, Touch, Trail, Turn, View, leap,
     system::{self, ASKING, CLOSING, COMMAND, START},
     theme::Theme,
 };
@@ -941,7 +941,7 @@ impl<A: App> Shell<A> {
         self.is_stale = true;
     }
 
-    /// Whether [`Shell::picture`] could have another one. Whoever has to wait for the display asks this before, and goes
+    /// Whether [`Shell::show_on`] could have another one. Whoever has to wait for the display asks this before, and goes
     /// on with the keys meanwhile.
     pub fn is_due(&self) -> bool {
         self.is_new || self.is_old() || self.is_step_due()
@@ -952,12 +952,13 @@ impl<A: App> Shell<A> {
         self.stays_for().is_none() && (self.is_stale || self.is_picture_due() || self.marks() != self.marked)
     }
 
-    /// The picture, when there is another one for the display.
-    pub fn picture(&mut self) -> Option<&Frame> {
+    /// Shows the picture, or the next step of the way to it. Says whether the display had another one. It is the same
+    /// display each time, because that way goes on from what is there.
+    pub fn show_on(&mut self, display: &mut dyn Display) -> bool {
         if self.is_old() {
             self.look_again();
         }
-        self.passing_picture()
+        self.pass_on(display)
     }
 
     /// Whether Back is down where it stops the work, so that it is over as soon as the key is up, or was held. The work

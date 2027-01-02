@@ -9,7 +9,7 @@ use oxiflipper_ports::{
 };
 use oxiflipper_stays::Stays;
 
-use crate::{gate::Like, options::Number, words::Both};
+use crate::{gate::Like, memory::KeptPath, options::Number, words::Both};
 
 /// All that can go on beside what the screen itself does. The list is closed, so the person can always see each of them:
 /// it is what they look at, or it has a mark in the status line, and one that stays on after its screen has a row in the quick panel, too. There is
@@ -84,13 +84,36 @@ impl Beside {
 }
 
 /// What one that [lasts](Beside::lasts) does. It goes on with no area open and while an app has all of the memory, so it is
-/// kept as it is, with nothing of its area.
+/// kept as it is, with nothing of its area. The path is by far the largest thing in it, so who passes it on can have `P` in
+/// its place, which says where the path is.
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the path in")]
 #[derive(Clone, PartialEq, Debug, Stays)]
-pub enum Lasting {
+pub enum Lasting<P = Line> {
     FiveVolts,
     Beacon { every: Number<1, 10>, strength: Number<0, 6> },
-    Disk { path: Line, is_read_only: bool },
+    Disk { path: P, is_read_only: bool },
+}
+
+impl<P> Lasting<P> {
+    /// The same with this in the place of the path.
+    pub fn with_path<Q>(&self, path: impl FnOnce(&P) -> Q) -> Lasting<Q> {
+        match self {
+            Self::FiveVolts => Lasting::FiveVolts,
+            Self::Beacon { every, strength } => Lasting::Beacon { every: *every, strength: *strength },
+            Self::Disk { path: of, is_read_only } => Lasting::Disk { path: path(of), is_read_only: *is_read_only },
+        }
+    }
+}
+
+impl<P: KeptPath> Lasting<P> {
+    /// The same with the path itself. None when that is gone.
+    pub(crate) fn read(&self) -> Option<Lasting> {
+        Some(match self {
+            Self::FiveVolts => Lasting::FiveVolts,
+            Self::Beacon { every, strength } => Lasting::Beacon { every: *every, strength: *strength },
+            Self::Disk { path, is_read_only } => Lasting::Disk { path: path.read()?, is_read_only: *is_read_only },
+        })
+    }
 }
 
 impl Lasting {
@@ -103,13 +126,24 @@ impl Lasting {
     }
 }
 
-/// What one of them finds out.
+/// What one of them finds out. The name is the largest thing in it, so who passes it on can have `U` in its place.
 #[derive(Clone, PartialEq, Debug, Stays)]
-pub enum Lasted {
+pub enum Lasted<U = User> {
     Supply(Supply),
     Disk(State),
     /// Who has the cable.
-    Cable(User),
+    Cable(U),
+}
+
+impl<U> Lasted<U> {
+    /// The same with this in the place of the name.
+    pub fn with_user<V>(&self, user: impl FnOnce(&U) -> V) -> Lasted<V> {
+        match self {
+            Self::Supply(supply) => Lasted::Supply(*supply),
+            Self::Disk(state) => Lasted::Disk(*state),
+            Self::Cable(of) => Lasted::Cable(user(of)),
+        }
+    }
 }
 
 /// Which of them go on now.

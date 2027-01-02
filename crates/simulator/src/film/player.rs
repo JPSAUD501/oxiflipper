@@ -92,6 +92,7 @@ pub fn play(script: &Script, turn: Turn, mut hands: impl Hands) -> Result<Reel, 
 /// The device, with its keys and its light.
 pub struct Device {
     shell: Shell,
+    display: Frame,
     world: World,
     contacts: Contacts,
     closed: Closed,
@@ -132,6 +133,7 @@ impl Device {
         let settings = Settings { sound: Some(true), ..Settings::new(language, turn) };
         let mut device = Self {
             shell: Shell::new(Catalog::default(), settings),
+            display: Frame::new(),
             world: World::new(room),
             contacts: Contacts::default(),
             closed: 0,
@@ -223,7 +225,7 @@ impl Device {
             return self.restart(&why);
         }
 
-        let picture = self.shell.picture().cloned();
+        let picture = self.shell.show_on(&mut self.display).then(|| self.display.clone());
         let started = self.shell.started().is_some();
         if started {
             self.reel.feels(now);

@@ -578,10 +578,7 @@ async fn interface(seat: Seat) {
         report.arena = report.arena.max((all - arena.free()) as u32);
         report.job = report.job.max(desk.job.get() as u32);
         (report.ran, report.refused) = (desk.ran.get(), desk.refused.get());
-        if shell.is_due()
-            && let Some(picture) = shell.picture()
-        {
-            display::show(picture).await;
+        if shell.is_due() && display::change(|glass| shell.show_on(glass)).await {
             trial.shows(Instant::now());
         }
         let now = shell.revision();

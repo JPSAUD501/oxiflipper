@@ -11,7 +11,7 @@ use std::{
 };
 
 use oxiflipper_calls::{Answer, Asks, Did, Ends, Event, Request, Wish};
-use oxiflipper_design::{DELAY, HOLD, Key, REPEAT, Signal, Touch, Turn};
+use oxiflipper_design::{DELAY, Frame, HOLD, Key, REPEAT, Signal, Touch, Turn};
 use oxiflipper_kit::{self as kit, By, End as Typing, Next, Refusal, Right, Rights, Through, Typed};
 use oxiflipper_ports::{Desk, Slot, serve};
 use oxiflipper_pretend::{Clock as Hand, Device, Served, Tasks};
@@ -87,7 +87,7 @@ impl Play<'_> {
             self.tasks.run_for(&self.clock, 10);
             self.game.tick(&mut self.shell, self.clock.time() as u32);
             catch_up(&mut self.shell);
-            self.shell.picture();
+            self.shell.show_on(&mut Frame::new());
         }
     }
 

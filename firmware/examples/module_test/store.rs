@@ -5,6 +5,7 @@
 
 use core::{cell::Cell, convert::Infallible, future::poll_fn, ops::Deref};
 
+use oxiflipper_design::Line;
 use oxiflipper_firmware_modules::{self as parts, Marked};
 use oxiflipper_modules::{self as modules, Beside, Files, Source};
 use oxiflipper_storage::Error;
@@ -16,7 +17,7 @@ use crate::{
     loader::Loaded,
     made,
     rooms::{self, Erased, Room, Rooms, Shelves},
-    slips::{Found, Work},
+    slips::{Found, LentDisk, PathOfDisk, Work},
 };
 
 pub struct Store {
@@ -29,7 +30,7 @@ pub struct Store {
 
 impl Store {
     pub const fn new(arena: &'static Arena) -> Self {
-        let shelves = Shelves(modules::Store::new(arena, &made::MANIFEST));
+        let shelves = Shelves(modules::Store::new(arena, &made::MANIFEST), LentDisk::new());
         Self { arena, shelves, is_on_card: Cell::new(false), loads: Cell::new(0) }
     }
 
@@ -100,8 +101,13 @@ impl Memory for Lent {
     type Work<R: Registry> = Work;
     type Found<R: Registry> = Found;
     type Held<R: Registry> = Erased<()>;
+    type Path = PathOfDisk;
 
     const LIBRARY: Library = Library::Parts;
+
+    fn keep_path(&mut self, path: &Line) -> PathOfDisk {
+        self.0.shelves.1.keep(path)
+    }
 
     fn place<T: Stays + Default>(&mut self) -> Result<Room<T>, NotHere> {
         Rooms::<true>(&self.0.shelves).place()
@@ -119,7 +125,7 @@ impl Memory for Lent {
         Rooms::<true>(&self.0.shelves).first_block(shape)
     }
 
-    fn work<R: Registry>(&mut self, part: PartId, wanted: Wanted<'_, Marked>) -> Option<Work> {
+    fn work<R: Registry>(&mut self, part: PartId, wanted: Wanted<'_, Marked, PathOfDisk>) -> Option<Work> {
         Rooms::<true>(&self.0.shelves).work::<R>(part, wanted)
     }
 

@@ -324,6 +324,8 @@ enum Air {
 /// The made-up things, in the shell that the real ones run in.
 pub struct Gallery {
     pub shell: Shell<Flows>,
+    /// What the person sees.
+    display: Frame,
     now: u32,
     /// What happened outside that the shell did not take yet.
     late: Option<fn(&mut Flows) -> Change>,
@@ -431,7 +433,7 @@ impl Gallery {
             name: Text::of("Tuca"),
             ..Condition::default()
         });
-        Self { shell, now: 0, late: None }
+        Self { shell, display: Frame::new(), now: 0, late: None }
     }
 
     /// Presses keys one after the other, named as the person sees them.
@@ -481,6 +483,7 @@ impl Gallery {
     fn tap(&mut self, key: Key) {
         let key = self.turn().pressed(key);
         self.down(key);
+        self.shell.show_on(&mut self.display);
         self.up(key);
     }
 
@@ -558,7 +561,7 @@ impl Gallery {
 
     pub fn tick(&mut self, now: u32) {
         self.pass(now.wrapping_sub(self.now));
-        self.shell.picture();
+        self.shell.show_on(&mut self.display);
     }
 
     /// The same, before the display asks for the picture.

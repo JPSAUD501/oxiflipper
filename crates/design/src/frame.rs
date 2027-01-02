@@ -35,6 +35,39 @@ pub struct Frame {
     pub(crate) strips: Strips,
 }
 
+/// What the person sees right now. The way from one picture to the next changes it in place, so nobody has to keep a
+/// picture for that. A [`Frame`] is one for whoever has no display.
+pub trait Display {
+    /// This is the picture from now on.
+    fn take(&mut self, picture: &Frame);
+
+    /// The dots of a column, with the top one in bit 0.
+    fn column(&self, x: usize) -> u64;
+
+    fn set_column(&mut self, x: usize, dots: u64);
+}
+
+impl Display for Frame {
+    fn take(&mut self, picture: &Frame) {
+        self.clone_from(picture);
+    }
+
+    fn column(&self, x: usize) -> u64 {
+        column(self.strips.as_chunks().0, x)
+    }
+
+    fn set_column(&mut self, x: usize, dots: u64) {
+        for (strip, dots) in self.strips.as_chunks_mut::<WIDTH>().0.iter_mut().zip(dots.to_le_bytes()) {
+            strip[x] = dots;
+        }
+    }
+}
+
+/// A column of these strips, as a [`Display`] gives it.
+pub fn column(strips: &[[u8; WIDTH]], x: usize) -> u64 {
+    strips.iter().rev().fold(0, |dots, strip| dots << STRIP_ROWS | u64::from(strip[x]))
+}
+
 /// Two that look and do the same are the same picture, whenever they were drawn.
 impl PartialEq for Frame {
     fn eq(&self, other: &Self) -> bool {
@@ -438,16 +471,6 @@ impl Frame {
     /// The strips from top to bottom.
     pub fn strips(&self) -> impl Iterator<Item = &[u8; WIDTH]> {
         self.strips.as_chunks().0.iter()
-    }
-
-    /// Puts these rows of the next picture in a column, and makes others clear and dark after that. The top one is in bit 0.
-    pub(crate) fn mix(&mut self, next: &Self, x: usize, [rows, clear, dark]: [u64; 3]) {
-        let (rows, clear, dark) = (rows.to_le_bytes(), clear.to_le_bytes(), dark.to_le_bytes());
-        let (strips, others) = (self.strips.as_chunks_mut::<WIDTH>().0, next.strips.as_chunks::<WIDTH>().0);
-        for (at, (strip, other)) in strips.iter_mut().zip(others).enumerate() {
-            let (before, rows) = (strip[x], rows[at]);
-            strip[x] = (before & !rows | other[x] & rows) & !clear[at] | dark[at];
-        }
     }
 
     pub(crate) const fn stage(&self) -> &Stage {

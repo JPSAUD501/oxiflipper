@@ -42,6 +42,7 @@ use oxiflipper_area_pins::{
     self as area, Listen, Parts, UartParts, WiredParts, keep_five_volts, perform, perform_uart, perform_wired,
 };
 use oxiflipper_card::Seen;
+use oxiflipper_design::Frame;
 use oxiflipper_header::{self as wired, Pin};
 use oxiflipper_parts::{
     charger::{self, ADDRESS, STATE},
@@ -488,7 +489,7 @@ async fn front(room: &'static Room, desk: OwnDesk, adapter: &'static Adapter<Qui
         let done = if part == 0 {
             let kept = Kept::new(NAME, brings);
             let parts = Parts {
-                pins: &mut &kept,
+                pins: &mut &*kept,
                 power: &mut power,
                 modules: &Plugged,
                 slot: Slot::new(desk.card()),
@@ -609,7 +610,7 @@ async fn screens(room: &'static Room, keys: keys::Wires) {
         [FRONT, BESIDE].into_iter().for_each(|lane| device.hear(lane));
         device.work();
         // It is drawn all the same, because the jobs have to bear that.
-        _ = device.shell.picture();
+        device.shell.show_on(&mut Frame::new());
         if said.elapsed() > Duration::from_millis(100) {
             said = Instant::now();
             REPORT.stack_left.store(stack_left(), Relaxed);

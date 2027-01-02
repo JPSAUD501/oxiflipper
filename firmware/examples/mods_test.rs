@@ -353,8 +353,7 @@ impl Stage {
             if self.shell.is_due() {
                 display::is_free().await;
                 let before = Instant::now();
-                if let Some(picture) = self.shell.picture() {
-                    display::show(picture).await;
+                if display::change(|glass| self.shell.show_on(glass)).await {
                     self.longest = self.longest.max(before.elapsed());
                 }
             }
