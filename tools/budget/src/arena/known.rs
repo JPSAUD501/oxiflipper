@@ -51,7 +51,7 @@ pub const ALONE: &[Known] = &[
     },
     Known {
         why: "The window of an archive is beside the largest part of the files.",
-        cases: &["files-jobs", "files-unpack"],
+        cases: &["files-unpack"],
     },
     Known {
         why: "The 34 KB to read a package are beside the whole code of the screens.",
@@ -99,6 +99,7 @@ pub const AFTER: &[Known] = &[
             "computer",
             "diagnostics-reach",
             "files",
+            "files-jobs",
             "files-make",
             "ibutton",
             "infrared",
