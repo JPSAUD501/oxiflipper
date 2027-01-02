@@ -697,8 +697,8 @@ impl Owner<'_> {
                 let sheet = known.sheet()?;
                 begin(keys, sheet);
                 // An app that nobody pairs with takes no room.
-                if let Some(whose @ Whose::Book(book)) = &visit.whose
-                    && self.shelf.keep(whose, sheet).is_err()
+                if let Some(Whose::Book(book)) = &visit.whose
+                    && self.shelf.keep_book(*book, sheet).is_err()
                 {
                     self.say(Trouble::Unkept(*book));
                 }

@@ -190,7 +190,7 @@ impl<'p> Shelf<'p> {
             return Ok(());
         }
         opened.keys = keys;
-        let kept = self.keep(&Whose::Book(book), sheet).and_then(|_| self.wrote(book, sum, sum_of(sheet)));
+        let kept = self.keep_book(book, sheet).and_then(|_| self.wrote(book, sum, sum_of(sheet)));
         opened.trouble = kept.err().map(|_| Trouble::Unkept(book));
         Ok(())
     }
@@ -209,12 +209,18 @@ impl<'p> Shelf<'p> {
     /// Keeps what is on the sheet on the device, and says whether something in it was new. The second core may not write
     /// to the sheet meanwhile.
     pub fn keep(&mut self, whose: &Whose, sheet: &mut Sheet) -> Result<bool, Unkept> {
-        let keys = keys_of(sheet);
-        head(sheet, keys);
-        let book = match whose {
-            Whose::Book(book) => *book,
-            Whose::App(folder) => return self.keep_app(folder, sheet),
-        };
+        match whose {
+            Whose::Book(book) => self.keep_book(*book, sheet),
+            Whose::App(folder) => {
+                head(sheet, keys_of(sheet));
+                self.keep_app(folder, sheet)
+            }
+        }
+    }
+
+    /// The same for a book, which takes little of the stack.
+    pub fn keep_book(&mut self, book: Book, sheet: &mut Sheet) -> Result<bool, Unkept> {
+        head(sheet, keys_of(sheet));
         if self.sum(book) == Some(sum_of(sheet)) {
             return Ok(false);
         }
