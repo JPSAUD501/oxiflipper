@@ -22,9 +22,32 @@ pub enum Packets {}
 /// start the radio, the crystal stops in sleep, and nothing is sent because something was received.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Preset<M> {
-    registers: Registers,
-    power: [u8; 8],
+    settings: Settings,
     mode: PhantomData<M>,
+}
+
+/// A preset without what it is for, so that the device has the code for both once.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Settings {
+    pub registers: Registers,
+    /// As the preset has it. What the chip gets depends on the band.
+    pub power: [u8; 8],
+}
+
+impl Settings {
+    /// What the chip does with them, and not what somebody says that they are for.
+    pub const fn are_for_packets(&self) -> bool {
+        self.registers.get(Pktctrl0) & FORMAT == 0
+    }
+
+    /// How far the middle of the signal is from where the chip is tuned, in the steps of the frequency word. A channel
+    /// moves it, and so does an offset.
+    pub const fn shift(&self) -> i32 {
+        let spacing = (256 + self.registers.get(Mdmcfg0) as i32) << (self.registers.get(Mdmcfg1) & 0b11);
+        let channel = (self.registers.get(Channr) as i32 * spacing) >> 2;
+        let offset = self.registers.get(Fsctrl0) as i8 as i32 * 4;
+        channel + offset
+    }
 }
 
 /// Why a preset from a file cannot be used.
@@ -73,7 +96,7 @@ impl Preset<Direct> {
             SYNCHRONOUS | ASYNCHRONOUS => registers,
             _ => registers.with(Pktctrl0, control & !FORMAT | ASYNCHRONOUS),
         };
-        Self { registers: wired(registers), power, mode: PhantomData }
+        Self { settings: Settings { registers: wired(registers), power }, mode: PhantomData }
     }
 
     /// From a file: pairs of an address and a value, a pair whose address is 0, and the power. What comes after is left
@@ -120,7 +143,7 @@ impl Preset<Packets> {
             .with(Pktctrl0, registers.get(Pktctrl0) & !(FORMAT | LENGTH) | VARIABLE)
             .with(Pktctrl1, registers.get(Pktctrl1) | APPEND)
             .with(Pktlen, LONGEST_PACKET as u8);
-        Self { registers: wired(registers), power, mode: PhantomData }
+        Self { settings: Settings { registers: wired(registers), power }, mode: PhantomData }
     }
 
     /// From a file, as for a signal. How long a packet can be stays as it is here, whatever the file says.
@@ -134,26 +157,17 @@ impl Preset<Packets> {
 }
 
 impl<M> Preset<M> {
-    pub(crate) const fn registers(&self) -> &Registers {
-        &self.registers
+    pub(crate) const fn settings(&self) -> &Settings {
+        &self.settings
     }
 
     /// What it writes over a reset, as addresses and values, for whoever looks for a fault in it.
-    pub fn settings(&self) -> impl Iterator<Item = (u8, u8)> {
-        self.registers.changes().map(|(register, value)| (register as u8, value))
+    pub fn changes(&self) -> impl Iterator<Item = (u8, u8)> {
+        self.settings.registers.changes().map(|(register, value)| (register as u8, value))
     }
 
     pub const fn power(&self) -> &[u8; 8] {
-        &self.power
-    }
-
-    /// How far the middle of the signal is from where the chip is tuned, in the steps of the frequency word. A channel
-    /// moves it, and so does an offset.
-    pub(crate) const fn shift(&self) -> i32 {
-        let spacing = (256 + self.registers.get(Mdmcfg0) as i32) << (self.registers.get(Mdmcfg1) & 0b11);
-        let channel = (self.registers.get(Channr) as i32 * spacing) >> 2;
-        let offset = self.registers.get(Fsctrl0) as i8 as i32 * 4;
-        channel + offset
+        &self.settings.power
     }
 }
 

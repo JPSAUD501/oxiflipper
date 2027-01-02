@@ -95,7 +95,7 @@ impl Desk {
             output: bench.spi_out.reborrow(),
         };
         let chip = inside(wires.for_subghz(), &mut bench.subghz_select, &mut bench.subghz_antenna);
-        let mut half = Half::new("inside", chip, wire, law);
+        let mut half = Half::inside(chip, wire, law);
         let mut radio = SubGhz::new(&mut half, None, law);
         match select(pin!(job(&mut radio)), pin!(sound)).await {
             Either::First(done) => done,

@@ -422,8 +422,8 @@ async fn with_module(world: &World, work: impl AsyncFnOnce(&mut dyn oxiflipper_p
     let (timer, data) = (bench.timer_2.reborrow(), bench.subghz_data.reborrow());
     let (wire, other_wire) = DataWire::both(timer, data, (pins.data.pin(), &comparator), &lane, &outlets);
     let chip = subghz::inside(bus, &mut bench.subghz_select, &mut bench.subghz_antenna);
-    let mut inside = Half::new("inside", chip, wire, law);
-    let mut outside = Half::new("outside", module, other_wire, law);
+    let mut inside = Half::inside(chip, wire, law);
+    let mut outside = Half::outside(module, other_wire, law);
     work(&mut SubGhz::new(&mut inside, Some(&mut outside), law)).await
 }
 

@@ -4,9 +4,7 @@
 
 use std::cell::Cell;
 
-use oxiflipper_cc1101::{
-    Airtime, Band, Frequency, Payload, Place, Preset, Radio, Range, Refusal, Region, Rules, Trouble,
-};
+use oxiflipper_cc1101::{Airtime, Band, Frequency, Payload, Place, Preset, Range, Refusal, Region, Rules, Trouble};
 
 use crate::pretend::{Bench, run};
 
@@ -27,9 +25,8 @@ fn at(hertz: u32) -> Frequency {
 
 /// A signal for so long, by a job that is dropped.
 fn send(bench: &Bench, airtime: &Airtime, rules: &Rules<'_>, hertz: u32, milliseconds: u64) -> Result<(), Trouble> {
-    let radio: Radio<Bench> = bench.radio("inside");
-    let tuned = radio.tune(&Preset::AM650, at(hertz)).expect("it tunes");
-    let _sending = tuned.send(rules, airtime).map_err(|failed| failed.trouble)?;
+    let mut radio = bench.tuned("inside", &Preset::AM650, hertz);
+    radio.send(rules, airtime)?;
     wait(milliseconds);
     Ok(())
 }
@@ -51,9 +48,9 @@ fn the_time_of_all_jobs_together_ends_and_comes_back() {
     let time_up = Refusal::TimeUp { minutes: 35 };
     assert_eq!(airtime.allows(&rules, at(hertz)), Err(time_up));
     assert_eq!(send(&bench, &airtime, &rules, hertz, 0), Err(Trouble::Refused(time_up)));
-    let tuned = bench.radio("inside").tune(&Preset::GFSK, at(hertz)).expect("it tunes");
-    let packet = tuned.send(&rules, &airtime, Payload::new(b"Hi").expect("it fits"));
-    assert_eq!(packet.err().map(|failed| failed.trouble), Some(Trouble::Refused(time_up)));
+    let mut radio = bench.tuned("inside", &Preset::GFSK, hertz);
+    let packet = radio.send_packet(&rules, &airtime, Payload::new(b"Hi").expect("it fits"));
+    assert_eq!(packet, Err(Trouble::Refused(time_up)));
     assert_eq!(bench.chip().air.len(), air, "nothing went on the air");
 
     // Another range has its own, and who ignores the region has no limit.
@@ -76,17 +73,17 @@ fn a_signal_that_goes_on_is_told_when_its_time_ends() {
     let region = Region::EUROPE;
     let rules = Rules { range: Range::Usual, place: Place::of(Some(&region)) };
     wait(7 * MINUTE);
-    let tuned = bench.radio("inside").tune(&Preset::AM650, at(433_920_000)).expect("it tunes");
-    let mut sending = tuned.send(&rules, &airtime).expect("it sends");
+    let mut radio = bench.tuned("inside", &Preset::AM650, 433_920_000);
+    radio.send(&rules, &airtime).expect("it sends");
     for _ in 0..29 {
         wait(MINUTE);
-        assert_eq!(sending.confirm(), Ok(()));
+        assert_eq!(radio.confirm(), Ok(()));
     }
     wait(MINUTE);
     // It began at seven minutes, and the first five minutes of that are forgotten at an hour and ten.
     let time_up = Refusal::TimeUp { minutes: 33 };
-    assert_eq!(sending.confirm(), Err(Trouble::Refused(time_up)));
-    drop(sending);
+    assert_eq!(radio.confirm(), Err(Trouble::Refused(time_up)));
+    drop(radio);
     bench.chip().assert_rest();
     assert_eq!(airtime.allows(&rules, at(433_920_000)), Err(time_up));
     assert_eq!(airtime.allows(&rules, at(868_350_000)), Ok(()));
@@ -98,10 +95,10 @@ fn a_packet_that_is_gone_does_not_count_on() {
     let (bench, airtime) = (Bench::new(None), Airtime::new(|| NOW.get()));
     let region = Region::EUROPE;
     let rules = Rules { range: Range::Usual, place: Place::of(Some(&region)) };
-    let tuned = bench.radio("inside").tune(&Preset::GFSK, at(433_920_000)).expect("it tunes");
-    let mut sending = tuned.send(&rules, &airtime, Payload::new(b"Hi").expect("it fits")).expect("it leaves");
-    run(sending.gone()).expect("it is gone");
+    let mut radio = bench.tuned("inside", &Preset::GFSK, 433_920_000);
+    radio.send_packet(&rules, &airtime, Payload::new(b"Hi").expect("it fits")).expect("it leaves");
+    run(bench.gone(&mut radio)).expect("it is gone");
     wait(40 * MINUTE);
-    drop(sending);
+    drop(radio);
     assert_eq!(airtime.allows(&rules, at(433_920_000)), Ok(()));
 }

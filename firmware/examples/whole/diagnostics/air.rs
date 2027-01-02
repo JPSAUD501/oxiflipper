@@ -16,7 +16,7 @@ use crate::{
     ports::{
         bench::air::{self, Radio},
         radio::{
-            half::{Half, Side},
+            half::Half,
             wire::{DataWire, Outlets},
         },
     },
@@ -53,7 +53,7 @@ async fn inside(test: &Test<'_>, held: Lent<'_>) -> Result<Ending, End> {
     let lane = Lane::new(dma!(bench, space));
     let outlets = Outlets::default();
     let wire = DataWire::new(bench.timer_2.reborrow(), bench.subghz_data.reborrow(), &lane, &outlets);
-    let mut half = Half::new("inside", radio, wire, law);
+    let mut half = Half::inside(radio, wire, law);
     test.go(Ports { air: &mut Radio::new(&mut half, law), ..idle.ports(test) }, held, None).await
 }
 
@@ -77,8 +77,7 @@ async fn outside(test: &Test<'_>, select: Select, held: Lent<'_>) -> Result<Endi
     let (outside, outlets) = ((pins.data.pin(), &comparator), Outlets::default());
     let (timer, inside) = (bench.timer_2.reborrow(), bench.subghz_data.reborrow());
     let (_, wire) = DataWire::both(timer, inside, outside, &lane, &outlets);
-    let mut half = Half::new("outside", radio, wire, law);
-    let half: &mut dyn Side = &mut half;
+    let mut half = Half::outside(radio, wire, law);
     let lost = pin!(lost(&loan, select.pins()));
-    test.go(Ports { air: &mut Radio::new(half, law), ..idle.ports(test) }, held, Some(lost)).await
+    test.go(Ports { air: &mut Radio::new(&mut half, law), ..idle.ports(test) }, held, Some(lost)).await
 }

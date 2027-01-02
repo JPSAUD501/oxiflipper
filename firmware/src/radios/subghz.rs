@@ -9,23 +9,84 @@ use core::fmt::Write;
 use cortex_m::asm;
 use embassy_stm32::{
     Peri,
-    gpio::{self, Flex, Output},
+    gpio::{self, Flex, Level, Output},
+    pac::{GPIOA, GPIOB},
     peripherals::{PA1, PB2},
 };
-use oxiflipper_cc1101::{DataPin, Front, Preset, Pull, Radio, Wiring};
-use oxiflipper_services::{Text, log::Level};
+use embedded_hal::{delay::DelayNs, spi::SpiBus};
+use oxiflipper_cc1101::{Board, DataPin, Front, Pull};
+use oxiflipper_services::{Text, log::Level as Weight};
 
-use super::spi::{Bus, Inside, Pause, Ready};
+use super::spi::{Bus, Pause};
 use crate::log;
 
-/// The chip for as long as one job has the bench, whatever state it is in. It is at rest as soon as nobody has it.
-pub fn inside<'b>(
-    bus: Bus<'b>,
-    select: &'b mut Output<'static>,
-    antenna: &'b mut Output<'static>,
-) -> Radio<Inside<'b>> {
-    let wiring = Wiring { bus, select, ready: Ready, delay: Pause };
-    Radio::new(wiring, Front::Inside { switch: antenna })
+/// A chip with its wires, the one inside or one on the header. They are one type, so that the driver is in flash once.
+pub struct Wired<'b> {
+    pub bus: Bus<'b>,
+    pub select: Line<'b>,
+    pub front: Front,
+    /// The switch of the one inside, or the amplifier of a module that has one.
+    pub ours: Option<Line<'b>>,
+}
+
+/// A pin that we drive.
+pub enum Line<'b> {
+    /// Of the bench, which has it in that state for ever.
+    Lent(&'b mut Output<'static>),
+    Own(Output<'b>),
+}
+
+impl Line<'_> {
+    fn set(&mut self, is_high: bool) {
+        let level = Level::from(is_high);
+        match self {
+            Self::Lent(pin) => pin.set_level(level),
+            Self::Own(pin) => pin.set_level(level),
+        }
+    }
+}
+
+impl Board for Wired<'_> {
+    fn select(&mut self, is_selected: bool) {
+        self.select.set(!is_selected);
+    }
+
+    /// The bus has the pin, and a pin can be read whoever has it.
+    fn is_ready(&mut self) -> bool {
+        let (port, pin) = match self.front {
+            Front::Inside => (GPIOB, 4),
+            // Its pull keeps it high while nobody is there.
+            Front::Header { .. } => (GPIOA, 6),
+        };
+        port.idr().read().0 >> pin & 1 == 0
+    }
+
+    fn pass(&mut self, bytes: &mut [u8]) {
+        let Ok(()) = self.bus.transfer_in_place(bytes).and_then(|()| self.bus.flush());
+    }
+
+    fn pause(&mut self, microseconds: u32) {
+        Pause.delay_ns(microseconds * 1_000);
+    }
+
+    fn front(&self) -> Front {
+        self.front
+    }
+
+    fn steer(&mut self, is_high: bool) {
+        if let Some(ours) = &mut self.ours {
+            ours.set(is_high);
+        }
+    }
+}
+
+/// The chip for as long as one job has it, whatever it does. It is at rest as soon as nobody has it.
+pub type Radio<'b> = oxiflipper_cc1101::Radio<'b, Wired<'b>>;
+
+/// The one inside, for as long as one job has the bench.
+pub fn inside<'b>(bus: Bus<'b>, select: &'b mut Output<'static>, antenna: &'b mut Output<'static>) -> Radio<'b> {
+    let (select, ours) = (Line::Lent(select), Some(Line::Lent(antenna)));
+    Radio::new(Wired { bus, select, front: Front::Inside, ours })
 }
 
 /// Our end of the wire of the signal, to see whether it follows the chip. No timer has the pin meanwhile.
@@ -62,20 +123,21 @@ impl DataPin for Data<'_> {
     }
 }
 
-/// Says in the log what a radio is set to, for whoever looks for a fault in a preset. `place` is "inside" or "outside".
-pub fn tell<M>(place: &str, preset: &Preset<M>) {
+/// Says in the log what a radio is set to, for whoever looks for a fault in a preset: the addresses and values that it
+/// writes over a reset, and its levels of power. `place` is "inside" or "outside".
+pub fn tell(place: &str, changes: impl Iterator<Item = (u8, u8)>, power: &[u8; 8]) {
     /// All of them do not fit in one line of the log.
     const FULL: usize = 120;
     let mut line = Text::<{ FULL + 6 }>::EMPTY;
-    for (address, value) in preset.settings() {
+    for (address, value) in changes {
         _ = write!(line, " {address:02X}={value:02X}");
         if line.as_str().len() >= FULL {
-            log::say!(Level::Debug, "subghz", "{place}:{line}");
+            log::say!(Weight::Debug, "subghz", "{place}:{line}");
             line = Text::EMPTY;
         }
     }
     if !line.as_str().is_empty() {
-        log::say!(Level::Debug, "subghz", "{place}:{line}");
+        log::say!(Weight::Debug, "subghz", "{place}:{line}");
     }
-    log::say!(Level::Debug, "subghz", "{place}: power {:02X?}", preset.power());
+    log::say!(Weight::Debug, "subghz", "{place}: power {power:02X?}");
 }

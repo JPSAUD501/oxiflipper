@@ -14,45 +14,61 @@ use core::cell::Cell;
 
 use crate::{Frequency, Path, Refusal, Rules};
 
-const MINUTE: u64 = 60_000;
-const PART: u64 = 5 * MINUTE;
+/// In milliseconds, as all here.
+const MINUTE: u32 = 60_000;
+const PART: u32 = 5 * MINUTE;
 /// One more than an hour has, because the one that is running is not whole.
-const PARTS: usize = 13;
+const PARTS: u32 = 13;
 /// One percent of an hour.
 const PERCENT: u32 = 36_000;
 
 pub struct Airtime {
     now: fn() -> u64,
-    low: Hour,
-    middle: Hour,
-    high: Hour,
+    /// One for each of the three ranges.
+    hours: [Hour; 3],
 }
 
 impl Airtime {
     /// `now` is in milliseconds from any start, and never goes back.
     pub const fn new(now: fn() -> u64) -> Self {
-        Self { now, low: Hour::new(), middle: Hour::new(), high: Hour::new() }
+        Self { now, hours: [const { Hour::new() }; 3] }
     }
 
     /// Whether a signal could start now. To send asks again, so a yes that got old does no harm.
     pub fn allows(&self, rules: &Rules<'_>, frequency: Frequency) -> Result<(), Refusal> {
-        self.hour(frequency).has_room(rules.limit(frequency)?, (self.now)())
+        self.hour(frequency).has_room(rules.limit(frequency)?, Moment::of((self.now)()))
     }
 
-    /// The time runs from here until what this gives is dropped. [`Tuned::send`](crate::Tuned::send) does it for a chip.
+    /// The time runs from here until what this gives is dropped. [`Radio::send`](crate::Radio::send) does it for a chip.
     pub fn begin(&self, rules: &Rules<'_>, frequency: Frequency) -> Result<OnAir<'_>, Refusal> {
-        let (limit, since) = (rules.limit(frequency)?, (self.now)());
+        let (limit, since) = (rules.limit(frequency)?, Moment::of((self.now)()));
         let hour = self.hour(frequency);
         hour.has_room(limit, since)?;
         Ok(OnAir { now: self.now, hour, limit, since })
     }
 
     const fn hour(&self, frequency: Frequency) -> &Hour {
-        match frequency.path() {
-            Path::Isolated | Path::Low => &self.low,
-            Path::Middle => &self.middle,
-            Path::High => &self.high,
-        }
+        &self.hours[match frequency.path() {
+            Path::Isolated | Path::Low => 0,
+            Path::Middle => 1,
+            Path::High => 2,
+        }]
+    }
+}
+
+/// A time by the part that it is in. The number of that fits for 40,000 years.
+#[derive(Clone, Copy)]
+struct Moment {
+    part: u32,
+    /// Since that began.
+    into: u32,
+}
+
+impl Moment {
+    fn of(time: u64) -> Self {
+        let part = (time / u64::from(PART)) as u32;
+        // What is left is less than a part, so the lower halves say all of it.
+        Self { part, into: (time as u32).wrapping_sub(part.wrapping_mul(PART)) }
     }
 }
 
@@ -73,13 +89,13 @@ pub struct OnAir<'a> {
     hour: &'a Hour,
     limit: Option<u32>,
     /// What came before is already written down.
-    since: u64,
+    since: Moment,
 }
 
 impl OnAir<'_> {
     /// Whether there still is time. Whoever sends for long asks now and then.
     pub fn confirm(&mut self) -> Result<(), Refusal> {
-        let now = (self.now)();
+        let now = Moment::of((self.now)());
         self.hour.add(self.since, now);
         self.since = now;
         self.hour.has_room(self.limit, now)
@@ -89,64 +105,61 @@ impl OnAir<'_> {
 impl Drop for OnAir<'_> {
     fn drop(&mut self) {
         // A signal that is shorter than the clock can tell still counts.
-        self.hour.add(self.since, (self.now)() + 1);
+        self.hour.add(self.since, Moment::of((self.now)() + 1));
     }
 }
 
 /// Milliseconds on the air in each part of the last hour. The place of a part is its number, over and over.
 struct Hour {
-    parts: [Cell<u32>; PARTS],
+    parts: [Cell<u32>; PARTS as usize],
     /// The number of the newest part, from the start of the clock.
-    newest: Cell<u64>,
+    newest: Cell<u32>,
 }
 
 impl Hour {
     const fn new() -> Self {
-        Self { parts: [const { Cell::new(0) }; PARTS], newest: Cell::new(0) }
+        Self { parts: [const { Cell::new(0) }; PARTS as usize], newest: Cell::new(0) }
     }
 
-    const fn part(&self, number: u64) -> &Cell<u32> {
-        &self.parts[(number % PARTS as u64) as usize]
+    const fn part(&self, number: u32) -> &Cell<u32> {
+        &self.parts[(number % PARTS) as usize]
     }
 
-    /// The numbers of the parts that are kept, from the oldest.
-    fn kept(&self) -> impl Iterator<Item = u64> + use<> {
-        let newest = self.newest.get();
-        (newest + 1).saturating_sub(PARTS as u64)..=newest
-    }
-
-    /// Forgets what is over.
-    fn turn(&self, now: u64) {
-        let last = self.newest.replace(self.newest.get().max(now / PART));
-        for new in self.kept().filter(|number| *number > last) {
+    /// Forgets what is over, and gives the number of the oldest part that is kept.
+    fn turn(&self, now: u32) -> u32 {
+        let (last, oldest) = (self.newest.replace(now), (now + 1).saturating_sub(PARTS));
+        for new in oldest.max(last + 1)..=now {
             self.part(new).set(0);
         }
+        oldest
     }
 
-    fn add(&self, since: u64, until: u64) {
-        self.turn(until);
-        for number in self.kept() {
-            let (from, to) = (since.max(number * PART), until.min((number + 1) * PART));
+    fn add(&self, since: Moment, until: Moment) {
+        let oldest = self.turn(until.part);
+        for number in oldest.max(since.part)..=until.part {
+            let to = if number == until.part { until.into } else { PART };
+            let from = if number == since.part { since.into } else { 0 };
             let part = self.part(number);
-            part.set(part.get().saturating_add(to.saturating_sub(from) as u32));
+            part.set(part.get() + (to - from));
         }
     }
 
-    fn has_room(&self, limit: Option<u32>, now: u64) -> Result<(), Refusal> {
+    fn has_room(&self, limit: Option<u32>, now: Moment) -> Result<(), Refusal> {
         let Some(limit) = limit else { return Ok(()) };
-        self.turn(now);
-        let mut used = self.parts.iter().map(Cell::get).fold(0, u32::saturating_add);
+        let mut number = self.turn(now.part);
+        let mut used: u32 = self.parts.iter().map(Cell::get).sum();
         if used < limit {
             return Ok(());
         }
-        let mut free = now;
-        for number in self.kept() {
-            if used < limit {
+        // From the oldest on, each part that is forgotten gives its time back. All of them together are more than any limit.
+        loop {
+            used -= self.part(number).get();
+            number += 1;
+            if used < limit || number > now.part {
                 break;
             }
-            used = used.saturating_sub(self.part(number).get());
-            free = (number + PARTS as u64) * PART;
         }
-        Err(Refusal::TimeUp { minutes: free.saturating_sub(now).div_ceil(MINUTE) as u8 })
+        let free = (number + PARTS - 1 - now.part) * PART - now.into;
+        Err(Refusal::TimeUp { minutes: free.div_ceil(MINUTE) as u8 })
     }
 }

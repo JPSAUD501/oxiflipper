@@ -3,9 +3,7 @@
 //! What the chat puts on the air, bit by bit, by what the data sheet has a chip do with its registers. One chip was set up
 //! by us, and the other by Momentum.
 
-use oxiflipper_cc1101::{
-    Airtime, Frequency, LONGEST_PACKET, Packets, Payload, Place, Preset, Radio, Range, Receiving, Rules,
-};
+use oxiflipper_cc1101::{Airtime, LONGEST_PACKET, Payload, Place, Preset, Range, Rules};
 use oxiflipper_golden::{Case, open};
 
 use crate::momentum::momentum;
@@ -70,17 +68,13 @@ fn heard<'f>(registers: &[u8; 0x2F], on: Wave, frame: &'f [u8]) -> Option<&'f [u
     (is_short && checksum(packet).to_be_bytes() == *sum).then_some(&packet[1..])
 }
 
-fn tuned(bench: &Bench) -> oxiflipper_cc1101::Tuned<Bench, Packets> {
-    let radio: Radio<Bench> = bench.radio("inside");
-    radio.tune(&Preset::GFSK, Frequency::new(HERTZ).expect("the chip has it")).expect("it tunes")
-}
-
 /// Ours sends it, and gives what is on the air.
 fn send(text: &[u8]) -> (Wave, Vec<u8>) {
     let (bench, airtime) = (Bench::new(None), Airtime::new(|| 0));
     let payload = Payload::new(text).expect("it fits");
-    let mut sending = tuned(&bench).send(&RULES, &airtime, payload).expect("it goes out");
-    run(sending.gone()).expect("it is gone");
+    let mut radio = bench.tuned("inside", &Preset::GFSK, HERTZ);
+    radio.send_packet(&RULES, &airtime, payload).expect("it goes out");
+    run(bench.gone(&mut radio)).expect("it is gone");
     let chip = bench.chip();
     (wave(&chip.registers), frame(&chip.registers, &chip.sent[0]))
 }
@@ -113,13 +107,14 @@ fn momentum_and_this_one_hear_each_other() {
     let packet = &theirs.sent[0];
     let (on, frame) = (wave(&theirs.registers), frame(&theirs.registers, packet));
     let bench = Bench::new(None);
-    let mut receiving: Receiving<Bench, Packets> = tuned(&bench).receive().expect("it listens");
+    let mut radio = bench.tuned("inside", &Preset::GFSK, HERTZ);
+    radio.listen().expect("it listens");
     let registers = bench.chip().registers;
     let text = heard(&registers, on, &frame).expect("the chip takes it");
     assert_eq!(text, &packet[1..]);
     bench.chip().hear(text, 0, 0x80);
     let mut buffer = [0; LONGEST_PACKET];
-    let received = run(receiving.next(&mut buffer)).expect("it came");
+    let received = run(bench.next(&mut radio, &mut buffer)).expect("it came");
     assert_eq!(&buffer[..received.length], text);
     assert_eq!(send(text), (on, frame), "the same text is the same bits");
 }

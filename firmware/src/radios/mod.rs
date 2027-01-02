@@ -3,7 +3,6 @@
 //! The two radio chips inside, the CC1101 and the ST25R3916, and a CC1101 on the header. Their drivers are crates of their
 //! own, and here is what those ask of the board.
 
-use oxiflipper_cc1101::{Front, Radio, Wiring};
 use oxiflipper_services::log::Level;
 
 use crate::{bench::Bench, log};
@@ -16,7 +15,7 @@ pub mod outside;
 pub mod spi;
 pub mod subghz;
 
-use spi::{Inside, Pause, Ready, Selected, Wires};
+use spi::{Selected, Wires};
 
 /// Stops both chips, whatever they were doing. A reset of the processor reaches neither of them, so one that was sending
 /// when the firmware failed could go on.
@@ -32,9 +31,8 @@ pub fn rest(bench: &mut Bench) {
         input: spi_in.reborrow(),
         output: spi_out.reborrow(),
     };
-    let wiring = Wiring { bus: wires.for_subghz(), select: subghz_select, ready: Ready, delay: Pause };
-    if let Err(why) = Radio::<Inside>::new(wiring, Front::Inside { switch: subghz_antenna }).rest() {
-        log::say!(Level::Error, "start", "the Sub-GHz chip does not say that it is off: {why:?}");
+    if let Err(why) = subghz::inside(wires.for_subghz(), subghz_select, subghz_antenna).stop_whatever() {
+        log::say!(Level::Error, "start", "the Sub-GHz chip does not say that it is off: {}", why.word());
     }
 
     let wires = Wires {

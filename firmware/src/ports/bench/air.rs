@@ -13,14 +13,14 @@ use oxiflipper_ports::{
 use oxiflipper_signal::{Carrier, Pulse};
 use oxiflipper_subghz::{SILENCE, TrialCounter, TrialSignal};
 
-use crate::{ports::radio::half::Side, radios::outside::Problem};
+use crate::{ports::radio::half::Half, radios::outside::Problem};
 
 /// In microseconds. It is longer than any test, and a carrier has to be one pulse: a pin that is high goes on only when
 /// what comes after it is known.
 const CARRIER: u32 = 600_000_000;
 
-pub struct Radio<'r> {
-    side: &'r mut dyn Side,
+pub struct Radio<'r, 'b> {
+    side: &'r mut Half<'b>,
     law: &'r Law,
     does: Does,
 }
@@ -77,8 +77,8 @@ impl Iterator for Signal {
     }
 }
 
-impl<'r> Radio<'r> {
-    pub fn new(side: &'r mut dyn Side, law: &'r Law) -> Self {
+impl<'r, 'b> Radio<'r, 'b> {
+    pub fn new(side: &'r mut Half<'b>, law: &'r Law) -> Self {
         Self { side, law, does: Does::Nothing }
     }
 
@@ -108,7 +108,7 @@ impl<'r> Radio<'r> {
     }
 }
 
-impl Air for Radio<'_> {
+impl Air for Radio<'_, '_> {
     fn listen(&mut self, wave: &Wave) -> Result<u32, Refused> {
         let (to, says) = self.go(wave)?;
         let counter = match says {
@@ -185,7 +185,7 @@ impl Air for Radio<'_> {
 const LEAST: i8 = -128;
 
 impl Listens {
-    fn poll(&mut self, cx: &mut Context<'_>, side: &mut (dyn Side + '_)) -> Poll<Result<(), Late>> {
+    fn poll(&mut self, cx: &mut Context<'_>, side: &mut Half<'_>) -> Poll<Result<(), Late>> {
         if self.is_deaf {
             return Poll::Ready(Err(Late));
         }
@@ -203,7 +203,7 @@ impl Listens {
 }
 
 impl Sends {
-    fn poll(&mut self, cx: &mut Context<'_>, side: &mut (dyn Side + '_)) -> Poll<Result<(), Late>> {
+    fn poll(&mut self, cx: &mut Context<'_>, side: &mut Half<'_>) -> Poll<Result<(), Late>> {
         let emitter = side.emitter(Limits::Region);
         loop {
             if self.waiting.is_empty() {
@@ -237,7 +237,7 @@ impl Sends {
 /// As the person hears of it. The time of a band that is over counts as a place where it is not allowed now.
 pub fn refused(trouble: Trouble) -> Refused {
     match trouble {
-        Trouble::Absent | Trouble::Bus(_) => Refused::Failed,
+        Trouble::Absent => Refused::Failed,
         Trouble::Stranger { written, read } => {
             Refused::Wrong(Wrong { what: Text::of("CC1101 SYNC1"), measured: read.into(), expected: written.into() })
         }

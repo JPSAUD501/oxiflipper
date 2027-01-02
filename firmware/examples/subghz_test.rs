@@ -199,7 +199,7 @@ macro_rules! radio {
         });
         let outlets = Outlets { speaker: $speaker, pin_17: None };
         let wire = DataWire::new(bench.timer_2.reborrow(), bench.subghz_data.reborrow(), &lane, &outlets);
-        let mut half = Half::new("inside", chip!(bench), wire, $law);
+        let mut half = Half::inside(chip!(bench), wire, $law);
         let mut $radio = SubGhz::new(&mut half, None, $law);
     };
 }
