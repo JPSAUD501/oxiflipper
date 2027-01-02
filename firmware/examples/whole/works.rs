@@ -479,7 +479,9 @@ pub fn disk_of<'a>(
 
 async fn files(doing: Doing<'_>, card: &dyn Card) -> Ending {
     let arena = doing.world.arena;
-    let mut window = arena.block(core::alloc::Layout::new::<[u8; oxiflipper_archive::WINDOW]>());
+    let needs_window = doing.work::<area::Files>().is_some_and(oxiflipper_area_files::Work::needs_window);
+    let window = core::alloc::Layout::new::<[u8; oxiflipper_archive::WINDOW]>();
+    let mut window = needs_window.then(|| arena.block(window)).flatten();
     let (sheet, slot) = (Sheet::new(), ImageSlot::new());
     let held = Marked::look::<area::Files, sort::Held>(Marked::peek(&doing.errand.held));
     let may_open = doing.work::<area::Files>().zip(held).is_some_and(|(work, held)| work.may_open_image(held));
@@ -667,7 +669,8 @@ async fn update(doing: Doing<'_>, card: &dyn Card) -> Ending {
     let kind = if is_critical { oxiflipper_whole::Kind::Critical } else { oxiflipper_whole::Kind::Job };
     let Some(_working) = ending::begin(kind) else { return Ending::Stopped };
     let updates = doing.world.updates;
-    let mut space = updates.space();
+    let needs_space = doing.work::<area::Update>().is_some_and(oxiflipper_area_update::Work::needs_space);
+    let mut space = needs_space.then(|| updates.space()).flatten();
     let ports = UpdatePorts { device: updates.ports(card), space: space.as_deref_mut(), program: handed() };
     doing.go::<area::Update>(ports).await
 }

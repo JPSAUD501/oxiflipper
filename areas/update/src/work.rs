@@ -50,6 +50,14 @@ pub enum Recovery {
     Ours,
 }
 
+impl Work {
+    /// Whether it reads a whole package or puts something back, for which whoever does it needs a
+    /// [`Workspace`](oxiflipper_update::Workspace).
+    pub const fn needs_space(&self) -> bool {
+        matches!(self, Self::Check { .. } | Self::Install { .. } | Self::Restore { .. } | Self::Repair { .. })
+    }
+}
+
 impl oxiflipper_ui::Work for Work {
     fn effect(&self) -> Effect {
         match self {

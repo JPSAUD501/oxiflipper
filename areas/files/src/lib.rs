@@ -61,7 +61,7 @@ pub use rows::From;
 use rows::Row;
 use work::{ANSWER, Parts, WORD};
 pub use work::{About, Found, Held, Show, Size, Work};
-pub use worker::{Worker, needs_window};
+pub use worker::Worker;
 
 const FILES: Both = Both("Files", "Arquivos");
 const LIST: Both = Both("All files", "Ver tudo");

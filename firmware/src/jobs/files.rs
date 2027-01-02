@@ -5,7 +5,7 @@ use core::alloc::Layout;
 use embassy_futures::select::{Either, select};
 use oxiflipper_app::Tell;
 use oxiflipper_archive::WINDOW;
-use oxiflipper_area_files::{Found, Held, Work, Worker, needs_window};
+use oxiflipper_area_files::{Found, Held, Work, Worker};
 use oxiflipper_ports::{Card, ImageSlot, Images, Sheet, Stop, serve_image};
 use oxiflipper_storage::sd;
 use oxiflipper_ui::{Ending, Permit, oxi::ProblemCode};
@@ -38,7 +38,7 @@ pub async fn work(
     // Without a gap for something, the person has too much open. It is asked for before anything else, and in this order,
     // because the window is the larger one.
     let mut window = None;
-    if needs_window(part) {
+    if work.needs_window() {
         window = arena.block(Layout::new::<[u8; WINDOW]>());
         if window.is_none() {
             return Ending::Failed(ProblemCode::Busy);

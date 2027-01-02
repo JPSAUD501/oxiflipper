@@ -168,6 +168,11 @@ pub enum About {
 }
 
 impl Work {
+    /// Whether whoever does it needs the window where a packed archive comes out.
+    pub const fn needs_window(&self) -> bool {
+        matches!(self, Self::Unpack { .. })
+    }
+
     /// Whether it may open a disk image, by the names in its paths. An image takes 9 KB while it is open, so whoever does the
     /// work finds them only for one that says this.
     pub fn may_open_image(&self, held: &Held) -> bool {

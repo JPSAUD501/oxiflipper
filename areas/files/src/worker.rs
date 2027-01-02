@@ -29,11 +29,6 @@ mod look;
 mod make;
 mod unpack;
 
-/// Whether the works of a part need the window where a packed archive comes out.
-pub const fn needs_window(part: u8) -> bool {
-    part == UNPACKING
-}
-
 /// Whoever has the card, the time and the ears of the screens.
 #[derive(Clone, Copy)]
 pub struct Worker<'a> {
@@ -88,7 +83,7 @@ fn of_image(cut: Cut) -> Cut {
 
 impl Worker<'_> {
     /// Does a work of this part of the area, for whoever has the code of all of them. Only what [needs a
-    /// window](needs_window) is lent one.
+    /// window](Work::needs_window) is lent one.
     pub async fn run(
         &self,
         part: u8,
