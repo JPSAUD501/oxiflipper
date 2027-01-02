@@ -499,6 +499,7 @@ If the person chose it, ten wrong passcodes in a row delete everything. The lock
 
 A person who never saw Oxiflipper sees the dolphin say hello in each language, and goes through six short pages: the language, how they hold it, that it is unofficial, what the arrows and OK do, what Back does, and where their things are. The clock is one more when nobody set it. The language is first, because all others are in it, and what they hold is second, because the pictures of the keys are turned with it.
 
+- **It comes with the first card that has our parts,** over home, which is there at once. A device without a card never waits for it.
 - **Back leaves all of it at once,** on every page, and it never comes back by itself. A person who turns the device off halfway goes on where they were.
 - **OK and Right go on, and Left goes back a page.**
 - **It says only what nobody would find alone.** What a screen says by itself when it is there has no page here.

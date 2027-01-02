@@ -1,71 +1,137 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What the device keeps on the card for the person: the favorites, the menu, the arrows and the dolphin. The report of a
-//! crash goes there too, as soon as there is a card, and what is wrong since the start is said once.
+//! What the person has at home and is on the card: the favorites, the menu, the arrows and the dolphin. The report of a crash
+//! goes there too, as soon as there is a card, and what is wrong since the start is said once.
 //!
-//! The task only waits. To read takes memory of the arena for that long. What changes the card is a [`Piece`], because it is
-//! seldom needed and never without a card.
+//! All that is done with these files is in two [pieces](Piece), because none of it is needed without a card: [`Changes`]
+//! keeps them and the screens the same, and [`Looks`] reads what the first screen shows. The task only waits.
 
-use core::cell::Cell;
+use core::{cell::Cell, pin::pin};
 
 use embassy_executor::Spawner;
 use embassy_futures::join::join;
 use embassy_time::Timer;
+use oxiflipper_app::{Outbox, Tell};
+use oxiflipper_area_home::{Found, Work};
 use oxiflipper_card::Seen;
 use oxiflipper_modules::Refusal;
 use oxiflipper_parts::identity::Identity;
-use oxiflipper_ports::{Card, Files, Keys, NoCipher};
+use oxiflipper_ports::{
+    Card, Files, Keys, NoCipher, Stop,
+    mods::{Mods, Shelf},
+};
 use oxiflipper_services::{
     log::Level,
     record::{Cause, Last},
 };
-use oxiflipper_shortcuts::{self as shortcuts, Often, Seldom, Table};
+use oxiflipper_shortcuts::{self as shortcuts, Errand, Table};
 use oxiflipper_storage::Error;
-use oxiflipper_ui::{App, Arrival, AtHome, Favorites, Guest, Shell};
+use oxiflipper_ui::{App, Arrival, AtHome, Ending, Favorites, Guest, Shell, card_code, oxi::ProblemCode};
 
 use super::factory_keys;
 use crate::{
     arena::Arena,
     card::Keeper,
     crash, log,
-    piece::{Piece, load, piece},
-    placed::once_there_is_room,
+    piece::{Loaded, Piece, load, piece},
     ports::files::OwnDesk,
 };
 
-/// What changes the lists and the other files of home.
+/// What keeps the files and the screens the same.
 struct Changes;
 
 struct Job<'j> {
     card: &'j dyn Card,
-    errand: Errand<'j>,
+    does: Does<'j>,
 }
 
 #[derive(Clone, Copy)]
-enum Errand<'j> {
-    Lists(Seldom<'j>),
-    /// What is known of the last crash goes to the card, if none has it yet. It stays in memory until one does.
+enum Does<'j> {
+    Errand(Errand<'j>),
+    /// What is known of the last crash goes to the card, if none has it yet. It stays in memory until one does, and is large,
+    /// so it is only looked at here.
     Report,
 }
 
-piece!(Changes, "home.piece", owns "crates/shortcuts/src/seldom.rs" "crates/shortcuts/src/crashes.rs");
+piece!(Changes, "home.piece", owns "crates/shortcuts/src/errands.rs" "crates/shortcuts/src/crashes.rs");
 
-// SAFETY: it only reads what is on the table. What stays is that the report is written, and the wakers of the card, which are
-// of the executor.
+// SAFETY: it only reads what is on the table, and puts there numbers, names and the dolphin. Nothing else stays but the wakers
+// of the card, which are of the executor.
 unsafe impl Piece for Changes {
     type Job<'j> = Job<'j>;
     type Done = Result<(), Error>;
 
-    async fn perform(Job { card, errand }: Self::Job<'_>) -> Result<(), Error> {
+    async fn perform(Job { card, does }: Self::Job<'_>) -> Result<(), Error> {
         let files = &mut Files::new(card);
-        match errand {
-            Errand::Lists(errand) => errand.run(files).await,
-            Errand::Report => {
+        match does {
+            Does::Errand(errand) => errand.run(files).await,
+            Does::Report => {
                 let Some((record, when)) = crash::waiting() else { return Ok(()) };
-                Seldom::Crash(&record, when).run(files).await?;
+                Errand::Crash(&record, when).run(files).await?;
                 crash::is_written();
                 Ok(())
             }
+        }
+    }
+}
+
+/// What reads what the first screen shows.
+struct Looks;
+
+piece!(Looks, "rows.piece", owns "areas/home/src/look.rs" "areas/home/src/untold.rs");
+
+/// What the first screen wants of the card.
+#[derive(Clone, Copy)]
+pub struct Look<'j> {
+    pub work: &'j Work,
+    pub card: &'j dyn Card,
+    pub shelf: &'j dyn Shelf,
+    /// Whether this device has a screen.
+    pub has: &'j dyn Fn(&str) -> bool,
+    pub tell: &'j Tell<'j, Found>,
+}
+
+/// How many things at once it finds.
+const AT_ONCE: usize = 8;
+
+// SAFETY: what the screen hears is its own to keep: names, numbers and icons. Nothing else stays but the wakers of the card and
+// of the mods, which are of the executor.
+unsafe impl Piece for Looks {
+    type Job<'j> = Look<'j>;
+    type Done = Result<(), ProblemCode>;
+
+    async fn perform(Look { work, card, shelf, has, tell }: Self::Job<'_>) -> Result<(), ProblemCode> {
+        let (mut files, mut mods) = (Files::new(card), Mods::new(shelf));
+        let outbox = Outbox::<Found, AT_ONCE>::new();
+        let mut put = |found| outbox.put(found);
+        let does = pin!(oxiflipper_area_home::run(&mut files, &mut mods, work, has, &mut put));
+        outbox.empty_into(tell, does).await
+    }
+}
+
+/// Reads it as soon as there is room for that. The person goes on meanwhile with what the screen has.
+pub async fn look(look: Look<'_>, stop: &Stop, arena: &'static Arena, keeper: &'static Keeper) -> Ending {
+    let does = async || match once_loaded::<Looks>(arena, keeper, false).await {
+        Ok(code) => code.perform(look).await,
+        Err(Refusal::Unread(error)) if error != Error::NotFound => Err(card_code(error)),
+        Err(_) => Err(ProblemCode::PartMissing),
+    };
+    match stop.race(does).await {
+        Ok(done) => done.into(),
+        Err(_) => Ending::Stopped,
+    }
+}
+
+/// Waits for room, and with `is_needed` also for a file that is whole.
+async fn once_loaded<P: Piece>(
+    arena: &'static Arena,
+    keeper: &'static Keeper,
+    is_needed: bool,
+) -> Result<Loaded<P>, Refusal<Error>> {
+    loop {
+        match load::<P>(arena, keeper).await {
+            Err(why) if is_needed || matches!(why, Refusal::NoRoom) => Timer::after_millis(500).await,
+            loaded => return loaded,
         }
     }
 }
@@ -123,7 +189,7 @@ pub fn start(
         : Shared = Shared { table: Table::default(), is_reported: Cell::new(None), has_keys: Cell::new(true) }
     ));
     tasks.spawn(defmt::unwrap!(run(shared, Tools { arena, keeper, desk }, keys)));
-    let hang = matches!(crash::waiting(), Some((record, _)) if record.cause == Cause::Hang);
+    let hang = matches!(crash::waiting(), Some((record, _)) if record.cause() == Cause::Hang);
     let crash = match crash::last() {
         Some(Last::Crash) if !hang => Some(Why::Broke),
         Some(Last::Crash | Last::Hang) => Some(Why::Hung),
@@ -146,19 +212,13 @@ async fn run(shared: &'static Shared, tools: Tools, keys: Keys<'static>) {
 
 async fn keep(shared: &Shared, Tools { arena, keeper, mut desk }: Tools) {
     let card = desk.card();
-    let often =
-        async |errand: Often<'_>| once_there_is_room(arena, async || errand.run(&mut Files::new(card)).await).await;
-    let does = async |errand: Errand<'_>| {
-        loop {
-            match load::<Changes>(arena, keeper).await {
-                Ok(code) => return code.perform(Job { card, errand }).await,
-                Err(Refusal::NoRoom) => {}
-                // Until its code is repaired nobody reads the files, or what is new would count over what is old.
-                Err(_) if matches!(errand, Errand::Lists(Seldom::MovesOld)) => {}
-                Err(Refusal::Unread(error)) => return Err(error),
-                Err(_) => return Err(Error::NotFound),
-            }
-            Timer::after_secs(1).await;
+    let perform = async |does: Does<'_>| {
+        // Until its code is repaired nobody reads the files, or what is new would count over what is old.
+        let is_needed = matches!(does, Does::Errand(Errand::Brings(_) | Errand::Lists(..)));
+        match once_loaded::<Changes>(arena, keeper, is_needed).await {
+            Ok(code) => code.perform(Job { card, does }).await,
+            Err(Refusal::Unread(error)) => Err(error),
+            Err(_) => Err(Error::NotFound),
         }
     };
     let mut listener = keeper.listen();
@@ -177,14 +237,13 @@ async fn keep(shared: &Shared, Tools { arena, keeper, mut desk }: Tools) {
         return card;
     };
     let report = async || {
-        let done = if crash::waiting().is_some() { does(Errand::Report).await } else { Ok(()) };
+        let done = if crash::waiting().is_some() { perform(Does::Report).await } else { Ok(()) };
         if let Err(error) = done {
             log::say!(Level::Error, "home", "the report of the crash is not on the card: {error:?}");
         }
         shared.is_reported.set(Some(done.is_ok()));
     };
-    let seldom = async |errand: Seldom<'_>| does(Errand::Lists(errand)).await;
-    match shared.table.keep(next, often, seldom, report).await {}
+    match shared.table.keep(next, async |errand: Errand<'_>| perform(Does::Errand(errand)).await, report).await {}
 }
 
 async fn look_at_the_keys(shared: &Shared, keys: Keys<'_>) {

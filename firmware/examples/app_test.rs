@@ -299,7 +299,7 @@ impl Crash {
         };
         // Neither of the two is longer than that.
         let place = place as u32 & !1..(place as u32 & !1) + 32;
-        record.cause == cause && place.contains(&record.registers.at) && record.trail[0] != 0
+        record.cause() == cause && place.contains(&record.at()) && record.callers().1 > 0
     }
 }
 

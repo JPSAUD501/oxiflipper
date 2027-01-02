@@ -30,6 +30,15 @@ pub(crate) async fn work(job: Job<'_, Mine>) -> Ending {
     let mut mods = Mods::new(shelf);
     let outbox = Outbox::<Found, AT_ONCE>::new();
     let mut put = |found| outbox.put(found);
-    let work = pin!(mine::run(&mut files, &mut mods, job.work, has, &mut put));
+    let work = pin!(mine::run_rows(&mut files, &mut mods, job.work, has, &mut put));
+    job.stop.race(|| outbox.empty_into(&job.tell, work)).await.map_or(Ending::Stopped, ended)
+}
+
+/// What is told once, such as the first start.
+pub(crate) async fn work_once(job: Job<'_, Mine>) -> Ending {
+    let mut files = job.ports.files;
+    let outbox = Outbox::<Found, AT_ONCE>::new();
+    let mut put = |found| outbox.put(found);
+    let work = pin!(mine::run_once(&mut files, job.work, &mut put));
     job.stop.race(|| outbox.empty_into(&job.tell, work)).await.map_or(Ending::Stopped, ended)
 }

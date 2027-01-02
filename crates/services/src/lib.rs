@@ -17,4 +17,4 @@ pub mod log;
 pub mod record;
 mod text;
 
-pub use text::Text;
+pub use text::{Text, Writes};

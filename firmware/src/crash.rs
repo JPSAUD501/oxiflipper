@@ -25,7 +25,7 @@ use oxiflipper_services::{
     Text,
     calendar::Stamp,
     log::Level,
-    record::{self, Cause, DEPTH, Fault, Found, GUARD, Last, RadioCore, Record, Registers, WORDS},
+    record::{self, Cause, DEPTH, Facts, Fault, GUARD, Last, RadioCore, Record, Registers},
 };
 
 use crate::{
@@ -35,7 +35,7 @@ use crate::{
 
 /// Nothing sets it to zero at the start.
 #[unsafe(link_section = ".uninit.crash")]
-static mut RECORD: MaybeUninit<[u32; WORDS]> = MaybeUninit::uninit();
+static mut RECORD: MaybeUninit<Record> = MaybeUninit::uninit();
 
 unsafe extern "C" {
     // From memory.x.
@@ -91,7 +91,7 @@ pub fn protect(mpu: &mut MPU) {
 static BEFORE: CriticalSectionMutex<Option<Last>> = CriticalSectionMutex::new(None);
 
 /// The record as it is now.
-fn with_record<T>(act: impl FnOnce(&mut [u32; WORDS]) -> T) -> T {
+fn with_record<T>(act: impl FnOnce(&mut Record) -> T) -> T {
     // SAFETY: only this and `keep` touch it, no call of this is inside of another, and nothing runs any more after `keep`.
     // Any bits are good numbers.
     interrupt::free(|_| act(unsafe { (*addr_of_mut!(RECORD)).assume_init_mut() }))
@@ -103,12 +103,12 @@ pub fn look_back() {
     let flags = RCC.csr().read();
     RCC.csr().modify(|w| w.set_rmvf(true));
     RCC.csr().modify(|w| w.set_rmvf(false));
-    let last = with_record(|words| {
-        let last = Last::from_flags(flags.0, Record::is_new(words));
+    let last = with_record(|record| {
+        let last = Last::from_flags(flags.0, record.is_new());
         match last {
             // Whatever it seems to say.
-            Last::Off => Record::is_written(words),
-            Last::Hang => Record::of_a_silent_hang(version()).write(words),
+            Last::Off => record.is_written(),
+            Last::Hang => record.write_silent_hang(VERSION),
             Last::Restart | Last::Reset | Last::Crash => {}
         }
         last
@@ -116,9 +116,7 @@ pub fn look_back() {
     BEFORE.lock(|before| *before = Some(last));
 }
 
-fn version() -> Text<16> {
-    Text::start_of(env!("CARGO_PKG_VERSION"))
-}
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The first bytes of what the linker made of all that is in this program.
 fn build() -> u32 {
@@ -132,14 +130,13 @@ fn build() -> u32 {
 pub fn tell() {
     let Some(last) = BEFORE.lock(|before| *before) else { return };
     let level = if matches!(last, Last::Crash | Last::Hang) { Level::Error } else { Level::Info };
-    log::say!(level, "start", "{} {}, after {:?}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"), last);
-    if let Some(Found { record, told: None }) = with_record(|words| Record::find(words)) {
-        for line in record.lines() {
-            log::say!(Level::Error, "crash", "{line}");
-        }
+    log::say!(level, "start", "{} {}, after {:?}", env!("CARGO_PKG_NAME"), VERSION, last);
+    let record = with_record(|record| *record);
+    if record.is_new() {
+        record.tell(&mut |line| log::say!(Level::Error, "crash", "{line}"));
     }
     let now = calendar::now();
-    with_record(|words| Record::is_told(words, now));
+    with_record(|record| record.is_told(now));
 }
 
 /// How the last run ended, for the screen that tells it. It is told once.
@@ -151,8 +148,8 @@ pub fn last() -> Option<Last> {
 /// The record that no file has yet, of this start or of one before it, and when it was told.
 #[allow(dead_code, reason = "nobody opens home yet")]
 pub fn waiting() -> Option<(Record, Stamp)> {
-    let Found { record, told } = with_record(|words| Record::find(words))?;
-    Some((record, told.unwrap_or_else(calendar::now)))
+    let record = with_record(|record| record.is_there().then_some(*record))?;
+    Some((record, record.told().unwrap_or_else(calendar::now)))
 }
 
 /// A file has it.
@@ -278,22 +275,23 @@ fn find(cause: Cause, registers: &Registers, trail: &mut [u32; DEPTH]) -> Text<4
 fn keep(cause: Cause, registers: Registers) -> ! {
     let mut trail = [0; DEPTH];
     let place = find(cause, &registers, &mut trail);
-    let record = Record {
+    let doing = DOING.lock(|doing| *doing);
+    let facts = Facts {
         cause,
         uptime: Instant::now().as_secs() as u32,
         stack_left: left(stack_of(registers.stack)),
         registers,
         trail,
-        version: version(),
+        version: VERSION,
         build: build(),
-        place,
-        message: Text::EMPTY,
-        doing: Text::start_of(DOING.lock(|doing| *doing)),
+        place: place.as_str(),
+        message: "",
+        doing,
         memory_left: arena::free_at_last(),
         radio_core: radio_core(),
     };
     // SAFETY: see `with_record`.
-    record.write(unsafe { (*addr_of_mut!(RECORD)).write([0; WORDS]) });
+    unsafe { (*addr_of_mut!(RECORD)).write(Record::EMPTY) }.write(&facts);
     asm::dsb();
     while DCB::is_debugger_attached() {
         asm::bkpt();

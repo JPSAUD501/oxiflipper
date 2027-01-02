@@ -11,14 +11,16 @@ use oxiflipper_design::{
     system::{HELLO as GREETS, cross, say_hello},
     within,
 };
+use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{
-    Around, Change, End, Language, Nature, NoOptions, Now, SdCard, Shown, Sight, Stays,
+    Around, Change, End, Ending, Language, Nature, NoOptions, Now, Route, SdCard, Shown, Sight, Spot, Stays,
     options::Number,
     words::{self as shared},
 };
 
-use crate::{
-    HOUR,
+use crate::{HOUR, home::STARTED_PAGE, tabs::row_of_cards};
+
+use super::{
     keypad::{self, turned},
     notes::{self, Note},
     words::*,
@@ -171,6 +173,12 @@ impl Start {
         }
     }
 
+    /// To home, and there to what can be read when that is the first thing to do.
+    pub fn leads(&self, reads: bool, around: &Around<'_, '_, NoOptions>) -> Route {
+        let home = Spot::new(if self.is_again { "home.read" } else { STARTED_PAGE });
+        Route::Spot(if reads { home.on_row(row_of_cards(around)) } else { home })
+    }
+
     fn is_over(&self, reads: bool, around: &mut Around<'_, '_, NoOptions>) -> Next {
         if !self.is_again {
             around.change_device().home.start = Number::near(OVER);
@@ -270,6 +278,13 @@ impl Start {
             (home.had_card, home.had_remote, home.had_gate) = (true, true, true);
         }
         self.things = if has_some { Things::Some } else { Things::None };
+    }
+
+    /// The card was looked at, and may have said nothing.
+    pub fn has_looked(&mut self, ending: Ending) {
+        if ending != Ending::Done {
+            self.knows_nothing(ending != Ending::Failed(ProblemCode::NoCard));
+        }
     }
 
     /// Nobody could say what is there. Nothing is said of it that may not be true.

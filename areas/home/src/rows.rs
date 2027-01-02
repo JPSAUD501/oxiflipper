@@ -10,7 +10,7 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_shortcuts::{List, icon, label};
 use oxiflipper_ui::{Language, Stays, Target};
 
-use crate::work::{Edge, Look, Part, Shelf};
+use crate::work::{Edge, Look, Part, Shelf, Side};
 
 /// So many rows are read at once. It is more than the display ever shows, so the next one is there when a key goes to it.
 /// A page of the main menu has as many, in the style that shows the most.
@@ -279,8 +279,9 @@ impl Rows {
                 break;
             }
             self.lacks_room |= !has_letters;
-            match window.indexes().map(far).enumerate().max_by_key(|(_, far)| *far) {
-                Some((place, farthest)) if farthest > far(index) => window.drop_row(place),
+            let farthest = (0..window.count).max_by_key(|place| far(window.slots[*place].index as usize));
+            match farthest {
+                Some(place) if far(window.slots[place].index as usize) > far(index) => window.drop_row(place),
                 _ => return true,
             }
         }
@@ -364,35 +365,37 @@ impl Rows {
         })
     }
 
+    /// Of the rows that are there, the one from which the part that begins at `from` is found.
     fn edge(&self, window: &Window, from: usize, count: usize) -> Edge {
         if from == 0 {
             return Edge::First;
         }
-        if from + WINDOW >= count {
+        let end = from + WINDOW;
+        if end >= count {
             return Edge::Last;
         }
-        let end = from + WINDOW;
-        let within = || window.indexes().filter(|index| (from..end).contains(index));
-        let target = |index: usize| window.get(index).map(|entry| entry.target);
-        if self.is_stale
-            && let Some(first) = within().min().and_then(target)
-        {
-            return Edge::From(first);
+        let (mut first, mut last, mut before, mut after) = (None, None, None, None);
+        for index in window.indexes() {
+            if index < from {
+                before = before.max(Some(index));
+            } else if index < end {
+                first = Some(first.map_or(index, |first: usize| first.min(index)));
+                last = last.max(Some(index));
+            } else {
+                after = Some(after.map_or(index, |after: usize| after.min(index)));
+            }
         }
-        let before = window.indexes().filter(|index| *index < from).max();
-        let after = window.indexes().filter(|index| *index >= end).min();
-        if let Some(target) = before.and_then(target) {
-            return Edge::After(target);
-        }
-        if let Some(target) = after.and_then(target) {
-            return Edge::Before(target);
-        }
-        // Long paths left room for only a few, and all of them are in this part. It begins or ends with one of them.
-        let (first, last) = (within().min(), within().max());
-        match (first, last) {
-            (Some(first), _) if first <= from + (WINDOW - SEEN) / 2 => target(first).map_or(Edge::First, Edge::From),
-            (_, Some(last)) => target(last).map_or(Edge::First, Edge::Before),
-            _ => Edge::First,
+        let nearest = match (first, before, after, last) {
+            (Some(first), ..) if self.is_stale => Some((Side::From, first)),
+            (_, Some(before), ..) => Some((Side::After, before)),
+            (_, _, Some(after), _) => Some((Side::Before, after)),
+            // Long paths left room for only a few, and all of them are in this part. It begins or ends with one of them.
+            (Some(first), ..) if first <= from + (WINDOW - SEEN) / 2 => Some((Side::From, first)),
+            (.., last) => last.map(|last| (Side::Before, last)),
+        };
+        match nearest.and_then(|(side, index)| Some((side, window.get(index)?))) {
+            Some((side, entry)) => Edge::At(side, entry.target),
+            None => Edge::First,
         }
     }
 }

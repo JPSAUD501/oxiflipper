@@ -7,14 +7,14 @@ use core::ops::ControlFlow;
 use oxiflipper_design::Text;
 use oxiflipper_files::{SAVED_HEADER, Saved, saved_header};
 use oxiflipper_ports::{Files, Folder, Path};
-use oxiflipper_stays::Stays;
 use oxiflipper_storage::{Error, File};
 use oxiflipper_ui::{Arrow, Arrows, Dolphin, Target};
 
 use crate::{
-    MENU, momentum,
+    List, MENU,
+    errands::move_old,
+    momentum,
     rows::{At, Row, Rows},
-    seldom::move_old,
 };
 
 pub(crate) const OURS: &str = "oxiflipper/home.txt";
@@ -45,13 +45,6 @@ pub(crate) const OWN_MENU: &str = "Menu changed: true";
 
 /// Room for the longest path, with what goes before it in our file.
 const LONGEST: usize = 288;
-
-/// One of the two lists that are kept row by row.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
-pub enum List {
-    Favorites,
-    Menu,
-}
 
 /// What of our file a line is of.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -208,6 +201,22 @@ pub(crate) async fn is_there(files: &mut Files<'_>, name: &str) -> Result<bool, 
     }
 }
 
+/// What a path on the card begins with.
+const CARD: &str = "/ext/";
+
+/// Whether what a row leads to is on the card, as far as it has to be. Whether a mod is there is for the list of mods to
+/// say, when it opens.
+pub async fn has_target(files: &mut Files<'_>, target: &Target) -> Result<bool, Error> {
+    let (Target::Thing(path) | Target::File(path) | Target::Folder(path)) = target else { return Ok(true) };
+    let Some(Ok(path)) = path.as_str().strip_prefix(CARD).map(|path| Folder::CARD.path(path)) else { return Ok(false) };
+    match files.stat(path).await {
+        Ok(_) => Ok(true),
+        // The menu is there without a card, and what is on the card is not.
+        Err(Error::NotFound | Error::NotAFolder | Error::BadName | Error::Gone) => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
 /// A list as it is now: its rows, and the files where they are written.
 pub(crate) struct Loaded {
     pub list: List,
@@ -348,23 +357,9 @@ pub struct Brought {
 
 /// Reads what the other firmware left, from wherever its versions kept it.
 pub async fn bring(files: &mut Files<'_>) -> Result<Brought, Error> {
-    if has_old(files).await? {
-        move_old(files).await?;
-    }
     let mut arrows = Arrows::default();
     let dolphin = bring_each(files, |arrow, target| arrows.bring(arrow, target)).await?;
     Ok(Brought { arrows, dolphin })
-}
-
-/// Whether something is where an older version of the other firmware had it. Nothing of the card is read before that is
-/// where it belongs, with [`Seldom::MovesOld`](crate::Seldom::MovesOld).
-pub(crate) async fn has_old(files: &mut Files<'_>) -> Result<bool, Error> {
-    for (from, _) in MOVED {
-        if is_there(files, from).await? {
-            return Ok(true);
-        }
-    }
-    Ok(is_there(files, OLD_ARROWS).await? && !is_there(files, ARROWS).await?)
 }
 
 /// As [`bring`], for whoever has a place for the arrows, which is as they come before this.
@@ -372,6 +367,7 @@ pub(crate) async fn bring_each(
     files: &mut Files<'_>,
     arrow: impl FnMut(Arrow, Option<Target>),
 ) -> Result<Option<Dolphin>, Error> {
+    move_old(files).await?;
     arrows(files, arrow).await?;
     dolphin(files).await
 }

@@ -228,7 +228,7 @@ impl Fresh {
             }
             Work::Slide(at) if self.wanted == Some(*at) && (self.has_some || ending == Ending::Done) => Next::IsOver,
             Work::Slide(at) if self.wanted != Some(*at) => Next::Stays(Change::Stay),
-            Work::Rows(_) | Work::Record => Next::Stays(Change::Stay),
+            Work::Rows(_) | Work::Record | Work::Things => Next::Stays(Change::Stay),
             Work::Fresh(_) | Work::Slide(_) => Next::IsNotRead,
         }
     }

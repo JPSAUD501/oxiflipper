@@ -10,7 +10,7 @@ use oxiflipper_protocol::oxi::{
     DolphinMood, DolphinSetWhat, DolphinToday, HomeOpenResult, LockState, MenuResetResult, NoticeListResult,
     NoticeListResultWaiting, ProblemCode, Reply, Request, Shortcut, ShortcutChanged, ShortcutKind, ShortcutList,
 };
-use oxiflipper_shortcuts::{Action as Does, Kind, List, OLD_MENU, Reading, find, first_menu, words};
+use oxiflipper_shortcuts::{Action as Does, Kind, List, OLD_MENU, Reading, find, first_menu, has_target, words};
 use oxiflipper_storage::Stamp;
 use oxiflipper_trash::{Put, Who, put};
 use oxiflipper_ui::{App, Arrow, AtHome, Dolphin, Favorites, Language, Mood, Shell, Spot, Target, card_code};
@@ -19,7 +19,7 @@ use crate::{
     crashes::{self, Fact},
     leads::page_of,
     mine::PASSPORT_PAGE,
-    work::{CARD, is_shown, is_there},
+    work::{CARD, is_shown},
 };
 
 /// What the shell and the device know, for what the card has the rest of.
@@ -109,7 +109,7 @@ pub async fn read(
 async fn exists(files: &mut Files<'_>, kind: ShortcutKind, to: &str) -> Result<bool, ProblemCode> {
     if matches!(kind, ShortcutKind::Thing | ShortcutKind::File | ShortcutKind::Folder) {
         let target = target(kind, to)?;
-        if !is_there(files, &target).await.map_err(card_code)? {
+        if !has_target(files, &target).await.map_err(card_code)? {
             return Err(ProblemCode::NotFound);
         }
     }
@@ -185,7 +185,7 @@ async fn shortcuts(
             break;
         }
         if let Some(row) = at.checked_sub(after).and_then(|row| rows.get_mut(row)) {
-            let is_gone = !is_shown(&target, known.has) || !is_there(files, &target).await.map_err(card_code)?;
+            let is_gone = !is_shown(&target, known.has) || !has_target(files, &target).await.map_err(card_code)?;
             *row = Some((target, is_gone));
         }
     }
@@ -290,54 +290,55 @@ pub fn answer<A: App>(
     has: &dyn Fn(&str) -> bool,
     give: &mut dyn FnMut(Reply<'_>),
 ) -> Result<(), ProblemCode> {
-    use List::{Favorites, Menu};
+    let list = match request {
+        Request::MenuAdd(_) | Request::MenuMove(_) | Request::MenuRemove(_) | Request::MenuReset(_) => List::Menu,
+        _ => List::Favorites,
+    };
     match *request {
-        Request::FavoritesAdd(oxi::FavoritesAdd { kind, to, at }) => {
+        Request::FavoritesAdd(oxi::FavoritesAdd { kind, to, at }) | Request::MenuAdd(oxi::MenuAdd { kind, to, at }) => {
             let target = target_here(kind, to, has)?;
-            let id = add(shell, Favorites, &target, at)?;
-            give(Reply::FavoritesAdd(shortcut(id, &target, false, shell.settings.language)));
+            // It is the place from 1 on, and 0 is the last one.
+            let at = at.checked_sub(1).map(|at| at as usize);
+            let id = change(shell, &mut |favorites, home| {
+                list_of(list, favorites, home).add(target.clone(), at).map(|id| id as u32)
+            })?;
+            let row = shortcut(id as usize, &target, false, shell.settings.language);
+            give(if list == List::Menu { Reply::MenuAdd(row) } else { Reply::FavoritesAdd(row) });
         }
-        Request::MenuAdd(oxi::MenuAdd { kind, to, at }) => {
-            let target = target_here(kind, to, has)?;
-            let id = add(shell, Menu, &target, at)?;
-            give(Reply::MenuAdd(shortcut(id, &target, false, shell.settings.language)));
+        Request::FavoritesMove(oxi::FavoritesMove { id, to_id, revision })
+        | Request::MenuMove(oxi::MenuMove { id, to_id, revision }) => {
+            let revision = change_list(shell, list, revision, &mut |list| list.shift(id as usize, to_id as usize))?;
+            let row = ShortcutChanged { revision, id };
+            give(if list == List::Menu { Reply::MenuMove(row) } else { Reply::FavoritesMove(row) });
         }
-        Request::FavoritesMove(oxi::FavoritesMove { id, to_id, revision }) => {
-            let shift = |list: &mut _| shift(list, id, to_id);
-            give(Reply::FavoritesMove(change(shell, Favorites, revision, id, shift)?));
-        }
-        Request::MenuMove(oxi::MenuMove { id, to_id, revision }) => {
-            let shift = |list: &mut _| shift(list, id, to_id);
-            give(Reply::MenuMove(change(shell, Menu, revision, id, shift)?));
-        }
-        Request::FavoritesRemove(oxi::FavoritesRemove { id, revision }) => {
-            give(Reply::FavoritesRemove(change(shell, Favorites, revision, id, |list| list.remove_row(id as usize))?));
-        }
-        Request::MenuRemove(oxi::MenuRemove { id, revision }) => {
-            give(Reply::MenuRemove(change(shell, Menu, revision, id, |list| list.remove_row(id as usize))?));
+        Request::FavoritesRemove(oxi::FavoritesRemove { id, revision })
+        | Request::MenuRemove(oxi::MenuRemove { id, revision }) => {
+            let revision = change_list(shell, list, revision, &mut |list| list.remove_row(id as usize))?;
+            let row = ShortcutChanged { revision, id };
+            give(if list == List::Menu { Reply::MenuRemove(row) } else { Reply::FavoritesRemove(row) });
         }
         Request::MenuReset(oxi::MenuReset { revision }) => {
-            let ShortcutChanged { revision, .. } = change(shell, Menu, revision, 0, |menu| menu.reset(first_menu()))?;
+            let revision = change_list(shell, list, revision, &mut |menu| menu.reset(first_menu()))?;
             let path = Text::<64>::from_format(format_args!("{CARD}{OLD_MENU}"));
             give(Reply::MenuReset(MenuResetResult { revision, path: path.as_str() }));
         }
         Request::ArrowsList => give(Reply::ArrowsList(ArrowsListResult { arrows: &arrows(&shell.home) })),
         Request::ArrowsSet(oxi::ArrowsSet { key, is_held, kind, to }) => {
-            let target = match kind {
+            let mut target = match kind {
                 ShortcutKind::Nothing => None,
                 kind => Some(target_here(kind, to, has)?),
             };
             let arrow = Arrow { key: key_of(key), is_held };
-            shell.change_home_for_program(|_, home| {
-                home.arrows.set(arrow, target);
-                Ok(())
+            change(shell, &mut |_, home| {
+                home.arrows.set(arrow, target.take());
+                Ok(0)
             })?;
             give(Reply::ArrowsSet(say_arrow(&shell.home, arrow)));
         }
         Request::ArrowsReset => {
-            shell.change_home_for_program(|_, home| {
+            change(shell, &mut |_, home| {
                 home.arrows.reset();
-                Ok(())
+                Ok(0)
             })?;
             give(Reply::ArrowsReset(ArrowsListResult { arrows: &arrows(&shell.home) }));
         }
@@ -360,10 +361,9 @@ pub fn answer<A: App>(
             give(Reply::DolphinSet(dolphin(&shell.home.dolphin)));
         }
         Request::DolphinGoUp => {
-            shell.change_home_for_program(|_, home| match home.dolphin.go_up() {
-                true => Ok(()),
-                false => Err(ProblemCode::Invalid),
-            })?;
+            let go_up =
+                &mut |_: &mut _, home: &mut AtHome| home.dolphin.go_up().then_some(0).ok_or(ProblemCode::Invalid);
+            change(shell, go_up)?;
             give(Reply::DolphinGoUp(dolphin(&shell.home.dolphin)));
         }
         Request::NoticeList => {
@@ -393,25 +393,21 @@ const fn list_of<'a>(list: List, favorites: &'a mut Favorites, home: &'a mut AtH
     }
 }
 
-/// `at` is the place from 1 on, and 0 the last one.
-fn add<A: App>(shell: &mut Shell<A>, list: List, target: &Target, at: u32) -> Result<usize, ProblemCode> {
-    let at = at.checked_sub(1).map(|at| at as usize);
-    shell.change_home_for_program(|favorites, home| list_of(list, favorites, home).add(target.clone(), at))
+/// What a program does to what the person has here. It gives a number: of a row, or of what a list is now.
+type Changes<'c> = &'c mut dyn FnMut(&mut Favorites, &mut AtHome) -> Result<u32, ProblemCode>;
+
+fn change<A: App>(shell: &mut Shell<A>, change: Changes<'_>) -> Result<u32, ProblemCode> {
+    shell.change_home_for_program(change)
 }
 
-fn shift(list: &mut Favorites, from: u32, to: u32) -> Result<(), ProblemCode> {
-    list.shift(from as usize, to as usize)
-}
-
-/// Changes a list that the program read. The number of one that it did not read is another one.
-fn change<A: App>(
+/// Changes a list that the program read, and gives its new number. The number of one that it did not read is another one.
+fn change_list<A: App>(
     shell: &mut Shell<A>,
     list: List,
     revision: u32,
-    id: u32,
-    change: impl FnOnce(&mut Favorites) -> Result<(), ProblemCode>,
-) -> Result<ShortcutChanged, ProblemCode> {
-    let revision = shell.change_home_for_program(|favorites, home| {
+    does: &mut dyn FnMut(&mut Favorites) -> Result<(), ProblemCode>,
+) -> Result<u32, ProblemCode> {
+    change(shell, &mut |favorites, home| {
         let list = list_of(list, favorites, home);
         if !list.is_there() {
             return Err(ProblemCode::NoCard);
@@ -419,10 +415,9 @@ fn change<A: App>(
         if list.revision() != revision {
             return Err(ProblemCode::Changed);
         }
-        change(list)?;
+        does(list)?;
         Ok(list.revision())
-    })?;
-    Ok(ShortcutChanged { revision, id })
+    })
 }
 
 const fn key_of(key: ArrowKey) -> Key {
@@ -501,7 +496,7 @@ fn dolphin(dolphin: &Dolphin) -> oxi::Dolphin {
 fn set_dolphin<A: App>(shell: &mut Shell<A>, what: DolphinSetWhat, number: u32) -> Result<(), ProblemCode> {
     let is_always_happy = shell.settings.dolphin.always_happy;
     let small = u8::try_from(number).unwrap_or(u8::MAX);
-    shell.change_home_for_program(|_, AtHome { dolphin, .. }| {
+    let set = &mut |_: &mut _, AtHome { dolphin, .. }: &mut AtHome| {
         match what {
             DolphinSetWhat::Level if (1..=Dolphin::LEVELS).contains(&small) => dolphin.set_level(small),
             DolphinSetWhat::Points if number <= Dolphin::MOST => dolphin.set_points(number),
@@ -509,6 +504,7 @@ fn set_dolphin<A: App>(shell: &mut Shell<A>, what: DolphinSetWhat, number: u32) 
             DolphinSetWhat::Anger if small <= Dolphin::ANGRIEST && !is_always_happy => dolphin.set_anger(small),
             _ => return Err(ProblemCode::Invalid),
         }
-        Ok(())
-    })
+        Ok(0)
+    };
+    change(shell, set).map(|_| ())
 }

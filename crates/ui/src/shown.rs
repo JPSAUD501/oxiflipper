@@ -88,6 +88,8 @@ pub(crate) enum Seen<'a> {
     Launcher {
         title: &'a str,
         launcher: &'a Launcher<'a>,
+        /// Only the parts that have a menu know how to draw it, and they come from the card.
+        draw: &'a dyn Fn(&mut Canvas<'_>),
         turn: Turn,
     },
     /// A picture with words in it, which nobody could read from the picture.
@@ -174,7 +176,8 @@ impl<'a> Shown<'a> {
     /// The main menu in the style of the person, who holds the device this way. A program reads it as a list, whatever
     /// it looks like, and the title is for that one.
     pub fn launcher(&mut self, name: &'static str, title: &str, launcher: &Launcher<'_>, turn: Turn) {
-        self.eye.see(self.area, name, Seen::Launcher { title, launcher, turn });
+        let draw = &|canvas: &mut Canvas<'_>| launcher.draw(canvas);
+        self.eye.see(self.area, name, Seen::Launcher { title, launcher, draw, turn });
     }
 
     /// A picture of its own that says something, such as the dolphin with its bubble. `passes` is for words that come and
@@ -251,9 +254,7 @@ impl Eye for Painter<'_, '_> {
                 let last = passcode.last.filter(|_| !self.is_seen_by_others);
                 Passcode { last, ..*passcode }.draw(self.canvas);
             }
-            Seen::Launcher { title, launcher, .. } => {
-                self.view(&View::new(title, Content::Drawing(&|canvas| launcher.draw(canvas))));
-            }
+            Seen::Launcher { title, draw, .. } => self.view(&View::new(title, Content::Drawing(draw))),
         }
     }
 

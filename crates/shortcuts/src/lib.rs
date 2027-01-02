@@ -15,11 +15,11 @@
 #![forbid(unsafe_code)]
 
 mod crashes;
+mod errands;
 mod home;
 mod keep;
 mod momentum;
 mod rows;
-mod seldom;
 mod waiting;
 
 use core::ops::Range;
@@ -27,9 +27,9 @@ use core::ops::Range;
 use oxiflipper_design::{Icon, Label, Name, Text, cut};
 use oxiflipper_ui::{Both, Language, Target};
 
-pub use home::{Home, Often, Table};
-pub use keep::{Brought, List, Reading, bring, each, keep_dolphin};
-pub use seldom::{OLD_MENU, Seldom, edit, keep_arrows};
+pub use errands::{OLD_MENU, edit, keep_arrows};
+pub use home::{Errand, Home, List, Table};
+pub use keep::{Brought, Reading, bring, each, has_target, keep_dolphin};
 pub use waiting::{Waiting, waits};
 
 /// A screen that somebody may want at hand.

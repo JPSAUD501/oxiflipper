@@ -252,7 +252,7 @@ fn home_opens_on_what_can_be_read_until_there_is_a_favorite() {
 #[test]
 fn a_new_device_teaches_back_and_leads_to_what_there_is_to_do() {
     for (has_things, last, then) in
-        [(false, "home.start.nothing", "home.read"), (true, "home.start.kept", "home.favorites")]
+        [(false, "mine.start.nothing", "home.read"), (true, "mine.start.kept", "home.favorites")]
     {
         let mut card = Card::with(has_things.then(|| "infrared/TV.ir".to_owned()).into_iter());
         if has_things {
@@ -261,8 +261,9 @@ fn a_new_device_teaches_back_and_leads_to_what_there_is_to_do() {
         let mut device = card.device();
         device.shell.settings.home.start = Number::near(0);
         device.shell.welcome();
+        device.wait_and(500, &mut |device| card.serve(device));
         card.press(&mut device, &[Key::Ok; 5]);
-        assert_eq!(device.screen(), "home.start.back");
+        assert_eq!(device.screen(), "mine.start.back");
         // Doing what it says is what ends it.
         device.press_for(Key::Back, HOLD, &mut |device| card.serve(device));
         assert_eq!(device.screen(), "quick");
@@ -527,8 +528,9 @@ fn an_update_that_did_not_work_is_told_after_the_first_start_and_one_that_did_is
         card.updated(result);
         let mut device = card.device();
         device.shell.welcome();
+        device.wait_and(500, &mut |device| card.serve(device));
         card.press(&mut device, &[Key::Ok]);
-        assert_eq!(device.screen(), "home.start.language");
+        assert_eq!(device.screen(), "mine.start.language");
         card.press(&mut device, &[Key::Back]);
         device.wait_and(500, &mut |device| card.serve(device));
         assert_eq!(device.screen(), screen);

@@ -16,11 +16,10 @@ use oxiflipper_ports::{Desk, Files, Folder, Slot, WakerSlot, mods::Mods, serve};
 use oxiflipper_pretend::{Device as Chip, Mods as Shelf, Tasks};
 use oxiflipper_protocol::oxi::{ProblemCode, ScreenContent};
 use oxiflipper_services::{
-    Text,
     calendar::Stamp,
-    record::{Cause, DEPTH, Fault, RadioCore, Record, Registers},
+    record::{Cause, DEPTH, Facts, Fault, RadioCore, Record, Registers},
 };
-use oxiflipper_shortcuts::{Home, Often, Seldom, Table};
+use oxiflipper_shortcuts::{Errand, Home, Table};
 use oxiflipper_storage::{Error, Storage};
 use oxiflipper_ui::{Ending, Language, Order, SdCard, Target, Told, settings::HomeRows};
 
@@ -71,9 +70,8 @@ impl Room {
         });
         tasks.add(async {
             let next = async || self.next().await;
-            let often = async |errand: Often<'_>| errand.run(&mut Files::new(&self.desks[0])).await;
-            let seldom = async |errand: Seldom<'_>| errand.run(&mut Files::new(&self.desks[0])).await;
-            self.table.keep(next, often, seldom, async || {}).await
+            let does = async |errand: Errand<'_>| errand.run(&mut Files::new(&self.desks[0])).await;
+            self.table.keep(next, does, async || {}).await
         });
         tasks.add(async {
             loop {
@@ -355,26 +353,27 @@ fn a_menu_of_more_than_a_hundred_rows_is_whole() {
 #[test]
 fn home_knows_each_line_of_the_report_of_a_crash() {
     let room = momentum();
-    let record = Record {
+    let mut record = Record::EMPTY;
+    record.write(&Facts {
         cause: Cause::Fault(Fault { status: 0x82, address: Some(0x10) }),
         uptime: 11_525,
         stack_left: 41_216,
         registers: Registers { general: [1; 13], stack: 2, caller: 3, at: 4, status: 5 },
         trail: [0; DEPTH],
-        version: Text::from_format(format_args!("0.1.0")),
+        version: "0.1.0",
         build: 0x1a2b_3c4d,
-        place: Text::EMPTY,
-        message: Text::EMPTY,
-        doing: Text::from_format(format_args!("infrared.send")),
+        place: "",
+        message: "",
+        doing: "infrared.send",
         memory_left: Some(1_001_009),
         radio_core: RadioCore::Running,
-    };
+    });
     let when = Stamp { year: 2026, month: 12, day: 25, hour: 14, minute: 2, second: 7 };
     {
         let mut tasks = room.tasks();
         tasks.add(async {
             Slot::new(&room.desks[1]).mount().await.expect("a card");
-            Seldom::Crash(&record, when).run(&mut Files::new(&room.desks[2])).await.expect("room");
+            Errand::Crash(&record, when).run(&mut Files::new(&room.desks[2])).await.expect("room");
         });
         tasks.settle();
     }

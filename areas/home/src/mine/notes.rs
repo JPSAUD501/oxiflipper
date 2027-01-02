@@ -2,7 +2,7 @@
 
 //! The screens of [`Mine`](super::Mine) that say one thing, as data.
 
-use oxiflipper_design::Icon;
+use oxiflipper_design::{Act, Icon};
 use oxiflipper_ui::{Remark, Sign};
 
 use super::words::*;
@@ -10,6 +10,7 @@ use super::words::*;
 pub type Note = oxiflipper_ui::Note<Word>;
 
 const WARNING: Sign = Sign::Icon(Icon::Warning);
+const FLOATS: Sign = Sign::Act(Act::Floats);
 
 /// The portrait and the name are those of the person, and the level in the place of the heading.
 pub static PASSPORT: Note = Note::of_thing("passport", Sign::Dolphin, NEW_LEVEL, LAST_LEVEL).ok(GROWTH).more(SETTINGS);
@@ -37,3 +38,20 @@ pub static UPDATED: Note = Note::of_thing("news.updated", Sign::Dolphin, ALL_SET
 pub static WITHOUT_FILES: Note = Note::of_thing("news.files", WARNING, FILES_MISSING, NEW_BUT);
 pub static WITHOUT_SETTINGS: Note = Note::of_thing("news.settings", WARNING, CHECK_SETTINGS, SETTINGS_LOST);
 pub static UPDATE_FAILED: Note = Note::of_thing("news.failed", WARNING, NOT_UPDATED, SAME_AS_BEFORE);
+
+/// The pages of the first start after the lists. With a display that lies down the keys are in the place of the picture.
+pub static HELLOS: Note = Note::new("start.hello", FLOATS, OXIFLIPPER, HELLO, WHAT_IT_IS).ok(NEXT).back(SKIP);
+pub static SIX_KEYS: Note = Note::new("start.arrows", Sign::Dolphin, KEYS, ARROWS_MOVE, OK_OPENS).ok(NEXT).back(SKIP);
+/// Where the person learns to hold Back, OK is what goes past it.
+pub static HOLDS_BACK: Note = Note::new("start.back", Sign::Icon(Icon::Lock), WHEREVER, HOLD_BACK, FROM_THERE).ok(SKIP);
+
+const fn all_set(name: &'static str, act: Act, body: Word) -> Note {
+    Note::new(name, Sign::Act(act), OXIFLIPPER, ALL_SET, body)
+}
+
+pub static SAME_AS_EVER: Note = all_set("start.kept", Act::Cheers, SAME_PASSCODE).ok(START);
+pub static ALL_CAME_ALONG: Note = all_set("start.kept", Act::Cheers, CAME_ALONG).ok(START);
+/// On the others both keys do the same.
+pub static FIRST_THING: Note = all_set("start.nothing", Act::Floats, FIRST_CARD).ok(READ).back(LATER);
+pub static WITHOUT_CARD: Note = all_set("start.card", Act::Misses, SAVES_ON_CARD).ok(GO_ON);
+pub static READY: Note = all_set("start.ready", Act::Floats, NOTHING_MORE).ok(START);

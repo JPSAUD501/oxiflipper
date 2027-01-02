@@ -11,11 +11,10 @@ use oxiflipper_design::{Key, Line, Text};
 use oxiflipper_ports::{Desk, Files, Slot, WakerSlot, serve};
 use oxiflipper_pretend::{Device, Tasks};
 use oxiflipper_services::{
-    Text as Words,
     calendar::Stamp,
-    record::{Cause, DEPTH, Fault, RadioCore, Record, Registers},
+    record::{Cause, DEPTH, Facts, Fault, RadioCore, Record, Registers},
 };
-use oxiflipper_shortcuts::{Home, List, Often, Seldom, Table, Waiting, each, waits};
+use oxiflipper_shortcuts::{Errand, Home, List, Table, Waiting, each, waits};
 use oxiflipper_storage::{Error, Fault as Broken, Storage};
 use oxiflipper_ui::{Arrow, AtHome, Deed, Dolphin, Favorites, Group, Target};
 
@@ -64,10 +63,9 @@ impl Room {
             .await
         });
         tasks.add(async {
-            let often = async |errand: Often<'_>| errand.run(&mut Files::new(&self.desks[0])).await;
-            let seldom = async |errand: Seldom<'_>| errand.run(&mut Files::new(&self.desks[0])).await;
+            let does = async |errand: Errand<'_>| errand.run(&mut Files::new(&self.desks[0])).await;
             let also = async || self.others.set(self.others.get() + 1);
-            self.table.keep(async || self.next().await, often, seldom, also).await
+            self.table.keep(async || self.next().await, does, also).await
         });
         tasks
     }
@@ -272,8 +270,8 @@ fn what_the_card_does_not_take_is_said_and_the_list_is_as_the_card_has_it() {
     assert!(state.ends_with(&screens.at_home.dolphin.write()) && state.len() == 8 + Dolphin::SIZE);
 }
 
-fn record(cause: Cause) -> Record {
-    Record {
+fn facts(cause: Cause) -> Facts<'static> {
+    Facts {
         cause,
         uptime: 3 * 3600 + 12 * 60 + 5,
         stack_left: 41_216,
@@ -285,11 +283,11 @@ fn record(cause: Cause) -> Record {
             status: 0x2100_0000,
         },
         trail: core::array::from_fn(|at| if at < 9 { 0x0800_0101 } else { 0 }),
-        version: Words::from_format(format_args!("0.1.0")),
+        version: "0.1.0",
         build: 0,
-        place: Words::EMPTY,
-        message: Words::EMPTY,
-        doing: Words::from_format(format_args!("infrared.send")),
+        place: "",
+        message: "",
+        doing: "infrared.send",
         memory_left: Some(1_001_009),
         radio_core: RadioCore::Running,
     }
@@ -299,13 +297,18 @@ fn record(cause: Cause) -> Record {
 fn the_report_of_a_crash_has_the_lines_that_home_shows() {
     let room = Room::default();
     let when = Stamp { year: 2026, month: 12, day: 25, hour: 14, minute: 2, second: 7 };
-    let written = |record: &Record| {
-        room.files(async |files| Seldom::Crash(record, when).run(files).await).expect("a card");
+    let kept = |record: &Record| {
+        room.files(async |files| Errand::Crash(record, when).run(files).await).expect("a card");
         assert_eq!(room.device.card.names("oxiflipper/crashes"), ["2026-12-25 14-02-07.txt"]);
         room.text("oxiflipper/crashes/2026-12-25 14-02-07.txt")
     };
+    let mut record = Record::EMPTY;
+    let mut written = |facts: &Facts<'_>| {
+        record.write(facts);
+        kept(&record)
+    };
     assert_eq!(
-        written(&record(Cause::Fault(Fault { status: 0x82, address: Some(0x10) }))),
+        written(&facts(Cause::Fault(Fault { status: 0x82, address: Some(0x10) }))),
         "Doing: infrared.send\n\
          Reason: went through a null pointer, status 0x00000082, address 0x00000010\n\
          Where: 0801a2c4\n\
@@ -315,26 +318,26 @@ fn the_report_of_a_crash_has_the_lines_that_home_shows() {
          Memory free: 1,001,009\n\
          Bluetooth core: running\n\
          Registers: 00000000 00000001 00000002 00000003 00000004 00000005 00000006 00000007 00000008 00000009 \
-         0000000A 0000000B\n\
-         R12, stack, caller, place, status: 0000000C 2000FF00 08001235 0801A2C4 21000000\n\
+         0000000a 0000000b\n\
+         R12, stack, caller, place, status: 0000000c 2000ff00 08001235 0801a2c4 21000000\n\
          Callers: 08000101 08000101 08000101 08000101 08000101 08000101 08000101 08000101\n\
          Callers: 08000101\n"
     );
-    let place = Words::from_format(format_args!("0001a2c4 infrared-saving"));
-    let panic = Record { place, build: 0x1a2b_3c4d, trail: [0; DEPTH], uptime: 59, ..record(Cause::Panic) };
+    let place = "0001a2c4 infrared-saving";
+    let panic = Facts { place, build: 0x1a2b_3c4d, trail: [0; DEPTH], uptime: 59, ..facts(Cause::Panic) };
     assert!(written(&panic).starts_with(
         "Doing: infrared.send\nReason: panic\nWhere: 0001a2c4 infrared-saving\n\
          Version of the firmware: 0.1.0, build 1a2b3c4d\n"
     ));
     // What an older version kept can be of more than one line, and would else be read as a line of its own.
-    let message = Words::from_format(format_args!("no room\r\nStack left: none\n"));
-    let place = Words::from_format(format_args!("areas/home/src/lib.rs:88"));
-    let older = Record { message, place, build: 0, ..panic };
+    let (message, place) = ("no room\r\nStack left: none\n", "areas/home/src/lib.rs:88");
+    let older = Facts { message, place, build: 0, ..panic };
     assert!(written(&older).starts_with(
         "Doing: infrared.send\nReason: no room  Stack left: none \nWhere: areas/home/src/lib.rs:88\n\
          Version of the firmware: 0.1.0\n"
     ));
-    let silent = written(&Record::of_a_silent_hang(panic.version));
+    record.write_silent_hang("0.1.0");
+    let silent = kept(&record);
     assert_eq!(silent.lines().count(), 2, "{silent}");
 }
 

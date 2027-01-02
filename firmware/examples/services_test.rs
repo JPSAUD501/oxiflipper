@@ -162,9 +162,11 @@ impl Report {
         crash::is_written();
         // The year says whether the date went on through the restart.
         self.say(Text::<32>::from_format(format_args!("{start} {last:?} {}", calendar::now().year)).as_str());
-        for part in record.iter().flat_map(|record| record.lines()) {
-            self.say(" | ");
-            self.say(part.as_str());
+        if let Some(record) = record {
+            record.tell(&mut |line| {
+                self.say(" | ");
+                self.say(line);
+            });
         }
         self.say("\n");
     }
