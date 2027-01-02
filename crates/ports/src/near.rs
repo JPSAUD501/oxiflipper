@@ -47,8 +47,9 @@ impl<N: Near> Near for &mut N {
     }
 }
 
-/// The same radio, for who does not know beforehand all that will be said, or only looks whether a reader is there.
-pub trait Reach: Near {
+/// The same radio, for who does not know beforehand all that will be said, or only looks whether a reader is there. It is
+/// never a card, so whoever has it needs nothing of what that takes.
+pub trait Reach {
     type Field<'a>: Field
     where
         Self: 'a;
