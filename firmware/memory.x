@@ -1,8 +1,12 @@
-/* The flash has 1 MB, but the radio stack that comes on the Flipper starts at 0x080D7000. A firmware that would run into
-   what comes before that fails to link. The first 32 KB are of the part that starts it, which `cargo bundle` puts before
-   it: then build.rs moves the start by as much. The last ten pages are THEME, with the letters and icons that the person
-   chose, and STORE, with what has to outlive a restart and an update. They are where they are for good: a firmware that
-   had them elsewhere would not find what the one before it kept. See docs/architecture/update.md.
+/* This is the one place that says where things are in the flash: the build scripts, `Page` of crates/rescue and the trials
+   read these lines. The flash has 1 MB, but the radio stack that comes on the Flipper starts at 0x080D7000. What would run
+   into the next region fails to link.
+
+   RESIDENT is the part that starts the firmware, and JOURNAL what it has to know after a loss of power. `cargo bundle` puts
+   both before the firmware. Without them, as the emulator and a probe have it, build.rs moves the firmware to the start.
+   THEME has the letters and icons that the person chose, and STORE what has to outlive a restart and an update. All of this
+   is where it is for good: a firmware that had it elsewhere would not find what the one before it kept. See
+   docs/architecture/update.md.
 
    The 192 KB of RAM are in two parts. What is always there gets the first, with the stack at its end. ARENA is for what
    comes and goes. Two regions of the memory protection can cover it to the byte: see docs/architecture/modules.md. Its end
@@ -12,8 +16,10 @@
    the stack while it is made, before the first task needs much of it. */
 MEMORY
 {
-  FLASH : ORIGIN = 0x08000000, LENGTH = 788K
-  THEME : ORIGIN = 0x080CD000, LENGTH = 20K
+  RESIDENT : ORIGIN = 0x08000000, LENGTH = 16K
+  JOURNAL : ORIGIN = 0x08004000, LENGTH = 8K
+  FLASH : ORIGIN = 0x08006000, LENGTH = 808K
+  THEME : ORIGIN = 0x080D0000, LENGTH = 8K
   STORE : ORIGIN = 0x080D2000, LENGTH = 20K
   RAM   : ORIGIN = 0x20000000, LENGTH = 56K
   ARENA : ORIGIN = 0x2000E000, LENGTH = 136K

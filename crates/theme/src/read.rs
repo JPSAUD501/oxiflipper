@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::ops::Range;
-
 use oxiflipper_design::{
     Icon, Text,
-    theme::{Alphabet, Face, Theme},
+    theme::{Alphabet, Face, Form, Theme},
 };
 use oxiflipper_kept::{PAGE, Pages};
 use oxiflipper_packs::{FontStart, Glyph, Letters, icon_names};
@@ -38,7 +36,12 @@ struct Font {
     /// The letters in the file.
     letters: Place,
     fit: Fit,
-    /// Of all letters together.
+    /// The first code of a letter that has room, and the last one.
+    first: u8,
+    last: u8,
+    /// Those that any of them has dots in.
+    rows: u16,
+    /// What the columns of all of them take in an [`Alphabet`].
     columns: u16,
 }
 
@@ -183,13 +186,18 @@ impl Prepared {
         })
         .await?;
         let Some(fit) = search.best() else { return Ok(None) };
-        let mut columns = 0;
+        let mut font: Option<Font> = None;
         self.each_letter(files, &start, letters, async |code, glyph| {
-            columns += fit.columns(code, glyph).map_or(0, |columns| columns.dots().len() as u16);
+            let Some(columns) = fit.columns(code, glyph) else { return Ok(()) };
+            let new = Font { start, letters, fit, first: code, last: code, rows: 0, columns: 0 };
+            let font = font.get_or_insert(new);
+            font.last = code;
+            font.rows |= columns.rows();
+            font.columns += columns.bytes();
             Ok(())
         })
         .await?;
-        Ok((columns > 0).then_some(Font { start, letters, fit, columns }))
+        Ok(font)
     }
 
     /// Goes through the letters up to U+00FF, each code once, in their order.
@@ -236,7 +244,7 @@ impl Prepared {
         pour.end(pages).await?;
         for (font, part) in self.fonts.into_iter().zip(&alphabets) {
             if let (Some(font), Some(part)) = (font, part) {
-                self.alphabet(files, font, part.clone(), pages).await?;
+                self.alphabet(files, font, part.start, pages).await?;
             }
         }
         Ok(Worn::seal(pages, &self.name, self.digest, has, alphabets, end).await?)
@@ -248,7 +256,7 @@ impl Prepared {
         for face in [Face::Regular, Face::Bold, Face::Numerals, Face::Percent, Face::Keys] {
             let Some(font) = &self.fonts[face as usize] else { continue };
             let start = worn::start_of_alphabet(end);
-            let part = start..start + Alphabet::HEAD + 2 * usize::from(font.columns);
+            let part = start..start + Alphabet::head(font.first, font.last) + usize::from(font.columns);
             if part.end <= room {
                 end = part.end;
                 parts[face as usize] = Some(part);
@@ -261,33 +269,33 @@ impl Prepared {
         &mut self,
         files: &mut Files<'_>,
         font: Font,
-        part: Range<usize>,
+        start: usize,
         pages: &mut impl Writer,
     ) -> Result<(), Unused> {
-        let (mut rows, mut widths) = (0, [0_u8; Alphabet::CODES]);
-        let mut pour = Pour::at(part.start + Alphabet::HEAD);
+        let Font { fit, first, last, rows, .. } = font;
+        let mut pour = Pour::at(start);
+        pour.add(pages, &Alphabet::start(rows, first, last)).await?;
+        let (mut next, mut at) = (first, Alphabet::head(first, last) as u16);
         self.each_letter(files, &font.start, font.letters, async |code, glyph| {
-            let Some(columns) = font.fit.columns(code, glyph) else { return Ok(()) };
-            if let Some(width) = code.checked_sub(Alphabet::FIRST).and_then(|at| widths.get_mut(usize::from(at))) {
-                *width = columns.dots().len() as u8;
+            let Some(columns) = fit.columns(code, glyph) else { return Ok(()) };
+            // The codes before it that have no letter start where it does.
+            for _ in next..=code {
+                pour.add(pages, &Alphabet::place(at, columns.form())).await?;
             }
+            (next, at) = (code.saturating_add(1), at + columns.bytes());
+            Ok(())
+        })
+        .await?;
+        pour.add(pages, &Alphabet::place(at, Form::of(0))).await?;
+        self.each_letter(files, &font.start, font.letters, async |code, glyph| {
+            let Some(columns) = fit.columns(code, glyph) else { return Ok(()) };
+            let form = columns.form();
             for dots in columns.dots() {
-                rows |= dots;
-                pour.add(pages, &dots.to_le_bytes()).await?;
+                pour.add(pages, &form.column(*dots)[..form.bytes()]).await?;
             }
             Ok(())
         })
         .await?;
-        pour.end(pages).await?;
-        let mut pour = Pour::at(worn::whole_piece_before(part.start));
-        pour.add(pages, &[0; 8][..part.start - worn::whole_piece_before(part.start)]).await?;
-        pour.add(pages, &u16::to_le_bytes(rows)).await?;
-        let mut column = 0_u16;
-        pour.add(pages, &column.to_le_bytes()).await?;
-        for width in widths {
-            column += u16::from(width);
-            pour.add(pages, &column.to_le_bytes()).await?;
-        }
         Ok(pour.end(pages).await?)
     }
 }

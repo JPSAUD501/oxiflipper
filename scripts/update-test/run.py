@@ -72,9 +72,10 @@ from boot import (
     write_png,
 )
 from fe_cov import Elf
+from places import pages
 
 START, PAGE, SIZE = 0x0800_0000, 4096, 1 << 20
-RESIDENT, FIRMWARE = 6 * PAGE, 8 * PAGE
+RESIDENT, FIRMWARE = pages("RESIDENT").stop, pages("FLASH").start
 """Where the part that always stays ends, and where the firmware starts. The journal is between them."""
 WRITING, TRYING = 1, 3
 """What the journal says while the firmware is not whole, and until it said that it works."""
@@ -109,7 +110,7 @@ SHORTEST = 100
 
 TAIL = 200 << 10
 """How much each firmware has at most that the other one has not."""
-END = 816 << 10
+END = pages("THEME").start
 """Where the pages of a firmware end. What comes after them is kept, and no update of ours may write it."""
 FREE = 64
 """How many megabytes a card has for what an update puts on it."""

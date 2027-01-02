@@ -2,27 +2,16 @@
 """What crates/kept writes, for trials that look into the flash or damage it: a ring of pages, and in them one part after the
 other. A value is one part, or several where a page ended in the middle of it."""
 
-import re
 import struct
 import zlib
 from collections.abc import Iterable
-from pathlib import Path
 from typing import NamedTuple
+
+from places import pages
 
 PAGE = 4096
 BLANK = b"\xff" * 8
-MEMORY = (Path(__file__).resolve().parents[2] / "firmware/memory.x").read_text()
-
-
-def region(name: str) -> slice:
-    """Where it is in the flash."""
-    found = re.search(rf"^ *{name} *: *ORIGIN = 0x08(\w+), LENGTH = (\d+)K$", MEMORY, re.MULTILINE)
-    assert found, name
-    start = int(found[1], 16)
-    return slice(start, start + int(found[2]) * 1024)
-
-
-STORE = region("STORE")
+STORE = pages("STORE")
 COUNT = (STORE.stop - STORE.start) // PAGE
 
 

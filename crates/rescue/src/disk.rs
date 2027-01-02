@@ -98,6 +98,12 @@ struct Name {
     node: Option<Node>,
 }
 
+/// A name that somebody looks for, in the letters that a card has for it.
+struct Wanted {
+    letters: [u16; Self::LONGEST],
+    count: usize,
+}
+
 const ENTRY: usize = 32;
 /// As many as a folder of FAT can have. Nobody has that many where we look.
 const MOST_ENTRIES: u32 = 0x1_0000;
@@ -179,20 +185,31 @@ impl<B: Blocks> Disk<B> {
         self.find_in(self.root(), path)
     }
 
-    pub fn find_in(&mut self, mut folder: Folder, path: &str) -> Result<Node, Trouble> {
-        let mut names = path.split('/').filter(|name| !name.is_empty()).peekable();
-        while let Some(name) = names.next() {
-            let node = self.next(&mut folder, Some(name))?.ok_or(Trouble::NotFound)?;
-            if names.peek().is_none() {
-                return Ok(node);
+    pub fn find_in(&mut self, mut folder: Folder, mut path: &str) -> Result<Node, Trouble> {
+        let mut found: Option<Node> = None;
+        while !path.is_empty() {
+            let end = path.bytes().position(|byte| byte == b'/').unwrap_or(path.len());
+            let (name, rest) = path.split_at_checked(end).ok_or(Trouble::NotFound)?;
+            path = rest.get(1..).unwrap_or_default();
+            if name.is_empty() {
+                continue;
             }
-            folder = node.open().ok_or(Trouble::NotFound)?;
+            if let Some(node) = found {
+                folder = node.open().ok_or(Trouble::NotFound)?;
+            }
+            let wanted = Wanted::new(name).ok_or(Trouble::NotFound)?;
+            found = Some(self.look(&mut folder, Some(&wanted))?.ok_or(Trouble::NotFound)?);
         }
-        Err(Trouble::NotFound)
+        found.ok_or(Trouble::NotFound)
+    }
+
+    /// The next thing in a folder.
+    pub fn next(&mut self, folder: &mut Folder) -> Result<Option<Node>, Trouble> {
+        self.look(folder, None)
     }
 
     /// The next thing in a folder, or the next one with this name.
-    pub fn next(&mut self, folder: &mut Folder, wanted: Option<&str>) -> Result<Option<Node>, Trouble> {
+    fn look(&mut self, folder: &mut Folder, wanted: Option<&Wanted>) -> Result<Option<Node>, Trouble> {
         while let Some(entry) = self.entry(folder)? {
             let node = match self.shape.system {
                 System::ExFat => folder.name.exfat(&entry, wanted),
@@ -303,102 +320,117 @@ impl Node {
     }
 }
 
+impl Wanted {
+    /// No card has a longer one.
+    const LONGEST: usize = 255;
+
+    fn new(name: &str) -> Option<Self> {
+        let mut wanted = Self { letters: [0; _], count: 0 };
+        for letter in name.encode_utf16() {
+            *wanted.letters.get_mut(wanted.count)? = small(letter);
+            wanted.count += 1;
+        }
+        Some(wanted)
+    }
+
+    /// Whether an entry has the letters of this from here on, in these places of its own. What comes there after the end of
+    /// the name does not count.
+    fn goes_on(&self, from: usize, entry: &[u8; ENTRY], places: &[u8]) -> bool {
+        places.iter().zip(from..).all(|(place, at)| {
+            let letter = word(entry, usize::from(*place)) as u16;
+            if at < self.count { self.letters[at] == small(letter) } else { matches!(letter, 0 | 0xffff) }
+        })
+    }
+
+    /// Whether this is the short name of an entry, which has its ending without the dot, and spaces after both.
+    fn is_short(&self, entry: &[u8; ENTRY]) -> bool {
+        let wanted = &self.letters[..self.count];
+        let (name, ending) = match wanted.iter().rposition(|letter| *letter == u16::from(b'.')) {
+            Some(dot) => (&wanted[..dot], &wanted[dot + 1..]),
+            None => (wanted, &[][..]),
+        };
+        let are = |wanted: &[u16], there: &[u8]| {
+            let count = there.iter().rposition(|letter| *letter != b' ').map_or(0, |last| last + 1);
+            wanted.iter().copied().eq(there[..count].iter().map(|letter| small(u16::from(*letter))))
+        };
+        are(name, &entry[..8]) && are(ending, &entry[8..11])
+    }
+}
+
+/// Large and small letters are the same, as far as they are of ASCII.
+fn small(letter: u16) -> u16 {
+    if matches!(letter, 0x41..=0x5a) { letter + 0x20 } else { letter }
+}
+
 impl Name {
     /// A long name comes from its end to its start, and then the entry with the short one.
-    fn fat(&mut self, entry: &[u8; ENTRY], wanted: Option<&str>, is_32: bool) -> Option<Node> {
+    fn fat(&mut self, entry: &[u8; ENTRY], wanted: Option<&Wanted>, is_32: bool) -> Option<Node> {
         const FOLDER: u8 = 0x10;
         const LABEL: u8 = 0x08;
-        const LETTERS: [usize; 13] = [1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30];
+        const LETTERS: [u8; 13] = [1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30];
         let (first, attributes) = (entry[0], entry[11]);
+        let before = core::mem::take(self);
         if first == 0xe5 {
-            *self = Self::default();
             return None;
         }
         if attributes & 0x3f == 0x0f {
             let number = first & 0x1f;
             let is_last = first & 0x40 != 0;
-            if is_last {
-                *self = Self { left: number, fits: true, sum: entry[13], node: None };
-            } else if number == 0 || number + 1 != self.left || entry[13] != self.sum {
-                *self = Self::default();
+            if !is_last && (number == 0 || number + 1 != before.left || entry[13] != before.sum) {
                 return None;
             }
-            self.left = number;
             let from = usize::from(number.saturating_sub(1)) * LETTERS.len();
-            self.fits &= wanted.is_none_or(|wanted| {
-                fits(wanted, from, LETTERS.iter().map(|at| word(entry, *at) as u16))
-                    && (!is_last || wanted.encode_utf16().count() <= from + LETTERS.len())
+            let fits = wanted.is_none_or(|wanted| {
+                wanted.goes_on(from, entry, &LETTERS) && (!is_last || wanted.count <= from + LETTERS.len())
             });
+            *self = Self { left: number, fits: fits && (is_last || before.fits), sum: entry[13], node: None };
             return None;
         }
-        let long = core::mem::take(self);
         if attributes & LABEL != 0 || first == b'.' {
             return None;
         }
         let sum = entry[..11].iter().fold(0_u8, |sum, byte| sum.rotate_right(1).wrapping_add(*byte));
         let is_it = match wanted {
             None => true,
-            Some(_) if long.left == 1 && long.sum == sum => long.fits,
-            Some(wanted) => {
-                let part = |bytes: &'_ [u8]| bytes.iter().rposition(|byte| *byte != b' ').map_or(0, |at| at + 1);
-                let (name, ending) = (&entry[..part(&entry[..8])], &entry[8..8 + part(&entry[8..11])]);
-                let (before, after) = wanted.rsplit_once('.').unwrap_or((wanted, ""));
-                before.as_bytes().eq_ignore_ascii_case(name) && after.as_bytes().eq_ignore_ascii_case(ending)
-            }
+            Some(_) if before.left == 1 && before.sum == sum => before.fits,
+            Some(wanted) => wanted.is_short(entry),
         };
-        let size = word(entry, 28) | word(entry, 30) << 16;
         let cluster = word(entry, 26) | if is_32 { word(entry, 20) << 16 } else { 0 };
         is_it.then_some(Node {
             place: Place::Clusters(cluster, false),
             is_folder: attributes & FOLDER != 0,
-            size: u64::from(size),
+            size: u64::from(long(entry, 28)),
         })
     }
 
     /// The entry of the file comes first, then where it is, then its name.
-    fn exfat(&mut self, entry: &[u8; ENTRY], wanted: Option<&str>) -> Option<Node> {
-        const PER_ENTRY: usize = 15;
+    fn exfat(&mut self, entry: &[u8; ENTRY], wanted: Option<&Wanted>) -> Option<Node> {
+        const LETTERS: [u8; 15] = [2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30];
         const FOLDER: u8 = 0x10;
         match (entry[0], &mut self.node) {
             (0x85, _) => {
                 let node = Node { place: Place::Fixed(0, 0), is_folder: entry[4] & FOLDER != 0, size: 0 };
                 *self = Self { left: 0, fits: true, sum: 0, node: Some(node) };
-                return None;
             }
             (0xc0, Some(node)) => {
                 node.place = Place::Clusters(long(entry, 20), entry[1] & 2 != 0);
                 node.size = u64::from(long(entry, 24)) | u64::from(long(entry, 28)) << 32;
-                self.left = entry[3].div_ceil(PER_ENTRY as u8);
-                self.fits = wanted.is_none_or(|wanted| wanted.encode_utf16().count() == usize::from(entry[3]));
-                return None;
+                self.left = entry[3].div_ceil(LETTERS.len() as u8);
+                self.fits = wanted.is_none_or(|wanted| wanted.count == usize::from(entry[3]));
             }
-            (0xc1, Some(_)) if self.left > 0 => {
-                let from = usize::from(self.sum) * PER_ENTRY;
-                self.fits &= wanted
-                    .is_none_or(|wanted| fits(wanted, from, (0..PER_ENTRY).map(|at| word(entry, 2 + at * 2) as u16)));
+            (0xc1, Some(node)) if self.left > 0 => {
+                let from = usize::from(self.sum) * LETTERS.len();
+                self.fits &= wanted.is_none_or(|wanted| wanted.goes_on(from, entry, &LETTERS));
                 self.sum += 1;
                 self.left -= 1;
+                if self.left == 0 {
+                    let found = self.fits.then_some(*node);
+                    *self = Self::default();
+                    return found;
+                }
             }
-            _ => {
-                *self = Self::default();
-                return None;
-            }
+            _ => *self = Self::default(),
         }
-        if self.left > 0 {
-            return None;
-        }
-        let Self { fits, node, .. } = core::mem::take(self);
-        node.filter(|_| fits)
+        None
     }
-}
-
-/// Whether these letters are the ones of the name from here on. Large and small ones are the same, as far as they are
-/// of ASCII. What comes after the end of the name does not count.
-fn fits(wanted: &str, from: usize, letters: impl Iterator<Item = u16>) -> bool {
-    let small = |letter: u16| u8::try_from(letter).map_or(letter, |byte| byte.to_ascii_lowercase().into());
-    let mut wanted = wanted.encode_utf16().skip(from);
-    letters.into_iter().all(|letter| match wanted.next() {
-        Some(expected) => small(expected) == small(letter),
-        None => letter == 0 || letter == 0xffff,
-    })
 }

@@ -22,7 +22,11 @@ mod map {
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub struct Page(u8);
 
-const _: () = assert!(Page::THEME.end == Page::STORE.start && Page::STORE.end == Page::COUNT);
+const _: () = {
+    assert!(map::RESIDENT.start == 0 && map::RESIDENT.end == map::JOURNAL.start, "the chip starts the resident part");
+    assert!(map::JOURNAL.end == map::FLASH.start && map::FLASH.end == map::THEME.start, "nothing is between them");
+    assert!(map::THEME.end == map::STORE.start && map::STORE.end == Page::COUNT, "and these are the last ones");
+};
 
 impl Page {
     pub const START: u32 = 0x0800_0000;
@@ -32,9 +36,9 @@ impl Page {
     /// How many there are.
     pub const COUNT: u8 = ((Self::END - Self::START) / PAGE as u32) as u8;
     /// How many the resident part has, from the first on.
-    pub const RESIDENT: u8 = 6;
+    pub const RESIDENT: u8 = map::RESIDENT.end;
     /// The first of the firmware. The journal is between the two.
-    pub const FIRMWARE: u8 = 8;
+    pub const FIRMWARE: u8 = map::FLASH.start;
     /// The letters and icons that the person chose. The firmware ends before these, and an update of ours leaves them
     /// and the next ones alone. Another firmware takes them as its own.
     pub const THEME: Range<u8> = map::THEME;

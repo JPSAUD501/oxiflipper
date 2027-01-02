@@ -6,14 +6,16 @@ How a firmware takes the place of another one, and what the device does when tha
 
 | Pages | What | Who writes it |
 | --- | --- | --- |
-| 0 to 5, 24 KB | The **resident part**. It runs first, every time, and starts the firmware, the updater of the card or the recovery | Only an installation that comes from another firmware |
-| 6 and 7 | The **journal**: what was being done to the firmware | The resident part and the updater |
-| 8 to 204, 788 KB | The firmware | The updater |
-| 205 to 209, 20 KB | The letters and icons that the person chose | The firmware, once the person [chose some](packs.md#prepared-once-and-kept-in-the-flash), and no update of ours |
+| 0 to 3, 16 KB | The **resident part**. It runs first, every time, and starts the firmware, the updater of the card or the recovery | Only an installation that comes from another firmware |
+| 4 and 5, 8 KB | The **journal**: what was being done to the firmware | The resident part and the updater |
+| 6 to 207, 808 KB | The firmware | The updater |
+| 208 and 209, 8 KB | The letters and icons that the person chose | The firmware, once the person [chose some](packs.md#prepared-once-and-kept-in-the-flash), and no update of ours |
 | 210 to 214, 20 KB | The [store](#the-store), with what has to outlive a restart and an update | The firmware, and no update of ours |
 | 215 and up | ST's radio stack, and what ST keeps there | Nobody here |
 
-**The resident part is why an update cannot leave the device without a way on.** Momentum's firmware fills all of its 860 KB and writes over itself from RAM, so a loss of power on the way leaves nothing that starts, and a computer has to help. Ours costs 32 KB, and as long as it is there the device goes on by itself. An update of ours never erases it, so what is wrong in it stays wrong until somebody installs all of the flash. That is the reason to keep it small and to put nothing in it that can wait.
+[`memory.x`](../../firmware/memory.x) is the one place that says this. The build, the programs that install and the trials all read it from there.
+
+**The resident part is why an update cannot leave the device without a way on.** Momentum's firmware fills all of its 860 KB and writes over itself from RAM, so a loss of power on the way leaves nothing that starts, and a computer has to help. Ours costs 24 KB, and as long as it is there the device goes on by itself. An update of ours never erases it, so what is wrong in it stays wrong until somebody installs all of the flash. That is the reason to keep it small and to put nothing in it that can wait.
 
 **It only reads the card.** We measured what it could be made of, with the settings for size, before it was written:
 
@@ -24,9 +26,9 @@ How a firmware takes the place of another one, and what the device does when tha
 | The driver and a reader of its own, for FAT12, FAT16, FAT32 and exFAT | 15 KB |
 | The same, with what finds and checks the updater | 18 KB |
 
-So it has the reader of its own, [`disk.rs`](../../crates/rescue/src/disk.rs), and all of it takes 21.8 KB with the journal, the keys, the light and the radios. The updater runs from RAM and has the real crate, because it writes.
+So it has the reader of its own, [`disk.rs`](../../crates/rescue/src/disk.rs), and nothing of what the driver has for writing is linked. All of it takes 14.6 KB with the journal, the keys, the light and the radios, because it also looks for names and lines byte by byte: what Rust brings for searching a text takes more than that code. The updater runs from RAM and has the real crate, because it writes.
 
-**It has no pictures.** It says what it does with the [light](../design/interface.md#while-the-device-starts), which costs 1.2 KB and works when the display does not. A start gets 0.1 s longer by the three colors at its beginning, as upstream's does. The letters alone would take 8 KB, and it has little more than 2 left.
+**It has no pictures.** It says what it does with the [light](../design/interface.md#while-the-device-starts), which costs 1.2 KB and works when the display does not. A start gets 0.1 s longer by the three colors at its beginning, as upstream's does. The letters alone would take 8 KB, and it has little more than 1 left.
 
 **First it holds the wires that do something by themselves.** A restart lets go of all pins. So weak pulls of the power controller keep the motor, the speaker, the infrared light and the RFID coil low, and the display out of its reset, until somebody drives them. They outlive a restart (**Read** in upstream), so they also hold in ST's bootloader and under any firmware that this one starts, and nobody else has to set them. It takes 88 bytes.
 
@@ -102,8 +104,8 @@ The updater notes in the journal that the firmware is not whole, writes page aft
 | The way | What a cut leaves |
 | --- | --- |
 | From one Oxiflipper to the next | The old one, or an update that goes on by itself when the card is there. Without the card, the recovery |
-| From another firmware to ours | The same, except while the first six pages change. Then only ST's bootloader starts |
-| From ours to another firmware | The same, except while its first eight pages are written, which come last |
+| From another firmware to ours | The same, except while the first four pages change. Then only ST's bootloader starts |
+| From ours to another firmware | The same, except while its first six pages are written, which come last |
 
 - **The two exceptions need a computer,** and nothing can be done about it: the other firmware needs those pages for itself. It is 1% of the time. The first page is erased before the others and written last, so that the chip finds no program and starts ST's bootloader instead of half a one (**Read** in RM0434, 2.3, the check for an empty flash).
 - **A page that lost its power can read as right and lose that later.** So when an update goes on, the last page that looks right is written again.

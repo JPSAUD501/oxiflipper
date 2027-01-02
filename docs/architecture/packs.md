@@ -50,7 +50,7 @@ Every picture of Momentum is made for the display held across. Ours turns, so an
 A pack has hundreds of files, and a start may read none of them. So its letters and icons go through two places:
 
 1. **One file in the folder of the pack,** `.oxi.theme`. [`areas/look`](../../areas/look/src/prepare.rs) makes it when the person chooses the pack, with everything in it checked. [`prepared.rs`](../../crates/theme/src/prepared.rs) says how it lies there. It starts with a digest of the names, the sizes and the dates of all the files: with the same ones the pack is in use at once, and with others it is prepared again. It is written whole or not at all, so to stop halfway leaves the pack that was in use. Animations are not in it, only how many can play: they are read from their own files as they play.
-2. **The 20 KB of the flash that are for a theme.** What a screen can use goes there, as letters and icons that are drawn from where they are. So they take no memory, and are there before a card is read and without one. [`worn.rs`](../../crates/theme/src/worn.rs) says how they lie there.
+2. **The 8 KB of the flash that are for a theme.** What a screen can use goes there, as letters and icons that are drawn from where they are. So they take no memory, and are there before a card is read and without one. [`worn.rs`](../../crates/theme/src/worn.rs) says how they lie there.
 
 [`Wardrobe`](../../crates/theme/src/wardrobe.rs) decides what the screens have:
 
@@ -58,7 +58,7 @@ A pack has hundreds of files, and a start may read none of them. So its letters 
 - **A theme is tried on before it is chosen.** The settings get its name once the screens have it. Until its file was checked whole and the flash is ours to write, the one of before stays on the screens. With Back, a damaged file or a card that is pulled out, the one of before counts again. There is room for one theme only, so when the new one was already being written, the one of before comes from the card once more, and the screens have ours until then. A card on which that one was never prepared does not have it, and then it has to be chosen again.
 - **Whole, or ours.** The first piece has the sum of all the others and is written last. So after a loss of power, and with a bit that changed, everything is ours, and the theme comes from the card again.
 - **It writes only when the flash does not have the theme that was chosen,** which is after a choice, after another firmware took the pages, or after an update whose icons are others. An erase stops the processor for some 22 ms. So it waits until nothing goes on whose time counts, and starts again when that begins in the middle. A theme that comes back with a card also waits until no key was pressed for two seconds. One that the person just chose does not: they wait for it, and a key is held for longer than an erase.
-- **A pack that has too many letters goes without some of its faces.** Those of the keys and of the battery go first, and the letters of lists last. The three of WatchDogs and its icons take 4.5 KB.
+- **A pack that has too many letters goes without some of its faces.** Those of the keys go first, then those of the battery, and the letters of lists last. Where there are none for the keys or the battery, those of lists stand in. The three of WatchDogs and its icons take 2.4 KB. Of the 889 fonts of U8g2 whose files are short enough, half take less than 0.4 KB, and the largest one 2.5.
 
 [`theme-test`](../../scripts/theme-test/run.py) takes the power away while a theme is written, in the emulator. [`look-test`](../../scripts/look-test/run.py) chooses themes there with the keys, on the screens and with the drivers of the firmware. It stops that at any moment with Back and by pulling the card out, and looks at the animations of a pack, at the light, and at what is said when somebody else has the card or the flash.
 
@@ -111,7 +111,7 @@ A pack comes from anywhere. What is wrong hides nothing else, and always has an 
 | Name of an animation | 64 bytes | that entry is left out |
 | Entry of the list with a wrong or a missing line | | that entry is left out |
 | Any other number | 255, or 65,535 seconds | as large as it can be |
-| Letters | 3,584 bytes for each file, 20 KB of the flash for all, and at least one letter as high as a row of ours | that file is left out. All of it is checked once, and no letter can be wrong after that |
+| Letters | 3,584 bytes for each file, 8 KB of the flash for all, and at least one letter as high as a row of ours | that file is left out. All of it is checked once, and no letter can be wrong after that |
 
 Momentum wants the lines of both text files in one order, and drops the rest of the list at the first that is not. We take them in any order.
 

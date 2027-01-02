@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What the resident part needs to know: the first 32 KB of the flash, which no update of ours erases. It starts the
+//! What the resident part needs to know: the first 24 KB of the flash, which no update of ours erases. It starts the
 //! firmware, or the updater that is on the card, or waits as the recovery.
 //!
 //! - [`Page`] is the only name for a place in the flash, and there is none for a place that is not ours.

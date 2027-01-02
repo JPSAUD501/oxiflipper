@@ -306,8 +306,9 @@ fn a_firmware_of_ours_never_takes_the_place_of_what_the_person_keeps() {
 #[test]
 fn a_radio_stack_that_begins_earlier_than_usual_is_never_reached() {
     let files = package(Some(&ours(3, 4 * PAGE)), &[]).files();
-    assert!(checked(&files, &Device { end: 12, ..DEVICE }).is_ok());
-    let problem = checked(&files, &Device { end: 11, ..DEVICE }).expect_err("it ends in page 11");
+    let end = Page::FIRMWARE + 4;
+    assert!(checked(&files, &Device { end, ..DEVICE }).is_ok());
+    let problem = checked(&files, &Device { end: end - 1, ..DEVICE }).expect_err("its last page is not ours");
     assert_eq!((problem.reason, problem.part), (Reason::Outside, Some(Part::Firmware)));
 }
 
@@ -347,9 +348,10 @@ fn a_firmware_that_could_not_start_is_refused() {
     wild[7] = 0x20;
     assert_eq!(firmware(&wild).1, Reason::Damaged);
     // Ours, with nothing behind the part that always stays, and with something that is no program.
-    assert_eq!(firmware(&ours(3, 8)[..8 * PAGE]).1, Reason::NotWhole);
+    let start = usize::from(Page::FIRMWARE) * PAGE;
+    assert_eq!(firmware(&ours(3, 8)[..start]).1, Reason::NotWhole);
     let mut empty = ours(3, PAGE);
-    empty[8 * PAGE..].fill(0xff);
+    empty[start..].fill(0xff);
     assert_eq!(firmware(&empty).1, Reason::Damaged);
     // One that leaves out its first page would keep that of the firmware before.
     let late = dfu(Page::START + PAGE as u32, &made_up(4, Page::START, 9 * PAGE));

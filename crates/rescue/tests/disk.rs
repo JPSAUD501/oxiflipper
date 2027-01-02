@@ -106,7 +106,7 @@ fn a_folder_can_be_gone_through() {
     for (name, bytes) in CARDS {
         let mut disk = Disk::mount(Image::load(bytes)).expect("a card");
         let (mut root, mut folders) = (disk.root(), 0);
-        while let Some(node) = disk.next(&mut root, None).expect("a folder") {
+        while let Some(node) = disk.next(&mut root).expect("a folder") {
             folders += usize::from(node.is_folder);
         }
         assert!(folders >= 2, "{folders} on {name}");

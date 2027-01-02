@@ -25,7 +25,7 @@ use oxiflipper_rescue::Crc;
 use crate::{ThemeName, Writer};
 
 /// The last number is the version of what the table says.
-const MARK: [u8; 4] = *b"OXW\x01";
+const MARK: [u8; 4] = *b"OXW\x02";
 /// How long the head is, in whole pieces.
 pub const HEAD: usize = 120;
 const PIECE: usize = size_of::<Piece>();
@@ -34,15 +34,9 @@ pub type Part = Range<usize>;
 
 const _: () = assert!(HEAD.is_multiple_of(PIECE) && 48 + 1 + oxiflipper_packs::LONGEST_PACK_NAME <= HEAD);
 
-/// The columns of an alphabet are most of it, and they start with a whole piece. No piece has something of two parts,
-/// because each is written only once.
+/// Each starts with a whole piece. No piece has something of two parts, because each is written only once.
 pub const fn start_of_alphabet(after: usize) -> usize {
-    let columns = (after.next_multiple_of(PIECE) + Alphabet::HEAD).next_multiple_of(PIECE);
-    columns - Alphabet::HEAD
-}
-
-pub const fn whole_piece_before(place: usize) -> usize {
-    place - place % PIECE
+    after.next_multiple_of(PIECE)
 }
 
 /// Of our icons, in their order. A theme only has a bit for each, so one that was written by a firmware with others would

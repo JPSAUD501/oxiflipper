@@ -30,11 +30,12 @@ from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "emulator"))
 import store
+from places import pages
 from trial import PATIENCE, NoEmulator, Trial
 
 MARK = b"oxi lock test 01"
 REPORT = struct.Struct("<8I32s")
-STEP = store.region("THEME").start
+STEP = pages("THEME").start
 """Where the program reads what to do."""
 LOCK, NOBODY = 2, 30
 """The number of its value, as in firmware/src/ports/store/table.rs, and one that no value has."""

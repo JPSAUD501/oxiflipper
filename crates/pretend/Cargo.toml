@@ -26,6 +26,7 @@ oxiflipper-nfc = { path = "../../protocols/nfc" }
 oxiflipper-kept.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true
+oxiflipper-rescue.workspace = true
 oxiflipper-second-core = { path = "../second-core" }
 oxiflipper-signal.workspace = true
 oxiflipper-storage.workspace = true

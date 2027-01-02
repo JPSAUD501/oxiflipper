@@ -198,7 +198,7 @@ strip = true
 [profile.release.package.oxiflipper-hash]
 opt-level = 3
 
-# For the two programs of `firmware/rescue`: one has six pages of the flash, and the other shares the RAM with its work.
+# For the two programs of `firmware/rescue`: one has four pages of the flash, and the other shares the RAM with its work.
 [profile.rescue]
 inherits = "release"
 opt-level = "z"

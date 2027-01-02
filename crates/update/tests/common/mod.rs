@@ -282,7 +282,7 @@ pub fn program(seed: u32, length: usize) -> Vec<u8> {
 pub fn ours(seed: u32, length: usize) -> Vec<u8> {
     let firmware = made_up(seed, Page::START + Page::FIRMWARE as u32 * PAGE as u32, length);
     // The same resident part in all of them, as an update does not change it.
-    image(&made_up(1, Page::START, 20_000), &firmware)
+    image(&made_up(1, Page::START, 14_000), &firmware)
 }
 
 /// The flash of a device that has the firmware of someone else.
