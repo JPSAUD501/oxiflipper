@@ -10,7 +10,7 @@
 use oxiflipper_design::{Content, Key, Keyboard, Signal, Takes, Touch, View};
 use oxiflipper_protocol::{
     KeptDetail, Written,
-    oxi::{Effect, JobFound, ProblemCode, Reply, Request, ScreenSays},
+    oxi::{Effect, JobFound, Operation, ProblemCode, Reply, Request, ScreenSays},
 };
 
 use super::{Digest, Does, Pending, Shell};
@@ -78,7 +78,7 @@ impl<A: App> Shell<A> {
         if self.is_covered() {
             return ScreenSays::Nothing;
         }
-        match self.nature().says {
+        match self.screen_says() {
             Says::Signal(Signal::Working | Signal::Waiting) => match self.app.work().map(|work| work.effect()) {
                 Some(Effect::Listens) => ScreenSays::Listening,
                 _ => ScreenSays::Working,
@@ -177,8 +177,19 @@ impl<A: App> Shell<A> {
     /// One that has no screen begins beside whatever is open, and [`Order::beside`] says so. [`Shell::found_by`] has what it
     /// found.
     pub fn ask(&mut self, number: u32, request: &Request<'_>, yes: Option<Yes>) -> Result<Order<A::Work>, ProblemCode> {
-        self.detail = KeptDetail::default();
         let operation = request.operation().ok_or(ProblemCode::Unsupported)?;
+        self.ask_for(number, operation, request, yes)
+    }
+
+    /// The same for who knows which operation it is, as the link does, and does not have to look for it in the request.
+    pub fn ask_for(
+        &mut self,
+        number: u32,
+        operation: Operation,
+        request: &Request<'_>,
+        yes: Option<Yes>,
+    ) -> Result<Order<A::Work>, ProblemCode> {
+        self.detail = KeptDetail::default();
         let yes = self.yes_of(number, yes);
         // A yes from before the lock was for a device that somebody had in their hand.
         if operation.needs_yes() && self.is_locked() {
@@ -231,7 +242,7 @@ impl<A: App> Shell<A> {
     /// Whether a program may open something now, or do something that opens a screen.
     pub fn may_begin(&mut self) -> Result<(), ProblemCode> {
         self.admit(0)?;
-        if self.is_covered() || self.nature().goes_on() { Err(ProblemCode::Busy) } else { Ok(()) }
+        if self.is_covered() || self.screen_says().goes_on() { Err(ProblemCode::Busy) } else { Ok(()) }
     }
 
     /// What a program opened last stays for as long as it wants, and what it opens next comes over it. This is where.
@@ -269,7 +280,7 @@ impl<A: App> Shell<A> {
         yes: Option<(u32, Yes)>,
         begin: &mut dyn FnMut(&mut A, &mut Device<'_>) -> Result<Change, ProblemCode>,
     ) -> Result<(), ProblemCode> {
-        let is_free = self.panel.is_none() && self.opening.is_none() && !self.nature().goes_on();
+        let is_free = self.panel.is_none() && self.opening.is_none() && !self.screen_says().goes_on();
         if let Err(code) = self.check(is_shut_out).and(if is_free { Ok(()) } else { Err(ProblemCode::Busy) }) {
             self.keep_yes(yes);
             return Err(code);
@@ -313,7 +324,7 @@ impl<A: App> Shell<A> {
         if !self.has.turn_off {
             return Err(ProblemCode::Unsupported);
         }
-        if self.app.nature().goes_on() || self.app.is_unsaved() {
+        if self.area_says().goes_on() || self.app.is_unsaved() {
             return Err(ProblemCode::Busy);
         }
         self.acts();
@@ -349,7 +360,7 @@ impl<A: App> Shell<A> {
     /// `is_shut_out` is whether the lock keeps it from this.
     fn check(&self, is_shut_out: bool) -> Result<(), ProblemCode> {
         // An answer behind the lock waits for the person to open it.
-        self.check_all_but_questions(is_shut_out || self.is_locked() && self.nature().says == Says::Asking)?;
+        self.check_all_but_questions(is_shut_out || self.is_locked() && self.screen_says() == Says::Asking)?;
         if self.is_asking() { Err(ProblemCode::Refused) } else { Ok(()) }
     }
 
@@ -366,7 +377,7 @@ impl<A: App> Shell<A> {
             return Err(ProblemCode::Locked);
         }
         let is_awaited = self.is_opening() && !self.opens_for_program();
-        let is_critical = self.nature().says == Says::Critical;
+        let is_critical = self.screen_says() == Says::Critical;
         let is_busy = self.scene.is_some() || self.lent.is_some() || self.fingers.is_any_down();
         if is_busy || is_critical || is_awaited {
             return Err(ProblemCode::Busy);
@@ -376,7 +387,7 @@ impl<A: App> Shell<A> {
 
     /// Whether the person sees a question that only they can say yes to.
     fn is_asking(&self) -> bool {
-        self.nature().says == Says::Asking && !self.is_covered()
+        self.screen_says() == Says::Asking && !self.is_covered()
     }
 
     fn press_ok(&mut self, press: Press) -> Result<(), ProblemCode> {

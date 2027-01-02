@@ -7,7 +7,7 @@
 //! what the job finds into what the command prints. No reader and no sender is here.
 //!
 //! ```text
-//! the command line -> Caller -> Meeting -> the commands of an area -> its door -> Station -> the job, over the ports
+//! the command line -> Typed -> Caller -> Meeting -> the commands of an area -> its door -> Station -> the job, over the ports
 //!                       |          |        `------------------- in a file of the card -------------------------'
 //!                     Turns <-> Host: the shell and the runners of the device
 //! ```
@@ -59,7 +59,7 @@ mod updates;
 
 pub use bluetooth::serve_bluetooth;
 pub use buzzer::{BuzzerDrivers, serve_buzzer};
-pub use calls::{Absent, Caller, Calls, Family, Wanted};
+pub use calls::{Absent, Caller, Calls, Family, Typed, Wanted};
 pub use contacts::{ContactsDrivers, serve_contacts};
 pub use errands::Errands;
 pub use infrared::{InfraredDrivers, InfraredLight, serve_infrared, serve_infrared_files, serve_infrared_universal};

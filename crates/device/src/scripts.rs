@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Hears, List, Next, Wrong};
+use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Hears, List, Next, Row, Wrong, commands};
 
 use crate::kept::Name;
 
@@ -30,7 +30,7 @@ pub enum Said {
     Done,
 }
 
-const LIST: List = List::These(&[Command::new("js", "<path>", "Runs a script").alone()]);
+const LIST: List = commands![Row::new("js", "<path>", "Runs a script").alone()];
 
 /// `js`.
 pub struct ScriptCommands<S> {
@@ -53,7 +53,7 @@ impl<S: Scripts> Commands for ScriptCommands<S> {
 
     const LIST: &'static List = &LIST;
 
-    async fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
+    async fn start(&mut self, _: Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
         if arguments.is_empty() {
             return Err(Wrong::Say("Usage:\r\njs <path>\r\n"));
         }

@@ -5,7 +5,8 @@ use std::future::{Future, poll_fn};
 use std::pin::Pin;
 use std::task::{Context, Poll, Waker};
 
-use oxiflipper_ports::{Answer, Ask, Card, Errands, Folder, Here, Missed, Stand, Stop, Stopped, ask};
+use oxiflipper_ports::{Ask, Card, Errands, Here, Missed, Stand, Stop, Stopped, ask};
+use oxiflipper_storage::File;
 
 /// Whoever serves the card, and the one stack for what is short. An errand runs to its end in one go, and while it waits
 /// this goes on, which is all that an errand can wait for.
@@ -56,7 +57,7 @@ impl Here for Served<'_> {
         panic!("an errand waits for what does not come");
     }
 
-    fn ask(&self, stop: &Stop, card: &dyn Card, asked: Ask<'_>, folder: Option<Folder>) -> Result<Answer, Missed> {
-        ask(Stand::new(self, stop), card, asked, folder)
+    fn ask(&self, stop: &Stop, card: &dyn Card, asked: &mut Ask<'_>, opened: Option<&mut File>) -> Result<(), Missed> {
+        ask(Stand::new(self, stop), card, asked, opened)
     }
 }

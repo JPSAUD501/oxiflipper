@@ -28,6 +28,16 @@ impl Heard {
         self.length == 0
     }
 
+    pub fn left(&self) -> &[u8] {
+        &self.bytes[..self.length]
+    }
+
+    /// Drops the first ones, which somebody has.
+    pub fn skip(&mut self, count: usize) {
+        self.bytes.copy_within(count..self.length, 0);
+        self.length -= count;
+    }
+
     pub fn byte(&mut self) -> Option<u8> {
         let mut byte = [0];
         (self.take(&mut byte) == 1).then_some(byte[0])
@@ -36,14 +46,13 @@ impl Heard {
     /// Fills `into` as far as there is something, and says how far.
     pub fn take(&mut self, into: &mut [u8]) -> usize {
         let taken = into.len().min(self.length);
-        into[..taken].copy_from_slice(&self.bytes[..taken]);
-        self.bytes.copy_within(taken..self.length, 0);
-        self.length -= taken;
+        into[..taken].copy_from_slice(&self.left()[..taken]);
+        self.skip(taken);
         taken
     }
 
     pub(crate) fn first(&self) -> Option<u8> {
-        self.bytes[..self.length].first().copied()
+        self.left().first().copied()
     }
 
     pub(crate) fn put(&mut self, bytes: &[u8]) -> usize {
@@ -55,14 +64,13 @@ impl Heard {
 
     /// Drops all up to the last of these, and says true. Drops all when there is none.
     pub(crate) fn skip_past(&mut self, byte: u8) -> bool {
-        let last = self.bytes[..self.length].iter().rposition(|one| *one == byte);
+        let last = self.left().iter().rposition(|one| *one == byte);
         let start = last.map_or(self.length, |at| at + 1);
-        self.bytes.copy_within(start..self.length, 0);
-        self.length -= start;
+        self.skip(start);
         last.is_some()
     }
 
-    pub(crate) fn clear(&mut self) {
+    pub fn clear(&mut self) {
         self.length = 0;
     }
 }

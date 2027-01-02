@@ -295,8 +295,8 @@ impl Workspace {
     /// things at once (`CARGO_BUILD_JOBS`), and each needs up to 1 GB of memory.
     fn libraries(&self, areas: &[String]) -> Result<Vec<PathBuf>, Box<dyn Error>> {
         let target = self.parts_folder().join("build");
-        let mut cargo = self.cargo();
-        cargo.args(["build", "--locked", "--profile", "parts", "--target", TARGET, "--target-dir"]).arg(&target);
+        let mut cargo = self.for_chip("build");
+        cargo.args(["--profile", "parts", "--target-dir"]).arg(&target);
         run(cargo.args(areas.iter().flat_map(|area| ["--package".to_owned(), package(area)])))?;
         Ok(self.library_files(areas))
     }

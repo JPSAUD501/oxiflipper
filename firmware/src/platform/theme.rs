@@ -128,7 +128,7 @@ impl Workshop for Tools {
 
 #[embassy_executor::task]
 pub async fn run(wardrobe: &'static Wardrobe, tools: Tools) {
-    let mut cards = defmt::unwrap!(tools.keeper.listen());
+    let mut cards = tools.keeper.listen();
     loop {
         if let Either::First(seen) = select(cards.next(), wardrobe.choice()).await {
             // Without a card it is taken when one comes.

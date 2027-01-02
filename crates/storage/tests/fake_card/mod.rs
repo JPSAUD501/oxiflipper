@@ -14,7 +14,7 @@ use std::{
 
 use oxiflipper_storage::{
     BLOCK, Block, Fault,
-    sd::{Cause, Detail, Line, Pace, Slot, Turn},
+    sd::{Cause, Pace, Slot},
 };
 
 pub use pauses::*;
@@ -105,6 +105,7 @@ pub struct Fake {
     pub power_cycles: u32,
     /// How often others could use the bus while it was busy.
     pub shared: u32,
+    pub selected: Option<Pace>,
 }
 
 fn crc(bits: u32, by: u32, bytes: &[u8]) -> u32 {
@@ -147,6 +148,7 @@ impl Fake {
             causes: vec![],
             power_cycles: 0,
             shared: 0,
+            selected: None,
         }
     }
 
@@ -374,24 +376,11 @@ impl Fake {
 #[derive(Clone)]
 pub struct Socket(pub Rc<RefCell<Fake>>);
 
-pub struct Bus(Rc<RefCell<Fake>>);
-
-pub struct Selected {
-    fake: Rc<RefCell<Fake>>,
-    pace: Pace,
-}
-
-impl Drop for Selected {
-    fn drop(&mut self) {
-        self.fake.borrow_mut().let_go();
-    }
-}
-
-impl Selected {
+impl Socket {
     /// A card that did not start yet does not follow a fast clock.
     fn exchange(&self, byte: u8) -> u8 {
-        let mut fake = self.fake.borrow_mut();
-        match self.pace {
+        let mut fake = self.0.borrow_mut();
+        match fake.selected.expect("the card is selected") {
             Pace::Fast | Pace::High if !fake.is_started => 0xff,
             Pace::High => {
                 assert!(fake.is_high, "nobody asked the card whether it can");
@@ -404,61 +393,23 @@ impl Selected {
     }
 }
 
-fn wait(fake: &RefCell<Fake>, micros: u32) -> Result<(), Fault> {
-    pause()?;
-    let mut fake = fake.borrow_mut();
-    fake.pass(micros);
-    if fake.is_gone() && !fake.faults.has_no_contact { Err(Fault::Gone) } else { Ok(()) }
-}
-
 impl Slot for Socket {
-    type Turn<'a> = Bus;
-    type Reason = Detail;
-
-    fn run<T>(call: impl FnOnce() -> T) -> impl Future<Output = T> {
+    fn run(call: &mut dyn FnMut()) -> impl Future<Output = ()> {
         work(call)
     }
 
-    fn turn(&mut self) -> Result<Bus, Fault> {
+    fn select(&mut self, pace: Pace) -> Result<(), Fault> {
         pause()?;
-        Ok(Bus(self.0.clone()))
-    }
-
-    fn wake(&mut self) -> Result<(), Fault> {
-        pause()
-    }
-
-    fn power_cycle(&mut self) -> Result<(), Fault> {
-        pause()?;
-        let mut fake = self.0.borrow_mut();
-        fake.power_cycles += 1;
-        (fake.is_idle, fake.is_started, fake.is_high, fake.busy) = (false, false, false, 0);
-        fake.now = Now::Waiting;
-        fake.answer.clear();
-        fake.command.clear();
+        assert!(self.0.borrow_mut().selected.replace(pace).is_none(), "it was let go before");
         Ok(())
     }
 
-    fn wait(&mut self, micros: u32) -> Result<(), Fault> {
-        let is_busy = self.0.borrow().busy > 0;
-        self.0.borrow_mut().shared += u32::from(is_busy);
-        wait(&self.0, micros)
+    fn let_go(&mut self) {
+        let mut fake = self.0.borrow_mut();
+        fake.selected = None;
+        fake.let_go();
     }
 
-    fn went_wrong(&mut self, cause: Cause) {
-        self.0.borrow_mut().causes.push(cause);
-    }
-}
-
-impl Turn for Bus {
-    type Line<'a> = Selected;
-
-    fn select(&mut self, pace: Pace) -> Selected {
-        Selected { fake: self.0.clone(), pace }
-    }
-}
-
-impl Line for Selected {
     fn write(&mut self, bytes: &[u8]) -> Result<(), Fault> {
         // A transfer can be dropped at any of its bytes. A few of them stand for all.
         for (n, &byte) in bytes.iter().enumerate() {
@@ -480,7 +431,30 @@ impl Line for Selected {
         Ok(())
     }
 
+    fn wake(&mut self) -> Result<(), Fault> {
+        pause()
+    }
+
+    fn power_cycle(&mut self) -> Result<(), Fault> {
+        pause()?;
+        let mut fake = self.0.borrow_mut();
+        fake.power_cycles += 1;
+        (fake.is_idle, fake.is_started, fake.is_high, fake.busy) = (false, false, false, 0);
+        fake.now = Now::Waiting;
+        fake.answer.clear();
+        fake.command.clear();
+        Ok(())
+    }
+
     fn wait(&mut self, micros: u32) -> Result<(), Fault> {
-        wait(&self.fake, micros)
+        pause()?;
+        let mut fake = self.0.borrow_mut();
+        fake.shared += u32::from(fake.busy > 0 && fake.selected.is_none());
+        fake.pass(micros);
+        if fake.is_gone() && !fake.faults.has_no_contact { Err(Fault::Gone) } else { Ok(()) }
+    }
+
+    fn went_wrong(&mut self, cause: &Cause) {
+        self.0.borrow_mut().causes.push(*cause);
     }
 }

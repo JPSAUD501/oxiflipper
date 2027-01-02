@@ -217,6 +217,11 @@ pub fn past_the_gate(pieces: &[Piece], from: &From<'_>) -> Result<Vec<String>, B
     let mut found: BTreeMap<(String, String), u32> = BTreeMap::new();
     for (at, file) in built::lines(&base.bytes, &workspace.root, |file| of(file).is_some())? {
         if let Some((start, function)) = base.function(at as u32).filter(|(_, function)| !function.is_anyones()) {
+            // The line is that of whoever had these steps first, so only the name says whose function it is.
+            let is_of = |module: String| format!("{:#}", demangle(&function.name)).contains(&module);
+            if function.is_also_steps && !module(&workspace.root, &file).is_some_and(is_of) {
+                continue;
+            }
             let first = found.entry((file, function.name.clone())).or_insert(u32::MAX);
             // What is at its start says where the function itself was written.
             *first = (*first).min(at as u32 - start);

@@ -257,7 +257,7 @@ async fn begin(first: First, shared: &'static Shared, identity: Identity, displa
 
 #[embassy_executor::task]
 async fn count(keeper: &'static card::Keeper) {
-    let mut listener = defmt::unwrap!(keeper.listen());
+    let mut listener = keeper.listen();
     loop {
         match listener.next().await {
             Seen::Ready { serial } => {
@@ -525,7 +525,7 @@ async fn cut_power(keeper: &card::Keeper, mut socket: card::Socket) {
         Timer::after_secs(5).await;
         let _files = keeper.files().await;
         REPORT.is_cut.store(1, Relaxed);
-        _ = card::Socket::run(|| socket.power_cycle()).await;
+        card::Socket::run(&mut || _ = socket.power_cycle()).await;
         REPORT.is_cut.store(0, Relaxed);
         add(&REPORT.cuts);
     }

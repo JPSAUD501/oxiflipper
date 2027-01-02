@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The first screen of the device, which is always there and needs no card: the tabs, the dolphin behind them with its
-//! eight arrows, the clock, and the first start. What else the person has here is [`Mine`](crate::Mine).
+//! eight arrows, and the clock. What else the person has here is [`Mine`](crate::Mine).
 
 use oxiflipper_animations::Picture as NextPicture;
 use oxiflipper_design::{Icon, Key, Line, Picture, Signal, Text, Touch, system::cross, within};
@@ -20,10 +20,9 @@ use crate::{
     memory::{Memory, Shared},
     mine, notes,
     rows::Source,
-    start::{self, Start},
     tabs::{self, Tab},
     words::*,
-    work::{Edge, Found, Look, Part, Seen, Waits, Work},
+    work::{Edge, Found, Look, Part, Seen, Side, Waits, Work},
 };
 
 /// Without a key for so long, in milliseconds, the row is the one that the person wanted.
@@ -38,6 +37,8 @@ const MENUS_PAGE: &str = "look.menus";
 /// What a [`Spot`] of this area is about when it was opened from there.
 pub const FROM_MENU: &str = "menu";
 pub const FROM_LOOK: &str = "look";
+/// Where the first start leads once it is over.
+pub const STARTED_PAGE: &str = "home.started";
 
 #[derive(Stays)]
 pub struct Home {
@@ -92,18 +93,35 @@ enum Screen {
     Problem {
         is_too_many: bool,
     },
-    Start(Start),
 }
 
-/// What an update left for the person. It comes over this, and only when there is some.
+/// What comes over this by itself, from the card: the first start, or what an update left for the person, when there is
+/// some.
 #[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Untold {
     Nothing,
+    /// The first start is next, as soon as it is known that the card has our parts.
+    Starts,
+    /// It waits for a card that has them.
+    StartWaits,
+    StartIsOn,
     Looks {
         is_first: bool,
     },
     /// It is over this screen now.
     IsTold,
+}
+
+impl Untold {
+    /// Nobody could say, or there is nothing. What an update left is there the next time, if there was any, and the first
+    /// start comes with the next card.
+    const fn is_not_found(self) -> Self {
+        match self {
+            Self::Starts => Self::StartWaits,
+            Self::Looks { .. } => Self::Nothing,
+            other => other,
+        }
+    }
 }
 
 impl Home {
@@ -136,7 +154,7 @@ impl Home {
         match self.screen {
             Screen::Dolphin => Under::Dolphin,
             Screen::Clock | Screen::Problem { .. } => self.from,
-            Screen::First | Screen::Tabs | Screen::Start(_) => Under::Tabs,
+            Screen::First | Screen::Tabs => Under::Tabs,
         }
     }
 
@@ -178,7 +196,8 @@ impl Home {
 
     /// As far as anyone knows. Until the card says so, there may be some.
     fn has_no_favorite(&self, around: &mut Around<'_, '_, NoOptions>) -> bool {
-        if matches!(around.card(), Some(SdCard::Missing | SdCard::Bad(_))) {
+        // What reads them comes from the card, too.
+        if !has_our_card(around) {
             return !tabs::keeps_some(around);
         }
         let favorites = around.favorites();
@@ -324,7 +343,6 @@ impl Area for Home {
             Entry { name: "more", words: MORE.both() },
             Entry { name: "dolphin", words: DOLPHIN.both() },
             Entry { name: "clock", words: CLOCK.both() },
-            Entry { name: "start.greeting", words: INTRO.both() },
         ],
         files: &[],
         operations: &[],
@@ -339,12 +357,10 @@ impl Area for Home {
         let To::Screen(At { entry, about, row }) = to else { return None };
         let mut tab = Tab::Favorites;
         let screen = match entry {
-            // What an update brought comes over this one.
-            "" | "news" => Screen::First,
+            // The first start and what an update brought come over this one.
+            "" | "start" | "started" | "news" => Screen::First,
             "dolphin" => Screen::Dolphin,
             "clock" => Screen::Clock,
-            "start" => Screen::Start(Start::go_on(around)),
-            "start.greeting" => Screen::Start(Start::again(around)),
             name => {
                 tab = Tab::ALL.into_iter().find(|one| one.name() == name)?;
                 Screen::Tabs
@@ -355,8 +371,19 @@ impl Area for Home {
         self.tab = tab;
         self.brings_rows(around.settings().home_rows);
         self.tried = is_tried.then_some(around.now);
-        if entry == "news" {
-            self.untold = Untold::Looks { is_first: false };
+        self.untold = match entry {
+            "start" => Untold::Starts,
+            "started" => Untold::Looks { is_first: true },
+            "news" => Untold::Looks { is_first: false },
+            _ => Untold::Nothing,
+        };
+        if entry == "started" {
+            self.came = Some(around.now);
+            if let Some(row) = row {
+                // The first screen begins on the rows that are kept.
+                self.selected[Tab::Read as usize] = row;
+                self.keeps_rows(around);
+            }
         }
         match self.screen {
             Screen::Tabs => {
@@ -383,7 +410,6 @@ impl Area for Home {
             }
             Screen::First | Screen::Tabs if self.has_moved => Nature { end: Some(End::Mark(RESTS)), ..Nature::STILL },
             Screen::Problem { .. } => Nature { says: Says::Signal(Signal::Failed), ..Nature::STILL },
-            Screen::Start(start) => start.nature(),
             _ => Nature::STILL,
         }
     }
@@ -399,7 +425,6 @@ impl Area for Home {
                 let title = self.about.as_ref().map(|target| label(target, sight.language()));
                 note.show(&Now { title, ..Now::default() }, to, sight.language());
             }
-            Screen::Start(start) => start.show(to, sight),
         }
         if let Some(since) = self.came {
             to.over(&|canvas| cross(canvas, canvas.moment().now.wrapping_sub(since), false));
@@ -407,8 +432,10 @@ impl Area for Home {
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
-        // The person did not wait, and hears of it the next time.
-        self.untold = Untold::Nothing;
+        if let Untold::Looks { .. } = self.untold {
+            // The person did not wait, and hears of it the next time.
+            self.untold = Untold::Nothing;
+        }
         self.begin(around);
         // A key is for what the person sees, so it stays that.
         if matches!(self.screen, Screen::First) {
@@ -422,7 +449,7 @@ impl Area for Home {
             return Step::Go(Route::Spot(Spot::new(MENUS_PAGE).about(Line::of(FROM_LOOK))));
         }
         self.tried = (is_trying && !is_ok).then_some(around.now);
-        match &mut self.screen {
+        match &self.screen {
             Screen::First | Screen::Tabs => self.touch_tabs(touch, is_ok, around),
             Screen::Dolphin => self.touch_dolphin(touch, around),
             Screen::Clock if is_ok => {
@@ -431,36 +458,12 @@ impl Area for Home {
             }
             Screen::Clock | Screen::Problem { .. } if is_back => self.back_to(self.from, around),
             Screen::Clock | Screen::Problem { .. } => Change::Stay.into(),
-            Screen::Start(start) => match start.touch(touch, is_ok, around) {
-                start::Next::Stays(change) => change.into(),
-                start::Next::Goes(screen) => Step::Go(Route::to(screen)),
-                start::Next::IsOver { reads } => {
-                    let is_again = start.is_again();
-                    self.begin_on(if is_again && reads { Screen::Tabs } else { Screen::First });
-                    if !is_again {
-                        self.untold = Untold::Looks { is_first: true };
-                    }
-                    self.came = Some(around.now);
-                    if reads {
-                        self.tab = Tab::Read;
-                        self.selected[Tab::Read as usize] = tabs::row_of_cards(around);
-                        // The first screen begins on the rows that are kept.
-                        self.keeps_rows(around);
-                    }
-                    self.begin(around);
-                    Change::Opened.into()
-                }
-            },
         }
     }
 
     fn end(&mut self, around: &mut Around<'_, '_, NoOptions>) -> Step {
         self.begin(around);
-        match &mut self.screen {
-            Screen::Start(start) => {
-                start.goes_by_itself(around);
-                return Change::Opened.into();
-            }
+        match self.screen {
             Screen::Dolphin => {
                 self.stage.end_news(around.now);
                 return Change::Keys.into();
@@ -475,8 +478,8 @@ impl Area for Home {
         self.stage.hear_of_card(card, around);
         self.memory.rows.read_again();
         self.waits.looks_again();
-        if let Screen::Start(start) = &mut self.screen {
-            start.looks_again();
+        if self.untold == Untold::StartWaits {
+            self.untold = Untold::Starts;
         }
         self.begin(around);
         Change::Moved.into()
@@ -489,9 +492,8 @@ impl Area for Home {
 
     /// The work ended and nothing else says why, so it is tried again later.
     fn stop(&mut self, _: &mut Around<'_, '_, NoOptions>) -> Step {
-        (self.sweeps, self.untold) = (false, Untold::Nothing);
-        match &mut self.screen {
-            Screen::Start(start) => start.knows_nothing(true),
+        (self.sweeps, self.untold) = (false, self.untold.is_not_found());
+        match self.screen {
             Screen::First | Screen::Tabs if self.tab == Tab::Read => self.waits.is_read = true,
             Screen::Dolphin => self.stage.is_over(),
             _ => self.memory.rows.is_over(Some(ProblemCode::Failed)),
@@ -503,19 +505,20 @@ impl Area for Home {
         if self.sweeps {
             return Some(Work::Sweep);
         }
-        if let Untold::Looks { is_first } = self.untold {
-            return Some(Work::Untold { is_first });
+        match self.untold {
+            Untold::Looks { is_first } => return Some(Work::Untold { is_first }),
+            Untold::Starts => return Some(Work::Untold { is_first: true }),
+            Untold::Nothing | Untold::StartWaits | Untold::StartIsOn | Untold::IsTold => {}
         }
         match &self.screen {
             Screen::First | Screen::Tabs => match self.tab.source() {
                 Some(Source::Shelf(shelf)) if let Some(path) = self.sought() => {
-                    Some(Work::Rows(Look::Files(Part { shelf, from: 0, edge: Edge::From(path.clone()) })))
+                    Some(Work::Rows(Look::Files(Part { shelf, from: 0, edge: Edge::At(Side::From, path.clone()) })))
                 }
                 Some(source) => self.memory.rows.work(self.memory.window(), source, self.selected()).map(Work::Rows),
                 None => (!self.waits.is_read).then_some(Work::Waits),
             },
             Screen::Dolphin => self.stage.work().map(Work::Play),
-            Screen::Start(start) if start.wants_things() => Some(Work::Things),
             _ => None,
         }
     }
@@ -532,7 +535,7 @@ impl Area for Home {
         match work {
             Work::Rows(look) => self.memory.begins(look),
             Work::Play(_) => self.memory = Memory::of(Shared::Next(NextPicture::new())),
-            Work::Things | Work::Waits | Work::Untold { .. } | Work::Sweep => {}
+            Work::Waits | Work::Untold { .. } | Work::Sweep => {}
         }
     }
 
@@ -562,12 +565,6 @@ impl Area for Home {
                 }
                 Change::Stay.into()
             }
-            Found::Things(has_some) => {
-                if let Screen::Start(start) = &mut self.screen {
-                    start.knows(has_some, around);
-                }
-                Change::Moved.into()
-            }
             Found::Waits(waits) => if self.waits.are(waits) { Change::Moved } else { Change::Stay }.into(),
             Found::Untold(has_some) => self.comes_by_itself(has_some, around),
         }
@@ -578,6 +575,11 @@ impl Area for Home {
         self.stage.try_again();
         self.memory.rows.read_again();
         self.waits.looks_again();
+        if self.untold == Untold::StartIsOn {
+            // It leads to where it ends. So its code did not come, or a program has led away from it.
+            self.untold = Untold::StartWaits;
+            return Change::Returned.into();
+        }
         if self.untold == Untold::IsTold {
             // What could not be read is for another time.
             (self.untold, self.sweeps) = (Untold::Nothing, !matches!(with, Returned::NotOpened(_)));
@@ -590,12 +592,7 @@ impl Area for Home {
                 let target = target.unwrap_or_else(|| Target::Place(Text::of("files")));
                 self.fail(target, code == ProblemCode::TooManyOpen)
             }
-            Returned::Left | Returned::Answer(_) => {
-                if let Screen::Start(start) = &mut self.screen {
-                    start.goes_on(around);
-                }
-                Change::Returned.into()
-            }
+            Returned::Left | Returned::Answer(_) => Change::Returned.into(),
         }
     }
 
@@ -611,7 +608,6 @@ impl Area for Home {
         for (words, is_too_many) in [("too-many", true), ("not-here", false)] {
             give(words, Self { about: gone(), ..Self::on(Screen::Problem { is_too_many }) });
         }
-        Start::scenes(&mut |start| give("", Self::on(Screen::Start(start))));
     }
 }
 
@@ -621,10 +617,9 @@ impl Home {
             Work::Rows(_) => return self.memory.is_over(ending),
             Work::Sweep => self.sweeps = false,
             // It is there the next time, if there was any.
-            Work::Untold { .. } => {
-                if let Untold::Looks { .. } = self.untold {
-                    self.untold = Untold::Nothing;
-                }
+            Work::Untold { .. } => self.untold = self.untold.is_not_found(),
+            Work::Waits if ending == Ending::Failed(ProblemCode::NoCard) => {
+                return if self.waits.are(Default::default()) { Change::Moved } else { Change::Stay };
             }
             // Without an answer the rows are those of before.
             Work::Waits => self.waits.is_read = true,
@@ -632,25 +627,24 @@ impl Home {
                 self.stage.is_over();
                 return Change::Moved;
             }
-            Work::Things => {
-                if let Screen::Start(start) = &mut self.screen
-                    && ending != Ending::Done
-                {
-                    start.knows_nothing(ending != Ending::Failed(ProblemCode::NoCard));
-                }
-                return Change::Moved;
-            }
         }
         Change::Stay
     }
 
-    /// Once at each start: what an update left to tell, or else what the arrows open, when nobody said that yet.
+    /// Once at each start: the first one, what an update left to tell, or else what the arrows open, when nobody said that yet.
     fn comes_by_itself(&mut self, has_untold: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
-        let Untold::Looks { is_first } = self.untold else { return Change::Stay.into() };
+        let first = |screen: &str| Route::Spot(Spot::new(screen).about(Line::of(mine::IS_FIRST)));
+        let is_first = match self.untold {
+            Untold::Looks { is_first } => is_first,
+            Untold::Starts => {
+                self.untold = Untold::StartIsOn;
+                return Step::Led(first(mine::START_PAGE));
+            }
+            _ => return Change::Stay.into(),
+        };
         if has_untold && around.has(mine::NAME) {
             self.untold = Untold::IsTold;
-            let spot = Spot::new(mine::NEWS_PAGE);
-            return Step::Led(Route::Spot(if is_first { spot.about(Line::of(mine::IS_FIRST)) } else { spot }));
+            return Step::Led(if is_first { first(mine::NEWS_PAGE) } else { Route::to(mine::NEWS_PAGE) });
         }
         (self.untold, self.sweeps) = (Untold::Nothing, is_first);
         if matches!(self.screen, Screen::Dolphin) && tells_of_arrows(around) {
@@ -662,10 +656,12 @@ impl Home {
 
 /// Whether the screens that come from the card can come. Where nobody knows, they are tried.
 fn has_parts(around: &Around<'_, '_, NoOptions>) -> bool {
+    around.has(mine::NAME) && has_our_card(around)
+}
+
+fn has_our_card(around: &Around<'_, '_, NoOptions>) -> bool {
     let has_files = around.condition().and_then(|condition| condition.has_our_files);
-    around.has(mine::NAME)
-        && has_files != Some(false)
-        && !matches!(around.card(), Some(SdCard::Missing | SdCard::Bad(_)))
+    has_files != Some(false) && !matches!(around.card(), Some(SdCard::Missing | SdCard::Bad(_)))
 }
 
 /// Whether the person has the menu in the place of the tabs. Without a card they have the tabs.

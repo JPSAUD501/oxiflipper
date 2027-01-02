@@ -119,7 +119,7 @@ pub struct AppTerminal<'p, D: Deref<Target = TerminalDesk> + Clone, M> {
 
 impl<'p, D: Deref<Target = TerminalDesk> + Clone, M: Fn() -> Option<D>> AppTerminal<'p, D, M> {
     /// `make` gives a new desk, or none when there is no memory for it. `is_known` says whether the firmware has a command
-    /// with this name, as `Shell::knows` does.
+    /// with this name, as `List::knows` does.
     pub const fn new(place: &'p Place<D>, make: M, is_known: fn(&str) -> bool) -> Self {
         Self { place, make, is_known, opened: None }
     }
@@ -293,8 +293,8 @@ impl<D: Deref<Target = TerminalDesk> + Clone> Commands for AppCommands<D> {
 
     const LIST: &'static List = &List::These(&[]);
 
-    async fn start(&mut self, command: &Command, _: &mut Arguments<'_>) -> Result<Self::Run, Wrong> {
-        Err(Wrong::Argument(command.name, command.usage))
+    async fn start(&mut self, command: Command, _: &mut Arguments<'_>) -> Result<Self::Run, Wrong> {
+        Err(Wrong::Argument(command.name(), command.usage()))
     }
 
     fn other(&mut self, name: &str, rest: &str) -> Option<Self::Run> {

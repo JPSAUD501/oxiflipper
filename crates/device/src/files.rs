@@ -2,9 +2,9 @@
 
 use core::ops::ControlFlow;
 
-use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Hears, List, Next, Page, Wrong};
+use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Hears, List, Next, Page, Row, Wrong, commands};
 use oxiflipper_hash::Md5;
-use oxiflipper_storage::{BLOCK, Blocks, Entry, File, Info, Place, System, plain::Volume};
+use oxiflipper_storage::{BLOCK, Blocks, Entry, File, Info, Place, System, Volume};
 
 use crate::{
     Card, Failure, NotOpen, Path, Unpacked,
@@ -23,30 +23,27 @@ pub(crate) const COPY: u8 = 0;
 // What is typed waits in the room of a path until it is a block, which the card takes in one go.
 const _: () = assert!(LONGEST_PATH == BLOCK);
 
-pub const LIST: List = List::These(&[Command::new(
-    "storage",
-    "<cmd> <path> <args>",
-    "Files and folders. Run it alone to see what it can do",
-)
-.words(&[
-    "copy",
-    "extract",
-    "format",
-    "info",
-    "list",
-    "md5",
-    "migrate",
-    "mkdir",
-    "read",
-    "read_chunks",
-    "remove",
-    "rename",
-    "stat",
-    "timestamp",
-    "tree",
-    "write",
-    "write_chunk",
-])]);
+pub const LIST: List = commands![
+    Row::new("storage", "<cmd> <path> <args>", "Files and folders. Run it alone to see what it can do",).words(&[
+        "copy",
+        "extract",
+        "format",
+        "info",
+        "list",
+        "md5",
+        "migrate",
+        "mkdir",
+        "read",
+        "read_chunks",
+        "remove",
+        "rename",
+        "stat",
+        "timestamp",
+        "tree",
+        "write",
+        "write_chunk",
+    ])
+];
 
 const USAGE: Wrong = Wrong::Say(
     "Usage:\r\n\
@@ -589,7 +586,7 @@ impl<C: Card> Commands for FileCommands<C> {
 
     const LIST: &'static List = &LIST;
 
-    async fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
+    async fn start(&mut self, _: Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
         let verb = arguments.one_of(&VERBS).ok_or(USAGE)?;
         let path = arguments.quoted().ok_or(USAGE)?;
         self.other = Path::EMPTY;

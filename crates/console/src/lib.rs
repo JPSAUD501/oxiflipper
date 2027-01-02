@@ -7,17 +7,20 @@
 //! ends are a protocol.
 //!
 //! ```text
-//! shell.feed(bytes)  ->  shell.work(commands, now)  ->  shell.take(..)
+//! shell.feed(bytes)  ->  shell.work(runner, now)  ->  shell.take(..)
 //! ```
 //!
+//! Nothing in the [`Shell`] waits. What has to be done, and may be, is an [`Act`] of the [`Runner`], which has the commands.
+//!
 //! An area brings its commands from its own crate, with [`Commands`], and several of them join as a pair: `(A, (B, C))`.
+//! [`Running`] is the [`Runner`] of such commands.
 //! A command reads its [`Arguments`] once, into a type of its own. Then it is asked for the next piece of its answer
 //! until there is none, so an answer can have any length, and Ctrl+C stops it between two pieces. Back does not have to wait
 //! for the end of a piece: [`Shell::work`] can be dropped where it waits, and the command is stopped after that. What stops
 //! which command is in [`Ends`].
 //!
 //! ```
-//! use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, List, Next, Wrong};
+//! use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, List, Next, Row, Wrong, commands};
 //!
 //! struct Counting;
 //!
@@ -28,9 +31,9 @@
 //!
 //! impl Commands for Counting {
 //!     type Run = Count;
-//!     const LIST: &'static List = &List::These(&[Command::new("count", "<last>", "Counts")]);
+//!     const LIST: &'static List = &commands![Row::new("count", "<last>", "Counts")];
 //!
-//!     async fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Count, Wrong> {
+//!     async fn start(&mut self, _: Command, arguments: &mut Arguments<'_>) -> Result<Count, Wrong> {
 //!         let last = arguments.number().ok_or(Wrong::Argument("count", "<last>"))?;
 //!         Ok(Count { next: 1, last })
 //!     }
@@ -61,6 +64,7 @@ mod console;
 mod heard;
 mod history;
 mod page;
+mod runner;
 mod shell;
 mod table;
 
@@ -69,5 +73,8 @@ pub use heard::Heard;
 pub use oxiflipper_protocol::oxi::{Effect, Operation};
 pub use oxiflipper_terminal::Arguments;
 pub use page::Page;
+pub use runner::{Act, Called, Runner, Running};
 pub use shell::{Greeting, Shell, Trust, Work};
-pub use table::{Around, Command, Commands, Either, Ends, Hears, List, Next, Wrong};
+pub use table::{Around, Command, Commands, Either, Ends, Hears, List, Next, Row, Wrong};
+#[doc(hidden)]
+pub use table::{length, written};

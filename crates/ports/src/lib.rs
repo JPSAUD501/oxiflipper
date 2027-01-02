@@ -62,8 +62,9 @@ pub use asking::Asking;
 pub use backlight::Backlight;
 pub use beacon::{Beacons, LastingYes, Silent};
 pub use card::{
-    Answer, Ask, Card, Desk, DeskOf, Disk, Files, Folder, Image, ImageSlot, Images, Listed, Missed, Path, PlainFiles,
-    PlainSaving, ROOM, Saving, Sheet, Slot, ask, but, close_image, open_image, refuse_late, serve, serve_image,
+    Ask, Card, Desk, DeskOf, Disk, Files, Folder, Found, Image, ImageSlot, Images, Listed, Missed, Opening, Path,
+    PlainFiles, PlainSaving, ROOM, Saving, Sheet, Slot, Waiting, ask, but, close_image, open_image, refuse_late, serve,
+    serve_image,
 };
 pub use cipher::{Block, Cipher, Direction, How, KeyDesk, KeySlot, Keys, NoCipher, Question};
 pub use clock::{Clock, Ticks};

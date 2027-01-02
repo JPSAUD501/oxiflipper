@@ -405,7 +405,7 @@ fn a_file_that_somebody_holds_is_of_nobody_else() {
 /// What a card has for someone who knows nothing of the hidden file. `None` when a change is halfway for them.
 fn for_others(cut: &Image) -> Option<View> {
     let mut image = cut.clone();
-    image.blocks.retain(|_, block| !block.starts_with(b"OXI1"));
+    image.blocks.retain(|_, block| !block.starts_with(b"OXI2"));
     look(&image).ok().map(|look| look.view)
 }
 
@@ -709,7 +709,7 @@ fn a_card_with_nonsense_on_it_gives_an_answer() {
 
 /// The block of the hidden file, while a change waits in it.
 fn waiting(image: &Image) -> Option<u32> {
-    image.blocks.iter().find(|(_, block)| block.starts_with(b"OXI1")).map(|(&at, _)| at)
+    image.blocks.iter().find(|(_, block)| block.starts_with(b"OXI2")).map(|(&at, _)| at)
 }
 
 /// Between the cut and the next mount, the card can go through another device. What that one did counts, and it can

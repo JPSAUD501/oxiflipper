@@ -17,7 +17,7 @@ use oxiflipper_design::{Key, Line, Text, Turn};
 use oxiflipper_files::Place;
 use oxiflipper_ibutton::{Dallas, Rom};
 use oxiflipper_led::{Led, Step};
-use oxiflipper_link::{Area, Areas, Asked, Decision, End, Link, MOST_PAIRINGS, Manners, Order as Does, SessionId};
+use oxiflipper_link::{Area, Areas, Decision, End, Link, MOST_PAIRINGS, Manners, SessionId, Todo};
 use oxiflipper_ports::{
     Barred,
     codes::{Code, Extra, Pace, Protocol, Secret},
@@ -164,17 +164,20 @@ impl Flipper {
     fn run(&mut self) {
         self.link.set_locked(self.shell.is_locked());
         loop {
-            while let Some(order) = self.link.next(self.now) {
-                match order {
-                    Does::Do { ticket, asked: Asked::Old(message), .. } => {
-                        let step = Step::of(&message).expect("nothing else is asked for");
+            loop {
+                match self.link.next(self.now) {
+                    Todo::Nothing => break,
+                    Todo::Do => {
+                        let step = Step::of(&self.link.heard()).expect("nothing else is asked for");
+                        let ticket = self.link.ticket();
+                        self.link.done();
                         self.led.hear(ticket, step, self.now, &mut self.link, &mut self.shell);
                     }
-                    Does::Stop { job, .. } => _ = self.shell.stop(job),
-                    Does::LeaveApp => self.led.leave(&mut self.link, &mut self.shell),
-                    Does::Ask(question) => self.question = Some(question.number),
-                    Does::AskNoMore => self.question = None,
-                    Does::Close(_) => {}
+                    Todo::Stop(_) => _ = self.shell.stop(self.link.number()),
+                    Todo::LeaveApp => self.led.leave(&mut self.link, &mut self.shell),
+                    Todo::Ask => self.question = Some(self.link.question().number),
+                    Todo::AskNoMore => self.question = None,
+                    Todo::Close => {}
                     other => panic!("nobody asked for this: {other:?}"),
                 }
             }
@@ -210,7 +213,7 @@ impl Flipper {
             Ending::Stopped => End::Stopped,
             Ending::Failed(code) => End::Failed(code),
         };
-        self.link.end(order.number, end, self.shell.found());
+        self.link.end(order.number, end, &self.shell.found());
         self.led.told(order.number, Some(ending), self.now, &mut self.link, &mut self.shell);
     }
 
@@ -231,9 +234,6 @@ impl Flipper {
         let Self { shell, .. } = self;
         let mut tell = |found| _ = shell.tell(order.number, Told::Found(found));
         match &order.work {
-            Work::Home(oxiflipper_area_home::Work::Things) => {
-                tell(Found::Home(oxiflipper_area_home::Found::Things(false)));
-            }
             Work::Home(_) => tell(Found::Home(oxiflipper_area_home::Found::Row(oxiflipper_area_home::Seen::Count(0)))),
             Work::Infrared(infrared::Work::Open { path }) => {
                 if path.as_str() != TV {

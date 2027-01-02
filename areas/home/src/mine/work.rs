@@ -11,7 +11,8 @@ use oxiflipper_ui::{Language, Needs, Stays, card_code};
 
 use crate::{
     crashes::{self, Fact},
-    work::{Look, Seen, rows},
+    look::{rows, things},
+    work::{Look, Seen},
 };
 
 use super::fresh::{self, Outcome, PART};
@@ -22,6 +23,8 @@ pub enum Work {
     Rows(Look),
     /// What is in the last record of a problem.
     Record,
+    /// Whether anything is saved, for the first start.
+    Things,
     /// What the last update brought.
     Fresh(Language),
     /// One of the pictures that came with it.
@@ -33,6 +36,7 @@ pub enum Work {
 pub enum Found {
     Row(Seen),
     Fact(Fact, Text<{ Fact::LONGEST }>),
+    Things(bool),
     /// A part of a text or of a picture. What it is comes after all of them.
     Part {
         at: usize,
@@ -59,7 +63,7 @@ impl oxiflipper_ui::Work for Work {
 
     fn needs(&self) -> Needs {
         match self {
-            Self::Rows(_) | Self::Record | Self::Fresh(_) | Self::Slide(_) => Needs::NOTHING,
+            Self::Rows(_) | Self::Record | Self::Things | Self::Fresh(_) | Self::Slide(_) => Needs::NOTHING,
         }
     }
 
@@ -67,6 +71,7 @@ impl oxiflipper_ui::Work for Work {
         match self {
             Self::Rows(_) => "mine.rows",
             Self::Record => "mine.record",
+            Self::Things => "mine.things",
             Self::Fresh(_) => "mine.fresh",
             Self::Slide(_) => "mine.slide",
         }
@@ -81,10 +86,34 @@ pub async fn run(
     has: &dyn Fn(&str) -> bool,
     tell: &mut dyn FnMut(Found),
 ) -> Result<(), ProblemCode> {
+    match work {
+        Work::Rows(_) => run_rows(files, mods, work, has, tell).await,
+        _ => run_once(files, work, tell).await,
+    }
+}
+
+/// What the first part of the code wants.
+pub async fn run_rows(
+    files: &mut Files<'_>,
+    mods: &mut Mods<'_>,
+    work: &Work,
+    has: &dyn Fn(&str) -> bool,
+    tell: &mut dyn FnMut(Found),
+) -> Result<(), ProblemCode> {
+    let Work::Rows(look) = work else { return Err(ProblemCode::Unsupported) };
+    rows(files, mods, look, has, &mut |seen| tell(Found::Row(seen))).await
+}
+
+/// What the part wants that tells each thing once.
+pub async fn run_once(files: &mut Files<'_>, work: &Work, tell: &mut dyn FnMut(Found)) -> Result<(), ProblemCode> {
     // Each has the stack for itself, as in `run` of home.
     match work {
-        Work::Rows(look) => return rows(files, mods, look, has, &mut |seen| tell(Found::Row(seen))).await,
+        Work::Rows(_) => return Err(ProblemCode::Unsupported),
         Work::Record => apart(|| record(files, tell)).await,
+        Work::Things => {
+            let found = &mut |has_some| tell(Found::Things(has_some));
+            apart(|| things(files, found)).await
+        }
         Work::Fresh(language) => apart(|| fresh::look(files, *language, tell)).await,
         Work::Slide(at) => apart(|| fresh::slide(files, *at, tell)).await,
     }

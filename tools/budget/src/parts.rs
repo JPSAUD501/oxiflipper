@@ -58,6 +58,8 @@ pub const PLANNED: &[(&str, Kind)] = &[
     ("login", Kind::Any),
     ("look", Kind::Any),
     ("mine", Kind::Any),
+    ("mine-edit", Kind::Any),
+    ("mine-once", Kind::Any),
     ("mods", Kind::Any),
     ("nfc", Kind::Any),
     ("nfc-act", Kind::Any),

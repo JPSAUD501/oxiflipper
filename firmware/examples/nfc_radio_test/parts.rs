@@ -17,8 +17,8 @@ use oxiflipper_app::{Job as AppJob, Needs, News, Runner, Why};
 use oxiflipper_area_nfc::{As, Copied, Found, Held, InHand, Nfc, Source, Uid, Where, Work};
 use oxiflipper_firmware_modules::{Errand, Listed, Marked, NfcPorts};
 use oxiflipper_modules::{self as modules, Beside, Ground, read};
-use oxiflipper_ports::{Answer, Ask, Card, Files, Pool};
-use oxiflipper_storage::Error;
+use oxiflipper_ports::{Ask, Card, Files, Pool};
+use oxiflipper_storage::{Error, File};
 use oxiflipper_ui::{Cases as _, Ending, Language, Memory as _, Permit, Settings, Shell, Work as _, oxi::Effect, sort};
 
 use crate::{
@@ -83,7 +83,7 @@ impl modules::Source for Stored {
 struct NoCard;
 
 impl Card for NoCard {
-    fn poll_ask(&self, _: &mut Context<'_>, _: &mut Ask<'_>) -> Poll<Result<Answer, Error>> {
+    fn poll_ask(&self, _: &mut Context<'_>, _: &mut Ask<'_>, _: Option<&mut File>) -> Poll<Result<(), Error>> {
         Poll::Ready(Err(Error::Gone))
     }
 

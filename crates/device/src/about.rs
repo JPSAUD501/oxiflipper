@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, List, Next, Page, Wrong};
+use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, List, Next, Page, Row, Wrong, commands};
 use oxiflipper_design::Text;
 
 use crate::{Card, Device, State};
 
-pub const LIST: List = List::These(&[Command::new("neofetch", "", "Shows what the device is, with a picture")]);
+pub const LIST: List = commands![Row::new("neofetch", "", "Shows what the device is, with a picture")];
 
 const PICTURE: [&str; 10] = [
     r#"            _.-------.._                    -,"#,
@@ -101,7 +101,7 @@ impl<D: Device, C: Card> Commands for AboutCommands<D, C> {
 
     const LIST: &'static List = &LIST;
 
-    async fn start(&mut self, _: &Command, _: &mut Arguments<'_>) -> Result<Run, Wrong> {
+    async fn start(&mut self, _: Command, _: &mut Arguments<'_>) -> Result<Run, Wrong> {
         Ok(Run { line: 0 })
     }
 

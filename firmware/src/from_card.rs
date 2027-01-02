@@ -10,7 +10,7 @@ use oxiflipper_modules::{Beside, Source};
 use oxiflipper_ports::{Stand, Stopped};
 use oxiflipper_storage::{Error, File};
 
-use crate::card::{Keeper, Socket};
+use crate::card::{Keeper, OfCard, Socket};
 
 /// How much the card gives at once, in bytes, so that a read ends where one of its larger steps does.
 const STEP: u64 = 4096;
@@ -18,9 +18,11 @@ const STEP: u64 = 4096;
 /// The card, for whoever has it until this is dropped.
 type Lent = oxiflipper_card::Files<'static, CriticalSectionRawMutex, Socket>;
 
+type Work<'w> = &'w mut dyn FnMut(&mut OfCard) -> Result<(), Error>;
+
 /// The card, for whoever stands here and has it.
 pub struct OnCard<'h> {
-    pub files: Lent,
+    files: Lent,
     here: Stand<'h>,
 }
 
@@ -45,23 +47,22 @@ impl<'h> OnCard<'h> {
         Ok(Self::new(here.wait(keeper.files()).map_err(gone)?, here))
     }
 
-    /// Waits for what these files do.
-    pub fn wait<T>(&mut self, does: impl AsyncFnOnce(&mut Lent) -> Result<T, Error>) -> Result<T, Error> {
-        self.here.wait(does(&mut self.files)).map_err(gone)?
+    /// Does this with the card, as one call of it, and waits for that.
+    pub fn run(&mut self, work: Work<'_>) -> Result<(), Error> {
+        self.run_beside(work, &mut || false)
     }
 
     /// The same with something to do meanwhile.
-    pub fn wait_beside<T>(
-        &mut self,
-        does: impl AsyncFnOnce(&mut Lent) -> Result<T, Error>,
-        beside: Beside<'_>,
-    ) -> Result<T, Error> {
-        self.here.wait_beside(does(&mut self.files), beside).map_err(gone)?
+    pub fn run_beside(&mut self, work: Work<'_>, beside: Beside<'_>) -> Result<(), Error> {
+        self.here.wait_beside(self.files.run(work), beside).map_err(gone)?
     }
 
     pub fn open<'c>(&'c mut self, folder: &str, name: impl Display) -> Result<FromCard<'c, 'h>, Error> {
-        let path = path(folder, name);
-        let file = self.wait(async |files| files.open(path.as_str()).await)?;
+        let (path, mut file) = (path(folder, name), File::NONE);
+        self.run(&mut |card| {
+            file = card.open(path.as_str())?;
+            Ok(())
+        })?;
         Ok(FromCard { card: self, file, at: 0 })
     }
 }
@@ -72,8 +73,14 @@ impl Source for FromCard<'_, '_> {
     fn read(&mut self, into: &mut [u8], beside: Beside<'_>) -> Result<usize, Error> {
         let Self { card, file, at } = self;
         let step = STEP - *at % STEP;
-        let count = into.len().min(step as usize);
-        let count = card.wait_beside(async |files| files.read(file, *at, &mut into[..count]).await, beside)?;
+        let whole = into.len().min(step as usize);
+        let into = &mut into[..whole];
+        let mut count = 0;
+        let read = &mut |card: &mut OfCard| {
+            count = card.read(file, *at, into)?;
+            Ok(())
+        };
+        card.run_beside(read, beside)?;
         *at += count as u64;
         Ok(count)
     }

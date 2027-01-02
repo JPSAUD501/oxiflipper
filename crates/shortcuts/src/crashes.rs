@@ -2,11 +2,9 @@
 
 //! The report of a crash, as a file that the area of home shows and a person can send to somebody.
 
-use core::fmt;
-
 use oxiflipper_ports::{Files, Folder, Saving};
 use oxiflipper_services::{
-    Text,
+    Text, Writes,
     calendar::Stamp,
     record::{Cause, Record},
 };
@@ -20,54 +18,104 @@ const LONGEST: usize = 112;
 /// those that the area of home knows, and it leaves out the others, which are for a developer.
 pub async fn keep_crash(files: &mut Files<'_>, record: &Record, when: Stamp) -> Result<(), Error> {
     let Stamp { year, month, day, hour, minute, second } = when;
-    let name =
-        Text::<32>::from_format(format_args!("{year:04}-{month:02}-{day:02} {hour:02}-{minute:02}-{second:02}.txt"));
+    let mut name = Text::<32>::EMPTY;
+    let mut to = name.writes();
+    let parts = [(month, "-"), (day, "-"), (hour, " "), (minute, "-"), (second, "-")];
+    to.digits(year.into(), 10, 4);
+    for (number, before) in parts {
+        to.text(before).digits(number.into(), 10, 2);
+    }
+    to.text(".txt");
     let mut file = files.save(FOLDER.path(name.as_str())?).await?;
-    write(&mut file, record).await?;
+    for (key, say) in LINES {
+        let mut value = Text::EMPTY;
+        say(record, &mut value.writes());
+        line(&mut file, key, &value).await?;
+    }
     file.finish().await
 }
 
-async fn write(file: &mut Saving<'_>, record: &Record) -> Result<(), Error> {
-    let registers = &record.registers;
-    let is_panic = record.cause == Cause::Panic;
-    line(file, "Doing", format_args!("{}", record.doing)).await?;
-    match record.message.as_str() {
-        "" => line(file, "Reason", format_args!("{}", record.cause)).await?,
+/// The keys, and what says the value of each. One without a value is left out.
+type Line = (&'static str, fn(&Record, &mut Writes<'_>));
+
+static LINES: [Line; 12] = [
+    ("Doing", |record, to| _ = to.text(record.doing())),
+    ("Reason", |record, to| match record.message() {
+        "" => record.cause().say(to),
         // It says more than that it was a panic.
-        message => line(file, "Reason", format_args!("{message}")).await?,
-    }
-    match record.place.as_str() {
-        "" if registers.at == 0 => {}
-        "" => line(file, "Where", format_args!("{:08x}", registers.at)).await?,
-        place => line(file, "Where", format_args!("{place}")).await?,
-    }
-    line(file, "Version of the firmware", format_args!("{}", record.firmware())).await?;
-    if record.is_silent() {
-        return Ok(());
-    }
-    line(file, "On for", format_args!("{}", OnFor(record.uptime))).await?;
-    line(file, "Stack left", format_args!("{}", Grouped(record.stack_left))).await?;
-    if let Some(left) = record.memory_left {
-        line(file, "Memory free", format_args!("{}", Grouped(left))).await?;
-    }
-    line(file, "Bluetooth core", format_args!("{}", record.radio_core)).await?;
-    // A panic is an ordinary call, so its registers say nothing.
-    if !is_panic {
-        let [first @ .., last] = &registers.general;
-        line(file, "Registers", format_args!("{}", Words(first))).await?;
-        let others = [*last, registers.stack, registers.caller, registers.at, registers.status];
-        line(file, "R12, stack, caller, place, status", format_args!("{}", Words(&others))).await?;
-    }
+        message => _ = to.text(message),
+    }),
+    ("Where", |record, to| match (record.place(), record.at()) {
+        ("", 0) => {}
+        ("", at) => _ = to.hex(at),
+        (place, _) => _ = to.text(place),
+    }),
+    ("Version of the firmware", Record::say_firmware),
+    ("On for", |record, to| {
+        if !record.is_silent() {
+            on_for(record.uptime(), to)
+        }
+    }),
+    ("Stack left", |record, to| {
+        if !record.is_silent() {
+            grouped(record.stack_left(), to)
+        }
+    }),
+    ("Memory free", |record, to| {
+        if let Some(left) = record.memory_left() {
+            grouped(left, to)
+        }
+    }),
+    ("Bluetooth core", |record, to| {
+        if !record.is_silent() {
+            record.radio_core().say(to)
+        }
+    }),
+    ("Registers", |record, to| registers(record, 0, to)),
+    ("R12, stack, caller, place, status", |record, to| registers(record, 12, to)),
     // Each takes nine letters, so they go on two lines.
-    let known = record.trail.iter().position(|caller| *caller == 0).unwrap_or(record.trail.len());
-    for callers in record.trail[..known].chunks(8) {
-        line(file, "Callers", format_args!("{}", Words(callers))).await?;
+    ("Callers", |record, to| callers(record, 0, to)),
+    ("Callers", |record, to| callers(record, 8, to)),
+];
+
+/// From this one on, in groups of twelve. A panic is an ordinary call, so its registers say nothing.
+fn registers(record: &Record, from: usize, to: &mut Writes<'_>) {
+    if record.cause() != Cause::Panic && !record.is_silent() {
+        listed(record.registers().iter().skip(from).take(12), to);
     }
-    Ok(())
 }
 
-async fn line(file: &mut Saving<'_>, key: &str, value: fmt::Arguments<'_>) -> Result<(), Error> {
-    let value = Text::<LONGEST>::from_format(value);
+/// Eight of those who called, from this one on.
+fn callers(record: &Record, from: usize, to: &mut Writes<'_>) {
+    let (callers, count) = record.callers();
+    listed(callers[..count].iter().skip(from).take(8), to);
+}
+
+fn listed<'n>(numbers: impl Iterator<Item = &'n u32>, to: &mut Writes<'_>) {
+    for (at, number) in numbers.enumerate() {
+        to.text(if at == 0 { "" } else { " " }).hex(*number);
+    }
+}
+
+fn on_for(seconds: u32, to: &mut Writes<'_>) {
+    match seconds {
+        ..60 => to.number(seconds).text(" s"),
+        60..3600 => to.number(seconds / 60).text(" min"),
+        _ => to.number(seconds / 3600).text(" h ").number(seconds / 60 % 60).text(" min"),
+    };
+}
+
+/// With a comma between the thousands.
+fn grouped(number: u32, to: &mut Writes<'_>) {
+    if number < 1000 {
+        to.number(number);
+    } else {
+        grouped(number / 1000, to);
+        to.text(",").digits(number % 1000, 10, 3);
+    }
+}
+
+async fn line(file: &mut Saving<'_>, key: &str, value: &Text<LONGEST>) -> Result<(), Error> {
     if value.as_str().is_empty() {
         return Ok(());
     }
@@ -83,39 +131,4 @@ async fn line(file: &mut Saving<'_>, key: &str, value: fmt::Arguments<'_>) -> Re
         }
     }
     file.write(b"\n").await
-}
-
-struct OnFor(u32);
-
-impl fmt::Display for OnFor {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.0 {
-            seconds @ ..60 => write!(f, "{seconds} s"),
-            seconds @ ..3600 => write!(f, "{} min", seconds / 60),
-            seconds => write!(f, "{} h {} min", seconds / 3600, seconds / 60 % 60),
-        }
-    }
-}
-
-/// With a comma between the thousands.
-struct Grouped(u32);
-
-impl fmt::Display for Grouped {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.0 {
-            number @ ..1000 => write!(f, "{number}"),
-            number => write!(f, "{},{:03}", Grouped(number / 1000), number % 1000),
-        }
-    }
-}
-
-struct Words<'w>(&'w [u32]);
-
-impl fmt::Display for Words<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.iter().enumerate().try_for_each(|(at, word)| {
-            let space = if at == 0 { "" } else { " " };
-            write!(f, "{space}{word:08X}")
-        })
-    }
 }

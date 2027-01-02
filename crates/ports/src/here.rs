@@ -10,7 +10,9 @@ use core::future::Future;
 use core::pin::pin;
 use core::task::{Context, Poll};
 
-use crate::{Answer, Ask, Card, Folder, Missed, Stop, Stopped};
+use oxiflipper_storage::File;
+
+use crate::{Ask, Card, Missed, Stop, Stopped};
 
 /// A stack that can be left in the middle of a function, and gone on with later.
 pub trait Here {
@@ -20,7 +22,7 @@ pub trait Here {
 
     /// Asks the card from here, with [`plain::ask`](crate::ask). What stands here can be code that was loaded, and so it
     /// does not bring that along.
-    fn ask(&self, stop: &Stop, card: &dyn Card, ask: Ask<'_>, folder: Option<Folder>) -> Result<Answer, Missed>;
+    fn ask(&self, stop: &Stop, card: &dyn Card, ask: &mut Ask<'_>, opened: Option<&mut File>) -> Result<(), Missed>;
 }
 
 /// Whoever has one such stack for all that is short. See the firmware's `errand`.
@@ -87,8 +89,8 @@ impl<'s> Stand<'s> {
         done.ok_or(Stopped)
     }
 
-    pub(crate) fn ask(self, card: &dyn Card, ask: Ask<'_>, folder: Option<Folder>) -> Result<Answer, Missed> {
-        self.here.ask(self.stop, card, ask, folder)
+    pub(crate) fn ask(self, card: &dyn Card, ask: &mut Ask<'_>, opened: Option<&mut File>) -> Result<(), Missed> {
+        self.here.ask(self.stop, card, ask, opened)
     }
 
     /// Lets the others have a turn.

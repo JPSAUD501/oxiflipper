@@ -13,7 +13,7 @@ use oxiflipper_storage::{Error, File};
 use oxiflipper_ui::{BadCard, SdCard};
 
 use crate::{
-    card::Keeper,
+    card::{Keeper, OfCard},
     errand::errand,
     from_card::{OnCard, path},
     platform::trash,
@@ -35,25 +35,23 @@ pub async fn run(shelves: &'static Shelves, keeper: &'static Keeper) {
     }
 }
 
-impl OnCard<'_> {
-    /// An empty file, in a folder that is made when it is not there.
-    fn empty(&mut self, name: &str) -> Result<File, Error> {
-        match self.wait(async |files| files.delete(name).await) {
-            Ok(()) | Err(Error::NotFound | Error::NotAFolder) => {}
+/// An empty file, in a folder that is made when it is not there.
+fn empty(card: &mut OfCard, name: &str) -> Result<File, Error> {
+    match card.delete(name) {
+        Ok(()) | Err(Error::NotFound | Error::NotAFolder) => {}
+        Err(error) => return Err(error),
+    }
+    match card.create(name) {
+        Err(Error::NotFound) => {}
+        made => return made,
+    }
+    for folder in FOLDERS {
+        match card.make_folder(folder) {
+            Ok(()) | Err(Error::Exists) => {}
             Err(error) => return Err(error),
         }
-        match self.wait(async |files| files.create(name).await) {
-            Err(Error::NotFound) => {}
-            made => return made,
-        }
-        for folder in FOLDERS {
-            match self.wait(async |files| files.make_folder(folder).await) {
-                Ok(()) | Err(Error::Exists) => {}
-                Err(error) => return Err(error),
-            }
-        }
-        self.wait(async |files| files.create(name).await)
     }
+    card.create(name)
 }
 
 impl Files for OnCard<'_> {
@@ -69,14 +67,16 @@ impl Files for OnCard<'_> {
 
     fn write(&mut self, area: usize, at: usize, bytes: &[u8], beside: Beside<'_>) -> Result<(), Error> {
         let name = path(AWAY, area);
-        let name = name.as_str();
-        let mut file = if at == 0 { self.empty(name)? } else { self.wait(async |files| files.open(name).await)? };
-        self.wait_beside(async |files| files.write(&mut file, at as u64, bytes).await, beside).map(drop)
+        let write = &mut |card: &mut OfCard| {
+            let mut file = if at == 0 { empty(card, name.as_str())? } else { card.open(name.as_str())? };
+            card.write(&mut file, at as u64, bytes).map(drop)
+        };
+        self.run_beside(write, beside)
     }
 
     fn forget(&mut self, area: usize) {
         // Where there is no card any more there is nothing to delete either.
-        _ = self.wait(async |files| files.delete(path(AWAY, area).as_str()).await);
+        _ = self.run(&mut |card| card.delete(path(AWAY, area).as_str()));
     }
 }
 
@@ -89,7 +89,7 @@ pub struct Slot {
 
 impl Slot {
     pub fn new(keeper: &'static Keeper) -> Self {
-        Self { listener: defmt::unwrap!(keeper.listen()), is_new: None }
+        Self { listener: keeper.listen(), is_new: None }
     }
 
     /// Hears each change once, and first how it is. Nothing is lost when this is dropped.

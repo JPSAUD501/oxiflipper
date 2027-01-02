@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{
-    Battery, Canvas, Content, Gauge, Label, Launcher, Mark, Progress, Status, Turn, View,
+    Action, Battery, Canvas, Content, Gauge, Label, Launcher, Mark, Message, Picture, Progress, Status, Turn, View,
     system::{Lock, Passcode, Prompt},
 };
 
@@ -88,6 +88,8 @@ pub(crate) enum Seen<'a> {
     Launcher {
         title: &'a str,
         launcher: &'a Launcher<'a>,
+        /// Only the parts that have a menu know how to draw it, and they come from the card.
+        draw: &'a dyn Fn(&mut Canvas<'_>),
         turn: Turn,
     },
     /// A picture with words in it, which nobody could read from the picture.
@@ -96,6 +98,33 @@ pub(crate) enum Seen<'a> {
         words: Label<'a>,
         passes: bool,
     },
+}
+
+/// A screen that says one thing, with what its keys do: see [`View`] for each.
+pub(crate) struct Notice<'a> {
+    pub title: Label<'a>,
+    pub picture: Picture<'a>,
+    pub heading: &'a str,
+    pub body: &'a str,
+    pub action: Option<Action<'a>>,
+    pub back: Option<&'a str>,
+    pub more: Option<&'a str>,
+}
+
+impl<'a> Notice<'a> {
+    /// No key does anything on it but what it always does.
+    pub fn new(title: impl Into<Label<'a>>, picture: Picture<'a>, heading: &'a str, body: &'a str) -> Self {
+        Self { title: title.into(), picture, heading, body, action: None, back: None, more: None }
+    }
+
+    /// Apart, because a view is large, and whoever says something has none on the stack this way.
+    #[inline(never)]
+    pub fn show(&self, area: &'static str, name: &'static str, to: &mut dyn Eye) {
+        let &Self { title, picture, heading, body, action, back, more } = self;
+        let mut view = View::new(title, Content::Message(Message { picture, heading, body, progress: None }));
+        (view.action, view.back, view.more) = (action, back, more);
+        to.see(area, name, Seen::View(&view));
+    }
 }
 
 /// Whoever looks at it.
@@ -134,6 +163,10 @@ impl<'a> Shown<'a> {
         self.eye.see(self.area, name, Seen::View(view));
     }
 
+    pub(crate) fn notice(&mut self, name: &'static str, notice: &Notice<'_>) {
+        notice.show(self.area, name, self.eye);
+    }
+
     /// Draws over the screen that was just shown, for as long as it comes in. It is no part of what the screen says, so a
     /// program is told nothing of it, and its keys do what they do from the start.
     pub fn over(&mut self, draw: &dyn Fn(&mut Canvas<'_>)) {
@@ -143,7 +176,8 @@ impl<'a> Shown<'a> {
     /// The main menu in the style of the person, who holds the device this way. A program reads it as a list, whatever
     /// it looks like, and the title is for that one.
     pub fn launcher(&mut self, name: &'static str, title: &str, launcher: &Launcher<'_>, turn: Turn) {
-        self.eye.see(self.area, name, Seen::Launcher { title, launcher, turn });
+        let draw = &|canvas: &mut Canvas<'_>| launcher.draw(canvas);
+        self.eye.see(self.area, name, Seen::Launcher { title, launcher, draw, turn });
     }
 
     /// A picture of its own that says something, such as the dolphin with its bubble. `passes` is for words that come and
@@ -220,9 +254,7 @@ impl Eye for Painter<'_, '_> {
                 let last = passcode.last.filter(|_| !self.is_seen_by_others);
                 Passcode { last, ..*passcode }.draw(self.canvas);
             }
-            Seen::Launcher { title, launcher, .. } => {
-                self.view(&View::new(title, Content::Drawing(&|canvas| launcher.draw(canvas))));
-            }
+            Seen::Launcher { title, draw, .. } => self.view(&View::new(title, Content::Drawing(draw))),
         }
     }
 

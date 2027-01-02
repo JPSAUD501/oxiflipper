@@ -19,21 +19,22 @@ use oxiflipper_area_settings as settings;
 use oxiflipper_design::{Key, Text, Turn};
 use oxiflipper_led::{Led, Step};
 use oxiflipper_link::{
-    Asked, Decision, End, Link, NotSaid, Order as Wanted, PICTURE, Program, Question, SessionId, Ticket, Token, Who,
-    problem,
+    Answer, Decision, End, Heard, INSIDE, Link, NotSaid, PICTURE, Program, Question, SessionId, Ticket, Todo, Token,
+    Who, problem, say,
 };
 use oxiflipper_ports::Links;
 use oxiflipper_protocol::{
     Knows, Operations, Written,
     gui::{InputKey, ScreenFrame, ScreenOrientation},
     oxi::{
-        ActorWay, CardFormat, ConnectionForget, JobFound, LoginResult, Operation, ProblemCode, Reply, Request,
-        ScreenImageResult, ScreenImageResultTurn, ScreenPressKey, StatusResult,
+        ActorWay, AlarmAnswer, AlarmAnswerAnswer, CardFormat, ConnectionForget, ConnectionList, JobFound, LoginResult,
+        Operation, ProblemCode, Request, ScreenChoose, ScreenImageResult, ScreenImageResultTurn, ScreenLook,
+        ScreenPress, ScreenType, StatusResult,
     },
-    pb::{CommandStatus, HeardMainContent, SaidMainContent},
+    pb::CommandStatus,
 };
 use oxiflipper_storage::Stamp;
-use oxiflipper_ui::{App, Ending, Order, Programs as Marks, Reply as Said, Shell, Told, Yes};
+use oxiflipper_ui::{App, Ending, Order, Programs as Marks, Reply as Said, Shell, Told};
 
 mod known;
 
@@ -60,7 +61,7 @@ pub trait World {
     fn links(&self) -> &dyn Links;
 
     /// An old message that is not for the screens. What it carries is gone afterwards, unless it is kept.
-    fn old(&mut self, ticket: Ticket, asked: &HeardMainContent<'_>, has_more: bool) -> Taken;
+    fn old(&mut self, ticket: Ticket, asked: &Heard<'_>, has_more: bool) -> Taken;
 
     /// Nobody waits for this one of [`World::old`] any more.
     fn abandon(&mut self, ticket: Ticket);
@@ -113,7 +114,7 @@ pub enum Wants {
 /// What came of an old message.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Taken {
-    /// It is answered from what the link keeps of it: see [`Link::keep`].
+    /// It is answered from what the link keeps of it: see [`Link::kept`].
     Kept,
     /// It was read, and is answered later.
     Read,
@@ -125,55 +126,53 @@ pub enum Taken {
 pub struct Programs<A: App + 'static> {
     answers: Answers<A>,
     led: Led,
-    asking: Option<Asking>,
+    asking: Asking,
+    /// The question whether a program may act, and its number for the shell once it is on its way there, or 0.
+    question: Question,
+    shown: u32,
     /// What a program may only do with a yes, until it is there.
     wish: Option<Wish>,
     /// A job that begins as soon as somebody asks what to do.
     next: Option<Order<A::Work>>,
     /// How the last work of a job ended that has another one to come: see [`Shell::is_unfinished`].
     over: Option<(u32, Ending)>,
-    /// The question about the [`Typist`]. It has no number any more once it was answered.
-    typed: Option<(Wants, Option<u32>)>,
+    /// The question about the [`Typist`]. Its number is 0 once it was answered.
+    typed: Option<(Wants, u32)>,
     /// What the person hears next, when the display has room for it.
-    news: Option<(News, Program)>,
-    /// When the display was last told that a program acts.
-    told_at: Option<u64>,
+    news: News,
+    /// Whom that is about.
+    about: Program,
+    /// When the display hears next that a program acts, or 0 while none does.
+    says_at: u64,
     /// The number that the screen had for the programs that follow it.
     revision: u32,
     beside: u32,
 }
 
-/// The question whether a program may act.
-struct Asking {
-    question: Question,
-    /// Its number for the shell, once it is on its way there.
-    shown: Option<u32>,
-    /// The person said yes, and only the secret is missing.
-    is_yes: bool,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Asking {
+    Nobody,
+    Person,
+    /// They said yes, and only the secret is missing.
+    Chance,
 }
 
+/// What was asked for, as its message may not stay for so long.
 struct Wish {
     shown: u32,
-    of: Of,
+    /// There is none for the old message that is a [`Request::DeviceReset`]. That is answered only when it does not happen.
+    job: Option<u32>,
+    ticket: Ticket,
+    operation: Operation,
+    /// The thing to forget, or the serial number of the card.
+    thing: u32,
+    name: Text<32>,
+    is_all: bool,
 }
 
-enum Of {
-    Job(u32, Kept),
-    /// The old message that is a [`Request::DeviceReset`]. It is answered only when that does not happen.
-    OldReset(Ticket),
-}
-
-/// The requests that need a yes, without the message that they came in.
-#[derive(Clone)]
-enum Kept {
-    Format(CardFormat),
-    Forget { thing: u32, name: Text<32>, all: bool },
-    Reset,
-    Wipe,
-}
-
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum News {
+    Nothing,
     LetIn,
     Allowed,
     NotPaired,
@@ -181,56 +180,25 @@ enum News {
     Stopped,
 }
 
-enum Begun<W> {
-    Now(Order<W>),
-    Asks(Wish),
-}
-
-/// What is answered here, and what the person is asked about first. All the rest goes on to the area that knows it.
+/// What is read by its type, as the areas take it. All the rest is read from its numbers, or goes on to the area that knows
+/// it.
 struct Ours;
 
 impl Knows for Ours {
-    const KNOWN: Operations = Operations::of(&[
-        Operation::Status,
-        Operation::ScreenLook,
-        Operation::ScreenImage,
-        Operation::ScreenChoose,
-        Operation::ScreenPress,
-        Operation::ScreenType,
-        Operation::ConnectionList,
-        Operation::ConnectionLeave,
-        Operation::ConnectionForget,
-        Operation::AlarmAnswer,
-        Operation::LoginOpen,
-        Operation::LoginRead,
-        Operation::DeviceOff,
-        Operation::DeviceReset,
-        Operation::DeviceWipe,
-        Operation::CardFormat,
-    ]);
+    const KNOWN: Operations = Operations::of(&[Operation::AlarmAnswer, Operation::DeviceOff]);
 }
 
-impl Kept {
-    fn of(request: &Request<'_>) -> Option<Self> {
-        Some(match *request {
-            Request::CardFormat(asked) => Self::Format(asked),
-            Request::ConnectionForget(ConnectionForget { thing, name, all }) => {
-                Self::Forget { thing, name: Text::whole(name)?, all }
-            }
-            Request::DeviceReset => Self::Reset,
-            Request::DeviceWipe => Self::Wipe,
-            _ => return None,
-        })
-    }
-
+impl Wish {
     fn request(&self) -> Request<'_> {
-        match self {
-            Self::Format(asked) => Request::CardFormat(*asked),
-            Self::Forget { thing, name, all } => {
-                Request::ConnectionForget(ConnectionForget { thing: *thing, name: name.as_str(), all: *all })
+        match self.operation {
+            Operation::CardFormat => Request::CardFormat(CardFormat { serial: self.thing }),
+            Operation::ConnectionForget => {
+                let (name, all) = (self.name.as_str(), self.is_all);
+                Request::ConnectionForget(ConnectionForget { thing: self.thing, name, all })
             }
-            Self::Reset => Request::DeviceReset,
-            Self::Wipe => Request::DeviceWipe,
+            Operation::DeviceReset => Request::DeviceReset,
+            Operation::DeviceWipe => Request::DeviceWipe,
+            _ => Request::Unknown,
         }
     }
 }
@@ -241,13 +209,16 @@ impl<A: App + 'static> Programs<A> {
         Self {
             answers,
             led: Led::new(),
-            asking: None,
+            asking: Asking::Nobody,
+            question: Question { number: 0, who: Who::NOBODY, code: None },
+            shown: 0,
             wish: None,
             next: None,
             over: None,
             typed: None,
-            news: None,
-            told_at: None,
+            news: News::Nothing,
+            about: Program::EMPTY,
+            says_at: 0,
             revision: 0,
             beside: 0,
         }
@@ -274,7 +245,21 @@ impl<A: App + 'static> Programs<A> {
         self.ask(link, shell, world);
         let mut goes_on = false;
         for place in 0..N {
-            goes_on |= self.answer(place, link, shell, world);
+            let Some((heard, mut answer)) = link.asks(place) else { continue };
+            let result = if heard.operation().is_some_and(settings::is_for_counter) {
+                // It is asked again once the code is there, and meanwhile the request stays.
+                let Some(code) = self.answers.code() else { continue };
+                let (request, now) = (heard.request(), world.now());
+                code.and_then(|code| code(shell, &request, now, &mut |reply| answer.give_reply(&reply)))
+            } else {
+                reply(&heard, &mut answer, shell, world)
+            };
+            if let Err(code) = result {
+                answer.problem(&problem(code).with(shell.take_detail().get()));
+            }
+            answer.end();
+            link.answered(place);
+            goes_on = true;
         }
         shell.give_keys(|key, r#type| link.key(key, r#type) != Err(NotSaid::Full));
         self.show(now, link, shell, world.typist().acts);
@@ -291,9 +276,9 @@ impl<A: App + 'static> Programs<A> {
         world: &mut impl World,
     ) -> Option<Who> {
         let mut stopped = None;
+        let acting = link.acting().copied();
         // An alarm, or the lock, can be over the display that a program has, and then Back is for that.
         if !shell.is_over_lent() {
-            let acting = link.acting();
             if link.stop(now) {
                 // It may have done something that no screen knows of, such as writing a file.
                 shell.acts();
@@ -302,12 +287,12 @@ impl<A: App + 'static> Programs<A> {
             if world.typist().acts {
                 world.stop_typist();
                 shell.acts();
-                self.news = Some((News::Stopped, Program::end_of("")));
+                (self.news, self.about) = (News::Stopped, Program::EMPTY);
             }
         }
         shell.down(Key::Back, now as u32);
         if let Some(who) = stopped {
-            self.news = Some((News::Stopped, who.program));
+            (self.news, self.about) = (News::Stopped, who.program);
         }
         stopped
     }
@@ -384,7 +369,7 @@ impl<A: App + 'static> Programs<A> {
             Written { message: JobFound::Unknown, .. } => shell.found(),
             found => found,
         };
-        link.end(number, end, found);
+        link.end(number, end, &found);
         self.led.told(number, Some(ending), now, link, shell);
     }
 
@@ -406,90 +391,123 @@ impl<A: App + 'static> Programs<A> {
         shell: &mut Shell<A>,
         world: &mut impl World,
     ) {
-        while let Some(order) = link.next(now) {
-            match order {
-                Wanted::Do { ticket, asked: Asked::Ours(_), .. } => link.keep(ticket, false),
-                Wanted::Do { ticket, who, asked: Asked::Old(asked), has_more } => {
-                    if let Some(step) = Step::of(&asked) {
+        loop {
+            let todo = link.next(now);
+            let (ticket, job) = (link.ticket(), link.number());
+            match todo {
+                Todo::Nothing => return,
+                Todo::Do if link.heard().operation().is_some() => {}
+                Todo::Do => {
+                    let heard = link.heard();
+                    if let Some(step) = Step::of(&heard) {
+                        link.done();
                         self.led.hear(ticket, step, now, link, shell);
                         continue;
                     }
-                    let status = match &asked {
-                        HeardMainContent::GuiStartVirtualDisplayRequest(asked) => {
-                            let is_lent = shell.lends(who.program.as_str(), who.way).is_ok();
-                            let first = asked.first_frame.and_then(|frame| frame.data.try_into().ok());
-                            if let Some(first) = first.filter(|_| is_lent) {
-                                shell.draws(first);
+                    let status = match heard.number() {
+                        say::DISPLAY_START => match shell.lends(link.who().program.as_str(), link.who().way) {
+                            Ok(()) => {
+                                draw(heard.bytes(INSIDE + ScreenFrame::DATA), shell);
+                                CommandStatus::Ok
                             }
-                            if is_lent { CommandStatus::Ok } else { CommandStatus::ErrorBusy }
-                        }
-                        HeardMainContent::SystemFactoryResetRequest => {
-                            match self.wish.is_none().then(|| ask_for(Operation::DeviceReset, who, shell)) {
-                                Some(Ok(shown)) => {
-                                    self.wish = Some(Wish { shown, of: Of::OldReset(ticket) });
-                                    continue;
-                                }
-                                _ => CommandStatus::ErrorBusy,
-                            }
-                        }
-                        asked => match world.old(ticket, asked, has_more) {
-                            Taken::Kept => {
-                                link.keep(ticket, has_more);
+                            Err(_) => CommandStatus::ErrorBusy,
+                        },
+                        say::RESET => {
+                            let asked = (Operation::DeviceReset, None, ticket);
+                            if self.wish.is_none() && self.wishes(asked, link, shell, world).is_ok() {
+                                link.done();
                                 continue;
                             }
-                            Taken::Read => continue,
+                            CommandStatus::ErrorBusy
+                        }
+                        _ => match world.old(ticket, &heard, link.has_more()) {
+                            Taken::Kept => continue,
+                            Taken::Read => {
+                                link.done();
+                                continue;
+                            }
                             Taken::Not => CommandStatus::ErrorNotImplemented,
                         },
                     };
+                    link.done();
                     // There is room for it, or the link had not given it out.
-                    let _ = link.say(ticket, status, SaidMainContent::Empty, false);
+                    let _ = link.say_status(ticket, status);
                 }
-                Wanted::Start { job, .. } if self.wish.is_some() || self.next.is_some() => {
-                    link.end(job, End::Failed(ProblemCode::Busy), Written::default());
+                Todo::Start if self.wish.is_some() || self.next.is_some() => {
+                    link.done();
+                    link.end(job, End::Failed(ProblemCode::Busy), &Written::default());
                 }
-                Wanted::Start { job, who, asked } => match begin(job, who, &asked, shell, world.links()) {
-                    Ok(Begun::Now(order)) => self.next = Some(order),
-                    Ok(Begun::Asks(wish)) => self.wish = Some(wish),
-                    Err(code) => {
-                        explain(job, link, shell);
-                        link.end(job, End::Failed(code), Written::default());
+                Todo::Start => {
+                    let begun = match link.heard().operation() {
+                        None => Err(ProblemCode::Unsupported),
+                        Some(operation) if operation.needs_yes() => {
+                            self.wishes((operation, Some(job), ticket), link, shell, world)
+                        }
+                        Some(operation) => shell
+                            .ask_for(job, operation, &link.heard().request(), None)
+                            .map(|order| self.next = Some(order)),
+                    };
+                    link.done();
+                    if let Err(code) = begun {
+                        fail(job, code, link, shell);
                     }
+                }
+                Todo::Stop(_) => self.stop(job, now, link, shell),
+                Todo::Abandon => match self.wish.take_if(|wish| wish.job.is_none() && wish.ticket == ticket) {
+                    Some(wish) => shell.withdraw(wish.shown),
+                    None => world.abandon(ticket),
                 },
-                Wanted::Stop { job, .. } => self.stop(job, now, link, shell),
-                Wanted::Abandon(ticket) => {
-                    match self.wish.take_if(|wish| matches!(wish.of, Of::OldReset(of) if of == ticket)) {
-                        Some(wish) => shell.withdraw(wish.shown),
-                        None => world.abandon(ticket),
+                Todo::Ask => (self.asking, self.question, self.shown) = (Asking::Person, *link.question(), 0),
+                Todo::AskNoMore => {
+                    shell.withdraw(self.shown);
+                    if self.asking == Asking::Chance {
+                        (self.news, self.about) = (News::NotPaired, self.question.who.program);
                     }
+                    (self.asking, self.shown) = (Asking::Nobody, 0);
                 }
-                Wanted::Ask(question) => self.asking = Some(Asking { question, shown: None, is_yes: false }),
-                Wanted::AskNoMore => {
-                    if let Some(Asking { question, shown, is_yes }) = self.asking.take() {
-                        if let Some(shown) = shown {
-                            shell.withdraw(shown);
-                        }
-                        if is_yes {
-                            self.news = Some((News::NotPaired, question.who.program));
-                        }
-                    }
+                Todo::Release(key) => world.release(key),
+                Todo::LeaveApp => self.led.leave(link, shell),
+                Todo::Draw => {
+                    draw(link.heard().bytes(ScreenFrame::DATA), shell);
+                    link.done();
                 }
-                Wanted::Release(key) => world.release(key),
-                Wanted::LeaveApp => self.led.leave(link, shell),
-                Wanted::Draw(frame) => {
-                    if let Ok(picture) = frame.data.try_into() {
-                        shell.draws(picture);
-                    }
-                }
-                Wanted::EndDisplay => shell.lent_is_over(),
-                Wanted::Close(session) => world.close(session),
+                Todo::EndDisplay => shell.lent_is_over(),
+                Todo::Close => world.close(link.session()),
             }
         }
     }
 
+    /// Asks the person for what has to have their yes each time.
+    fn wishes<const N: usize>(
+        &mut self,
+        (operation, job, ticket): (Operation, Option<u32>, Ticket),
+        link: &Link<'_, N>,
+        shell: &mut Shell<A>,
+        world: &impl World,
+    ) -> Result<(), ProblemCode> {
+        let heard = link.heard();
+        let name = if operation == Operation::ConnectionForget { heard.text(ConnectionForget::NAME) } else { "" };
+        let (thing, is_all) = (heard.value(ConnectionForget::THING), heard.value(ConnectionForget::ALL) != 0);
+        let name = Text::whole(name).ok_or(ProblemCode::Unsupported)?;
+        let mut wish = Wish { shown: 0, job, ticket, operation, thing, name, is_all };
+        let who = link.who().program.as_str();
+        wish.shown = if let Request::ConnectionForget(asked) = &wish.request() {
+            shell.may_begin()?;
+            shell.come(question(asked, who, world.links())?)?
+        } else if job.is_some() {
+            shell.come_for(operation, who, "")?
+        } else {
+            shell.may_begin()?;
+            shell.come(settings::question(operation, who).ok_or(ProblemCode::Unsupported)?)?
+        };
+        self.wish = Some(wish);
+        Ok(())
+    }
+
     fn stop<const N: usize>(&mut self, job: u32, now: u64, link: &mut Link<'_, N>, shell: &mut Shell<A>) {
-        if let Some(wish) = self.wish.take_if(|wish| matches!(wish.of, Of::Job(of, _) if of == job)) {
+        if let Some(wish) = self.wish.take_if(|wish| wish.job == Some(job)) {
             shell.withdraw(wish.shown);
-            link.end(job, End::Stopped, Written::default());
+            link.end(job, End::Stopped, &Written::default());
             return;
         }
         // One that goes out whole is not stopped by this, and says itself when it is over.
@@ -506,9 +524,7 @@ impl<A: App + 'static> Programs<A> {
         if let Some((wants, shown)) = self.typed
             && asks != Some(wants)
         {
-            if let Some(shown) = shown {
-                shell.withdraw(shown);
-            }
+            shell.withdraw(shown);
             self.typed = None;
         }
         if let (None, Some(wants)) = (self.typed, asks) {
@@ -517,98 +533,83 @@ impl<A: App + 'static> Programs<A> {
                 Wants::Once(operation) => settings::question(operation, ""),
             };
             // When too many wait already, it comes after them.
-            self.typed = arrival.and_then(|arrival| shell.come(arrival).ok()).map(|shown| (wants, Some(shown)));
+            self.typed = arrival.and_then(|arrival| shell.come(arrival).ok()).map(|shown| (wants, shown));
         }
     }
 
     /// Asks the person, and tells what they said.
     fn ask<const N: usize>(&mut self, link: &mut Link<'_, N>, shell: &mut Shell<A>, world: &mut impl World) {
-        if let Some(asking) = self.asking.as_mut().filter(|asking| asking.shown.is_none()) {
-            let Question { number, who, code } = asking.question;
+        if self.asking == Asking::Person && self.shown == 0 {
+            let Question { number, who, code } = &self.question;
             let name = who.program.as_str();
-            let is_known = || link.pairings().iter().flatten().any(|pairing| pairing.program == who.program);
-            let coming = match code {
-                Some(digits) => Coming::Pair { name, digits, is_known: is_known() },
+            let coming = match *code {
+                Some(digits) => Coming::Pair { name, digits, is_known: link.is_paired(&who.program) },
                 None => Coming::Old,
             };
             match coming.arrival() {
                 // When too many wait already, it comes after them. The link knows when that is too late.
-                Some(arrival) => asking.shown = shell.come(arrival).ok(),
+                Some(arrival) => self.shown = shell.come(arrival).unwrap_or(0),
                 None => {
-                    self.asking = None;
-                    link.decide(number, Decision::No);
+                    self.asking = Asking::Nobody;
+                    link.decide(*number, Decision::No);
                 }
             }
         }
-        let shown = self.asking.as_ref().and_then(|asking| asking.shown);
-        let wished = self.wish.as_ref().map(|wish| wish.shown);
-        let typed = self.typed.and_then(|(_, shown)| shown);
-        while let Some((number, said)) = shell.reply(|number| [shown, wished, typed].contains(&Some(number))) {
-            if let Some((wants, shown)) = &mut self.typed
-                && *shown == Some(number)
-            {
-                *shown = None;
-                match said {
-                    Said::Yes(_) => {
-                        world.allow_typist(true);
-                        if *wants == Wants::Act {
-                            self.news = Some((News::Allowed, Program::end_of("")));
-                        }
+        loop {
+            let wished = self.wish.as_ref().map_or(0, |wish| wish.shown);
+            let typed = self.typed.map_or(0, |(_, shown)| shown);
+            let all = [self.shown, wished, typed];
+            let Some((number, said)) = shell.reply(|number| all.contains(&number)) else { break };
+            // Only a guest with a third answer has Right, and these questions have two.
+            let is_no = matches!(said, Said::No | Said::Right);
+            if number == typed {
+                let Some((wants, shown)) = &mut self.typed else { continue };
+                *shown = 0;
+                let is_yes = matches!(said, Said::Yes(_));
+                // When nobody answered they hear that by themselves.
+                if is_yes || is_no {
+                    world.allow_typist(is_yes);
+                }
+                if is_yes && *wants == Wants::Act {
+                    (self.news, self.about) = (News::Allowed, Program::EMPTY);
+                }
+            } else if number == self.shown {
+                // The link counts the time too, and takes the question away when the device locks.
+                if let Said::Yes(_) = said {
+                    self.asking = Asking::Chance;
+                } else if is_no {
+                    (self.asking, self.shown) = (Asking::Nobody, 0);
+                    link.decide(self.question.number, Decision::No);
+                }
+            } else if let Some(wish) = self.wish.take() {
+                let Some(job) = wish.job else {
+                    if let Said::Yes(_) = said {
+                        world.reset();
+                    } else {
+                        // There is room for it, as nothing else of this program was heard since.
+                        let _ = link.say_status(wish.ticket, CommandStatus::Error);
                     }
-                    // Only a guest with a third answer has Right, and these questions have two.
-                    Said::No | Said::Right => world.allow_typist(false),
-                    // They hear by themselves that nobody answered.
-                    Said::NotAnswered | Said::Locked | Said::NotDone(_) => {}
-                }
-                continue;
-            }
-            if wished != Some(number) {
-                if let Some(asking) = &mut self.asking {
-                    match said {
-                        Said::Yes(_) => asking.is_yes = true,
-                        Said::No | Said::Right => {
-                            let question = asking.question.number;
-                            self.asking = None;
-                            link.decide(question, Decision::No);
-                        }
-                        // The link counts the time too, and takes the question away when the device locks.
-                        Said::NotAnswered | Said::Locked | Said::NotDone(_) => {}
-                    }
-                }
-                continue;
-            }
-            let Some(Wish { of, .. }) = self.wish.take() else { continue };
-            let (job, request) = match (of, &said) {
-                (Of::Job(job, request), _) => (job, request),
-                (Of::OldReset(_), Said::Yes(_)) => {
-                    world.reset();
                     continue;
-                }
-                (Of::OldReset(ticket), _) => {
-                    // There is room for it, as nothing else of this program was heard since.
-                    let _ = link.say(ticket, CommandStatus::Error, SaidMainContent::Empty, false);
-                    continue;
-                }
-            };
-            let result = match said {
-                Said::Yes(yes) => carry_out(job, &request, yes, shell),
-                Said::No | Said::Right => Err(ProblemCode::Refused),
-                Said::NotAnswered => Err(ProblemCode::NotAnswered),
-                Said::Locked => Err(ProblemCode::Locked),
-                Said::NotDone(code) => Err(code),
-            };
-            match result {
-                Ok(order) => self.next = Some(order),
-                Err(code) => {
-                    explain(job, link, shell);
-                    link.end(job, End::Failed(code), Written::default());
+                };
+                let result = match said {
+                    Said::Yes(yes) => shell.ask_for(job, wish.operation, &wish.request(), Some(yes)),
+                    Said::No | Said::Right => Err(ProblemCode::Refused),
+                    Said::NotAnswered => Err(ProblemCode::NotAnswered),
+                    Said::Locked => Err(ProblemCode::Locked),
+                    Said::NotDone(code) => Err(code),
+                };
+                match result {
+                    Ok(order) => self.next = Some(order),
+                    Err(code) => fail(job, code, link, shell),
                 }
             }
         }
-        self.let_in(link, world);
-        let Some((news, program)) = &self.news else { return };
-        let name = program.as_str();
-        let coming = match news {
+        if self.asking == Asking::Chance {
+            self.let_in(link, world);
+        }
+        let name = self.about.as_str();
+        let coming = match self.news {
+            News::Nothing => return,
             News::LetIn => Coming::LetIn { name },
             News::Allowed => Coming::Allowed,
             News::NotPaired => Coming::NotPaired,
@@ -616,63 +617,35 @@ impl<A: App + 'static> Programs<A> {
             News::Stopped => Coming::Stopped { name },
         };
         if coming.arrival().is_none_or(|arrival| shell.come(arrival).is_ok()) {
-            self.news = None;
+            self.news = News::Nothing;
         }
     }
 
     /// What comes of a yes, once there is a secret for it.
     fn let_in<const N: usize>(&mut self, link: &mut Link<'_, N>, world: &mut impl World) {
-        let Some(Asking { question, is_yes: true, .. }) = self.asking else { return };
-        let program = question.who.program;
-        if question.code.is_none() {
-            // It cannot come back by itself, so it gets none.
-            link.decide(question.number, Decision::Yes(Token::default()));
-            self.news = Some((News::Allowed, program));
-        } else {
-            let Some(token) = world.token() else { return };
-            link.decide(question.number, Decision::Yes(token));
-            let is_in = link.pairings().iter().flatten().any(|pairing| pairing.token == token);
-            self.news = Some((if is_in { News::LetIn } else { News::NoRoom }, program));
+        // Who says no code cannot come back by itself, so it gets none.
+        let mut token = Token::default();
+        if self.question.code.is_some() {
+            let Some(secret) = world.token() else { return };
+            token = secret;
         }
-        self.asking = None;
-    }
-
-    /// Answers what the program in this place asked for in our words. True when there was something.
-    fn answer<const N: usize>(
-        &mut self,
-        place: usize,
-        link: &mut Link<'_, N>,
-        shell: &mut Shell<A>,
-        world: &mut impl World,
-    ) -> bool {
-        let code = match link.kept(place) {
-            Some((_, Asked::Ours(request), _)) if is_about_settings(&request) => self.answers.code(),
-            _ => Some(Err(ProblemCode::Unsupported)),
+        link.decide(self.question.number, Decision::Yes(token));
+        self.about = self.question.who.program;
+        self.news = match self.question.code {
+            None => News::Allowed,
+            Some(_) if link.is_paired(&self.about) => News::LetIn,
+            Some(_) => News::NoRoom,
         };
-        // It is asked again once the code is there, and meanwhile the request stays.
-        let Some(code) = code else { return false };
-        let mut leaves = None;
-        let was_there = link.answer(place, |who, request, give| {
-            if request.operation() == Some(Operation::ConnectionLeave) {
-                leaves = Some(who.program);
-                give(Reply::ConnectionLeave.by::<Ours>());
-            } else if let Err(code) = reply(request, shell, world, code, give) {
-                give(Reply::Problem(problem(code).with(shell.take_detail().get())).by::<Ours>());
-            }
-        });
-        if let Some(program) = leaves {
-            link.forget(&program);
-        }
-        was_there
+        (self.asking, self.shown) = (Asking::Nobody, 0);
     }
 
     /// Shows who is there, and sends the picture to whoever mirrors it.
     fn show<const N: usize>(&mut self, now: u64, link: &mut Link<'_, N>, shell: &mut Shell<A>, is_typed: bool) {
         // The display says that a program acts for as long as Back stops one.
         if link.acting().is_none() && !is_typed {
-            self.told_at = None;
-        } else if self.told_at.is_none_or(|at| now >= at + SAYS_AGAIN) {
-            self.told_at = Some(now);
+            self.says_at = 0;
+        } else if now >= self.says_at {
+            self.says_at = now + SAYS_AGAIN;
             shell.acts();
         }
         let marks = Marks {
@@ -687,15 +660,21 @@ impl<A: App + 'static> Programs<A> {
     }
 }
 
-/// Only the code that comes for these reads them and writes their answers.
-fn is_about_settings(request: &Request<'_>) -> bool {
-    request.operation().is_some_and(settings::is_for_counter)
-}
-
 /// What there is to say of a problem beside its code comes before the end of the job.
 fn explain<A: App, const N: usize>(job: u32, link: &mut Link<'_, N>, shell: &mut Shell<A>) {
     if let Some(detail) = shell.take_detail().get() {
         link.explain(job, detail);
+    }
+}
+
+fn fail<A: App, const N: usize>(job: u32, code: ProblemCode, link: &mut Link<'_, N>, shell: &mut Shell<A>) {
+    explain(job, link, shell);
+    link.end(job, End::Failed(code), &Written::default());
+}
+
+fn draw<A: App>(picture: &[u8], shell: &mut Shell<A>) {
+    if let Ok(picture) = picture.try_into() {
+        shell.draws(picture);
     }
 }
 
@@ -711,119 +690,90 @@ pub fn mirror<const N: usize>(link: &mut Link<'_, N>, world: &impl World, (behin
             Turn::LeftHanded => ScreenOrientation::HorizontalFlip,
             Turn::Portrait => ScreenOrientation::Vertical,
         };
-        link.show_picture(ScreenFrame { data: picture, orientation, bg_color: behind, fg_color: dots });
+        link.show_picture(&ScreenFrame { data: picture, orientation, bg_color: behind, fg_color: dots });
     });
 }
 
-fn begin<A: App>(
-    job: u32,
-    who: Who,
-    request: &Request<'_>,
-    shell: &mut Shell<A>,
-    links: &dyn Links,
-) -> Result<Begun<A::Work>, ProblemCode> {
-    let operation = request.operation().ok_or(ProblemCode::Unsupported)?;
-    if !operation.needs_yes() {
-        return shell.ask(job, request, None).map(Begun::Now);
-    }
-    let name = who.program.as_str();
-    let request = &request.read_for::<Ours>().map_err(|_| ProblemCode::Invalid)?;
-    let shown = match request {
-        Request::ConnectionForget(asked) => {
-            shell.may_begin()?;
-            shell.come(question(asked, name, links)?)?
-        }
-        _ => shell.come_for(operation, name, "")?,
-    };
-    let request = Kept::of(request).ok_or(ProblemCode::Unsupported)?;
-    Ok(Begun::Asks(Wish { shown, of: Of::Job(job, request) }))
-}
-
-/// The same question for a message that is no [`Request`].
-fn ask_for<A: App>(operation: Operation, who: Who, shell: &mut Shell<A>) -> Result<u32, ProblemCode> {
-    shell.may_begin()?;
-    shell.come(settings::question(operation, who.program.as_str()).ok_or(ProblemCode::Unsupported)?)
-}
-
-fn carry_out<A: App>(job: u32, request: &Kept, yes: Yes, shell: &mut Shell<A>) -> Result<Order<A::Work>, ProblemCode> {
-    shell.ask(job, &request.request(), Some(yes))
-}
-
-fn reply<A: App>(
-    request: &Request<'_>,
+/// Does what is over at once, and answers it.
+fn reply<A: App, const N: usize>(
+    heard: &Heard<'_>,
+    answer: &mut Answer<'_, N>,
     shell: &mut Shell<A>,
     world: &mut impl World,
-    about_settings: Result<settings::Answer<A>, ProblemCode>,
-    give: &mut dyn FnMut(Written<Reply<'_>>),
 ) -> Result<(), ProblemCode> {
-    if is_about_settings(request) {
-        let now = world.now();
-        return about_settings?(shell, request, now, give);
-    }
-    let request = &request.read_for::<Ours>().map_err(|_| ProblemCode::Invalid)?;
-    match request {
-        Request::Status => give(Reply::Status(world.status()).by::<Ours>()),
-        Request::ScreenLook(asked) => {
-            shell
-                .look(usize::try_from(asked.first).unwrap_or(usize::MAX))
-                .lend(|screen| give(Reply::ScreenLook(*screen).by::<Ours>()));
+    let operation = heard.operation().ok_or(ProblemCode::Unsupported)?;
+    let mut first = 0;
+    match operation {
+        Operation::Status => {
+            answer.status(world.status());
+            return Ok(());
         }
-        Request::ScreenImage => {
+        Operation::ScreenImage => {
             let revision = shell.revision();
-            let mut has_one = false;
+            let mut result = Err(ProblemCode::Busy);
             world.picture(&mut |picture, turn| {
                 let turn = match turn {
                     Turn::Landscape => ScreenImageResultTurn::Landscape,
                     Turn::LeftHanded => ScreenImageResultTurn::LandscapeFlipped,
                     Turn::Portrait => ScreenImageResultTurn::Portrait,
                 };
-                has_one = true;
-                give(Reply::ScreenImage(ScreenImageResult { revision, turn, picture }).by::<Ours>());
+                answer.give(&ScreenImageResult { revision, turn, picture });
+                result = Ok(());
             });
-            return if has_one { Ok(()) } else { Err(ProblemCode::Busy) };
+            return result;
         }
-        // Whoever pressed something wants to know what came of it.
-        Request::ScreenChoose(asked) => {
-            shell.choose(asked.revision, asked.node)?;
-            shell.look(0).lend(|screen| give(Reply::ScreenChoose(*screen).by::<Ours>()));
+        Operation::ConnectionList => {
+            list(world.links(), heard.value(ConnectionList::FIRST), |found| answer.give(found));
+            return Ok(());
         }
-        Request::ScreenPress(asked) => {
-            let key = match asked.key {
-                ScreenPressKey::Up => Key::Up,
-                ScreenPressKey::Down => Key::Down,
-                ScreenPressKey::Right => Key::Right,
-                ScreenPressKey::Left => Key::Left,
-                ScreenPressKey::Ok => Key::Ok,
-                ScreenPressKey::Back => Key::Back,
-            };
-            shell.press_key(asked.revision, key, asked.is_held)?;
-            shell.look(0).lend(|screen| give(Reply::ScreenPress(*screen).by::<Ours>()));
+        Operation::ScreenLook => first = heard.value(ScreenLook::FIRST) as usize,
+        Operation::ScreenChoose => {
+            shell.choose(heard.value(ScreenChoose::REVISION), heard.value(ScreenChoose::NODE))?
         }
-        Request::ScreenType(asked) => {
-            shell.type_text(asked.revision, asked.text, asked.is_instead)?;
-            shell.look(0).lend(|screen| give(Reply::ScreenType(*screen).by::<Ours>()));
+        Operation::ScreenPress => {
+            const KEYS: [Key; 6] = [Key::Up, Key::Down, Key::Right, Key::Left, Key::Ok, Key::Back];
+            let key = KEYS.get(heard.value(ScreenPress::KEY) as usize).ok_or(ProblemCode::Invalid)?;
+            shell.press_key(heard.value(ScreenPress::REVISION), *key, heard.value(ScreenPress::IS_HELD) != 0)?;
         }
-        Request::ConnectionList(asked) => {
-            list(world.links(), asked.first, |found| give(Reply::ConnectionList(*found).by::<Ours>()));
+        Operation::ScreenType => {
+            let is_instead = heard.value(ScreenType::IS_INSTEAD) != 0;
+            shell.type_text(heard.value(ScreenType::REVISION), heard.text(ScreenType::TEXT), is_instead)?;
         }
-        Request::AlarmAnswer(_) | Request::DeviceOff => {
-            let now = world.now();
-            let give = &mut |reply: Reply<'_>| give(reply.by::<Ours>());
-            settings::answer_at_once((shell, world.ringer()), request, now, give)?;
-        }
-        Request::LoginOpen => {
-            shell.open("login", None)?;
-            if !shell.answer(request, give) {
+        Operation::LoginOpen | Operation::LoginRead => {
+            let is_opened = operation == Operation::LoginOpen;
+            let request = if is_opened { Request::LoginOpen } else { Request::LoginRead };
+            if is_opened {
+                shell.open("login", None)?;
+            }
+            if shell.answer(&request, &mut |reply| answer.give_reply(&reply)) {
+                return Ok(());
+            }
+            // When no screen for it is open, nothing goes on there.
+            if is_opened {
                 return Err(ProblemCode::Unsupported);
             }
+            answer.give(&LoginResult::default());
+            return Ok(());
         }
-        // No screen for it is open, so nothing goes on there.
-        Request::LoginRead if !shell.answer(request, give) => {
-            give(Reply::LoginRead(LoginResult::default()).by::<Ours>())
+        Operation::AlarmAnswer | Operation::DeviceOff => {
+            let request = match operation {
+                Operation::DeviceOff => Request::DeviceOff,
+                _ if heard.value(AlarmAnswer::ANSWER) == AlarmAnswerAnswer::Stop as u32 => {
+                    Request::AlarmAnswer(AlarmAnswer { answer: AlarmAnswerAnswer::Stop })
+                }
+                _ => Request::AlarmAnswer(AlarmAnswer { answer: AlarmAnswerAnswer::Later }),
+            };
+            let now = world.now();
+            return settings::answer_at_once((shell, world.ringer()), &request, now, &mut |reply| {
+                answer.give_reply(&reply.by::<Ours>());
+            });
         }
-        Request::LoginRead => {}
-        _ if shell.answer(request, give) => {}
-        _ => return Err(ProblemCode::Unsupported),
+        _ => {
+            let is_answered = shell.answer(&heard.request(), &mut |reply| answer.give_reply(&reply));
+            return if is_answered { Ok(()) } else { Err(ProblemCode::Unsupported) };
+        }
     }
+    // Whoever pressed something wants to know what came of it.
+    shell.look(first).lend(|screen| answer.give(screen));
     Ok(())
 }

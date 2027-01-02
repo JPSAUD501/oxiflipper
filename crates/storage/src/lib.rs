@@ -2,15 +2,15 @@
 
 //! The files of the SD card, and the card itself.
 //!
-//! [`Storage`] has the files, over anything that is [`Blocks`]. It reads and writes FAT12, FAT16, FAT32 and exFAT.
+//! [`Volume`] has the files, over anything that is [`Blocks`]. It reads and writes FAT12, FAT16, FAT32 and exFAT.
 //! [`sd::Card`] is an SD card over SPI, as [`Blocks`].
 //!
-//! The calls of a [`Storage`] are futures, for whoever has something else to do while the card works. What they do is
-//! [`plain`]: functions that come back when the card is done, and [`Blocks::run`] says how the others go on meanwhile.
+//! There is one door, [`Volume::act`], and an [`Act`] is one thing to do. It comes back when the card is done. For whoever
+//! has something else to do while the card works there is [`Storage`], where each of them is a future, and [`Blocks::run`]
+//! says how the others go on meanwhile.
 //!
-//! Dropping any call at any point leaves the card as if the call was done or was never made. What it left halfway
-//! is completed or given back by the next call, so nobody has to do anything about it. The last of the calls is
-//! [`Storage::unmount`].
+//! Stopping any act at any point leaves the card as if it was done or was never made. What it left halfway is completed or
+//! given back by the next one, so nobody has to do anything about it. The last of them is [`Act::Unmount`].
 //!
 //! When the power goes, or the card is pulled out or mounted again without that, it is the same for the files, but
 //! clusters that were being taken or freed can stay marked as in use, which costs space. For a few changes, mostly
@@ -18,23 +18,29 @@
 //! something else with its name, those are refused.
 //!
 //! A path has its folders separated by `/`, and starts at the root of the card.
+//!
+//! Inside, these hold:
+//!
+//! - A function gives `None` when it failed, and the reason is in the volume. Only the door says it.
+//! - What an act finds stays in the volume, and is not handed around.
+//! - What is changed waits in the cache until it is flushed, so a cluster, an entry or a letter is changed by itself.
+//! - A function reads all that it needs before it changes anything, so nothing can stop it in the middle.
+//! - The block that keeps a change whole is the plan itself.
 
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
 mod blocks;
 mod cache;
+mod door;
 mod draft;
-mod entry;
 mod file;
 mod folder;
 mod format;
 mod names;
 mod numbers;
 mod plan;
-mod save;
 pub mod sd;
-mod shape;
 mod stamp;
 mod storage;
 mod table;
@@ -45,15 +51,9 @@ pub use draft::{LONGEST_DRAFT, is_draft};
 pub use file::File;
 pub use format::{Blank, Format};
 pub use names::{LONGEST_NAME, Name, split_path};
-pub use shape::System;
 pub use stamp::Stamp;
 pub use storage::{Save, Storage};
-pub use volume::{Entry, Info, Place, Space};
-
-/// The calls that wait for the card where they are.
-pub mod plain {
-    pub use crate::{save::Save, volume::Volume};
-}
+pub use volume::{Act, Entry, Info, Place, Space, System, Volume};
 
 use oxiflipper_stays::Stays;
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Hears, List, Next, Page, Wrong};
+use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Hears, List, Next, Page, Row, Wrong, commands};
 
 /// How often it looks for news that nobody can wake it for.
 const LOOK_EVERY: u64 = 100;
@@ -96,12 +96,12 @@ impl KeyKind {
     }
 }
 
-pub const LIST: List = List::These(&[
-    Command::new("ikey", "<read|write|emulate> <key_type> <key_data>", "Reads an iButton key, writes it or acts as it")
+pub const LIST: List = commands![
+    Row::new("ikey", "<read|write|emulate> <key_type> <key_data>", "Reads an iButton key, writes it or acts as it")
         .words(&["emulate", "read", "write"])
         .alone(),
-    Command::new("onewire", "search", "Looks for what is on the 1-Wire bus").words(&["search"]).alone(),
-]);
+    Row::new("onewire", "search", "Looks for what is on the 1-Wire bus").words(&["search"]).alone(),
+];
 
 const USAGE: Wrong = Wrong::Say(
     "Usage:\r\n\
@@ -204,9 +204,9 @@ impl<C: Contacts> Commands for ContactCommands<C> {
 
     const LIST: &'static List = &LIST;
 
-    async fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
+    async fn start(&mut self, command: Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
         let word = arguments.word();
-        if command.name == "onewire" {
+        if command.name() == "onewire" {
             return match word {
                 Some("search") => Ok(Run::Search { is_on: false }),
                 _ => Err(Wrong::Say("Usage:\r\nonewire search\r\n")),

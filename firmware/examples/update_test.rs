@@ -546,7 +546,7 @@ async fn interface(seat: Seat) {
     let Seat { shell, keys, keeper, store, arena, mut device, updates, desk } = seat;
     let report = Report::open();
     let (mut contacts, mut trial) = (Contacts::default(), Trial::default());
-    let mut listener = defmt::unwrap!(keeper.listen());
+    let mut listener = keeper.listen();
     shell.start_up(millis());
     let (mut has_card, mut number, mut revision, mut pressed) = (false, 0, 0, millis());
     let all = arena.free();

@@ -494,7 +494,7 @@ async fn run(device: Device, display: display::Wires, keys: keys::Wires, arena: 
     let found = place(arena).write(heapless::Vec::<home::Found, 24>::new());
     let mut contacts = Contacts::default();
     let (mut going, mut jobs) = (None::<Going>, 0);
-    let mut listener = defmt::unwrap!(keeper.listen());
+    let mut listener = keeper.listen();
     let mut shown = None;
     shell.start_up(millis());
     loop {

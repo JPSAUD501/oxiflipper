@@ -23,14 +23,15 @@ impl Stamp {
         self.year > 2000
     }
 
-    pub(crate) fn packed(self) -> u32 {
+    /// As FAT and exFAT have it.
+    pub fn packed(self) -> u32 {
         let year = u32::from(self.year.clamp(1980, 2107) - 1980);
         let date = year << 9 | u32::from(self.month) << 5 | u32::from(self.day);
         let time = u32::from(self.hour) << 11 | u32::from(self.minute) << 5 | u32::from(self.second / 2);
         date << 16 | time
     }
 
-    pub(crate) fn unpacked(packed: u32) -> Self {
+    pub fn unpacked(packed: u32) -> Self {
         let part = |from: u32, bits: u32| (packed >> from & ((1 << bits) - 1)) as u8;
         Self {
             year: 1980 + (packed >> 25) as u16,

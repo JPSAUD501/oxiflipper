@@ -356,8 +356,8 @@ impl Mine {
     }
 
     /// Which rows are to be read, and the one that the person is on.
-    pub(super) fn edited(&self, page: &Page) -> Option<(List, usize)> {
-        let What::List(list) = self.editor.what else { return None };
+    pub(super) fn edited(&self) -> Option<(List, usize)> {
+        let (Screen::Edit(page), What::List(list)) = (&self.screen, self.editor.what) else { return None };
         match page {
             Page::Rows | Page::Item { .. } => Some((list, self.editor.index())),
             Page::Carries { at, .. } => Some((list, *at)),

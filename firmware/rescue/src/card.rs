@@ -85,12 +85,30 @@ pub(crate) fn swap(byte: u8) -> u8 {
 impl sd::Slot for Slot {
     const IS_SHARED: bool = false;
 
-    type Turn<'a> = Bus;
-    /// There is no log here, and no room for one.
-    type Reason = sd::What;
+    fn select(&mut self, pace: Pace) -> Result<(), Fault> {
+        set_pace(pace);
+        CARD_SELECT.set(false);
+        Ok(())
+    }
 
-    fn turn(&mut self) -> Result<Bus, Fault> {
-        Ok(Bus)
+    fn let_go(&mut self) {
+        CARD_SELECT.set(true);
+        // The card lets go of its wire with these clocks.
+        swap(0xff);
+    }
+
+    fn write(&mut self, bytes: &[u8]) -> Result<(), Fault> {
+        for byte in bytes {
+            swap(*byte);
+        }
+        Ok(())
+    }
+
+    fn read(&mut self, into: &mut [u8]) -> Result<(), Fault> {
+        for byte in into {
+            *byte = swap(0xff);
+        }
+        Ok(())
     }
 
     fn wake(&mut self) -> Result<(), Fault> {
@@ -117,56 +135,10 @@ impl sd::Slot for Slot {
     }
 
     fn wait(&mut self, micros: u32) -> Result<(), Fault> {
-        wait_for_card(micros)
+        wait(micros);
+        if CARD_CONTACT.is_high() { Err(Fault::Gone) } else { Ok(()) }
     }
 
-    fn went_wrong(&mut self, _: sd::Cause) {}
-}
-
-fn wait_for_card(micros: u32) -> Result<(), Fault> {
-    wait(micros);
-    if CARD_CONTACT.is_high() { Err(Fault::Gone) } else { Ok(()) }
-}
-
-/// Nobody else uses it.
-pub struct Bus;
-
-impl sd::Turn for Bus {
-    type Line<'a> = Selected;
-
-    fn select(&mut self, pace: Pace) -> Selected {
-        set_pace(pace);
-        CARD_SELECT.set(false);
-        Selected
-    }
-}
-
-pub struct Selected;
-
-impl Drop for Selected {
-    fn drop(&mut self) {
-        CARD_SELECT.set(true);
-        // The card lets go of its wire with these clocks.
-        swap(0xff);
-    }
-}
-
-impl sd::Line for Selected {
-    fn write(&mut self, bytes: &[u8]) -> Result<(), Fault> {
-        for byte in bytes {
-            swap(*byte);
-        }
-        Ok(())
-    }
-
-    fn read(&mut self, into: &mut [u8]) -> Result<(), Fault> {
-        for byte in into {
-            *byte = swap(0xff);
-        }
-        Ok(())
-    }
-
-    fn wait(&mut self, micros: u32) -> Result<(), Fault> {
-        wait_for_card(micros)
-    }
+    /// There is no log here, and no room for one.
+    fn went_wrong(&mut self, _: &sd::Cause) {}
 }

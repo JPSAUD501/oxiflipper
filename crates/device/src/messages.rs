@@ -1,20 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::{cell::RefCell, ops::ControlFlow};
+use core::{cell::RefCell, mem, ops::ControlFlow};
 
 use oxiflipper_hash::Md5;
-use oxiflipper_link::{Asked as What, Link, NotSaid, Ticket};
+use oxiflipper_link::{Empty, INSIDE, KEYS, Link, NotSaid, TOUCHES, Ticket, say};
 use oxiflipper_protocol::{
-    pb::{CommandStatus, HeardMainContent, SaidMainContent},
-    property, storage as messages,
-    system::{self, RebootRequestRebootMode},
+    Write, Writer,
+    gui::{SendAsciiEventRequest, SendInputEventRequest},
+    pb::CommandStatus,
+    storage::{
+        DeleteRequest, File as ProtocolFile, ListRequest, ListResponse, RenameRequest, StatRequest, TarExtractRequest,
+    },
+    system::{DateTime, RebootRequest, SetDateTimeRequest},
 };
-use oxiflipper_storage::{Blocks, Error, File, Info, Place, Space, plain::Volume};
+use oxiflipper_storage::{Blocks, Error, File, Info, Place, Volume};
 
 use crate::{
     Card, Device, End, Failure, Moment, NotOpen, Path, Power, PowerDebug, Unpacked,
     door::with_files,
-    facts::{self, Fact, Form, LONGEST_NAME, Paper},
+    facts::{Form, LONGEST_NAME, Paper, Source},
     part::{self, Part},
     tree::Remove,
 };
@@ -27,18 +31,46 @@ const FILES: usize = 8;
 const NAMES: usize = 1_000;
 const AROUND_NAME: usize = 16;
 
+/// The fields of a moment, in the order in which [`moment_of`] takes them.
+const CLOCK: [u32; 7] = [
+    DateTime::HOUR,
+    DateTime::MINUTE,
+    DateTime::SECOND,
+    DateTime::DAY,
+    DateTime::MONTH,
+    DateTime::YEAR,
+    DateTime::WEEKDAY,
+];
+
+/// What the answers are called here.
+mod answer {
+    use oxiflipper_protocol::pb::SaidMain as Main;
+
+    pub const EMPTY: u32 = Main::EMPTY;
+    pub const LIST: u32 = Main::STORAGE_LIST_RESPONSE;
+    pub const READ: u32 = Main::STORAGE_READ_RESPONSE;
+    pub const SUM: u32 = Main::STORAGE_MD5SUM_RESPONSE;
+    pub const STAT: u32 = Main::STORAGE_STAT_RESPONSE;
+    pub const SPACE: u32 = Main::STORAGE_INFO_RESPONSE;
+    pub const DEVICE_INFO: u32 = Main::SYSTEM_DEVICE_INFO_RESPONSE;
+    pub const CLOCK: u32 = Main::SYSTEM_GET_DATETIME_RESPONSE;
+    pub const POWER_INFO: u32 = Main::SYSTEM_POWER_INFO_RESPONSE;
+    pub const TIME: u32 = Main::STORAGE_TIMESTAMP_RESPONSE;
+    pub const PROPERTY: u32 = Main::PROPERTY_GET_RESPONSE;
+}
+
 /// Carries out the old messages about files, about what the device is and about its keys, for as many programs as the
 /// link has.
 ///
 /// ```text
-/// Order::Do { ticket, asked: Asked::Old(asked), has_more, .. } if Messages::takes(&asked)  ->  link.keep(ticket, has_more)
-/// then, until it is false  ->  messages.work(..)
+/// Todo::Do if Messages::takes(link.heard().number())  ->  leave it there
+/// then, until it is false                             ->  messages.work(..)
 /// ```
 ///
 /// The work borrows the link only for as long as it reads what was asked and says an answer, never while it waits for the
 /// card. So whoever shares the link goes on with orders, keys and jobs meanwhile. The work can be dropped where it waits:
-/// what it did not finish goes on with the next call, except for a request that it had only begun. That one is answered as
-/// an error, because nobody knows how far it came.
+/// what it did not finish goes on with the next call, except for what cannot be done twice. That is answered as an error,
+/// because nobody knows how far it came.
 pub struct Messages<const SESSIONS: usize> {
     slots: [Slot; SESSIONS],
     other: Path,
@@ -47,104 +79,87 @@ pub struct Messages<const SESSIONS: usize> {
 
 /// What the program in this place of the link waits for. Its next request comes after the answer to the one before.
 struct Slot {
-    /// What it is about.
-    path: Path,
-    job: Option<(Ticket, Job)>,
-    /// A file that is not whole yet. Between two parts of it the program can ask for anything that is not about files, so
-    /// this is no job, and the path is still the one of the file then.
-    upload: Option<Upload>,
-    /// There can be a hidden file with the number of this slot.
-    has_hidden: bool,
+    does: Does,
+    /// Who waits for it.
+    ticket: Ticket,
+    status: CommandStatus,
+    /// Another part of what was asked comes.
+    has_more: bool,
+    /// It waits for something that cannot be done twice. Nobody finds this unless the call was dropped.
+    is_begun: bool,
+    /// The first step is done.
+    is_open: bool,
+    /// There was no room to say what is next.
+    is_full: bool,
+    has_moved: bool,
     /// An archive can be open for it.
     unpacks: bool,
-}
-
-/// A file that is not whole yet, for as long as its program sends the rest of it.
-struct Upload {
-    ticket: Ticket,
-    part: Part,
-    /// A part goes to the card. As with [`Job::Begins`], nobody finds this unless the call was dropped.
-    is_adding: bool,
-}
-
-impl Slot {
-    /// Stops it when its job is over, or when nobody waits for it any more.
-    async fn stop_unpacking<C: Card>(&mut self, card: &mut C) {
-        if self.unpacks && !matches!(self.job, Some((_, Job::Unpack))) {
-            card.stop_unpacking().await;
-            card.changed();
-            self.unpacks = false;
-        }
-    }
-}
-
-#[allow(clippy::large_enum_variant, reason = "each program has room for the largest one, and there is no heap")]
-enum Job {
-    Say(Answer),
-    /// It is not begun to its end. Whoever finds this at the next call knows that it was dropped.
-    Begins,
-    Facts {
-        about: About,
-        at: Option<usize>,
-        asked: Asked,
-    },
-    List {
-        from: Option<Place>,
-        largest: u32,
-    },
-    /// The same, with the sum of each file, and so one by one.
-    Sums {
-        from: Option<Place>,
-        largest: u32,
-        now: Option<(Info, Option<Sum>)>,
-        folder: usize,
-    },
-    Read {
-        file: File,
-        at: u64,
-    },
-    Delete(Remove),
-    /// It takes a while to count.
-    Space,
-    Sum(Sum),
-    Unpack,
-}
-
-struct Sum {
-    file: File,
+    /// There can be a hidden file with the number of this slot.
+    has_hidden: bool,
+    /// The sum is of the whole file.
+    is_summed: bool,
+    /// What it is about.
+    path: Path,
+    /// A file that is not whole yet, for as long as its program sends the rest of it. Between two parts of it the program can
+    /// ask for anything that is not about files, and the path is still the one of the file then.
+    upload: Option<(Ticket, Part)>,
+    file: Option<File>,
     sum: Md5,
-    is_done: bool,
+    info: Option<Info>,
+    /// Where a list goes on. None at its end.
+    from: Option<Place>,
+    /// Files that are larger are left out, if it is not 0.
+    largest: u32,
+    /// How long the path of the folder is that is listed.
+    folder: usize,
+    remove: Option<Remove>,
+    /// Which fact comes next, or how much of a file was said, or how much room the card has.
+    at: u64,
+    total: u64,
+    about: About,
+    /// The number of the message with a fact. In the answer to a property only those come that start with this.
+    fact: u32,
+    start: [u8; LONGEST_NAME],
+    start_length: usize,
 }
 
-/// All there is to say about something that was done.
-#[derive(Clone, Copy)]
-enum Answer {
-    Status(CommandStatus),
-    Space(Space),
+/// What is next for a program. Those from `Space` on need its path, and all but the first of these the card.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd)]
+enum Does {
+    Nothing,
+    /// Only the answer is left, and it can have to wait for room.
+    Says,
+    SaysClock,
+    /// The places that a path can start with.
+    SaysPlaces,
+    SaysSpace,
+    SaysInfo,
+    SaysEnd,
+    Facts,
+    AsksPower,
+    AsksPowerDebug,
+    Opens,
+    Unpacks,
     /// When something on the card changed last.
     Time,
-    Stat(Info),
-    Clock(Moment),
-    /// The places that a path can start with.
-    Places,
+    Space,
+    Stat,
+    List,
+    /// The same, with the sum of each file, and so one by one.
+    Sums,
+    Read,
+    Sum,
+    Delete,
+    Rename,
+    MakeFolder,
+    Write,
+    Unpack,
 }
 
 enum About {
     Device,
     Power(Power),
     PowerDebug(PowerDebug),
-}
-
-/// Which message asked for the facts.
-#[derive(Clone, Copy)]
-enum Asked {
-    Info,
-    Power,
-    /// Only those that start with this.
-    Property {
-        start: [u8; LONGEST_NAME],
-        length: usize,
-    },
 }
 
 /// How one call of [`Messages::work`] went.
@@ -165,40 +180,24 @@ impl<const SESSIONS: usize> Default for Messages<SESSIONS> {
 impl<const SESSIONS: usize> Messages<SESSIONS> {
     /// Build it where it stays, as with `StaticCell::init_with`.
     pub const fn new() -> Self {
-        Self {
-            slots: [const { Slot { path: Path::EMPTY, job: None, upload: None, has_hidden: false, unpacks: false } };
-                SESSIONS],
-            other: Path::EMPTY,
-            room: [0; NAMES],
-        }
+        Self { slots: [const { Slot::EMPTY }; SESSIONS], other: Path::EMPTY, room: [0; NAMES] }
     }
 
-    /// Whether it is about any of this. Another area has to answer the others.
-    pub fn takes(asked: &HeardMainContent<'_>) -> bool {
+    /// Whether the message with this number is about any of this. Another area has to answer the others.
+    pub fn takes(number: u32) -> bool {
         matches!(
-            asked,
-            HeardMainContent::StorageInfoRequest(_)
-                | HeardMainContent::StorageTimestampRequest(_)
-                | HeardMainContent::StorageStatRequest(_)
-                | HeardMainContent::StorageListRequest(_)
-                | HeardMainContent::StorageReadRequest(_)
-                | HeardMainContent::StorageWriteRequest(_)
-                | HeardMainContent::StorageDeleteRequest(_)
-                | HeardMainContent::StorageMkdirRequest(_)
-                | HeardMainContent::StorageMd5sumRequest(_)
-                | HeardMainContent::StorageRenameRequest(_)
-                | HeardMainContent::StorageTarExtractRequest(_)
-                | HeardMainContent::SystemDeviceInfoRequest
-                | HeardMainContent::SystemPowerInfoRequest
-                | HeardMainContent::PropertyGetRequest(_)
-                | HeardMainContent::SystemGetDatetimeRequest
-                | HeardMainContent::SystemSetDatetimeRequest(_)
-                | HeardMainContent::SystemRebootRequest(_)
-                | HeardMainContent::SystemFactoryResetRequest
-                | HeardMainContent::SystemPlayAudiovisualAlertRequest
-                | HeardMainContent::GuiSendInputEventRequest(_)
-                | HeardMainContent::GuiSendAsciiEventRequest(_)
-                | HeardMainContent::DesktopUnlockRequest
+            number,
+            say::LIST..=say::SUM
+                | say::KEY
+                | say::STAT
+                | say::SPACE..=say::SET_CLOCK
+                | say::ALERT
+                | say::POWER_INFO
+                | say::TIME
+                | say::PROPERTY
+                | say::UNLOCK
+                | say::UNPACK
+                | say::LETTER
         )
     }
 
@@ -210,172 +209,102 @@ impl<const SESSIONS: usize> Messages<SESSIONS> {
         device: &mut D,
         card: &mut C,
     ) -> Round {
-        let mut round = Round::default();
         for slot in &mut self.slots {
-            slot.job.take_if(|(ticket, _)| !link.borrow().waits_for(*ticket));
-            slot.upload.take_if(|upload| !link.borrow().waits_for(upload.ticket));
-            slot.stop_unpacking(card).await;
+            slot.look(&link.borrow());
+            if slot.unpacks && slot.does != Does::Unpacks {
+                card.stop_unpacking().await;
+                card.changed();
+                slot.unpacks = false;
+            }
         }
-        let mut is_unpacking = self.slots.iter().any(|slot| slot.unpacks);
-        let Self { slots, other, room } = self;
-        for (index, slot) in slots.iter_mut().enumerate() {
-            if slot.has_hidden && slot.upload.is_none() {
-                // Otherwise it goes with the next thing that this program asks for.
-                let mut forget = |files: &mut Volume<_>| {
-                    part::forget(files, hidden(index));
-                    Ok(())
-                };
-                slot.has_hidden = with_files(card, &mut forget).await.is_err();
+        let mut round = Round::default();
+        for index in 0..SESSIONS {
+            // The card can only have one archive open.
+            let is_unpacking = self.slots.iter().any(|slot| slot.unpacks);
+            let Self { slots, other, room } = self;
+            let slot = &mut slots[index];
+            slot.hear(index, other, &mut link.borrow_mut(), device);
+            let does = slot.does;
+            match does {
+                Does::AsksPower => {
+                    slot.about = About::Power(device.power().await);
+                    slot.does = Does::Facts;
+                }
+                Does::AsksPowerDebug => {
+                    slot.about = About::PowerDebug(device.power_debug().await);
+                    slot.does = Does::Facts;
+                }
+                Does::Unpack if is_unpacking => slot.ends(CommandStatus::ErrorStorageAlreadyOpen),
+                Does::Unpacks => {
+                    let status = match card.go_on_unpacking(room).await {
+                        Unpacked::More => None,
+                        // It is not on the card yet. Programs that speak this know no other names.
+                        Unpacked::File(length) | Unpacked::Folder(length) if room[..length].is_ascii() => None,
+                        Unpacked::File(_) | Unpacked::Folder(_) => Some(CommandStatus::ErrorStorageInvalidName),
+                        Unpacked::Done => Some(CommandStatus::Ok),
+                        Unpacked::Failed => Some(CommandStatus::ErrorStorageInternal),
+                    };
+                    if let Some(status) = status {
+                        card.changed();
+                        slot.ends(status);
+                    }
+                }
+                _ => {}
             }
-            round.has_moved |= link.borrow().kept(index).is_some();
-            if let Some((ticket, later, has_more)) = begin(index, slot, other, link, device) {
-                let result = match later {
-                    Later::Power(asked) => {
-                        Ok(Job::Facts { about: About::Power(device.power().await), at: Some(0), asked })
+            // The one that is left goes with the next thing that this program asks for, if it cannot go now.
+            let forgets = slot.has_hidden && slot.upload.is_none() && does != Does::Write;
+            let needs_card = slot.needs_card();
+            if forgets || needs_card {
+                let was_open = slot.is_open;
+                slot.is_begun = slot.does >= Does::Rename;
+                let mut act = |files: &mut Volume<_>| {
+                    if forgets {
+                        part::forget(files, hidden(index));
                     }
-                    Later::PowerDebug(asked) => {
-                        Ok(Job::Facts { about: About::PowerDebug(device.power_debug().await), at: Some(0), asked })
-                    }
-                    // The card can only have one archive open.
-                    Later::Unpack if is_unpacking => Ok(Job::status(CommandStatus::ErrorStorageAlreadyOpen)),
-                    Later::Unpack => {
-                        (slot.unpacks, is_unpacking) = (true, true);
-                        unpack(card, &slot.path, other).await
-                    }
-                    Later::Write => {
-                        let mut add = |files: &mut Volume<_>| write(files, ticket, slot, index, room, link, has_more);
-                        let result = with_files(card, &mut add).await;
-                        if result.is_ok() && has_more {
-                            let mut link = link.borrow_mut();
-                            link.let_go(ticket);
-                            link.go_on(ticket);
-                            continue;
-                        }
+                    slot.act(files, index, other, room, link)
+                };
+                let result = with_files(card, &mut act).await;
+                slot.is_begun = false;
+                slot.has_hidden &= !(forgets && result.is_ok());
+                let is_deleting = does == Does::Delete && was_open;
+                if result.is_ok() && matches!(does, Does::Delete | Does::Rename | Does::MakeFolder)
+                    || slot.does == Does::Says && does == Does::Write
+                    || is_deleting
+                {
+                    card.changed();
+                }
+                if let Err(failure) = result
+                    && needs_card
+                {
+                    // Which one of the files it was, nobody would know.
+                    slot.ends(if is_deleting { CommandStatus::Error } else { failure.status() });
+                }
+                if does == Does::Write {
+                    let mut link = link.borrow_mut();
+                    link.let_go(slot.ticket);
+                    if slot.does == Does::Says {
                         slot.upload = None;
-                        slot.has_hidden &= result.is_err();
-                        result.map(|()| {
-                            card.changed();
-                            Job::status(CommandStatus::Ok)
-                        })
+                    } else {
+                        link.go_on(slot.ticket);
                     }
-                    Later::File(what) => {
-                        let mut job = Job::Begins;
-                        let mut act = |files: &mut Volume<_>| {
-                            job = carry_out(files, &mut slot.path, other, what)?;
-                            Ok(())
-                        };
-                        let result = with_files(card, &mut act).await;
-                        if let Job::Say(Answer::Status(_)) = job {
-                            card.changed();
-                        }
-                        result.map(|()| job)
-                    }
-                };
-                link.borrow_mut().let_go(ticket);
-                slot.job = Some((ticket, result.unwrap_or_else(Job::failed)));
+                }
             }
-            let Some((ticket, job)) = &mut slot.job else { continue };
-            let mut way = Way { link, ticket: *ticket, is_full: false, has_moved: false };
-            let is_over = match say(job, &slot.path, &mut way, device, card.changed_at()) {
-                Some(is_over) => is_over,
-                None => go_on(job, &mut slot.path, room, &mut way, card).await.unwrap_or_else(|failure| {
-                    *job = Job::failed(failure);
-                    false
-                }),
-            };
-            round.has_moved |= way.has_moved;
-            round.goes_on |= !is_over && !way.is_full;
-            if is_over {
-                slot.job = None;
+            if slot.does == Does::Opens {
+                (slot.unpacks, slot.is_begun) = (true, true);
+                let result = card.unpack(slot.path.on_card(), other.on_card()).await;
+                slot.is_begun = false;
+                match result {
+                    Ok(()) => slot.does = Does::Unpacks,
+                    Err(NotOpen::NoArchive) => slot.ends(CommandStatus::ErrorStorageInvalidParameter),
+                    Err(NotOpen::NoCode(_)) => slot.ends(CommandStatus::ErrorStorageInternal),
+                }
             }
+            slot.say(link, device, card.changed_at());
+            round.has_moved |= slot.has_moved;
+            round.goes_on |= slot.does != Does::Nothing && !slot.is_full;
         }
         round
     }
-}
-
-impl Job {
-    const fn status(status: CommandStatus) -> Self {
-        Self::Say(Answer::Status(status))
-    }
-
-    const fn failed(failure: Failure) -> Self {
-        Self::status(failure.status())
-    }
-}
-
-/// What is left to do of a request once it was read.
-#[derive(Clone, Copy)]
-enum Later {
-    Write,
-    File(Does),
-    Unpack,
-    Power(Asked),
-    PowerDebug(Asked),
-}
-
-#[allow(clippy::large_enum_variant, reason = "it goes from here to its place, and there is no heap to put it in")]
-enum Heard {
-    Later(Later),
-    /// Only its answer is left.
-    Now(Job),
-    /// The device is about to start again, and nobody waits for an answer.
-    Ends,
-}
-
-/// What to do with a file, whose path was taken.
-#[derive(Clone, Copy)]
-enum Does {
-    Space,
-    Stat,
-    List { largest: u32, has_sums: bool },
-    Read,
-    Sum,
-    Delete { is_recursive: bool },
-    Rename,
-    MakeFolder,
-}
-
-/// Reads what was asked, and does what needs no waiting.
-#[inline(never)]
-fn begin<const LINKED: usize, D: Device>(
-    index: usize,
-    slot: &mut Slot,
-    other: &mut Path,
-    link: &RefCell<Link<'_, LINKED>>,
-    device: &mut D,
-) -> Option<(Ticket, Later, bool)> {
-    let mut own = link.borrow_mut();
-    let (ticket, What::Old(asked), has_more) = own.kept(index)? else { return None };
-    let Slot { path, job, upload, .. } = slot;
-    // The program can have left it while something else waited for the card.
-    upload.take_if(|upload| !own.waits_for(upload.ticket));
-    if let Some(upload) = upload.as_mut().filter(|upload| upload.ticket == ticket && !upload.is_adding) {
-        // The path came with the first part.
-        upload.is_adding = true;
-        return Some((ticket, Later::Write, has_more));
-    }
-    let was_dropped =
-        job.as_ref().is_some_and(|job| job.0 == ticket) || upload.take_if(|upload| upload.ticket == ticket).is_some();
-    // Where that was dropped, what is left of it says that it went wrong.
-    *job = Some((ticket, Job::Begins));
-    if was_dropped {
-        own.let_go(ticket);
-        return None;
-    }
-    let result = match read_file_request(path, other, &asked) {
-        Some(Ok(Ok(later))) => Heard::Later(later),
-        Some(Ok(Err(answer))) => Heard::Now(Job::Say(answer)),
-        Some(Err(failure)) => Heard::Now(Job::failed(failure)),
-        None => hear_about_device(device, &asked),
-    };
-    let now = match result {
-        Heard::Later(later) => return Some((ticket, later, has_more)),
-        Heard::Now(now) => Some(now),
-        Heard::Ends => None,
-    };
-    *job = now.map(|now| (ticket, now));
-    own.let_go(ticket);
-    None
 }
 
 /// The number of the hidden file of a slot. The one of the commands comes before these.
@@ -383,487 +312,570 @@ fn hidden(slot: usize) -> u8 {
     crate::files::COPY + 1 + slot as u8
 }
 
-/// The way back to who asked.
-struct Way<'l, 'r, const LINKED: usize> {
-    link: &'l RefCell<Link<'r, LINKED>>,
-    ticket: Ticket,
-    is_full: bool,
-    has_moved: bool,
-}
+impl Slot {
+    const EMPTY: Self = Self {
+        does: Does::Nothing,
+        ticket: Ticket::NONE,
+        status: CommandStatus::Ok,
+        has_more: false,
+        is_begun: false,
+        is_open: false,
+        is_full: false,
+        has_moved: false,
+        unpacks: false,
+        has_hidden: false,
+        is_summed: false,
+        path: Path::EMPTY,
+        upload: None,
+        file: None,
+        sum: Md5::new(),
+        info: None,
+        from: None,
+        largest: 0,
+        folder: 0,
+        remove: None,
+        at: 0,
+        total: 0,
+        about: About::Device,
+        fact: 0,
+        start: [0; LONGEST_NAME],
+        start_length: 0,
+    };
 
-impl<const LINKED: usize> Way<'_, '_, LINKED> {
-    /// False when there is no room now, and the same has to be said again. When nobody is there any more it goes nowhere,
-    /// and the link says so soon.
-    fn say(&mut self, status: CommandStatus, content: SaidMainContent<'_>, has_more: bool) -> bool {
-        self.is_full = self.link.borrow_mut().say(self.ticket, status, content, has_more) == Err(NotSaid::Full);
-        self.has_moved |= !self.is_full;
-        !self.is_full
+    fn ends(&mut self, status: CommandStatus) {
+        (self.does, self.status) = (Does::Says, status);
     }
-}
 
-/// Says what the job has to say by now, when that is what comes next. True when that was the last of it.
-#[inline(never)]
-fn say<const LINKED: usize, D: Device>(
-    job: &mut Job,
-    path: &Path,
-    way: &mut Way<'_, '_, LINKED>,
-    device: &D,
-    changed_at: u32,
-) -> Option<bool> {
-    use CommandStatus::Ok as Fine;
-    Some(match job {
-        Job::Say(answer) => say_answer(way, *answer, changed_at),
-        Job::Facts { about, at, asked } => {
-            while at.is_some() {
-                if !say_next_fact(way, about, at, asked, device) {
-                    return Some(false);
+    /// Ends what nobody waits for any more, and what was dropped halfway.
+    fn look<const LINKED: usize>(&mut self, link: &Link<'_, LINKED>) {
+        (self.is_full, self.has_moved) = (false, false);
+        if mem::take(&mut self.is_begun) {
+            self.upload = None;
+            self.ends(CommandStatus::Error);
+        }
+        if !link.waits_for(self.ticket) {
+            self.does = Does::Nothing;
+        }
+        self.upload.take_if(|(ticket, _)| !link.waits_for(*ticket));
+    }
+
+    /// Reads what was asked, and does what needs no waiting.
+    #[inline(never)]
+    fn hear<const LINKED: usize, D: Device>(
+        &mut self,
+        index: usize,
+        other: &mut Path,
+        link: &mut Link<'_, LINKED>,
+        device: &mut D,
+    ) {
+        let Some((ticket, heard, has_more)) = link.kept(index) else { return };
+        if heard.operation().is_some() {
+            return;
+        }
+        self.has_moved = true;
+        // The program can have left it while something else waited for the card.
+        self.upload.take_if(|(ticket, _)| !link.waits_for(*ticket));
+        if self.does != Does::Nothing {
+            // This was dropped before it could let go of its message.
+            return link.let_go(ticket);
+        }
+        (self.ticket, self.has_more, self.status) = (ticket, has_more, CommandStatus::Ok);
+        (self.is_open, self.at, self.file, self.info) = (false, 0, None, None);
+        // What each of them is about, for those that say it.
+        let text = heard.text(StatRequest::PATH);
+        let mut does = match heard.number() {
+            say::SPACE => Does::Space,
+            say::TIME => Does::Time,
+            say::STAT => Does::Stat,
+            say::LIST if text == "/" => Does::SaysPlaces,
+            say::LIST => {
+                self.largest = heard.value(ListRequest::FILTER_MAX_SIZE);
+                if heard.value(ListRequest::INCLUDE_MD5) != 0 { Does::Sums } else { Does::List }
+            }
+            say::READ => Does::Read,
+            say::WRITE => Does::Write,
+            say::DELETE => {
+                self.total = heard.value(DeleteRequest::RECURSIVE).into();
+                Does::Delete
+            }
+            say::MAKE_FOLDER => Does::MakeFolder,
+            say::SUM => Does::Sum,
+            say::RENAME => Does::Rename,
+            say::UNPACK => Does::Unpack,
+            say::DEVICE_INFO => {
+                (self.about, self.fact) = (About::Device, answer::DEVICE_INFO);
+                Does::Facts
+            }
+            say::POWER_INFO => {
+                self.fact = answer::POWER_INFO;
+                Does::AsksPower
+            }
+            say::PROPERTY => {
+                (self.about, self.fact) = (About::Device, answer::PROPERTY);
+                let (about, start) = text.split_once('.').unwrap_or((text, ""));
+                self.start_length = start.len();
+                if let Some(room) = self.start.get_mut(..start.len()) {
+                    room.copy_from_slice(start.as_bytes());
+                }
+                match about {
+                    "devinfo" => Does::Facts,
+                    "pwrinfo" => Does::AsksPower,
+                    "pwrdebug" => Does::AsksPowerDebug,
+                    _ => self.no(CommandStatus::ErrorInvalidParameters),
                 }
             }
-            !matches!(asked, Asked::Property { .. }) || way.say(Fine, SaidMainContent::Empty, false)
-        }
-        Job::Sums { now: now @ Some(_), .. } => {
-            let (info, sum) = now.as_ref()?;
-            let text = match sum {
-                Some(sum) if !sum.is_done => return None,
-                sum => sum.as_ref().map(Sum::text),
-            };
-            let md5sum = text.as_ref().and_then(|text| str::from_utf8(text).ok()).unwrap_or_default();
-            let name = path.on_card().rsplit('/').next().unwrap_or_default();
-            let file = messages::File { md5sum, ..file_of(info, name) };
-            if way.say(Fine, SaidMainContent::StorageListResponse(messages::ListResponse { file: &[file] }), true) {
-                *now = None;
-            }
-            false
-        }
-        Job::Sum(sum) if sum.is_done => {
-            let text = sum.text();
-            let md5sum = str::from_utf8(&text).unwrap_or_default();
-            way.say(Fine, SaidMainContent::StorageMd5sumResponse(messages::Md5sumResponse { md5sum }), false)
-        }
-        _ => return None,
-    })
-}
-
-/// Does the next piece of what waits for something. True when that was the last one.
-///
-/// Nothing in the job changes before what it waits for is done, so a piece that was dropped is only done again.
-async fn go_on<const LINKED: usize, C: Card>(
-    job: &mut Job,
-    path: &mut Path,
-    room: &mut [u8; NAMES],
-    way: &mut Way<'_, '_, LINKED>,
-    card: &mut C,
-) -> Result<bool, Failure> {
-    let status = match job {
-        Job::Begins => CommandStatus::Error,
-        Job::Unpack => match card.go_on_unpacking(room).await {
-            Unpacked::More => return Ok(false),
-            // It is not on the card yet. Programs that speak this know no other names.
-            Unpacked::File(length) | Unpacked::Folder(length) if room[..length].is_ascii() => return Ok(false),
-            Unpacked::File(_) | Unpacked::Folder(_) => CommandStatus::ErrorStorageInvalidName,
-            Unpacked::Done => CommandStatus::Ok,
-            Unpacked::Failed => CommandStatus::ErrorStorageInternal,
-        },
-        _ => {
-            let mut is_over = false;
-            let mut act = |files: &mut Volume<_>| {
-                is_over = look(files, job, path, room, way)?;
-                Ok(())
-            };
-            let result = with_files(card, &mut act).await;
-            if let Job::Delete(_) | Job::Say(Answer::Status(_)) = job {
-                card.changed();
-            }
-            return result.map(|()| is_over);
-        }
-    };
-    card.changed();
-    *job = Job::status(status);
-    Ok(false)
-}
-
-/// A piece of a job that is about files, and what there is to say of it then. True when that was the last one.
-fn look<const LINKED: usize, B: Blocks>(
-    files: &mut Volume<B>,
-    job: &mut Job,
-    path: &mut Path,
-    room: &mut [u8; NAMES],
-    way: &mut Way<'_, '_, LINKED>,
-) -> Result<bool, Failure> {
-    use CommandStatus::Ok as Fine;
-    match job {
-        Job::List { from, largest } => {
-            let next = list(files, path, *from, *largest, room, way)?;
-            if let Some(next) = next {
-                *from = next;
-                return Ok(next.is_none());
-            }
-        }
-        Job::Sums { now: Some((_, sum)), .. } => match sum.as_mut().map(|sum| sum.step(files, room)) {
-            // This was dropped, and the next call does it again.
-            Some(Err(Error::Unfinished)) => return Err(Failure::NotReady),
-            Some(Err(_)) => *sum = None,
-            _ => {}
-        },
-        Job::Sums { from, largest, now, folder } => {
-            path.cut(*folder);
-            let entry = match *from {
-                Some(from) => path.enter(files, from)?,
-                None => None,
-            };
-            let Some((info, next)) = entry else {
-                *from = None;
-                let end = SaidMainContent::StorageListResponse(messages::ListResponse { file: &[] });
-                return Ok(way.say(Fine, end, false));
-            };
-            if !is_too_large(&info, *largest) {
-                // One that cannot be read has no sum.
-                let file = match files.open(path.on_card()) {
-                    _ if info.is_folder => None,
-                    Err(Error::Unfinished) => return Err(Failure::NotReady),
-                    file => file.ok(),
+            say::CLOCK => Does::SaysClock,
+            say::SET_CLOCK => match moment_of(CLOCK.map(|field| heard.value(INSIDE + field))) {
+                Some(now) if heard.has(SetDateTimeRequest::DATETIME) => {
+                    device.set_clock(now);
+                    Does::Says
+                }
+                _ => self.no(CommandStatus::ErrorInvalidParameters),
+            },
+            number @ (say::REBOOT | say::RESET) => {
+                let end = match heard.value(RebootRequest::MODE) {
+                    _ if number == say::RESET => End::FactoryReset,
+                    0 => End::Restart,
+                    1 => End::Dfu,
+                    _ => End::Update,
                 };
-                *now = Some((info, file.map(Sum::new)));
+                // Nobody waits for an answer when it starts again.
+                if device.end(end) { Does::Nothing } else { self.no(CommandStatus::ErrorNotImplemented) }
             }
-            *from = next;
+            say::ALERT => {
+                device.alert();
+                Does::Says
+            }
+            say::KEY => {
+                let (key, touch) = (
+                    heard.value(SendInputEventRequest::KEY) as usize,
+                    heard.value(SendInputEventRequest::TYPE) as usize,
+                );
+                device.press(KEYS[key % KEYS.len()], TOUCHES[touch % TOUCHES.len()]);
+                Does::Says
+            }
+            say::LETTER => match u8::try_from(heard.value(SendAsciiEventRequest::VALUE)) {
+                Ok(letter) => {
+                    device.letter(letter);
+                    Does::Says
+                }
+                Err(_) => self.no(CommandStatus::ErrorInvalidParameters),
+            },
+            say::UNLOCK => {
+                device.unlock();
+                Does::Says
+            }
+            _ => self.no(CommandStatus::ErrorNotImplemented),
+        };
+        // The path of a file came with its first part.
+        let is_part = self.upload.as_ref().is_some_and(|(own, _)| *own == ticket);
+        if does >= Does::Time && !is_part {
+            let status = if text.is_empty() && matches!(does, Does::Delete | Does::MakeFolder | Does::Sum) {
+                CommandStatus::ErrorInvalidParameters
+            } else if does == Does::Unpack && !heard.text(TarExtractRequest::OUT_PATH).is_ascii() {
+                CommandStatus::ErrorStorageInvalidName
+            } else if let Err(failure) = self.path.set(text) {
+                if does == Does::Unpack { CommandStatus::ErrorStorageInvalidParameter } else { failure.status() }
+            } else if matches!(does, Does::Rename | Does::Unpack)
+                && let Err(failure) = other.set(heard.text(RenameRequest::NEW_PATH))
+            {
+                failure.status()
+            } else {
+                CommandStatus::Ok
+            };
+            if status != CommandStatus::Ok {
+                does = self.no(status);
+            }
         }
-        Job::Read { file, at } => {
-            let count = files.read(file, *at, &mut room[..PART])?;
-            let end = *at + count as u64;
-            if count < PART && end < file.size() {
-                return Err(Failure::Internal);
-            }
-            let part = messages::File { data: &room[..count], ..messages::File::default() };
-            let has_more = end < file.size();
-            let part = SaidMainContent::StorageReadResponse(messages::ReadResponse { file: Some(part) });
-            if way.say(Fine, part, has_more) {
-                *at = end;
-                return Ok(!has_more);
-            }
+        self.does = does;
+        if does != Does::Write {
+            link.let_go(ticket);
         }
-        Job::Space => {
-            if let Some(space) = part::space(files)? {
-                *job = Job::Say(Answer::Space(space));
-            }
-        }
-        Job::Delete(remove) => match remove.step(files, path) {
-            Ok(true) => *job = Job::status(Fine),
-            Ok(false) => {}
-            // Which one of the files it was, nobody would know.
-            Err(_) => *job = Job::status(CommandStatus::Error),
-        },
-        Job::Sum(sum) => sum.step(files, room)?,
-        Job::Say(_) | Job::Begins | Job::Facts { .. } | Job::Unpack => {}
     }
-    Ok(false)
-}
 
-impl Sum {
-    const fn new(file: File) -> Self {
-        Self { file, sum: Md5::new(), is_done: false }
+    fn no(&mut self, status: CommandStatus) -> Does {
+        self.status = status;
+        Does::Says
     }
 
-    fn step<B: Blocks>(&mut self, files: &mut Volume<B>, room: &mut [u8]) -> Result<(), Error> {
-        let room = &mut room[..PART];
-        let count = files.read(&mut self.file, self.sum.count(), room)?;
-        self.sum.add(&room[..count]);
-        self.is_done = count == 0;
+    fn needs_card(&self) -> bool {
+        match self.does {
+            Does::Sum => !self.is_summed || self.file.is_none(),
+            Does::Sums => self.info.is_none() || self.file.is_some() && !self.is_summed,
+            does => does >= Does::Space,
+        }
+    }
+
+    /// The next piece of what is about files. Nothing in the slot changes before what it waits for is done, so a piece that
+    /// was dropped is only done again.
+    #[inline(never)]
+    fn act<const LINKED: usize, B: Blocks>(
+        &mut self,
+        files: &mut Volume<B>,
+        index: usize,
+        other: &Path,
+        room: &mut [u8; NAMES],
+        link: &RefCell<Link<'_, LINKED>>,
+    ) -> Result<(), Failure> {
+        let does = self.does;
+        match does {
+            Does::Space => {
+                if let Some(space) = part::space(files)? {
+                    (self.total, self.at, self.does) = (space.total, space.free, Does::SaysSpace);
+                }
+            }
+            Does::Stat => {
+                // Upstream does not know the root of a card as a folder here.
+                if self.path.on_card().is_empty() {
+                    return Err(Failure::BadName);
+                }
+                self.info = Some(self.path.stat(files)?);
+                self.does = Does::SaysInfo;
+            }
+            Does::List | Does::Sums if !self.is_open => {
+                if !self.path.stat(files)?.is_folder {
+                    return Err(Failure::NotFound);
+                }
+                (self.is_open, self.from, self.folder) = (true, Some(Place::START), self.path.len());
+            }
+            Does::List => return self.list(files, room, link),
+            Does::Sums if self.info.is_none() => {
+                self.path.cut(self.folder);
+                let entry = match self.from {
+                    Some(from) => self.path.enter(files, from)?,
+                    None => None,
+                };
+                let Some((info, next)) = entry else {
+                    self.does = Does::SaysEnd;
+                    return Ok(());
+                };
+                if !self.is_too_large(&info) {
+                    // One that cannot be read has no sum.
+                    let file = match files.open(self.path.on_card()) {
+                        _ if info.is_folder => None,
+                        Err(Error::Unfinished) => return Err(Failure::NotReady),
+                        file => file.ok(),
+                    };
+                    (self.info, self.file) = (Some(info), file);
+                    (self.sum, self.is_summed) = (Md5::new(), false);
+                }
+                self.from = next;
+            }
+            Does::Read | Does::Sum if self.file.is_none() => {
+                self.file = Some(files.open(self.path.on_card())?);
+                (self.sum, self.is_summed) = (Md5::new(), false);
+            }
+            Does::Read | Does::Sum | Does::Sums => {
+                let Some(file) = &mut self.file else { return Ok(()) };
+                let room = &mut room[..PART];
+                let from = if does == Does::Read { self.at } else { self.sum.count() };
+                let count = match files.read(file, from, room) {
+                    Err(error) if does == Does::Sums && error != Error::Unfinished => {
+                        self.file = None;
+                        return Ok(());
+                    }
+                    count => count?,
+                };
+                if does != Does::Read {
+                    self.sum.add(&room[..count]);
+                    self.is_summed = count == 0;
+                    return Ok(());
+                }
+                let end = from + count as u64;
+                let has_more = end < file.size();
+                if count < PART && has_more {
+                    return Err(Failure::Internal);
+                }
+                let part = Entries { data: &room[..count], ..Entries::ONE };
+                if self.tell(link, answer::READ, &part, has_more) {
+                    self.at = end;
+                    self.does = if has_more { Does::Read } else { Does::Nothing };
+                }
+            }
+            Does::Delete => {
+                let remove = match &mut self.remove {
+                    Some(remove) if self.is_open => remove,
+                    remove => remove.insert(Remove::new(&self.path, self.total != 0)?),
+                };
+                let is_over = remove.step(files, &mut self.path)?;
+                self.is_open = true;
+                if is_over {
+                    self.does = Does::Says;
+                }
+            }
+            Does::Rename => {
+                rename(files, &self.path, other)?;
+                self.does = Does::Says;
+            }
+            Does::MakeFolder => {
+                self.path.prepare(files)?;
+                files.make_folder(self.path.on_card())?;
+                self.does = Does::Says;
+            }
+            Does::Write => return self.write(files, index, room, link),
+            Does::Unpack => {
+                other.prepare(files)?;
+                self.does = Does::Opens;
+            }
+            _ => {}
+        }
         Ok(())
     }
 
-    fn text(&self) -> [u8; 32] {
-        self.sum.clone().letters()
+    fn is_too_large(&self, info: &Info) -> bool {
+        self.largest > 0 && info.size > self.largest.into()
     }
-}
 
-// What is `inline(never)` here puts something together on the stack, and is off it again when a file waits for the card.
+    /// Says the next files of a folder.
+    fn list<const LINKED: usize, B: Blocks>(
+        &mut self,
+        files: &mut Volume<B>,
+        room: &mut [u8; NAMES],
+        link: &RefCell<Link<'_, LINKED>>,
+    ) -> Result<(), Failure> {
+        let mut found = [None; FILES];
+        let (mut count, mut used) = (0, 0);
+        let next = self.path.list(files, self.from.unwrap_or(Place::START), &mut |entry| {
+            if self.is_too_large(&entry.info) {
+                return ControlFlow::Continue(());
+            }
+            let end = NAMES - AROUND_NAME * (count + 1);
+            let name = room.get_mut(used..end).and_then(|rest| entry.name.text(rest));
+            let (Some(slot), Some(name)) = (found.get_mut(count), name) else { return ControlFlow::Break(()) };
+            *slot = Some((entry.info.is_folder, entry.info.size, name.len()));
+            (count, used) = (count + 1, used + name.len());
+            ControlFlow::Continue(())
+        })?;
+        let entries = Entries { found: &found, names: &room[..used], ..Entries::ONE };
+        if self.tell(link, answer::LIST, &entries, next.is_some()) {
+            self.from = next;
+            self.does = if next.is_some() { Does::List } else { Does::Nothing };
+        }
+        Ok(())
+    }
 
-#[inline(never)]
-fn say_answer<const LINKED: usize>(way: &mut Way<'_, '_, LINKED>, answer: Answer, timestamp: u32) -> bool {
-    const PLACES: [messages::File<'_>; 3] = [place("any"), place("int"), place("ext")];
-    let mut status = CommandStatus::Ok;
-    let content = match answer {
-        Answer::Status(new) => {
-            status = new;
-            SaidMainContent::Empty
-        }
-        Answer::Space(space) => SaidMainContent::StorageInfoResponse(messages::InfoResponse {
-            total_space: space.total,
-            free_space: space.free,
-        }),
-        Answer::Time => SaidMainContent::StorageTimestampResponse(messages::TimestampResponse { timestamp }),
-        Answer::Stat(info) => {
-            SaidMainContent::StorageStatResponse(messages::StatResponse { file: Some(file_of(&info, "")) })
-        }
-        Answer::Clock(now) => {
-            let datetime = system::DateTime {
-                hour: now.hour.into(),
-                minute: now.minute.into(),
-                second: now.second.into(),
-                day: now.day.into(),
-                month: now.month.into(),
-                year: now.year.into(),
-                weekday: now.weekday.into(),
+    /// Puts a part of a file on the card, in the hidden file of this slot until the last one is there.
+    fn write<const LINKED: usize, B: Blocks>(
+        &mut self,
+        files: &mut Volume<B>,
+        index: usize,
+        room: &mut [u8; NAMES],
+        link: &RefCell<Link<'_, LINKED>>,
+    ) -> Result<(), Failure> {
+        let (_, part) = match &mut self.upload {
+            Some(upload) => upload,
+            upload => {
+                self.has_hidden = true;
+                upload.insert((self.ticket, Part::create(files, hidden(index), &self.path)?))
+            }
+        };
+        let mut from = 0;
+        loop {
+            // Others have the link while the card works. Its program can be gone then.
+            let count = {
+                let link = link.borrow();
+                let (_, heard, _) = link.kept(index).ok_or(Failure::Internal)?;
+                let left = heard.bytes(INSIDE + ProtocolFile::DATA).get(from..).unwrap_or_default();
+                let count = left.len().min(PART);
+                room[..count].copy_from_slice(&left[..count]);
+                count
             };
-            SaidMainContent::SystemGetDatetimeResponse(system::GetDateTimeResponse { datetime: Some(datetime) })
+            if count == 0 {
+                break;
+            }
+            part.add(files, &room[..count])?;
+            from += count;
         }
-        Answer::Places => SaidMainContent::StorageListResponse(messages::ListResponse { file: &PLACES }),
-    };
-    way.say(status, content, false)
-}
+        if self.has_more {
+            self.does = Does::Nothing;
+            return Ok(());
+        }
+        part.finish(files, &self.path, true)?;
+        (self.does, self.has_hidden) = (Does::Says, false);
+        Ok(())
+    }
 
-const fn place(name: &'static str) -> messages::File<'static> {
-    messages::File { r#type: messages::FileType::Dir, name, size: 0, data: &[], md5sum: "" }
-}
+    /// Says what there is to say by now.
+    #[inline(never)]
+    fn say<const LINKED: usize, D: Device>(&mut self, link: &RefCell<Link<'_, LINKED>>, device: &D, changed_at: u32) {
+        const PLACES: Entries<'_> = Entries { found: &[Some((true, 0, 3)); 3], names: b"anyintext", ..Entries::ONE };
+        if self.does == Does::Facts && !self.say_facts(link, device) {
+            return;
+        }
+        let (mut numbers, mut text) = ([0; 7], [0; 32]);
+        let found = [self.info.map(|info| (info.is_folder, info.size, usize::MAX))];
+        let mut entries = Entries { found: &found, ..Entries::ONE };
+        let mut is_inside = false;
+        let is_sum = matches!(self.does, Does::Sum | Does::Sums);
+        if self.needs_card() && is_sum {
+            return;
+        }
+        if is_sum && self.file.is_some() {
+            text = self.sum.clone().letters();
+            entries.sum = &text;
+        }
+        let number = match self.does {
+            Does::Says => answer::EMPTY,
+            Does::SaysClock => {
+                let Moment { year, month, day, weekday, hour, minute, second } = device.clock();
+                let [hour, minute, second, day, month, weekday] =
+                    [hour, minute, second, day, month, weekday].map(u64::from);
+                (numbers, is_inside) = ([hour, minute, second, day, month, year.into(), weekday], true);
+                answer::CLOCK
+            }
+            Does::SaysSpace => {
+                (numbers[0], numbers[1]) = (self.total, self.at);
+                answer::SPACE
+            }
+            Does::Time => {
+                numbers[0] = changed_at.into();
+                answer::TIME
+            }
+            Does::SaysPlaces => {
+                entries = PLACES;
+                answer::LIST
+            }
+            Does::SaysEnd => {
+                entries.found = &[];
+                answer::LIST
+            }
+            Does::SaysInfo => answer::STAT,
+            Does::Sum => answer::SUM,
+            Does::Sums => {
+                let path = self.path.on_card().as_bytes();
+                let from = path.iter().rposition(|letter| *letter == b'/').map_or(0, |at| at + 1);
+                entries.names = &path[from..];
+                answer::LIST
+            }
+            _ => return,
+        };
+        let message: &dyn Write = match number {
+            answer::EMPTY => &Empty,
+            answer::LIST | answer::STAT => &entries,
+            answer::SUM => &Texts(&text, &[]),
+            _ => &Numbers(&numbers, is_inside),
+        };
+        let has_more = self.does == Does::Sums;
+        // What the entries have of this is not in them any more.
+        if tell(link, self.ticket, self.status, number, message, has_more) {
+            self.has_moved = true;
+            self.info = None;
+            if !has_more {
+                self.does = Does::Nothing;
+            }
+        } else {
+            self.is_full = true;
+        }
+    }
 
-/// Says the first fact from `at` on, and where the next one is. False when there was no room to say it.
-#[inline(never)]
-fn say_next_fact<const LINKED: usize, D: Device>(
-    way: &mut Way<'_, '_, LINKED>,
-    about: &About,
-    at: &mut Option<usize>,
-    asked: &Asked,
-    device: &D,
-) -> bool {
-    let Some(from) = *at else { return true };
-    let mut paper = Paper::new();
-    let form = if let Asked::Property { .. } = asked { Form::Dots } else { Form::Old };
-    let fact = match about {
-        About::Device => paper.write(facts::DEVICE, from, &device.facts(), form),
-        About::Power(power) => paper.write(facts::POWER, from, power, form),
-        About::PowerDebug(power) => paper.write(facts::POWER_DEBUG, from, power, form),
-    };
-    let next = match fact {
-        Some(fact) if !say_fact(way, &fact, asked) => return false,
-        Some(fact) => fact.next,
-        None => None,
-    };
-    *at = next;
-    true
-}
+    /// Says facts for as long as there is room. True when only the answer that ends them is left.
+    fn say_facts<const LINKED: usize, D: Device>(&mut self, link: &RefCell<Link<'_, LINKED>>, device: &D) -> bool {
+        let is_property = self.fact == answer::PROPERTY;
+        let form = if is_property { Form::Dots } else { Form::Old };
+        loop {
+            let source = match &self.about {
+                About::Device => Source::Device(&device.facts()),
+                About::Power(power) => Source::Power(power),
+                About::PowerDebug(power) => Source::PowerDebug(power),
+            };
+            let mut paper = Paper::new();
+            let fact = paper.write(&source, self.at as usize, form);
+            let next = fact.as_ref().and_then(|fact| fact.next);
+            let start = self.start.get(..self.start_length);
+            if let Some(fact) = fact
+                && (!is_property || start.is_some_and(|start| fact.name.as_bytes().starts_with(start)))
+            {
+                let message = Texts(fact.name.as_bytes(), fact.value.as_bytes());
+                if !self.tell(link, self.fact, &message, is_property || next.is_some()) {
+                    return false;
+                }
+            }
+            let Some(next) = next else { break };
+            self.at = next as u64;
+        }
+        self.does = if is_property { Does::Says } else { Does::Nothing };
+        is_property
+    }
 
-fn say_fact<const LINKED: usize>(way: &mut Way<'_, '_, LINKED>, fact: &Fact<'_>, asked: &Asked) -> bool {
-    let (key, value) = (fact.name, fact.value);
-    let has_more = fact.next.is_some();
-    match asked {
-        Asked::Info => {
-            let content = SaidMainContent::SystemDeviceInfoResponse(system::DeviceInfoResponse { key, value });
-            way.say(CommandStatus::Ok, content, has_more)
-        }
-        Asked::Power => {
-            let content = SaidMainContent::SystemPowerInfoResponse(system::PowerInfoResponse { key, value });
-            way.say(CommandStatus::Ok, content, has_more)
-        }
-        Asked::Property { start, length } if key.as_bytes().starts_with(&start[..*length]) => {
-            let content = SaidMainContent::PropertyGetResponse(property::GetResponse { key, value });
-            way.say(CommandStatus::Ok, content, true)
-        }
-        Asked::Property { .. } => true,
+    /// False when there is no room now, and the same has to be said again.
+    fn tell<const LINKED: usize>(
+        &mut self,
+        link: &RefCell<Link<'_, LINKED>>,
+        number: u32,
+        message: &dyn Write,
+        has_more: bool,
+    ) -> bool {
+        let is_said = tell(link, self.ticket, CommandStatus::Ok, number, message, has_more);
+        self.has_moved |= is_said;
+        self.is_full = !is_said;
+        is_said
     }
 }
 
-fn file_of<'a>(info: &Info, name: &'a str) -> messages::File<'a> {
-    messages::File {
-        r#type: if info.is_folder { messages::FileType::Dir } else { messages::FileType::File },
-        name,
-        // There is no more room for it in the message.
-        size: u32::try_from(info.size).unwrap_or(u32::MAX),
-        ..messages::File::default()
-    }
-}
-
-fn is_too_large(info: &Info, largest: u32) -> bool {
-    largest > 0 && info.size > largest.into()
-}
-
-/// Says the next files of a folder, and gives where it goes on. None when there was no room to say them.
-fn list<const LINKED: usize, B: Blocks>(
-    files: &mut Volume<B>,
-    path: &Path,
-    from: Option<Place>,
-    largest: u32,
-    room: &mut [u8; NAMES],
-    way: &mut Way<'_, '_, LINKED>,
-) -> Result<Option<Option<Place>>, Failure> {
-    let mut found = [None; FILES];
-    let (mut count, mut used) = (0, 0);
-    let next = path.list(files, from.unwrap_or(Place::START), &mut |entry| {
-        if is_too_large(&entry.info, largest) {
-            return ControlFlow::Continue(());
-        }
-        let end = NAMES - AROUND_NAME * (count + 1);
-        let name = room.get_mut(used..end).and_then(|rest| entry.name.text(rest));
-        let (Some(slot), Some(name)) = (found.get_mut(count), name) else { return ControlFlow::Break(()) };
-        *slot = Some((entry.info, name.len()));
-        (count, used) = (count + 1, used + name.len());
-        ControlFlow::Continue(())
-    })?;
-    Ok(say_files(way, &found[..count], &room[..used], next.is_some()).then_some(next))
-}
-
-/// What is known of a file, and how long its name is.
-type Seen = Option<(Info, usize)>;
-
-/// The names are one after the other.
-#[inline(never)]
-fn say_files<const LINKED: usize>(way: &mut Way<'_, '_, LINKED>, found: &[Seen], names: &[u8], has_more: bool) -> bool {
-    let mut files = [messages::File::default(); FILES];
-    let mut names = names;
-    for (file, (info, length)) in files.iter_mut().zip(found.iter().flatten()) {
-        let (name, rest) = names.split_at(*length);
-        names = rest;
-        *file = file_of(info, str::from_utf8(name).unwrap_or_default());
-    }
-    let file = &files[..found.len()];
-    way.say(CommandStatus::Ok, SaidMainContent::StorageListResponse(messages::ListResponse { file }), has_more)
-}
-
-/// Puts a part of a file on the card, in the hidden file of this slot until the last one is there.
-fn write<const LINKED: usize, B: Blocks>(
-    files: &mut Volume<B>,
-    ticket: Ticket,
-    slot: &mut Slot,
-    index: usize,
-    room: &mut [u8; NAMES],
+/// When nobody is there any more it goes nowhere, and the link says so soon.
+fn tell<const LINKED: usize>(
     link: &RefCell<Link<'_, LINKED>>,
+    ticket: Ticket,
+    status: CommandStatus,
+    number: u32,
+    message: &dyn Write,
     has_more: bool,
-) -> Result<(), Failure> {
-    let Slot { path, job, upload, has_hidden, .. } = slot;
-    let Upload { part, is_adding, .. } = match upload {
-        Some(upload) => upload,
-        None => {
-            *has_hidden = true;
-            let part = Part::create(files, hidden(index), path)?;
-            *job = None;
-            upload.insert(Upload { ticket, part, is_adding: true })
-        }
-    };
-    let mut from = 0;
-    loop {
-        // Others have the link while the card works.
-        let count = copy(&link.borrow(), index, from, &mut room[..PART]).ok_or(Failure::Internal)?;
-        if count == 0 {
-            break;
-        }
-        part.add(files, &room[..count])?;
-        from += count;
-    }
-    if !has_more {
-        return part.finish(files, path, true);
-    }
-    *is_adding = false;
-    Ok(())
+) -> bool {
+    link.borrow_mut().say(ticket, status, number, message, has_more) != Err(NotSaid::Full)
 }
 
-async fn unpack<C: Card>(card: &mut C, archive: &Path, folder: &Path) -> Result<Job, Failure> {
-    with_files(card, &mut |files| folder.prepare(files)).await?;
-    Ok(match card.unpack(archive.on_card(), folder.on_card()).await {
-        Ok(()) => Job::Unpack,
-        Err(NotOpen::NoArchive) => Job::Say(Answer::Status(CommandStatus::ErrorStorageInvalidParameter)),
-        Err(NotOpen::NoCode(_)) => Job::Say(Answer::Status(CommandStatus::ErrorStorageInternal)),
-    })
-}
+/// Numbers in the fields from 1 on, or the same in a message that is the first field.
+struct Numbers<'a>(&'a [u64], bool);
 
-/// Takes the paths of an archive, whose files come out with [`Job::Unpack`] once it is open.
-fn read_archive(
-    path: &mut Path,
-    other: &mut Path,
-    asked: &messages::TarExtractRequest<'_>,
-) -> Result<Result<Later, Answer>, Failure> {
-    let refused = |status| Ok(Err(Answer::Status(status)));
-    if !asked.out_path.is_ascii() {
-        return refused(CommandStatus::ErrorStorageInvalidName);
-    }
-    if path.set(asked.tar_path).is_err() {
-        return refused(CommandStatus::ErrorStorageInvalidParameter);
-    }
-    other.set(asked.out_path)?;
-    Ok(Ok(Later::Unpack))
-}
-
-/// Copies what came of a file from there on. None when its program is gone.
-fn copy<const LINKED: usize>(link: &Link<'_, LINKED>, index: usize, from: usize, into: &mut [u8]) -> Option<usize> {
-    let (_, What::Old(HeardMainContent::StorageWriteRequest(asked)), _) = link.kept(index)? else { return None };
-    let left = asked.file.map_or(&[][..], |file| file.data).get(from..).unwrap_or_default();
-    let count = left.len().min(into.len());
-    into[..count].copy_from_slice(&left[..count]);
-    Some(count)
-}
-
-/// None when it is not about files. Takes the paths, and says what is left to do, or the answer when that is all.
-fn read_file_request(
-    path: &mut Path,
-    other: &mut Path,
-    asked: &HeardMainContent<'_>,
-) -> Option<Result<Result<Later, Answer>, Failure>> {
-    let (text, what) = match asked {
-        HeardMainContent::StorageWriteRequest(asked) => return Some(path.set(asked.path).map(|()| Ok(Later::Write))),
-        HeardMainContent::StorageTarExtractRequest(asked) => return Some(read_archive(path, other, asked)),
-        HeardMainContent::StorageInfoRequest(asked) => (asked.path, Some(Does::Space)),
-        HeardMainContent::StorageTimestampRequest(asked) => (asked.path, None),
-        HeardMainContent::StorageStatRequest(asked) => (asked.path, Some(Does::Stat)),
-        HeardMainContent::StorageListRequest(asked) if asked.path == "/" => return Some(Ok(Err(Answer::Places))),
-        HeardMainContent::StorageListRequest(asked) => {
-            (asked.path, Some(Does::List { largest: asked.filter_max_size, has_sums: asked.include_md5 }))
+impl Write for Numbers<'_> {
+    fn write(&self, to: &mut Writer<'_>) {
+        let start = self.1.then(|| to.open(1));
+        for (field, number) in (1..).zip(self.0) {
+            to.number(field, *number);
         }
-        HeardMainContent::StorageReadRequest(asked) => (asked.path, Some(Does::Read)),
-        HeardMainContent::StorageDeleteRequest(asked) => {
-            (asked.path, Some(Does::Delete { is_recursive: asked.recursive }))
-        }
-        HeardMainContent::StorageMkdirRequest(asked) => (asked.path, Some(Does::MakeFolder)),
-        HeardMainContent::StorageMd5sumRequest(asked) => (asked.path, Some(Does::Sum)),
-        HeardMainContent::StorageRenameRequest(asked) => (asked.old_path, Some(Does::Rename)),
-        _ => return None,
-    };
-    if text.is_empty() && matches!(what, Some(Does::Delete { .. } | Does::MakeFolder | Does::Sum)) {
-        return Some(Ok(Err(Answer::Status(CommandStatus::ErrorInvalidParameters))));
-    }
-    let taken = path.set(text).and_then(|()| match asked {
-        HeardMainContent::StorageRenameRequest(asked) => other.set(asked.new_path),
-        _ => Ok(()),
-    });
-    Some(taken.map(|()| what.map(Later::File).ok_or(Answer::Time)))
-}
-
-fn carry_out<B: Blocks>(files: &mut Volume<B>, path: &mut Path, other: &Path, what: Does) -> Result<Job, Failure> {
-    let say = |answer| Ok(Job::Say(answer));
-    let on_card = path.on_card();
-    match what {
-        Does::Space => {
-            return Ok(part::space(files)?.map_or(Job::Space, |space| Job::Say(Answer::Space(space))));
-        }
-        // Upstream does not know the root of a card as a folder here.
-        Does::Stat if on_card.is_empty() => return Err(Failure::BadName),
-        Does::Stat => return say(Answer::Stat(path.stat(files)?)),
-        Does::List { largest, has_sums } => {
-            if !path.stat(files)?.is_folder {
-                return Err(Failure::NotFound);
-            }
-            let from = Some(Place::START);
-            return Ok(if has_sums {
-                Job::Sums { from, largest, now: None, folder: path.len() }
-            } else {
-                Job::List { from, largest }
-            });
-        }
-        Does::Read => return Ok(Job::Read { file: files.open(on_card)?, at: 0 }),
-        Does::Sum => return Ok(Job::Sum(Sum::new(files.open(on_card)?))),
-        Does::Delete { is_recursive } => {
-            let remove = Remove::new(path, is_recursive)?;
-            match part::delete(files, path) {
-                Ok(true) | Err(Error::NotFound) => {}
-                Ok(false) => return Ok(Job::Delete(remove)),
-                Err(Error::NotEmpty) if is_recursive => return Ok(Job::Delete(remove)),
-                Err(error) => return Err(error.into()),
-            }
-        }
-        Does::Rename => rename(files, path, other)?,
-        Does::MakeFolder => {
-            path.prepare(files)?;
-            files.make_folder(on_card)?;
+        if let Some(start) = start {
+            to.close(start);
         }
     }
-    say(Answer::Status(CommandStatus::Ok))
+}
+
+struct Texts<'a>(&'a [u8], &'a [u8]);
+
+impl Write for Texts<'_> {
+    fn write(&self, to: &mut Writer<'_>) {
+        to.bytes(1, self.0).bytes(2, self.1);
+    }
+}
+
+/// Files in the first field: whether each is a folder, its size, and how long its name is. The names are one after the
+/// other.
+#[derive(Clone, Copy)]
+struct Entries<'a> {
+    found: &'a [Option<(bool, u64, usize)>],
+    names: &'a [u8],
+    data: &'a [u8],
+    sum: &'a [u8],
+}
+
+impl Entries<'_> {
+    /// A file with nothing in it.
+    const ONE: Self = Self { found: &[Some((false, 0, 0))], names: &[], data: &[], sum: &[] };
+}
+
+impl Write for Entries<'_> {
+    fn write(&self, to: &mut Writer<'_>) {
+        let mut names = self.names;
+        for (is_folder, size, length) in self.found.iter().flatten() {
+            let (name, rest) = names.split_at((*length).min(names.len()));
+            names = rest;
+            let start = to.open(ListResponse::FILE);
+            // There is no more room for a size in the message.
+            to.number(ProtocolFile::TYPE, u64::from(*is_folder)).bytes(ProtocolFile::NAME, name);
+            to.number(ProtocolFile::SIZE, (*size).min(u32::MAX.into()));
+            to.bytes(ProtocolFile::DATA, self.data).bytes(ProtocolFile::MD5SUM, self.sum);
+            to.close(start);
+        }
+    }
 }
 
 /// A file takes the place of another one, and a folder does not.
@@ -885,72 +897,17 @@ fn rename<B: Blocks>(files: &mut Volume<B>, from: &Path, to: &Path) -> Result<()
     }
 }
 
-fn hear_about_device<D: Device>(device: &mut D, asked: &HeardMainContent<'_>) -> Heard {
-    let facts = |asked, at| Heard::Now(Job::Facts { about: About::Device, at, asked });
-    let mut status = CommandStatus::Ok;
-    match asked {
-        HeardMainContent::SystemDeviceInfoRequest => return facts(Asked::Info, Some(0)),
-        HeardMainContent::SystemPowerInfoRequest => return Heard::Later(Later::Power(Asked::Power)),
-        HeardMainContent::PropertyGetRequest(asked) => {
-            let (about, rest) = asked.key.split_once('.').unwrap_or((asked.key, ""));
-            let mut start = [0; LONGEST_NAME];
-            let length = rest.len().min(LONGEST_NAME);
-            start[..length].copy_from_slice(&rest.as_bytes()[..length]);
-            let property = Asked::Property { start, length };
-            match about {
-                // No name is that long.
-                "devinfo" | "pwrinfo" | "pwrdebug" if rest.len() > LONGEST_NAME => return facts(property, None),
-                "devinfo" => return facts(property, Some(0)),
-                "pwrinfo" => return Heard::Later(Later::Power(property)),
-                "pwrdebug" => return Heard::Later(Later::PowerDebug(property)),
-                _ => status = CommandStatus::ErrorInvalidParameters,
-            }
-        }
-        HeardMainContent::SystemGetDatetimeRequest => return Heard::Now(Job::Say(Answer::Clock(device.clock()))),
-        HeardMainContent::SystemSetDatetimeRequest(asked) => match asked.datetime.and_then(moment_of) {
-            Some(now) => device.set_clock(now),
-            None => status = CommandStatus::ErrorInvalidParameters,
-        },
-        HeardMainContent::SystemRebootRequest(asked) => {
-            let end = match asked.mode {
-                RebootRequestRebootMode::Os => End::Restart,
-                RebootRequestRebootMode::Dfu => End::Dfu,
-                RebootRequestRebootMode::Update => End::Update,
-            };
-            if device.end(end) {
-                return Heard::Ends;
-            }
-            status = CommandStatus::ErrorNotImplemented;
-        }
-        HeardMainContent::SystemFactoryResetRequest => {
-            if device.end(End::FactoryReset) {
-                return Heard::Ends;
-            }
-            status = CommandStatus::ErrorNotImplemented;
-        }
-        HeardMainContent::SystemPlayAudiovisualAlertRequest => device.alert(),
-        HeardMainContent::GuiSendInputEventRequest(event) => device.press(event.key, event.r#type),
-        HeardMainContent::GuiSendAsciiEventRequest(event) => match u8::try_from(event.value) {
-            Ok(letter) => device.letter(letter),
-            Err(_) => status = CommandStatus::ErrorInvalidParameters,
-        },
-        HeardMainContent::DesktopUnlockRequest => device.unlock(),
-        _ => status = CommandStatus::ErrorNotImplemented,
-    }
-    Heard::Now(Job::Say(Answer::Status(status)))
-}
-
 /// None when the clock cannot hold it. Upstream writes it all the same.
-fn moment_of(date: system::DateTime) -> Option<Moment> {
-    let small = |part: u32| u8::try_from(part).unwrap_or(u8::MAX);
+fn moment_of([hour, minute, second, day, month, year, weekday]: [u32; 7]) -> Option<Moment> {
+    let small = |part: u32| part.min(u8::MAX.into()) as u8;
     let mut moment = Moment {
-        year: u16::try_from(date.year).ok()?,
-        month: small(date.month),
-        day: small(date.day),
-        weekday: small(date.weekday),
-        hour: small(date.hour),
-        minute: small(date.minute),
-        second: small(date.second),
+        year: u16::try_from(year).ok()?,
+        month: small(month),
+        day: small(day),
+        weekday: small(weekday),
+        hour: small(hour),
+        minute: small(minute),
+        second: small(second),
     };
     if moment.weekday == 0 {
         // Not every program says it.

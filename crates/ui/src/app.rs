@@ -390,17 +390,16 @@ impl Nature {
         }
     }
 
-    pub(crate) fn is_at_work(self) -> bool {
-        self.is_sending() || matches!(self.says, Says::Signal(Signal::Working | Signal::Waiting) | Says::Critical)
+    pub(crate) const fn is_at_work(&self) -> bool {
+        self.says.is_at_work()
     }
 
-    pub(crate) fn is_sending(self) -> bool {
-        matches!(self.says, Says::Signal(Signal::Sending) | Says::SendingWhileHeld)
+    pub(crate) const fn is_sending(&self) -> bool {
+        self.says.is_sending()
     }
 
-    /// Something ends here when the person says so.
-    pub(crate) fn goes_on(self) -> bool {
-        self.is_at_work() || self.says == Says::Asking
+    pub(crate) const fn goes_on(&self) -> bool {
+        self.says.goes_on()
     }
 }
 
@@ -423,6 +422,21 @@ pub enum Says {
     /// It asks for something that only the person can allow. No key from before answers it, and Back is no. A yes opens
     /// a screen that says so, because nothing else tells it from a no, and from a question that was taken back in time.
     Asking,
+}
+
+impl Says {
+    pub(crate) const fn is_at_work(self) -> bool {
+        self.is_sending() || matches!(self, Self::Signal(Signal::Working | Signal::Waiting) | Self::Critical)
+    }
+
+    pub(crate) const fn is_sending(self) -> bool {
+        matches!(self, Self::Signal(Signal::Sending) | Self::SendingWhileHeld)
+    }
+
+    /// Something ends here when the person says so.
+    pub(crate) const fn goes_on(self) -> bool {
+        self.is_at_work() || matches!(self, Self::Asking)
+    }
 }
 
 /// In milliseconds.

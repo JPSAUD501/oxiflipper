@@ -29,23 +29,27 @@ pub struct Function {
     pub name: String,
     size: u64,
     is_empty: bool,
+    /// Steps that the compiler took out of many are the same, and at the same place.
+    pub is_also_steps: bool,
 }
 
 impl Function {
     pub fn new<'d>(file: &impl Object<'d>, symbol: &impl ObjectSymbol<'d>) -> Result<Self, Box<dyn Error>> {
-        /// `bx lr`, and the same where each function keeps the frame of who called it.
-        const EMPTY: [&[u8]; 2] = [&[0x70, 0x47], &[0x80, 0xB5, 0x6F, 0x46, 0x80, 0xBD]];
+        const BX_LR: &[u8] = &[0x70, 0x47];
         let (at, size) = (symbol.address() & !1, symbol.size());
         let section = symbol.section_index().map(|index| file.section_by_index(index)).transpose()?;
         let code = section.map(|section| section.data_range(at, size)).transpose()?.flatten();
-        let is_empty = code.is_some_and(|code| EMPTY.contains(&code));
-        Ok(Self { name: symbol.name()?.to_owned(), size, is_empty })
+        Ok(Self { name: symbol.name()?.to_owned(), size, is_empty: code == Some(BX_LR), is_also_steps: false })
     }
 
     /// Many have the same, and the compiler wrote it once: some steps, or a function that only returns, such as a closure for
     /// who does not want to hear of something. The line that it notes is that of one of them.
     pub fn is_anyones(&self) -> bool {
-        self.is_empty || self.name.starts_with("OUTLINED_FUNCTION")
+        self.is_empty || self.is_steps()
+    }
+
+    fn is_steps(&self) -> bool {
+        self.name.starts_with("OUTLINED_FUNCTION")
     }
 }
 
@@ -57,7 +61,8 @@ impl Base {
         let places = places(whole, &object.display().to_string(), &fs::read_to_string(&map)?, &said);
         let bytes = fs::read(into)?;
         let file = ElfFile32::<Endianness>::parse(&*bytes)?;
-        let (mut others, mut named, mut functions) = (HashMap::new(), HashMap::<_, Vec<_>>::new(), BTreeMap::new());
+        let (mut others, mut named) = (HashMap::new(), HashMap::<_, Vec<_>>::new());
+        let mut functions: BTreeMap<u32, Function> = BTreeMap::new();
         for symbol in file.symbols() {
             let (name, kind) = (symbol.name()?.to_owned(), symbol.elf_symbol().st_type().0);
             // What the linker script says has no size and no kind, and `$t` only says where code begins.
@@ -67,7 +72,15 @@ impl Base {
             }
             let address = symbol.elf_symbol().st_value(Endianness::Little);
             if kind == STT_FUNC.0 {
-                functions.insert(address & !1, Function::new(&file, &symbol)?);
+                let mut function = Function::new(&file, &symbol)?;
+                // The linker joins the steps that many have with a function that is no more than them.
+                if let Some(same) = functions.remove(&(address & !1)) {
+                    function.is_also_steps = same.is_also_steps || same.is_steps() != function.is_steps();
+                    if function.is_steps() {
+                        function.name = same.name;
+                    }
+                }
+                functions.insert(address & !1, function);
             }
             named.entry(name.clone()).or_default().push(address);
             others.insert(name, Place { address, kind });

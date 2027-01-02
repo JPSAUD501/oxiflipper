@@ -2,24 +2,24 @@
 start
 wait 1600
 welcome
-screen home.start.greeting
+screen mine.start.greeting
 wait 3000
-screen home.start.language
+screen mine.start.language
 wait 900
 press ok
-screen home.start.grip
+screen mine.start.grip
 wait 1200
 press ok
-screen home.start.hello
+screen mine.start.hello
 wait 1500
 press ok
-screen home.start.arrows
+screen mine.start.arrows
 wait 1500
 press ok
-screen home.start.back
+screen mine.start.back
 wait 1500
 press ok
-screen home.start.kept
+screen mine.start.kept
 wait 1500
 press ok
 screen home.favorites

@@ -531,7 +531,7 @@ async fn interface(
 ) {
     display::start(display, &shared.display_and_card, panel);
     let (keys, mut contacts) = (Keys::new(keys), Contacts::default());
-    let mut listener = defmt::unwrap!(keeper.listen());
+    let mut listener = keeper.listen();
     let shell = shell(arena);
     let mut now = Instant::now();
     shell.start_up(millis(now));

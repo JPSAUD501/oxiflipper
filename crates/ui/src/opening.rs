@@ -3,13 +3,11 @@
 //! A mod that opens, and why it did not. Whoever loads mods says how it goes, and hears what the person chose. It is of
 //! the shell because a mod is no area, and can be opened from any of them.
 
-use oxiflipper_design::{
-    Action, Content, Details, Fact, Icon, Key, Line, Message, Name, Picture, Scroll, Text, Touch, View,
-};
+use oxiflipper_design::{Action, Content, Details, Fact, Icon, Key, Line, Name, Picture, Scroll, Text, Touch, View};
 
 use crate::{
     app::Change,
-    shown::{Eye, Seen},
+    shown::{Eye, Notice, Seen},
     words::{Both, Language, card, common},
 };
 
@@ -202,17 +200,17 @@ impl Opening {
     #[inline(never)]
     pub fn show(&self, to: &mut dyn Eye, language: Language) {
         let title = Name(self.name.as_str());
-        let mut see = |name, view: View<'_>| to.see("", name, Seen::View(&view));
         match &self.stage {
-            Stage::Loading => see("app.loading", View::new(title, Content::Loading(common::OPENING.of(language)))),
+            Stage::Loading => {
+                let view = View::new(title, Content::Loading(common::OPENING.of(language)));
+                to.see("", "app.loading", Seen::View(&view));
+            }
             Stage::Problem { problem, details: None } => {
                 let (heading, body, does) = problem.reason.seen();
-                let (heading, body) = (heading.of(language), body.of(language));
-                let picture = Picture::Icon(Icon::Warning);
-                let message = Content::Message(Message { picture, heading, body, progress: None });
+                let (picture, heading, body) = (Picture::Icon(Icon::Warning), heading.of(language), body.of(language));
                 let action = does.map(|(words, _)| Action::press(words.of(language)));
                 let more = Some(common::DETAILS.of(language));
-                see("app.problem", View { action, more, ..View::new(title, message) });
+                Notice { action, more, ..Notice::new(title, picture, heading, body) }.show("", "app.problem", to);
             }
             Stage::Problem { problem, details: Some(scroll) } => {
                 let say = |words: Both| words.of(language);
@@ -226,10 +224,8 @@ impl Opening {
                 // The path is the last one that is always known.
                 let known = if problem.made_for.as_str().is_empty() { 3 } else { all.len() };
                 let known = if problem.path.as_str().is_empty() { 2 } else { known };
-                see(
-                    "app.problem.details",
-                    View::new(title, Content::Details(Details { facts: &all[..known], scroll })),
-                );
+                let view = View::new(title, Content::Details(Details { facts: &all[..known], scroll }));
+                to.see("", "app.problem.details", Seen::View(&view));
             }
         }
     }

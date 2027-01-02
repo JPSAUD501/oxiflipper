@@ -8,14 +8,13 @@ use std::{
     fmt::Write as _,
     fs,
     path::Path,
-    process::Command,
 };
 
 use serde_json::Value;
 
 use crate::{
     Result,
-    build::{Place, Source, said},
+    build::{Place, Source},
 };
 
 const TARGET: &str = "thumbv7em-none-eabihf";
@@ -58,10 +57,7 @@ impl Texts {
 }
 
 pub fn write(source: &Source, place: &Place) -> Result<String> {
-    let rust = |argument: &[&str]| {
-        said(Command::new("rustc").current_dir(&place.root).env_remove("RUSTUP_TOOLCHAIN").args(argument))
-    };
-    let of_rust = Path::new(&rust(&["--print", "sysroot"])?).join("share/doc/rust/licenses");
+    let of_rust = Path::new(&place.rustc(&["--print", "sysroot"])?).join("share/doc/rust/licenses");
     let standard = |name: &str| fs::read_to_string(of_rust.join(format!("{name}.txt")));
 
     let metadata = place.run(source, ["metadata", "--locked", "--format-version", "1"])?;
@@ -117,7 +113,7 @@ pub fn write(source: &Source, place: &Place) -> Result<String> {
         "\nRUST ITSELF\n\nPieces of its own library, from {}, by the Rust Project Developers and those named at \
          https://thanks.rust-lang.org, MIT OR Apache-2.0. Its tables of letters are of Unicode, Inc., Unicode-3.0, and some \
          helpers of the compiler come from LLVM, Apache-2.0 WITH LLVM-exception: text {}\n",
-        rust(&["--version"])?,
+        place.rustc(&["--version"])?,
         numbers.join(", ")
     )?;
     for (number, text) in (1..).zip(&texts.texts) {

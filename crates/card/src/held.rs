@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use embassy_sync::blocking_mutex::raw::RawMutex;
-use oxiflipper_storage::{Error, File, sd::Slot};
+use oxiflipper_storage::{Act, Error, File, sd::Slot};
 
 use crate::{Keeper, Outside};
 
@@ -42,7 +42,8 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
         if self.hold.lock(|hold| *hold) != Hold::Free {
             return Err(Error::InUse);
         }
-        let file = files.hold(path).await?;
+        let mut file = File::NONE;
+        files.ask(Act::Hold(path, &mut file)).await?;
         self.hold.lock(|hold| *hold = Hold::Taken);
         Ok(Held { keeper: self, file })
     }
@@ -61,7 +62,9 @@ impl<M: RawMutex, S: Slot, O: Outside> Held<'_, M, S, O> {
 
     /// Gives how much there was, which is less than the room only at the end of the file.
     pub async fn read(&mut self, at: u64, into: &mut [u8]) -> Result<usize, Error> {
-        self.keeper.files().await.read(&mut self.file, at, into).await
+        let mut count = 0;
+        self.keeper.files().await.ask(Act::Read(&mut self.file, at, into, &mut count)).await?;
+        Ok(count)
     }
 
     /// Writes all of it, as [`Storage::write_over`](oxiflipper_storage::Storage::write_over) does. It can end after some of
@@ -72,13 +75,15 @@ impl<M: RawMutex, S: Slot, O: Outside> Held<'_, M, S, O> {
         while !bytes.is_empty() {
             let mut files = self.keeper.files().await;
             files.in_pieces(true);
-            while !bytes.is_empty() {
-                let count = match files.write_over(&mut self.file, at, bytes).await {
-                    Err(Error::Unfinished) => break,
-                    result => result?,
-                };
+            let mut result = Ok(());
+            while !bytes.is_empty() && result.is_ok() {
+                let mut count = 0;
+                result = files.ask(Act::WriteOver(&mut self.file, at, bytes, &mut count)).await;
                 at += count as u64;
                 bytes = bytes.get(count..).unwrap_or_default();
+            }
+            if result != Err(Error::Unfinished) {
+                result?;
             }
         }
         Ok(())

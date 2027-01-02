@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_console::{
-    Arguments, Around, Command, Commands, Effect, Ends, Heard, Hears, List, Next, Operation, Page, Wrong,
+    Arguments, Around, Command, Commands, Effect, Ends, Heard, Hears, List, Next, Operation, Page, Row, Wrong, commands,
 };
 use oxiflipper_protocol::gui::{InputKey, InputType};
 
@@ -21,25 +21,25 @@ const SLEEPS: &str = "<default|legacy>";
 const LEVELS: &str = "<error|warn|info|default|debug|trace>";
 const SLEEP: &str = "[<0-...>[<ms|s|m|h>]]";
 
-pub const LIST: List = List::These(&[
-    Command::new("clear", "", "Clears the terminal"),
-    Command::new("date", "[YYYY-MM-DD hh:mm:ss weekday]", "Shows the date and the time, or sets them. Monday is 1"),
-    Command::new("echo", "", "Repeats what is typed, until Ctrl+C"),
-    Command::new("factory_reset", "", "Forgets all that was set"),
-    Command::new("free", "", "Shows how much memory is free"),
-    Command::new("free_blocks", "", "Shows where memory is free"),
-    Command::new("input", "<dump|keyboard|send>", "Presses the keys of the device, or shows them")
+pub const LIST: List = commands![
+    Row::new("clear", "", "Clears the terminal"),
+    Row::new("date", "[YYYY-MM-DD hh:mm:ss weekday]", "Shows the date and the time, or sets them. Monday is 1"),
+    Row::new("echo", "", "Repeats what is typed, until Ctrl+C"),
+    Row::new("factory_reset", "", "Forgets all that was set"),
+    Row::new("free", "", "Shows how much memory is free"),
+    Row::new("free_blocks", "", "Shows where memory is free"),
+    Row::new("input", "<dump|keyboard|send>", "Presses the keys of the device, or shows them")
         .words(&["dump", "keyboard", "send"]),
-    Command::new("led", LED, "Sets the light, or that of the display").words(&["b", "bl", "g", "r"]).alone(),
-    Command::new("sleep", SLEEP, "Waits"),
-    Command::new("src", "", "Shows where the source is"),
-    Command::new("sysctl", "<cmd> <args>", "Changes how the system works")
+    Row::new("led", LED, "Sets the light, or that of the display").words(&["b", "bl", "g", "r"]).alone(),
+    Row::new("sleep", SLEEP, "Waits"),
+    Row::new("src", "", "Shows where the source is"),
+    Row::new("sysctl", "<cmd> <args>", "Changes how the system works")
         .words(&["debug", "heap_track", "log_level", "sleep_mode"])
         .alone(),
-    Command::new("top", "[interval]", "Shows what runs, until Ctrl+C"),
-    Command::new("uptime", "", "Shows how long the device is on").alone(),
-    Command::new("vibro", ON_OFF, "Vibrates, or stops").words(&["0", "1"]).alone(),
-]);
+    Row::new("top", "[interval]", "Shows what runs, until Ctrl+C"),
+    Row::new("uptime", "", "Shows how long the device is on").alone(),
+    Row::new("vibro", ON_OFF, "Vibrates, or stops").words(&["0", "1"]).alone(),
+];
 
 const SYSCTL_USAGE: Wrong = Wrong::Say(
     "Usage:\r\n\
@@ -383,8 +383,8 @@ impl<D: Device> Commands for DeviceCommands<D> {
 
     const LIST: &'static List = &LIST;
 
-    async fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
-        Ok(match command.name {
+    async fn start(&mut self, command: Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
+        Ok(match command.name() {
             "uptime" => Run::Uptime,
             "date" if arguments.is_empty() => Run::Date(None),
             "date" => Run::Date(Some(read_date(arguments)?)),

@@ -28,7 +28,7 @@ async fn answer(keeper: &'static Keeper, desks: All, sheet: &'static Sheet, cloc
     let [in_a_hurry @ .., _device] = &desks;
     join(
         serve(async || keeper.files().await, &desks, sheet, clock),
-        refuse_late(in_a_hurry, clock, || keeper.state() == State::Starting),
+        refuse_late(in_a_hurry, clock, &|| keeper.state() == State::Starting),
     )
     .await;
 }

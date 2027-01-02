@@ -5,7 +5,7 @@
 //! one, and Back takes the display back at once. The lock, an alarm and an empty battery come over it, and Back is for
 //! those then.
 
-use oxiflipper_design::{Content, Drawing, Icon, Key, Label, Message, Name, Picture, Text, Turn, View, system};
+use oxiflipper_design::{Content, Drawing, Icon, Key, Label, Name, Picture, Text, Turn, View, system};
 use oxiflipper_protocol::{
     gui::{InputKey, InputType},
     oxi::{ActorWay, ProblemCode},
@@ -15,7 +15,7 @@ use oxiflipper_stays::Stays;
 use super::Shell;
 use crate::{
     app::App,
-    shown::{Eye, Seen},
+    shown::{Eye, Notice, Seen},
     words::Both,
 };
 
@@ -145,7 +145,7 @@ impl<A: App> Shell<A> {
             self.app.place_for_picture().ok_or(ProblemCode::Full)?
         } else {
             self.admit(0)?;
-            if self.is_covered() || self.app.nature().goes_on() || self.nature().is_sending() {
+            if self.is_covered() || self.area_says().goes_on() || self.screen_says().is_sending() {
                 return Err(ProblemCode::Busy);
             }
             let picture = self.app.place_for_picture().ok_or(ProblemCode::Full)?;
@@ -294,9 +294,8 @@ impl<A: App> Shell<A> {
             ActorWay::Usb | ActorWay::Simulator => Icon::Usb,
             ActorWay::App => Icon::App,
         });
-        let message = Message { picture, heading: say(HAS_IT), body: say(COMES_HERE), progress: None };
-        let view = View { back: Some(say(TAKE_BACK)), ..View::new(title, Content::Message(message)) };
-        eye.see("", "lent", Seen::View(&view));
+        let notice = Notice::new(title, picture, say(HAS_IT), say(COMES_HERE));
+        Notice { back: Some(say(TAKE_BACK)), ..notice }.show("", "lent", eye);
     }
 }
 

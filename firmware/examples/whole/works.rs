@@ -8,7 +8,7 @@ use core::{
     future::pending,
     marker::PhantomData,
     mem::MaybeUninit,
-    pin::{Pin, pin},
+    pin::Pin,
     task::{Context, Poll},
 };
 
@@ -25,8 +25,7 @@ use oxiflipper_firmware_modules::{
 };
 use oxiflipper_packages::Asker;
 use oxiflipper_ports::{
-    Card, Files, ImageSlot, Images, Keys, Permit as Allows, Sender, Sheet, Slot, Stop, codes::Cipher, mods::Mods,
-    serve_image,
+    Card, Files, ImageSlot, Images, Keys, Permit as Allows, Sender, Sheet, Slot, Stop, codes::Cipher, serve_image,
 };
 use oxiflipper_storage::sd;
 use oxiflipper_ui::{
@@ -716,9 +715,6 @@ async fn update(doing: Doing<'_>, card: &dyn Card) -> Ending {
     doing.go::<area::Update>(ports).await
 }
 
-/// How many things at once the first screen finds.
-const AT_ONCE: usize = 8;
-
 fn mine<'p>(world: &'static World, card: &'p dyn Card) -> MinePorts<'p> {
     MinePorts { files: Files::new(card), shelf: world.mods, has: &catalog_has }
 }
@@ -731,22 +727,15 @@ async fn home(
     world: &World,
     card: &dyn Card,
 ) -> Ending {
-    use oxiflipper_area_home::{Found, Work as Wants, run};
+    use oxiflipper_area_home::Work as Wants;
     if let Wants::Play(first) = work {
         let later = later::<area::Home>(changes);
         let takes = || if let Wants::Play(play) = later()? { Some(play) } else { None };
         let job = crate::dolphin::Job { first, takes: &takes, card, random: world.random, stop, tell };
         return crate::dolphin::work(job, world.arena, world.keeper).await;
     }
-    let (mut files, mut mods) = (Files::new(card), Mods::new(world.mods));
-    let has = |name: &str| catalog_has(name);
-    let outbox = oxiflipper_app::Outbox::<Found, AT_ONCE>::new();
-    let mut put = |found| outbox.put(found);
-    let does = pin!(run(&mut files, &mut mods, work, &has, &mut put));
-    match stop.race(|| outbox.empty_into(&tell, does)).await {
-        Ok(done) => done.into(),
-        Err(_) => Ending::Stopped,
-    }
+    let look = crate::platform::home::Look { work, card, shelf: world.mods, has: &catalog_has, tell: &tell };
+    crate::platform::home::look(look, stop, world.arena, world.keeper).await
 }
 
 /// Whether there is an area with this name.

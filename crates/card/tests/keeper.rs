@@ -169,7 +169,7 @@ fn whoever_asks_when_the_device_starts_waits_for_the_card() {
 #[test]
 fn each_change_of_the_card_is_heard_once_by_all() {
     let bench = Bench::new();
-    let mut listeners = [(); 2].map(|()| bench.keeper.listen().unwrap());
+    let mut listeners = [(); 2].map(|()| bench.keeper.listen());
     let mut heard = |millis: u32| {
         listeners.each_mut().map(|listener| {
             let seen = RefCell::new(Vec::new());
@@ -183,15 +183,15 @@ fn each_change_of_the_card_is_heard_once_by_all() {
         })
     };
     const READY: Seen = Seen::Ready { serial: 7 };
-    // The second one was not there until it was over.
-    assert_eq!(heard(1000), [vec![Seen::Reading, READY], vec![READY]]);
+    // That it is being read nobody hears: this card does all of it at once, and only then lets the others go on.
+    assert_eq!(heard(1000), [[READY], [READY]]);
     bench.run(bench.keeper.release()).unwrap();
     assert_eq!(heard(1000), [[Seen::Missing], [Seen::Missing]]);
     // It is out for them already.
     bench.pull_out();
     assert_eq!(heard(1000), [[], []]);
     bench.put_in();
-    assert_eq!(heard(1000), [vec![Seen::Reading, READY], vec![READY]]);
+    assert_eq!(heard(1000), [[READY], [READY]]);
     bench.run(bench.keeper.format(&mut |_| {})).unwrap();
     assert_eq!(heard(5000), [[], []]);
 }
@@ -352,7 +352,7 @@ fn a_card_whose_blocks_somebody_used_is_mounted_again() {
     bench.run(async {
         let mut files = bench.keeper.files().await;
         files.unmount().await.unwrap();
-        files.run(|files| Ok(files.card().read(0, &mut [[0; 512]])?)).await.unwrap();
+        files.run(&mut |files| Ok(files.card().read(0, &mut [[0; 512]])?)).await.unwrap();
     });
     bench.pass(1000);
     assert_eq!(bench.has("tv.ir"), Ok(()));

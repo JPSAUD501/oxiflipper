@@ -470,7 +470,7 @@ async fn interface(bench: &'static Bench, keeper: &'static card::Keeper, console
     display::start(display, bus, panel);
     let keys = Keys::new(keys);
     let mut contacts = Contacts::default();
-    let mut cards = defmt::unwrap!(keeper.listen());
+    let mut cards = keeper.listen();
     let shell = shell(&bench.arena);
     shell.start_up(millis());
     shell.sd_card(SdCard::Reading);
@@ -558,11 +558,8 @@ fn go_on(bench: &Bench, shell: &mut Shell<System>, last: &mut u32) {
             return;
         };
         // It looks for its rows each time that it is on, and has none here.
-        if let Some(work) = order.work.look::<home::Home>() {
-            let is_first_start = matches!(work, home::Work::Things);
-            let found =
-                if is_first_start { home::Found::Things(false) } else { home::Found::Row(home::Seen::Count(0)) };
-            if let Some(found) = order.work.found::<home::Home>(found) {
+        if order.work.look::<home::Home>().is_some() {
+            if let Some(found) = order.work.found::<home::Home>(home::Found::Row(home::Seen::Count(0))) {
                 shell.tell(number, Told::Found(found));
             }
             shell.tell(number, Told::Over(Ending::Done));

@@ -499,7 +499,7 @@ async fn interface(
     let (display, panel, keys) = wires;
     display::start(display, &shared.display_and_card, panel);
     let (keys, mut contacts) = (Keys::new(keys), Contacts::default());
-    let mut listener = defmt::unwrap!(keeper.listen());
+    let mut listener = keeper.listen();
     // It comes from home to the files of this card, so it has to know the card first.
     loop {
         let card = card_of(listener.next().await);
