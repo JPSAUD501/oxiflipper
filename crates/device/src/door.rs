@@ -4,7 +4,7 @@ use core::ops::DerefMut;
 
 use oxiflipper_design::Text;
 use oxiflipper_protocol::gui::{InputKey, InputType};
-use oxiflipper_storage::{Blocks, Error, Storage, plain::Volume, sd};
+use oxiflipper_storage::{Blocks, Error, Storage, Volume, sd};
 
 use crate::Failure;
 
@@ -65,7 +65,7 @@ pub(crate) async fn with_files<C: Card>(card: &mut C, work: &mut Work<'_, C::Blo
     let mut result = Ok(());
     card.storage()
         .await?
-        .run(|files| {
+        .run(&mut |files| {
             result = work(files);
             Ok(())
         })

@@ -3,7 +3,7 @@
 use core::ops::ControlFlow;
 
 use oxiflipper_console::Page;
-use oxiflipper_storage::{Blocks, Entry, Error, Info, Place, Stamp, plain::Volume};
+use oxiflipper_storage::{Blocks, Entry, Error, Info, Place, Stamp, Volume};
 
 use crate::Failure;
 

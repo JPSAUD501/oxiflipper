@@ -14,7 +14,8 @@ use core::{
 };
 
 use cortex_m::{asm, peripheral::MPU};
-use oxiflipper_ports::{Answer, Ask, Card, Folder, Here, Missed, Stand, Stop, Stopped, ask};
+use oxiflipper_ports::{Ask, Card, Here, Missed, Stand, Stop, Stopped, ask};
+use oxiflipper_storage::File;
 
 /// What was never used still has this in it.
 const PAINT: u32 = 0xcccc_cccc;
@@ -94,8 +95,8 @@ impl Here for Place {
         }
     }
 
-    fn ask(&self, stop: &Stop, card: &dyn Card, asked: Ask<'_>, folder: Option<Folder>) -> Result<Answer, Missed> {
-        ask(Stand::new(self, stop), card, asked, folder)
+    fn ask(&self, stop: &Stop, card: &dyn Card, asked: &mut Ask<'_>, opened: Option<&mut File>) -> Result<(), Missed> {
+        ask(Stand::new(self, stop), card, asked, opened)
     }
 }
 

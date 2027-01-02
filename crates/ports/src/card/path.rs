@@ -41,12 +41,6 @@ impl Folder {
         let path = Path { folder: self, rest };
         if is_inside(rest.as_bytes()) && path.length() <= Path::LONGEST { Ok(path) } else { Err(Error::BadName) }
     }
-
-    /// This folder and those that it is in, from the outermost on.
-    pub(crate) fn way(self) -> impl Iterator<Item = Self> {
-        let ends = self.0.match_indices('/').map(|(at, _)| at).chain([self.0.len()]);
-        ends.filter_map(move |end| self.0.get(..end)).filter(|folder| !folder.is_empty()).map(Self)
-    }
 }
 
 impl<'a> Path<'a> {

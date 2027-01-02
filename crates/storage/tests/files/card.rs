@@ -117,7 +117,7 @@ impl Ram {
 }
 
 impl Blocks for Ram {
-    fn run<T>(call: impl FnOnce() -> T) -> impl Future<Output = T> {
+    fn run(call: &mut dyn FnMut()) -> impl Future<Output = ()> {
         work(call)
     }
 

@@ -85,7 +85,7 @@ pub struct Slot {
 
 impl Slot {
     pub fn new(keeper: &'static Keeper) -> Self {
-        Self { listener: defmt::unwrap!(keeper.listen()), is_new: None }
+        Self { listener: keeper.listen(), is_new: None }
     }
 
     /// Hears each change once, and first how it is. Nothing is lost when this is dropped.

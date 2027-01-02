@@ -6,7 +6,8 @@ use std::pin::Pin;
 use std::task::{Context, Poll, Waker};
 
 use corosensei::{Coroutine, CoroutineResult, Yielder};
-use oxiflipper_ports::{Answer, Ask, Card, Folder, Here, Missed, Stand, Stop, Stopped, ask};
+use oxiflipper_ports::{Ask, Card, Here, Missed, Stand, Stop, Stopped, ask};
+use oxiflipper_storage::File;
 
 /// What goes on with the work: who is to be woken, or nobody when it is dropped.
 type Next = Option<Waker>;
@@ -52,8 +53,8 @@ impl Here for Place<'_> {
         }
     }
 
-    fn ask(&self, stop: &Stop, card: &dyn Card, asked: Ask<'_>, folder: Option<Folder>) -> Result<Answer, Missed> {
-        ask(Stand::new(self, stop), card, asked, folder)
+    fn ask(&self, stop: &Stop, card: &dyn Card, asked: &mut Ask<'_>, opened: Option<&mut File>) -> Result<(), Missed> {
+        ask(Stand::new(self, stop), card, asked, opened)
     }
 }
 

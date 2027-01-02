@@ -581,7 +581,7 @@ fn millis() -> u32 {
 #[embassy_executor::task]
 async fn screens(room: &'static Room, keys: keys::Wires) {
     let (keys, mut contacts) = (Keys::new(keys), Contacts::default());
-    let mut card = defmt::unwrap!(room.keeper.listen());
+    let mut card = room.keeper.listen();
     let shell = shell(room.arena);
     let mut device = Device {
         room,

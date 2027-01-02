@@ -161,7 +161,7 @@ async fn keep(shared: &Shared, Tools { arena, keeper, mut desk }: Tools) {
             Timer::after_secs(1).await;
         }
     };
-    let mut listener = defmt::unwrap!(keeper.listen());
+    let mut listener = keeper.listen();
     let mut had_card = false;
     let next = async || loop {
         let card = match listener.next().await {

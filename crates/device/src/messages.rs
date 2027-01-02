@@ -9,7 +9,7 @@ use oxiflipper_protocol::{
     property, storage as messages,
     system::{self, RebootRequestRebootMode},
 };
-use oxiflipper_storage::{Blocks, Error, File, Info, Place, Space, plain::Volume};
+use oxiflipper_storage::{Blocks, Error, File, Info, Place, Space, Volume};
 
 use crate::{
     Card, Device, End, Failure, Moment, NotOpen, Path, Power, PowerDebug, Unpacked,

@@ -468,7 +468,7 @@ async fn interface(bench: &'static Bench, keeper: &'static card::Keeper, console
     display::start(display, bus, panel);
     let keys = Keys::new(keys);
     let mut contacts = Contacts::default();
-    let mut cards = defmt::unwrap!(keeper.listen());
+    let mut cards = keeper.listen();
     let shell = shell(&bench.arena);
     shell.start_up(millis());
     shell.sd_card(SdCard::Reading);

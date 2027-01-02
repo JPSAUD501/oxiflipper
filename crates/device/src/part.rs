@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_storage::{Blocks, Error, File, Space, plain::Volume};
+use oxiflipper_storage::{Act, Blocks, Error, File, Space, Volume};
 
 use crate::{Failure, Path};
 
@@ -28,7 +28,8 @@ impl Part {
     /// can be a hidden file to [`forget`].
     pub fn create<B: Blocks>(files: &mut Volume<B>, number: u8, target: &Path) -> Result<Self, Failure> {
         target.prepare(files)?;
-        drop(files.save(target.on_card()).map_err(to_write)?);
+        // It is given up by the next thing that is asked for.
+        files.act(Act::Save(target.on_card())).map_err(to_write)?;
         let mut own = [0; NAME];
         let own = name(number, &mut own);
         match files.delete(own) {

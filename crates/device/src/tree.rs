@@ -4,7 +4,7 @@
 
 use core::mem;
 
-use oxiflipper_storage::{Blocks, Error, File, Info, Place, plain::Volume};
+use oxiflipper_storage::{Blocks, Error, File, Info, Place, Volume};
 
 use crate::{
     Failure, Path,

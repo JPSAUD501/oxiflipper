@@ -62,13 +62,7 @@ static TURN: Mutex<CriticalSectionRawMutex, ()> = Mutex::new(());
 
 /// Runs a call of the storage on the stack here. When this is dropped before the end, the call goes on at once and
 /// without the card, to clean up behind it: each [`wait`] of it is [`Fault::Stopped`].
-pub async fn run<T>(work: impl FnOnce() -> T) -> T {
-    let (mut work, mut done) = (Some(work), None);
-    ride(&mut || done = work.take().map(|work| work())).await;
-    defmt::unwrap!(done)
-}
-
-async fn ride(mut work: Work<'_>) {
+pub async fn run(mut work: Work<'_>) {
     let _turn = TURN.lock().await;
     Ride { work: &mut work, is_on: false }.await;
 }

@@ -4,7 +4,7 @@ use core::ops::ControlFlow;
 
 use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Hears, List, Next, Page, Wrong};
 use oxiflipper_hash::Md5;
-use oxiflipper_storage::{BLOCK, Blocks, Entry, File, Info, Place, System, plain::Volume};
+use oxiflipper_storage::{BLOCK, Blocks, Entry, File, Info, Place, System, Volume};
 
 use crate::{
     Card, Failure, NotOpen, Path, Unpacked,

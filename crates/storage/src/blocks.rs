@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::future::ready;
-
-use crate::Error;
-
 /// How many bytes a card reads or writes at a time.
 pub const BLOCK: usize = 512;
 pub type Block = [u8; BLOCK];
@@ -40,14 +36,8 @@ pub trait Blocks {
     /// borrowed is gone.
     ///
     /// Without this the call just runs, and whoever asked for it waits.
-    fn run<T>(work: impl FnOnce() -> T) -> impl Future<Output = T> {
+    fn run(work: &mut dyn FnMut()) -> impl Future<Output = ()> {
         async { work() }
-    }
-
-    /// Comes before each call, where it can wait for as long as it takes. What it gives is dropped after the call. It is
-    /// for blocks that somebody else has to lend.
-    fn lend(&self) -> impl Future<Output = Result<impl Sized + use<Self>, Error>> + use<Self> {
-        ready(Ok(()))
     }
 
     /// Finds the card that is in the slot now. After [`Fault::Gone`] nothing works until this did.

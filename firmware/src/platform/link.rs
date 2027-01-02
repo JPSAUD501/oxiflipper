@@ -284,7 +284,7 @@ impl Sessions {
     }
 
     async fn follow_the_card(&self) -> ! {
-        let mut listener = defmt::unwrap!(self.parts.files.keeper().listen());
+        let mut listener = self.parts.files.keeper().listen();
         loop {
             listener.next().await;
             self.parts.files.touch();

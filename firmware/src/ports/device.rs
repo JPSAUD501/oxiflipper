@@ -611,7 +611,7 @@ impl Card for &'static Files {
     }
 
     async fn go_on_formatting(&mut self, format: &mut Self::Format) -> Result<bool, Error> {
-        Ok(format.go_on().await?.1.is_some())
+        Ok(format.go_on().await? == 100)
     }
 
     async fn unpack(&mut self, archive: &str, folder: &str) -> Result<(), NotOpen> {
