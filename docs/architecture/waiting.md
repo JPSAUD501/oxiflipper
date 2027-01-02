@@ -23,7 +23,7 @@ Nobody makes another one that is always there. What it takes at its deepest it w
 - **Who asks first goes first.** An errand waits until those before it are over. So no errand sleeps, and none waits for a person.
 - **An errand never asks for another one,** and nobody asks for one while they have the turn of something that an errand may want too, such as the card. Each would wait for the other for good.
 - **A crate does not know which one it is on.** It takes a `Stand`, or `&impl Errands` when some of it is a future. In a test, [`standing`](../../crates/pretend/src/standing.rs) is a stack of the computer.
-- **Interrupts that are more urgent use the stack that runs,** so about 1,200 bytes of each are theirs. Below it are 32 bytes that the chip lets nobody touch. Code that goes too deep stops the device there and spoils nothing.
+- **Interrupts that are more urgent use the stack that runs,** so about 1,300 bytes of each are theirs. Below it are 32 bytes that the chip lets nobody touch. Code that goes too deep stops the device there and spoils nothing.
 
 ## Giving up
 

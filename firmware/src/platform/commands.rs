@@ -227,7 +227,7 @@ impl Code {
         Ok(Ready { code: self, loaded, place })
     }
 
-    /// The 37 KB to read an archive.
+    /// The 34 KB to read an archive.
     fn workspace(self) -> Result<Kept<Workspace>, Absent> {
         let block = self.shelves.0.block_now(Layout::new::<Workspace>());
         block.and_then(|block| Kept::inside(block, || const { Workspace::new() })).ok_or(Absent::NoRoom)
@@ -268,8 +268,6 @@ pub async fn beside(serves: Serving<'_>) -> Absent {
     until_the_end(false, serves).await
 }
 
-/// This one is in the program and not on the card: its code and the 37 KB for an archive are more than the arena has free
-/// while a cable is in use.
 async fn install(asked: Asked<'_>) -> Absent {
     let calls = asked.0.calls;
     updates(asked, async |drivers| serve_updates(calls, drivers, &INSTALLS_ON).await).await
